@@ -621,7 +621,7 @@ export function useListTransactionsTransactionsListGet<
 }
 
 /**
- * Get tag/date-filtered transaction summary for the journal header.
+ * Get tag/date/category-filtered transaction summary for the journal header.
  * @summary Transaction Summary
  */
 export type transactionSummaryTransactionsSummaryGetResponse200 = {
@@ -1133,7 +1133,7 @@ export const useParseTransactionTransactionsParsePost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Suggest validated defaults with GLM 5.2 and thinking disabled.
+ * Suggest validated defaults through the transaction_defaults model slot.
  * @summary Suggest Transaction Defaults
  */
 export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse200 = {

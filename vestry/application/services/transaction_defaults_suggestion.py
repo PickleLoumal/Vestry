@@ -1,8 +1,10 @@
 """Safe GLM-assisted defaults for the manual transaction form.
 
 The deterministic bookkeeping matcher supplies history evidence and remains the
-fallback. GLM 5.2 may only select canonical account/category IDs and canonical
-ledger tags; model output never becomes an unconstrained ledger write.
+fallback. When that matcher already returns high-confidence account + category
+defaults, the LLM rerank is skipped. Otherwise the model may only select
+canonical account/category IDs and canonical ledger tags; model output never
+becomes an unconstrained ledger write.
 """
 
 from __future__ import annotations
@@ -20,10 +22,10 @@ from vestry.ledger.tag_query import (
     long_business_tag_label,
 )
 from vestry.logging import get_logger
+from vestry.runtime.model_routing import ModelSlot, open_llm, resolve_binding
 
 logger = get_logger(__name__)
 
-_MODEL = "glm-5.2"
 _CONFIDENCE_ORDER = {"none": 0, "low": 1, "medium": 2, "high": 3}
 
 
@@ -48,6 +50,14 @@ def _normalized_confidence(value: object, *, has_value: bool) -> str:
     # A fast semantic pass is useful as a default, not authoritative enough to
     # silently claim high confidence in a financial write.
     return "medium" if normalized == "high" else normalized
+
+
+def _retained_confidence(value: object, *, has_value: bool) -> str:
+    """Preserve a deterministic fallback confidence verbatim (no downgrade)."""
+    if not has_value:
+        return "none"
+    normalized = str(value or "none").strip().lower()
+    return normalized if normalized in _CONFIDENCE_ORDER else "none"
 
 
 def _parse_json_object(raw: str) -> dict[str, Any] | None:
@@ -90,8 +100,15 @@ def _overall_confidence(account_confidence: str, category_confidence: str) -> st
     return "none"
 
 
+def _deterministic_is_authoritative(fallback: dict[str, Any]) -> bool:
+    """Skip LLM when ledger history already gives a strong account+category pair."""
+    if str(fallback.get("confidence") or "").strip().lower() != "high":
+        return False
+    return bool(fallback.get("top_account")) and bool(fallback.get("top_category"))
+
+
 class TransactionDefaultsSuggestionService:
-    """Use GLM 5.2 without thinking to rerank safe ledger defaults."""
+    """Rerank safe ledger defaults through the transaction_defaults model slot."""
 
     def __init__(
         self,
@@ -101,7 +118,7 @@ class TransactionDefaultsSuggestionService:
         repository: LedgerTransactionRepository | None = None,
     ) -> None:
         self._deterministic = deterministic_service or BookkeepingDefaultsService()
-        self._llm = llm or AsyncLLMClient(provider="glm", timeout=30)
+        self._llm = llm
         self._owns_llm = llm is None
         self._repository = repository or LedgerTransactionRepository()
 
@@ -167,6 +184,10 @@ class TransactionDefaultsSuggestionService:
             "Return one JSON object only. The transaction type is fixed. "
             "Choose account_id and category_id only from the supplied canonical lists, "
             "or null when uncertain. Choose at most one tag from allowed_tags. "
+            "Also propose suggested_title: a short line-item title in the user's language "
+            "(prefer 2-8 words). Preserve who/occasion context (e.g. 和朋友). "
+            "Strip amounts, currencies, dates/times, account names, and filler verbs. "
+            "If the input is already a clean title, return it unchanged. "
             "Do not invent IDs, tags, or explanations outside the JSON schema."
         )
         payload = {
@@ -182,15 +203,18 @@ class TransactionDefaultsSuggestionService:
                 "top_accounts": fallback.get("top_accounts", []),
                 "top_categories": fallback.get("top_categories", []),
                 "suggested_tags": fallback.get("suggested_tags", []),
+                "suggested_title": fallback.get("suggested_title"),
                 "recent_matches": fallback.get("recent_matches", []),
             },
             "response_schema": {
                 "account_id": "canonical account id or null",
                 "category_id": "canonical leaf category id or null",
                 "tags": ["zero or one allowed tag"],
+                "suggested_title": "short line-item title or null",
                 "account_confidence": "none | low | medium | high",
                 "category_confidence": "none | low | medium | high",
                 "tag_confidence": "none | low | medium | high",
+                "title_confidence": "none | low | medium | high",
                 "reason": "brief selection rationale",
             },
         }
@@ -234,6 +258,10 @@ class TransactionDefaultsSuggestionService:
         fallback_accounts = list(fallback.get("top_accounts") or [])
         fallback_categories = list(fallback.get("top_categories") or [])
 
+        # GLM may upgrade or replace a field, but a null/absent pick must not
+        # erase deterministic ledger-history evidence: keep the fallback
+        # suggestion (and its confidence) so account/category/tag pills still
+        # surface alongside a title-only rerank.
         account = accounts_by_id.get(account_id)
         if account is not None:
             count, score = _candidate_count_score(fallback_accounts, account_id)
@@ -252,9 +280,14 @@ class TransactionDefaultsSuggestionService:
                     if str(item.get("id")) != account_id
                 ][:2],
             ]
+            account_confidence = _normalized_confidence(
+                raw.get("account_confidence"), has_value=True
+            )
         else:
-            result["top_account"] = None
-            result["top_accounts"] = []
+            account_confidence = _retained_confidence(
+                fallback.get("top_account_confidence"),
+                has_value=bool(fallback.get("top_account")),
+            )
 
         category = categories_by_id.get(category_id)
         if category is not None:
@@ -275,26 +308,45 @@ class TransactionDefaultsSuggestionService:
                     if str(item.get("id")) != category_id
                 ][:2],
             ]
+            category_confidence = _normalized_confidence(
+                raw.get("category_confidence"), has_value=True
+            )
         else:
-            result["top_category"] = None
-            result["top_categories"] = []
+            category_confidence = _retained_confidence(
+                fallback.get("top_category_confidence"),
+                has_value=bool(fallback.get("top_category")),
+            )
 
-        account_confidence = _normalized_confidence(
-            raw.get("account_confidence"), has_value=account is not None
-        )
-        category_confidence = _normalized_confidence(
-            raw.get("category_confidence"), has_value=category is not None
-        )
-        tag_confidence = _normalized_confidence(
-            raw.get("tag_confidence"), has_value=bool(tags)
-        )
+        if tags:
+            result["suggested_tags"] = tags
+            tag_confidence = _normalized_confidence(
+                raw.get("tag_confidence"), has_value=True
+            )
+        else:
+            tag_confidence = _retained_confidence(
+                fallback.get("tag_confidence"),
+                has_value=bool(fallback.get("suggested_tags")),
+            )
+
         result["top_account_confidence"] = account_confidence
         result["top_category_confidence"] = category_confidence
         result["tag_confidence"] = tag_confidence
         result["confidence"] = _overall_confidence(
             account_confidence, category_confidence
         )
-        result["suggested_tags"] = tags
+        raw_title = raw.get("suggested_title")
+        suggested_title = (
+            str(raw_title).strip()[:80] if raw_title is not None else ""
+        )
+        query_signal = str(fallback.get("description_signal") or "").strip()
+        if suggested_title and suggested_title.casefold() != query_signal.casefold():
+            result["suggested_title"] = suggested_title
+            result["title_confidence"] = _normalized_confidence(
+                raw.get("title_confidence"), has_value=True
+            )
+        elif not result.get("suggested_title"):
+            result["suggested_title"] = None
+            result["title_confidence"] = "none"
         result["top_account_score"] = (
             result["top_account"].get("score") if result["top_account"] else None
         )
@@ -342,9 +394,32 @@ class TransactionDefaultsSuggestionService:
         )
         if not fallback["suggested_tags"]:
             fallback["tag_confidence"] = "none"
-        if normalized_type == "transfer" or not self._llm.enabled:
-            if self._owns_llm:
-                await self._llm.close()
+        if normalized_type == "transfer":
+            return fallback
+        if _deterministic_is_authoritative(fallback):
+            logger.debug(
+                "transaction_defaults_skip_llm",
+                reason="deterministic_high_confidence",
+                match_strategy=fallback.get("match_strategy"),
+                confidence=fallback.get("confidence"),
+            )
+            return fallback
+
+        if self._llm is None:
+            try:
+                llm, binding = open_llm(ModelSlot.TRANSACTION_DEFAULTS, timeout=30)
+            except RuntimeError:
+                return fallback
+            owns_llm = True
+        else:
+            # Injected client (tests) still uses the slot-resolved model id.
+            llm = self._llm
+            binding = resolve_binding(ModelSlot.TRANSACTION_DEFAULTS)
+            owns_llm = False
+
+        if not llm.enabled:
+            if owns_llm:
+                await llm.close()
             return fallback
 
         try:
@@ -353,22 +428,25 @@ class TransactionDefaultsSuggestionService:
                 self._canonical_categories(normalized_type),
             )
             allowed_tags = list(CANONICAL_LEDGER_TAGS)
-            content = await self._llm.chat(
-                messages=self._prompt(
-                    query=query,
-                    amount=amount,
-                    transaction_type=normalized_type,
-                    accounts=accounts,
-                    categories=categories,
-                    tags=allowed_tags,
-                    fallback=fallback,
-                ),
-                max_tokens=512,
-                temperature=0.0,
-                json_mode=True,
-                model=_MODEL,
-                provider_options={"thinking": False},
-            )
+            from vestry.infrastructure.ai_usage import ai_usage_scope
+
+            with ai_usage_scope(scenario="transaction_suggestions"):
+                content = await llm.chat(
+                    messages=self._prompt(
+                        query=query,
+                        amount=amount,
+                        transaction_type=normalized_type,
+                        accounts=accounts,
+                        categories=categories,
+                        tags=allowed_tags,
+                        fallback=fallback,
+                    ),
+                    max_tokens=1024,
+                    temperature=0.0,
+                    json_mode=True,
+                    model=binding.model,
+                    provider_options={"thinking": False},
+                )
             raw = _parse_json_object(content)
             if raw is None:
                 return fallback
@@ -390,5 +468,5 @@ class TransactionDefaultsSuggestionService:
             )
             return fallback
         finally:
-            if self._owns_llm:
-                await self._llm.close()
+            if owns_llm:
+                await llm.close()

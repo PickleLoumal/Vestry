@@ -1,5 +1,6 @@
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
@@ -119,8 +120,12 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [tickerIndex, setTickerIndex] = useState(0)
   const location = useLocation()
-  const currentDateKey = useLocalDateKey()
-  const currentDate = useMemo(() => formatLongLocalDateKey(currentDateKey), [currentDateKey])
+  const profileTimezone = useProfileTimezone()
+  const currentDateKey = useLocalDateKey(profileTimezone)
+  const currentDate = useMemo(
+    () => formatLongLocalDateKey(currentDateKey, profileTimezone),
+    [currentDateKey, profileTimezone]
+  )
   const env = useEnvironmentContext()
 
   // Memoize ticker items to prevent recreation on every render

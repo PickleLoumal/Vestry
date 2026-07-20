@@ -1,3 +1,4 @@
+import { UnreadIndicator } from '@/components/common/UnreadIndicator'
 import { Button } from '@/components/ui/Button'
 import {
   AlertDialog,
@@ -20,6 +21,7 @@ import {
 } from '@/features/automations/AutomationCreateMenu'
 import { AutomationFormDialog } from '@/features/automations/AutomationFormDialog'
 import { AutomationRoster } from '@/features/automations/AutomationRoster'
+import { AutomationModelRows } from '@/features/automations/ModelReasoningRows'
 import { compileAutomationTrigger } from '@/features/automations/api'
 import {
   useAutomation,
@@ -35,7 +37,14 @@ import {
   useUpdateAutomation,
 } from '@/features/automations/hooks'
 import type { AutomationRun, AutomationUpsertInput } from '@/features/automations/types'
-import { CHAT_MODEL_PROVIDERS } from '@/pages/ChatPage/chatModelSelection'
+import { cn } from '@/lib/utils'
+import {
+  CHAT_MODEL_PROVIDERS,
+  chatModelIdForEffort,
+  getModelById,
+  providerForChatModel,
+  providerOptionsForChatModel,
+} from '@/pages/ChatPage/chatModelSelection'
 import {
   Cancel01Icon,
   InformationCircleIcon,
@@ -45,6 +54,7 @@ import {
   RefreshIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { ChevronRight } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -73,12 +83,15 @@ function shortAge(value: string) {
   return days < 7 ? `${days}d` : `${Math.round(days / 7)}w`
 }
 
-function selectedProvider(providerId: string | null, model: string | null) {
-  return (
-    CHAT_MODEL_PROVIDERS.find(
-      (provider) => provider.provider === providerId || provider.fastModel === model
-    ) ?? CHAT_MODEL_PROVIDERS[0]
-  )
+function selectedProvider(model: string | null, mode: unknown) {
+  if (typeof mode === 'string') return providerForChatModel(mode)
+  if (typeof model === 'string') {
+    return (
+      CHAT_MODEL_PROVIDERS.find((provider) => provider.providerModel === model) ??
+      CHAT_MODEL_PROVIDERS[0]
+    )
+  }
+  return CHAT_MODEL_PROVIDERS[0]
 }
 
 function cronParts(expression: string) {
@@ -103,8 +116,8 @@ export function AutomationDetailPage() {
   const [resetOpen, setResetOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
+  const [memoryOpen, setMemoryOpen] = useState(true)
   const [instructionDraft, setInstructionDraft] = useState('')
-  const [triggerDraft, setTriggerDraft] = useState('')
   const [triggerPreview, setTriggerPreview] = useState('')
 
   useEffect(() => {
@@ -195,34 +208,23 @@ export function AutomationDetailPage() {
     }
   }
 
-  const provider = selectedProvider(item.execution_config.provider, item.execution_config.model)
   const configuredMode = item.execution_config.options.mode
-  const reasoningMode = configuredMode === provider.fastId ? 'fast' : 'thinking'
+  const provider = selectedProvider(
+    item.execution_config.model,
+    configuredMode
+  )
+  const modeId =
+    typeof configuredMode === 'string'
+      ? getModelById(configuredMode).id
+      : chatModelIdForEffort(provider, 'high')
   const primarySchedule = automationPrimarySchedule(item)
   const scheduleFields =
     primarySchedule?.kind === 'cron' ? cronParts(primarySchedule.expression) : null
 
-  const compileInlineTrigger = async () => {
-    if (!triggerDraft.trim()) return
-    try {
-      const result = await compileAutomationTrigger({
-        description: triggerDraft.trim(),
-        timezone: primarySchedule?.timezone ?? 'Asia/Hong_Kong',
-      })
-      setTriggerPreview(result.preview)
-      await updateInline({ triggers: result.triggers })
-      setTriggerDraft('')
-    } catch (error) {
-      toast.error('Could not update trigger', {
-        description: error instanceof Error ? error.message : 'Try a more specific description.',
-      })
-    }
-  }
-
   const openPreviousRun = async (run: AutomationRun) => {
     const attempt = run.attempts.at(-1)
     if (!attempt?.session_id) return
-    if (!run.reviewed_at && run.status !== 'needs_approval') {
+    if (!run.reviewed_at) {
       try {
         await markReviewed.mutateAsync(run.id)
       } catch (error) {
@@ -373,14 +375,25 @@ export function AutomationDetailPage() {
 
           <section className="mt-7" aria-labelledby="automation-memory-heading">
             <div className="mb-2 flex items-center justify-between gap-4 px-1">
-              <div>
-                <h2
-                  id="automation-memory-heading"
-                  className="text-[13px] font-normal text-zinc-400"
-                >
-                  Automation memory
-                </h2>
-              </div>
+              <button
+                type="button"
+                id="automation-memory-heading"
+                aria-expanded={memoryOpen}
+                aria-controls="automation-memory-panel"
+                onClick={() => setMemoryOpen((open) => !open)}
+                className="group flex min-w-0 items-center gap-1 text-[13px] font-normal text-zinc-400 transition-colors hover:text-zinc-700"
+              >
+                <span>Automation memory</span>
+                <ChevronRight
+                  size={14}
+                  strokeWidth={1.6}
+                  className={cn(
+                    'shrink-0 opacity-60 transition-transform duration-150 group-hover:opacity-100',
+                    memoryOpen && 'rotate-90'
+                  )}
+                  aria-hidden
+                />
+              </button>
               <Button
                 type="button"
                 variant="ghost"
@@ -393,36 +406,41 @@ export function AutomationDetailPage() {
                 Reset
               </Button>
             </div>
-            <div className="min-h-[120px] rounded-2xl border border-zinc-200 px-5 py-4">
-              {memory.isLoading ? (
-                <p className="text-[12px] text-zinc-400">Loading memory…</p>
-              ) : memory.data?.content ? (
-                <div className="max-w-none text-[12px] leading-5 text-zinc-700">
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      h1: ({ children }) => (
-                        <h3 className="text-[13px] font-medium text-zinc-900">{children}</h3>
-                      ),
-                      h2: ({ children }) => (
-                        <p className="mt-3 text-[11px] text-zinc-400">{children}</p>
-                      ),
-                      ul: ({ children }) => (
-                        <ul className="mt-3 list-disc space-y-1.5 pl-5 marker:text-zinc-400">
-                          {children}
-                        </ul>
-                      ),
-                      li: ({ children }) => <li className="pl-0.5">{children}</li>,
-                      hr: () => <hr className="my-4 border-zinc-100" />,
-                    }}
-                  >
-                    {memory.data.content}
-                  </ReactMarkdown>
-                </div>
-              ) : (
-                <p className="text-[12px] text-zinc-400">No memory has been recorded yet.</p>
-              )}
-            </div>
+            {memoryOpen ? (
+              <div
+                id="automation-memory-panel"
+                className="min-h-[120px] rounded-2xl border border-zinc-200 px-5 py-4"
+              >
+                {memory.isLoading ? (
+                  <p className="text-[12px] text-zinc-400">Loading memory…</p>
+                ) : memory.data?.content ? (
+                  <div className="max-w-none text-[12px] leading-5 text-zinc-700">
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        h1: ({ children }) => (
+                          <h3 className="text-[13px] font-medium text-zinc-900">{children}</h3>
+                        ),
+                        h2: ({ children }) => (
+                          <p className="mt-3 text-[11px] text-zinc-400">{children}</p>
+                        ),
+                        ul: ({ children }) => (
+                          <ul className="mt-3 list-disc space-y-1.5 pl-5 marker:text-zinc-400">
+                            {children}
+                          </ul>
+                        ),
+                        li: ({ children }) => <li className="pl-0.5">{children}</li>,
+                        hr: () => <hr className="my-4 border-zinc-100" />,
+                      }}
+                    >
+                      {memory.data.content}
+                    </ReactMarkdown>
+                  </div>
+                ) : (
+                  <p className="text-[12px] text-zinc-400">No memory has been recorded yet.</p>
+                )}
+              </div>
+            ) : null}
           </section>
 
           <section className="mt-7" aria-labelledby="details-heading">
@@ -437,66 +455,24 @@ export function AutomationDetailPage() {
                 className="text-zinc-400"
               />
             </div>
-            <div className="overflow-hidden rounded-2xl border border-zinc-200">
-              <label className="flex h-[46px] items-center justify-between gap-6 border-b border-zinc-100 px-4 text-[12px] hover:bg-zinc-50">
-                <span className="text-zinc-700">Model</span>
-                <select
-                  value={provider.provider}
-                  onChange={(event) => {
-                    const nextProvider = CHAT_MODEL_PROVIDERS.find(
-                      (candidate) => candidate.provider === event.target.value
-                    )
-                    if (!nextProvider) return
-                    const nextMode =
-                      reasoningMode === 'thinking' ? nextProvider.thinkingId : nextProvider.fastId
-                    void updateInline({
-                      execution_config: {
-                        ...item.execution_config,
-                        provider: nextProvider.provider,
-                        model:
-                          reasoningMode === 'thinking'
-                            ? nextProvider.thinkingModel
-                            : nextProvider.fastModel,
-                        options: { ...item.execution_config.options, mode: nextMode },
-                      },
-                    })
-                  }}
-                  className="cursor-pointer bg-transparent text-right text-zinc-900 outline-none"
-                  aria-label="Model"
-                >
-                  {CHAT_MODEL_PROVIDERS.map((option) => (
-                    <option key={option.provider} value={option.provider}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex h-[46px] items-center justify-between gap-6 px-4 text-[12px] hover:bg-zinc-50">
-                <span className="text-zinc-700">Reasoning</span>
-                <select
-                  value={reasoningMode}
-                  onChange={(event) => {
-                    const thinking = event.target.value === 'thinking'
-                    void updateInline({
-                      execution_config: {
-                        ...item.execution_config,
-                        provider: provider.provider,
-                        model: thinking ? provider.thinkingModel : provider.fastModel,
-                        options: {
-                          ...item.execution_config.options,
-                          mode: thinking ? provider.thinkingId : provider.fastId,
-                        },
-                      },
-                    })
-                  }}
-                  className="cursor-pointer bg-transparent text-right text-zinc-900 outline-none"
-                  aria-label="Reasoning"
-                >
-                  <option value="fast">Fast</option>
-                  <option value="thinking">Thinking</option>
-                </select>
-              </label>
-            </div>
+            <AutomationModelRows
+              modeId={modeId}
+              onModeChange={(nextMode) => {
+                const nextSelection = getModelById(nextMode)
+                const providerOptions = providerOptionsForChatModel(nextSelection.id)
+                void updateInline({
+                  execution_config: {
+                    ...item.execution_config,
+                    provider: nextSelection.provider,
+                    model: nextSelection.providerModel,
+                    options: {
+                      mode: nextSelection.id,
+                      ...(providerOptions ?? {}),
+                    },
+                  },
+                })
+              }}
+            />
           </section>
 
           <section className="mt-7" aria-labelledby="frequency-heading">
@@ -504,35 +480,11 @@ export function AutomationDetailPage() {
               Triggers
             </h2>
             <div className="overflow-hidden rounded-2xl border border-zinc-200">
-              <div className="border-b border-zinc-100 px-4 py-3 text-[12px]">
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-zinc-700">Condition</span>
-                  <span className="max-w-[70%] text-right text-zinc-500">
-                    {triggerPreview || 'Validating trigger…'}
-                  </span>
-                </div>
-                <div className="mt-2 flex gap-2">
-                  <input
-                    value={triggerDraft}
-                    onChange={(event) => setTriggerDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') void compileInlineTrigger()
-                    }}
-                    placeholder="Describe a new trigger in natural language"
-                    className="min-w-0 flex-1 rounded-lg border border-zinc-200 px-3 py-2 outline-none focus:border-zinc-400"
-                    aria-label="Trigger description"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void compileInlineTrigger()}
-                    disabled={!triggerDraft.trim()}
-                    className="shadow-none"
-                  >
-                    Apply
-                  </Button>
-                </div>
+              <div className="flex h-[46px] items-center justify-between border-b border-zinc-100 px-4 text-[12px]">
+                <span className="text-zinc-700">Condition</span>
+                <span className="max-w-[70%] truncate text-right text-zinc-500">
+                  {triggerPreview || 'Validating trigger…'}
+                </span>
               </div>
               {primarySchedule ? (
                 <label className="flex h-[46px] w-full items-center justify-between px-4 text-[12px] hover:bg-zinc-50">
@@ -643,14 +595,7 @@ export function AutomationDetailPage() {
                       disabled={!run.attempts.at(-1)?.session_id}
                       className="group flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-[12px] text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 disabled:cursor-default disabled:opacity-60"
                     >
-                      <span
-                        className={
-                          run.reviewed_at
-                            ? 'size-2 shrink-0 rounded-full bg-zinc-300'
-                            : 'size-2 shrink-0 rounded-full bg-orange-500'
-                        }
-                        aria-label={run.reviewed_at ? 'Read run' : 'Unread run'}
-                      />
+                      <UnreadIndicator isUnread={!run.reviewed_at} label="Unread run" />
                       <span className="truncate text-zinc-600 group-hover:text-zinc-900">
                         {item.name}
                       </span>

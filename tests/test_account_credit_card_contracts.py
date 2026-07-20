@@ -356,6 +356,7 @@ def test_credit_card_statement_api_schemas() -> None:
         mode="custom",
         custom_amount=1500,
         funding_account_id="account-2",
+        funding_amount=200,
         over_under_decision="carry",
         idempotency_key="statement-payment-0001",
     )
@@ -366,6 +367,7 @@ def test_credit_card_statement_api_schemas() -> None:
     assert statement.manual_close_actionable is True
     assert carry_request.disabled is True
     assert payment.mode == "custom"
+    assert payment.funding_amount == 200
     assert payment.over_under_decision == "carry"
     assert payment.idempotency_key == "statement-payment-0001"
 
@@ -620,7 +622,7 @@ async def test_account_repo_rejects_invalid_default_funding_account() -> None:
 
 
 @pytest.mark.asyncio
-async def test_account_repo_rejects_cross_currency_card_funding_account() -> None:
+async def test_account_repo_accepts_cross_currency_card_funding_account() -> None:
     ledger_id = uuid.uuid4()
     funding = AccountModel(
         id=uuid.uuid4(),
@@ -638,13 +640,11 @@ async def test_account_repo_rejects_cross_currency_card_funding_account() -> Non
             assert key == funding.id
             return funding
 
-    with pytest.raises(ValueError, match="same currency"):
-        await LedgerAccountRepository()._validate_default_funding_account_id(
-            _Session(),
-            ledger_id=ledger_id,
-            funding_account_id=funding.id,
-            account_currency="HKD",
-        )
+    await LedgerAccountRepository()._validate_default_funding_account_id(
+        _Session(),
+        ledger_id=ledger_id,
+        funding_account_id=funding.id,
+    )
 
 
 def test_account_repo_serializes_credit_card_metrics_for_negative_liability_balance():

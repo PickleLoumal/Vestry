@@ -5,7 +5,7 @@ version: "1"
 priority: 96
 enabled_by_default: true
 description: "Builds or edits Vestry Goals from plain language by reading live Goals, accounts, balances, and cashflow; collecting only material unknowns; and producing one approval-safe Goal proposal. Use for 想存钱, 想建goal, 为旅行攒钱, emergency funds, or Goal funding."
-when_to_use: "Use when a user says 想存钱, 想建goal, 为旅行攒钱, create/set up/fund a Goal, build an emergency fund, edit a savings target, or wants an existing-vs-virtual Goal account recommendation."
+when_to_use: "Use when a user says 想存钱, 想建goal, 为旅行攒钱, create/set up/fund a Goal, contribute to or release money from a Goal, build an emergency fund, edit a savings target, or wants an existing-vs-virtual Goal account recommendation."
 allowed_tools:
   - Skill
   - ask_user_question
@@ -38,7 +38,7 @@ Operational protocol for turning a simple natural-language intent into one safe,
 7. For cross-currency movement, preserve source amount, the Goal proposal backend's business-date frozen preview (or a bank actual supplied by the user), rate, and fee as separate facts. Fee amount and currency are a pair in the debited currency. Use `market_fx_rates` only when a pre-proposal estimate materially helps the user choose; it is never the execution-preview source of truth.
 8. Finish with exactly one `propose_goal_change` **or** one `propose_goal_funds_transfer` call. These proposal tools have no extra chat tool-permission gate. The user confirms the financial action once through the single ProposalCard.
 9. Never use generic transaction proposal tools for a virtual Goal account or spoof internal Goal source fields.
-10. A funded Goal is not automatically completed. Never claim completion unless the user explicitly chose a supported status change. This skill does not archive Goals.
+10. Reaching the savings target reports `funded` progress only and never auto-completes the Goal. Never claim completion unless the user explicitly chose a supported status change. Savings-Goal archive / virtual-funds return must use the dedicated archive workflow; never set `status=archived` through `propose_goal_change`. This skill does not archive Goals.
 
 ## Companion files
 

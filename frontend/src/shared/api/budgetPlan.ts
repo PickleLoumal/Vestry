@@ -1,3 +1,4 @@
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { customFetch } from './fetcher'
 
@@ -105,11 +106,8 @@ export function getBudgetPlanQueryKey(month: string, asOfDate?: string | null) {
     : (['/budgets/plan', month] as const)
 }
 
-function localIsoDate(value = new Date()): string {
-  const year = value.getFullYear()
-  const month = String(value.getMonth() + 1).padStart(2, '0')
-  const day = String(value.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+function localIsoDate(value = new Date(), timeZone?: string): string {
+  return getLocalDateKey(value, timeZone)
 }
 
 export function getBudgetPlan(month: string, asOfDate?: string | null, options?: RequestInit) {

@@ -63,6 +63,7 @@ export const SourceRowSchema = z.object({
 
 export const UsageSummarySchema = z.object({
   input_tokens: z.number().default(0),
+  cached_input_tokens: z.number().default(0),
   output_tokens: z.number().default(0),
   reasoning_tokens: z.number().default(0),
 })

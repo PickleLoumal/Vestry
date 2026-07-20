@@ -99,7 +99,13 @@ async def test_production_chat_provider_prepares_an_active_onboarding_turn(
 
     assert events == []
     assert runtime.request is not None
+    assert runtime.request.provider.value == "xai"
+    assert runtime.request.provider_model == "grok-4.5"
     metadata = thaw_json_object(runtime.request.metadata)
+    assert metadata["provider_options"] == {
+        "thinking": False,
+        "reasoning_effort": "low",
+    }
     assert metadata["current_route"] == "/onboarding"
     assert metadata["onboarding_active"] is True
     assert metadata["onboarding_state"]["current_step"] == "baseline"

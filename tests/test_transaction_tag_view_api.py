@@ -2,17 +2,27 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from uuid import UUID
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import transactions
 
 
 def _transactions_app() -> FastAPI:
     app = FastAPI()
     app.include_router(transactions.router, prefix="/transactions")
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=UUID("00000000-0000-0000-0000-000000000001"),
+        username="dev-token",
+        display_name=None,
+        avatar_url=None,
+        is_admin=True,
+    )
     return app
 
 
@@ -48,12 +58,25 @@ def test_transactions_list_passes_tag_filter_to_page_repo(monkeypatch):
         def __init__(self) -> None:
             self.calls: list[tuple] = []
 
-        async def get_page(self, page: int, limit: int = 50, tag: str | None = None):
-            self.calls.append(("page", page, limit, tag))
-            return [_sample_transaction(tag=tag or "日常开支")], 1
+        async def get_page(
+            self,
+            page: int,
+            limit: int = 50,
+            tag: str | list[str] | None = None,
+            category_id: str | list[str] | None = None,
+            include_descendants: bool = True,
+            tag_operator: str = "any",
+            category_operator: str = "any",
+        ):
+            _ = category_id, include_descendants, category_operator
+            self.calls.append(("page", page, limit, tag, tag_operator))
+            return [_sample_transaction(tag=(tag or ["日常开支"])[0])], 1
 
-        async def get_by_date_range(self, start_date: date, end_date: date, tag: str | None = None):
+        async def get_by_date_range(self, *_args, **_kwargs):
             raise AssertionError("date-range path should not be used in this test")
+
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
 
     repo = _Repo()
     monkeypatch.setattr(transactions, "_get_repo", lambda: repo)
@@ -66,9 +89,9 @@ def test_transactions_list_passes_tag_filter_to_page_repo(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert repo.calls == [("page", 1, 10, "日常开支")]
+    assert repo.calls == [("page", 1, 10, ["日常开支"], "any")]
     body = response.json()
-    assert body["transactions"][0]["tags"] == ["日常开支"]
+    assert body["transactions"][0]["tags"] == ["Daily Expenses"]
 
 
 def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
@@ -76,17 +99,35 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
         def __init__(self) -> None:
             self.calls: list[tuple] = []
 
-        async def get_page(self, page: int, limit: int = 50, tag: str | None = None):
+        async def get_page(self, *_args, **_kwargs):
             raise AssertionError("page path should not be used in this test")
 
         async def get_by_date_range(
             self,
             start_date: date,
             end_date: date,
-            tag: str | None = None,
+            tag: str | list[str] | None = None,
+            category_id: str | list[str] | None = None,
+            include_descendants: bool = True,
+            tag_operator: str = "any",
+            category_operator: str = "any",
         ):
-            self.calls.append(("range", start_date, end_date, tag))
-            return [_sample_transaction(tag=tag or "固定支出")]
+            self.calls.append(
+                (
+                    "range",
+                    start_date,
+                    end_date,
+                    tag,
+                    category_id,
+                    include_descendants,
+                    tag_operator,
+                    category_operator,
+                )
+            )
+            return [_sample_transaction(tag=(tag or ["固定支出"])[0])]
+
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
 
     repo = _Repo()
     monkeypatch.setattr(transactions, "_get_repo", lambda: repo)
@@ -94,19 +135,54 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
     client = TestClient(_transactions_app())
 
     response = client.get(
-        "/transactions/list?start_date=2026-02-01&end_date=2026-02-28&tag=%E5%9B%BA%E5%AE%9A%E6%94%AF%E5%87%BA",
+        "/transactions/list?start_date=2026-02-01&end_date=2026-02-28"
+        "&tag=%E5%9B%BA%E5%AE%9A%E6%94%AF%E5%87%BA&tag=Daily%20Expenses"
+        "&tag=all&category_id=cat-food&category_id=cat-travel"
+        "&tag_operator=not&category_operator=not",
         headers={"Authorization": "Bearer dev-token"},
     )
 
     assert response.status_code == 200
-    assert repo.calls == [("range", date(2026, 2, 1), date(2026, 2, 28), "固定支出")]
+    assert repo.calls == [
+        (
+            "range",
+            date(2026, 2, 1),
+            date(2026, 2, 28),
+            ["固定支出", "Daily Expenses"],
+            ["cat-food", "cat-travel"],
+            True,
+            "not",
+            "not",
+        )
+    ]
 
 
 def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
     calls: list[tuple] = []
 
-    async def _summary(_self, *, start_date=None, end_date=None, tag=None):
-        calls.append(("summary", start_date, end_date, tag))
+    async def _summary(
+        _self,
+        *,
+        start_date=None,
+        end_date=None,
+        tag=None,
+        category_id=None,
+        include_descendants=True,
+        tag_operator="any",
+        category_operator="any",
+    ):
+        calls.append(
+            (
+                "summary",
+                start_date,
+                end_date,
+                tag,
+                category_id,
+                include_descendants,
+                tag_operator,
+                category_operator,
+            )
+        )
         return {
             "income": 0.0,
             "expense": 388.5,
@@ -118,12 +194,24 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
     client = TestClient(_transactions_app())
 
     response = client.get(
-        "/transactions/summary?start_date=2026-02-01&end_date=2026-02-28&tag=%E6%84%8F%E5%A4%96%E6%94%AF%E5%87%BA",
+        "/transactions/summary?start_date=2026-02-01&end_date=2026-02-28"
+        "&tag=%E6%84%8F%E5%A4%96%E6%94%AF%E5%87%BA&tag=Fixed%20Expenses",
         headers={"Authorization": "Bearer dev-token"},
     )
 
     assert response.status_code == 200
-    assert calls == [("summary", date(2026, 2, 1), date(2026, 2, 28), "意外支出")]
+    assert calls == [
+        (
+            "summary",
+            date(2026, 2, 1),
+            date(2026, 2, 28),
+            ["意外支出", "Fixed Expenses"],
+            None,
+            True,
+            "any",
+            "any",
+        )
+    ]
     assert response.json() == {
         "income": 0.0,
         "expense": 388.5,
@@ -131,6 +219,67 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
         "entries": 3,
         "currency": "HKD",
     }
+
+
+def test_transactions_summary_endpoint_forwards_category_id(monkeypatch):
+    calls: list[tuple] = []
+
+    async def _summary(
+        _self,
+        *,
+        start_date=None,
+        end_date=None,
+        tag=None,
+        category_id=None,
+        include_descendants=True,
+        tag_operator="any",
+        category_operator="any",
+    ):
+        calls.append(
+            (
+                "summary",
+                start_date,
+                end_date,
+                tag,
+                category_id,
+                include_descendants,
+                tag_operator,
+                category_operator,
+            )
+        )
+        return {
+            "income": 0.0,
+            "expense": 120.0,
+            "balance": -120.0,
+            "entries": 2,
+            "currency": "HKD",
+        }
+
+    monkeypatch.setattr(LedgerAnalyticsRepository, "get_transaction_summary", _summary)
+    client = TestClient(_transactions_app())
+
+    response = client.get(
+        "/transactions/summary?start_date=2026-02-01&end_date=2026-02-28"
+        "&category_id=cat-entertainment&category_id=cat-travel"
+        "&category_operator=not",
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert calls == [
+        (
+            "summary",
+            date(2026, 2, 1),
+            date(2026, 2, 28),
+            None,
+            ["cat-entertainment", "cat-travel"],
+            True,
+            "any",
+            "not",
+        )
+    ]
+    assert response.json()["expense"] == 120.0
+    assert response.json()["entries"] == 2
 
 
 def test_transactions_business_tags_endpoint_returns_counts(monkeypatch):

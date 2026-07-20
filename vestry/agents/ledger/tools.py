@@ -1681,6 +1681,7 @@ async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, A
                 if str(resolved_arguments.get("type") or "").lower() == "income"
                 else "expense"
             ),
+            require_leaf=False,
         )
     date.fromisoformat(
         str(
@@ -3394,6 +3395,7 @@ def create_ledger_proposal_tools(
                     if str(resolved_arguments.get("type") or "").lower() == "income"
                     else "expense"
                 ),
+                require_leaf=False,
             )
         date.fromisoformat(
             str(
@@ -3934,6 +3936,13 @@ def create_ledger_proposal_tools(
                 "name": str(resolved_arguments.get("name") or ""),
                 "currency": str(resolved_arguments.get("currency") or "HKD"),
                 "frequency": str(resolved_arguments.get("frequency") or "monthly"),
+                "total_amount": resolved_arguments.get("total_amount"),
+                "original_amount": resolved_arguments.get("original_amount"),
+                "installments_total": resolved_arguments.get("installments_total"),
+                "installments_paid": resolved_arguments.get("installments_paid"),
+                "installment_amount": resolved_arguments.get("installment_amount"),
+                "fee_total": resolved_arguments.get("fee_total"),
+                "fee_per_period": resolved_arguments.get("fee_per_period"),
                 "start_date": str(resolved_arguments.get("start_date") or ""),
                 "next_due_date": str(resolved_arguments.get("next_due_date") or ""),
                 "account_id": str(resolved_arguments.get("account_id") or ""),

@@ -32,13 +32,15 @@ import type { CategoryResponse, SubscriptionResponse } from '@/shared/api/genera
 import { CircleSlash, Loader2, Pencil, Trash2, TrendingUp, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+
+function todayISO(timeZone: string): string {
+  return getLocalDateKey(new Date(), timeZone)
+}
 
 /* ────────────────────────── helpers ────────────────────────── */
 
-function getTodayISO(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-}
 
 function formatAbsoluteDate(iso: string): string {
   const parsed = new Date(`${iso}T00:00:00`)
@@ -65,6 +67,7 @@ function formatDateChip(iso: string): { month: string; day: string; weekday: str
 export function SubscriptionDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const timezone = useProfileTimezone()
 
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -118,7 +121,7 @@ export function SubscriptionDetailPage() {
   const handleAutoPost = async () => {
     try {
       setActionError(null)
-      const result = await runAutoPost.mutateAsync({ as_of: getTodayISO() })
+      const result = await runAutoPost.mutateAsync({ as_of: todayISO(timezone) })
       setSuccessMessage(
         result.posted_count > 0
           ? `${result.posted_count} subscription ${result.posted_count === 1 ? 'charge' : 'charges'} posted automatically.`

@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-
 AssistantMessagePhase = Literal["commentary", "final_answer"]
 
 
@@ -79,6 +78,7 @@ class ResponseCompleted:
     usage: dict[str, int]
     sources: list[ResponseSource]
     continuation_state: dict[str, object] | None = None
+    cost_usd_ticks: int | None = None
 
 
 ResponseStreamEvent = (

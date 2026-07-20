@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from copy import deepcopy
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -29,6 +30,13 @@ if TYPE_CHECKING:
 
 
 ONBOARDING_STATE_READ_TOOL_NAME = "onboarding_state_read"
+ONBOARDING_PROVIDER = "xai"
+ONBOARDING_PROVIDER_MODEL = "grok-4.5"
+ONBOARDING_PROVIDER_OPTIONS: dict[str, Any] = {
+    "thinking": False,
+    # grok-4.5 cannot disable reasoning; xAI documents low as the minimum.
+    "reasoning_effort": "low",
+}
 ONBOARDING_BASELINE_DRAFT_UPDATE_TOOL_NAME = "onboarding_baseline_draft_update"
 ONBOARDING_PROFILE_DRAFT_UPDATE_TOOL_NAME = "onboarding_profile_draft_update"
 ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME = "onboarding_accounts_draft_update"
@@ -416,7 +424,7 @@ _CATEGORIES_DRAFT_SCHEMA = _draft_object_schema(
                 },
                 required=("draft_id", "name", "category_type"),
             ),
-        }
+        },
     }
 )
 
@@ -590,6 +598,10 @@ _DRAFT_SCHEMA_BY_STEP = {
                         "subtype": {
                             "type": "string",
                             "enum": ["cash", "checking", "savings", "e_wallet"],
+                            "description": (
+                                "Optional internal classification. Do not ask the user "
+                                "to choose among these values."
+                            ),
                         },
                         "currency_code": {
                             "type": "string",
@@ -606,7 +618,6 @@ _DRAFT_SCHEMA_BY_STEP = {
                     required=(
                         "draft_id",
                         "name",
-                        "subtype",
                         "currency_code",
                         "balance",
                     ),
@@ -622,6 +633,10 @@ _DRAFT_SCHEMA_BY_STEP = {
                         "card_network": {
                             "type": "string",
                             "enum": ["visa", "mastercard", "unionpay", "generic"],
+                            "description": (
+                                "Required user-supplied network. Use generic only "
+                                "when the user explicitly selects Other; never infer."
+                            ),
                         },
                         "card_last4": {
                             "type": "string",
@@ -656,22 +671,7 @@ _DRAFT_SCHEMA_BY_STEP = {
                                 "is no universal minimum-day gap."
                             ),
                         },
-                        "repayment_behavior": {
-                            "type": "string",
-                            "enum": ["full", "minimum", "custom"],
-                            "description": (
-                                "Observed or planned repayment behavior only; this "
-                                "does not initiate an external bank payment."
-                            ),
-                        },
-                        "apr": {"type": "number", "minimum": 0, "maximum": 100},
-                        "planned_monthly_payment": {
-                            "type": "number",
-                            "exclusiveMinimum": 0,
-                        },
-                        "default_funding_cash_account_draft_id": {
-                            "type": "string"
-                        },
+                        "default_funding_cash_account_draft_id": {"type": "string"},
                     },
                     required=(
                         "draft_id",
@@ -683,7 +683,6 @@ _DRAFT_SCHEMA_BY_STEP = {
                         "credit_limit",
                         "statement_day",
                         "payment_due_day",
-                        "repayment_behavior",
                     ),
                 ),
             },
@@ -735,6 +734,41 @@ _DRAFT_SCHEMA_BY_STEP = {
                         "installments_paid",
                         "first_due_date",
                         "next_due_date",
+                    ),
+                ),
+            },
+            "has_subscriptions": {"type": "boolean"},
+            "subscriptions": {
+                "type": "array",
+                "items": _object_schema(
+                    {
+                        "draft_id": {"type": "string", "minLength": 1},
+                        "name": {"type": "string", "minLength": 1},
+                        "amount": {"type": "number", "exclusiveMinimum": 0},
+                        "currency": {
+                            "type": "string",
+                            "pattern": r"^[A-Za-z]{3}$",
+                        },
+                        "frequency": {
+                            "type": "string",
+                            "enum": ["weekly", "monthly", "quarterly", "yearly"],
+                        },
+                        "billing_anchor_date": {
+                            "type": "string",
+                            "pattern": r"^\d{4}-\d{2}-\d{2}$",
+                        },
+                        "account_draft_id": {"type": "string", "minLength": 1},
+                        "source_url": {"type": "string", "maxLength": 2000},
+                        "auto_post": {"type": "boolean"},
+                    },
+                    required=(
+                        "draft_id",
+                        "name",
+                        "amount",
+                        "currency",
+                        "frequency",
+                        "billing_anchor_date",
+                        "account_draft_id",
                     ),
                 ),
             },
@@ -946,7 +980,13 @@ def _normalize_account_rows(draft: Mapping[str, Any]) -> dict[str, Any]:
             if isinstance(row.get("currency_code"), str):
                 row["currency_code"] = row["currency_code"].upper()
             if isinstance(row.get("card_network"), str):
-                row["card_network"] = row["card_network"].strip().casefold()
+                network = row["card_network"].strip().casefold()
+                row["card_network"] = {
+                    "master card": "mastercard",
+                    "union pay": "unionpay",
+                    "unipay": "unionpay",
+                    "other": "generic",
+                }.get(network, network)
             exposure = row.get("bank_total_exposure")
             if isinstance(exposure, int | float) and not isinstance(exposure, bool):
                 row["bank_total_exposure"] = abs(exposure)
@@ -987,13 +1027,38 @@ def _normalize_account_rows(draft: Mapping[str, Any]) -> dict[str, Any]:
                     "due_date": "next_due_date",
                 },
             )
-            row.setdefault(
-                "draft_id", _stable_draft_id("installment", row.get("name"))
-            )
+            row.setdefault("draft_id", _stable_draft_id("installment", row.get("name")))
             if row.get("draft_id") is None:
                 row.pop("draft_id", None)
             installments.append(row)
         normalized["installments"] = installments
+
+    raw_subscriptions = normalized.get("subscriptions")
+    if isinstance(raw_subscriptions, list):
+        subscriptions: list[Any] = []
+        for raw_row in raw_subscriptions:
+            if not isinstance(raw_row, Mapping):
+                subscriptions.append(raw_row)
+                continue
+            row = _rename_aliases(
+                raw_row,
+                {
+                    "price": "amount",
+                    "currency_code": "currency",
+                    "billing_date": "billing_anchor_date",
+                    "account_id": "account_draft_id",
+                },
+            )
+            row.setdefault(
+                "draft_id", _stable_draft_id("subscription", row.get("name"))
+            )
+            if row.get("draft_id") is None:
+                row.pop("draft_id", None)
+            if isinstance(row.get("currency"), str):
+                row["currency"] = row["currency"].upper()
+            subscriptions.append(row)
+        normalized["subscriptions"] = subscriptions
+        normalized.setdefault("has_subscriptions", bool(subscriptions))
     return normalized
 
 
@@ -1116,9 +1181,21 @@ def _review_readiness(step: str, draft: dict[str, Any]) -> dict[str, Any]:
 
 
 def _draft_update_input_schema(step: str) -> dict[str, Any]:
+    draft_schema = deepcopy(_DRAFT_SCHEMA_BY_STEP[step])
+    if step == "accounts":
+        cash_account_properties = (
+            draft_schema.get("properties", {})
+            .get("cash_accounts", {})
+            .get("items", {})
+            .get("properties", {})
+        )
+        if isinstance(cash_account_properties, dict):
+            # Account subtype is accepted internally for old drafts, but exposing it
+            # to the model repeatedly caused checking/savings/cash questions.
+            cash_account_properties.pop("subtype", None)
     return _object_schema(
         {
-            "draft": _DRAFT_SCHEMA_BY_STEP[step],
+            "draft": draft_schema,
             "expected_version": {
                 "type": "integer",
                 "minimum": 0,
@@ -1248,6 +1325,13 @@ def make_onboarding_tool_defs(
                             "Latest version returned by onboarding_state_read."
                         ),
                     },
+                    "user_confirmed_next": {
+                        "type": "boolean",
+                        "description": (
+                            "For accounts and categories, true only after the user "
+                            "explicitly chooses to move to the next stage."
+                        ),
+                    },
                 },
                 required=("step", "expected_version"),
             ),
@@ -1301,18 +1385,17 @@ def make_onboarding_tool_defs(
                 is_enabled=_onboarding_tool_enabled(ONBOARDING_COMPLETE_TOOL_NAME),
                 is_read_only=lambda _request: False,
                 is_concurrent_safe=lambda _request: False,
-                requires_user_interaction=True,
             ),
-            permissions=ToolPermissionSpec(),
+            permissions=ToolPermissionSpec(
+                check_permissions=lambda _context: PermissionDecision.allow()
+            ),
             results=ToolResultSpec(never_persist=True),
             display=ToolDisplaySpec(
                 user_facing_name="complete financial setup",
                 group="onboarding",
                 capability_kind="action",
-                interaction_kind="permission",
-                result_surface="interaction",
                 collapse_kind="default",
-                result_kind="approval",
+                result_kind="table",
                 search_hint="Confirm the full onboarding review",
             ),
         )
@@ -1414,6 +1497,13 @@ async def review_onboarding_stage_for_runtime(
     expected_version = arguments.get("expected_version")
     if isinstance(expected_version, bool) or not isinstance(expected_version, int):
         raise ValueError("expected_version must be an integer")
+    if (
+        step in {"accounts", "categories"}
+        and arguments.get("user_confirmed_next") is not True
+    ):
+        raise ValueError(
+            "user_confirmed_next must be true after the user explicitly chooses next"
+        )
     facade, _payload, user_id = await _active_runtime_state(
         facade_factory=facade_factory,
         expected_step=step,
@@ -1569,8 +1659,14 @@ async def prepare_onboarding_turn_context(
     extra_metadata["onboarding_enabled_tool_names"] = list(
         _enabled_tool_names(active=active, current_step=current_step)
     )
+    from vestry.runtime.model_routing import ModelSlot, resolve
+
+    binding = resolve(ModelSlot.ONBOARDING)
     return replace(
         turn_context,
+        provider=binding.provider,
+        provider_model=binding.model,
+        provider_options=dict(ONBOARDING_PROVIDER_OPTIONS),
         current_route="/onboarding",
         extra_metadata=extra_metadata,
     )
@@ -1585,6 +1681,9 @@ def fail_closed_onboarding_turn_context(
 
     from dataclasses import replace
 
+    from vestry.runtime.model_routing import ModelSlot, resolve
+
+    binding = resolve(ModelSlot.ONBOARDING)
     extra_metadata = dict(turn_context.extra_metadata)
     extra_metadata.pop("onboarding_state", None)
     extra_metadata["onboarding_active"] = False
@@ -1592,6 +1691,9 @@ def fail_closed_onboarding_turn_context(
     extra_metadata["onboarding_context_error"] = reason
     return replace(
         turn_context,
+        provider=binding.provider,
+        provider_model=binding.model,
+        provider_options=dict(ONBOARDING_PROVIDER_OPTIONS),
         current_route="/onboarding",
         extra_metadata=extra_metadata,
     )
@@ -1655,33 +1757,49 @@ def render_onboarding_system_prompt(
             "responsibilities as a multi-select; off-ledger assets as a multi-select; "
             "then housing status as a single-select. Empty multi-select answers are "
             "valid and must be persisted as empty arrays. Persist only the canonical "
-            "values in the profile draft and do not add them to form progress. Never "
+            "values in the profile draft and project them into the live form. Never "
             "infer student, retired, or family categories from age. Do not create a "
             "formal Goal."
         ),
         "accounts": (
-            "Collect at least one exact current cash/checking/savings/e-wallet "
-            "balance. Do not ask the user for a balance date; the system records the "
-            "balance at the onboarding completion business date. Ask explicitly "
+            "First collect asset accounts. For each asset ask only for its name, "
+            "currency, and exact current balance. Never ask whether it is checking, "
+            "savings, cash, or an e-wallet; subtype is optional internal metadata. "
+            "After every asset addition or edit, ask whether the user wants to add "
+            "another asset or move to credit cards. Stay in the asset loop until the "
+            "user explicitly chooses credit cards. Do not ask the user for a balance "
+            "date; "
+            "the system records it at onboarding completion. Then ask explicitly "
             "whether the user has credit cards. For each "
             "card collect network, last four, currency, bank-displayed total exposure, "
-            "limit, statement and due days, repayment behavior, and conditional APR "
-            "and payment. A due day is a day-of-month: use the next configured "
+            "limit, and statement and due days. Ask network as a bounded Visa, "
+            "Mastercard, UnionPay, or Other choice, and always ask for the last four "
+            "digits; never infer either value. Do not ask about repayment behavior. "
+            "After every card addition or edit, ask whether to add another card or "
+            "continue. Stay in the card loop until the user explicitly chooses to "
+            "continue. A due day is a day-of-month: use the next configured "
             "calendar date strictly after statement close, so a June 14 close with "
             "due day 8 means July 8; never impose a universal 21-day minimum. "
-            "Repayment behavior records a plan or observed behavior and does not "
-            "initiate an external bank payment. Never fabricate a card network or "
-            "last four. Equal-payment "
+            "Never fabricate a card network or last four. Equal-payment "
             "installments reference a card and collect "
             "contractual total repayment, original purchase principal, total fees, "
             "preset payment count, paid count, original first due date, and next due "
-            "date. Total repayment must equal principal plus fees."
+            "date. Total repayment must equal principal plus fees. After cards and "
+            "installments, explicitly ask whether the user has recurring "
+            "subscriptions. "
+            "For each subscription collect name, amount, currency, frequency, billing "
+            "anchor date, and the onboarding account it charges. After each one ask "
+            "whether to add another or continue; only continue after an explicit "
+            "choice."
         ),
         "categories": (
             "Use AskQuestion for single-level versus multi-level. Maintain the "
             "complete editable income/expense category tree. Use "
             "draft_id and parent_draft_id, preserve untouched rows, and apply the "
-            "user's conversational add, rename, or delete request to the draft only."
+            "user's conversational add, rename, or delete request to the draft only. "
+            "After every modification, ask whether the user wants another change or "
+            "the next step. Do not review or advance until the user explicitly chooses "
+            "the next step."
         ),
         "budget": (
             "The server seeds a complete deterministic suggestion. Present its planned "
@@ -1726,14 +1844,32 @@ def render_onboarding_system_prompt(
         "- If the user's answer is incomplete or ambiguous, update only facts they "
         "actually supplied or ask a focused follow-up; never guess financial "
         "values.\n"
+        "- An AskQuestion result with skipped_question_ids is an explicit user "
+        "decision, not a missing answer. Never ask a skipped question again. For "
+        "profile household responsibilities or off-ledger assets, persist an empty "
+        "array when skipped, then continue to the next profile question.\n"
         "- After a business-stage draft is complete, call onboarding_stage_review. "
         "Review validates and advances but writes no formal object. Formal writes are "
         "allowed only through onboarding_complete after final explicit approval.\n\n"
-        "- A successful onboarding_stage_review ends tool use for this user turn. Do "
-        "not review the newly entered stage and do not call AskQuestion afterward; "
-        "reply in ordinary text and wait for the next user turn, which will load the "
-        "new stage tools. A successful onboarding_complete is also terminal: call no "
-        "other tool afterward.\n"
+        "- A stage transition does not end the user turn. If the latest user message "
+        "already contains facts for the newly entered stage, immediately read the "
+        "new state and apply those facts with that stage's draft tool. Never ask the "
+        "user to repeat the facts, send `continue`, or work around an operation/tool "
+        "limit. If the transition enters review, present the complete dynamic review "
+        "in this same assistant response; never ask whether the user wants to see it.\n"
+        "- The Accounts contract applies even when Accounts is entered during this "
+        "turn: complete the Asset loop first, then the Credit Card loop, then any "
+        "installments, and finally the Subscription loop. Never combine those phases "
+        "into one prompt. Asset questions ask only name, currency, and balance; never "
+        "ask checking, savings, cash, e-wallet, or debit-account type. Credit cards "
+        "always require an explicit Visa, Mastercard, UnionPay, or Other network and "
+        "the real last four digits; neither is optional or inferred.\n"
+        "- Accounts and categories are repeat-until-next stages. Draft readiness is "
+        "not permission to advance. Call onboarding_stage_review for either stage "
+        "only after the user's latest message explicitly chooses the next step, and "
+        "pass user_confirmed_next=true.\n"
+        "- A successful onboarding_complete is terminal: call no other tool "
+        "afterward.\n"
         "- Persist expense tags only with the canonical keys `Fixed Expenses`, "
         "`Daily Expenses`, and `Unexpected Expenses`, even when the user answers in "
         "another language. If stage review fails, use its structured error detail for "

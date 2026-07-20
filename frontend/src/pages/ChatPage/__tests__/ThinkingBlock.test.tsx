@@ -434,14 +434,14 @@ describe('ThinkingBlock', () => {
 
     expect(screen.getByText('Working')).not.toHaveAttribute('data-testid', 'thinking-shimmer')
     expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Loading')
-    expect(screen.getByTestId('thinking-shimmer')).toHaveClass('w-14')
+    expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Loading')
     expect(screen.getByText('2 tools, reading 1 book')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Work timeline' })).toHaveTextContent(
       'Matched 1 skill'
     )
   })
 
-  it('aligns a running question count with the completed question columns', () => {
+  it('keeps asking count inline after the verb without a fixed verb column', () => {
     render(
       <ToolActivityRow
         isActive
@@ -456,8 +456,9 @@ describe('ThinkingBlock', () => {
 
     const asking = screen.getByText('Asking')
     const count = screen.getByText('2')
-    expect(asking).toHaveClass('w-14')
-    expect(asking.parentElement).toHaveClass('gap-3')
+    expect(asking).not.toHaveClass('w-14')
+    expect(asking).not.toHaveClass('w-20')
+    expect(asking.parentElement).toHaveTextContent('Asking 2 questions')
     expect(count.parentElement).toBe(asking.parentElement?.children[1])
   })
 
@@ -605,7 +606,7 @@ describe('ThinkingBlock', () => {
     )
 
     expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Matching')
-    expect(screen.getByTestId('thinking-shimmer')).toHaveClass('w-14')
+    expect(screen.getByTestId('thinking-shimmer')).not.toHaveClass('w-20')
     expect(screen.getByText('2').parentElement).toHaveTextContent('2 skills')
     await user.click(screen.getAllByRole('button')[1])
 

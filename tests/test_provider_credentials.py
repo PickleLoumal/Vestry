@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import base64
+
+import httpx
+import pytest
+from cryptography.exceptions import InvalidTag
+
+from vestry.config import settings
+from vestry.infrastructure.clients import xai_responses
+from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
+from vestry.runtime.provider_credentials import (
+    decrypt_secret,
+    encrypt_secret,
+    provider_credentials_scope,
+    resolve_provider_api_key,
+)
+
+
+def _install_master_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    key = base64.urlsafe_b64encode(b"k" * 32).decode("ascii")
+    monkeypatch.setattr(settings, "provider_credential_encryption_key", key)
+
+
+def test_encrypted_secret_is_bound_to_owner_and_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_master_key(monkeypatch)
+    payload = encrypt_secret(owner_user_id="user-a", provider="xai", secret="secret-a")
+
+    assert (
+        decrypt_secret(owner_user_id="user-a", provider="xai", payload=payload)
+        == "secret-a"
+    )
+    with pytest.raises(InvalidTag):
+        decrypt_secret(owner_user_id="user-b", provider="xai", payload=payload)
+    with pytest.raises(InvalidTag):
+        decrypt_secret(owner_user_id="user-a", provider="gemini", payload=payload)
+
+
+def test_bound_user_never_falls_back_to_deployment_key() -> None:
+    assert (
+        resolve_provider_api_key("xai", deployment_fallback="deployment-key")
+        == "deployment-key"
+    )
+    with provider_credentials_scope({}):
+        assert (
+            resolve_provider_api_key("xai", deployment_fallback="deployment-key")
+            is None
+        )
+    with provider_credentials_scope({"xai": "user-a-key"}):
+        assert resolve_provider_api_key("xai") == "user-a-key"
+        with provider_credentials_scope({"xai": "user-b-key"}):
+            assert resolve_provider_api_key("xai") == "user-b-key"
+        assert resolve_provider_api_key("xai") == "user-a-key"
+
+
+@pytest.mark.asyncio
+async def test_cached_xai_client_uses_the_current_users_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    observed: list[str | None] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        observed.append(request.headers.get("authorization"))
+        return httpx.Response(200, json={"id": "r", "output": [], "usage": {}})
+
+    async def ignore_usage(**_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(xai_responses, "record_ai_usage", ignore_usage)
+    client = XAIResponsesClient()
+    client._http = httpx.AsyncClient(  # noqa: SLF001 - verifies client boundary
+        base_url="https://api.x.ai/v1",
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        with provider_credentials_scope({"xai": "user-a-key"}):
+            await client.create(model="grok", input="a")
+        with provider_credentials_scope({"xai": "user-b-key"}):
+            await client.create(model="grok", input="b")
+    finally:
+        await client.close()
+
+    assert observed == ["Bearer user-a-key", "Bearer user-b-key"]

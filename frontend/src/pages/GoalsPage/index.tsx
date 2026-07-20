@@ -21,7 +21,13 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import type { QuantReport } from '@/shared/api/types'
-import { ArrowReloadHorizontalIcon, PlusSignIcon, Target02Icon } from '@hugeicons/core-free-icons'
+import {
+  PlusSignIcon,
+  Target02Icon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowReloadHorizontalIcon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 
@@ -330,12 +336,24 @@ function goalCurrentValue(
   )
 }
 
-function lifecycleTone(status: GoalStatus): string {
-  if (status === 'active') return 'border-zinc-200 bg-zinc-900 text-white'
-  if (status === 'draft') return 'border-amber-200/80 bg-amber-50 text-amber-800'
-  if (status === 'paused') return 'border-zinc-200 bg-zinc-100 text-zinc-600'
-  if (status === 'completed') return 'border-emerald-200/80 bg-emerald-50 text-emerald-700'
-  return 'border-zinc-200 bg-white text-zinc-500'
+function lifecycleDotTone(status: GoalStatus): string {
+  if (status === 'active') return 'bg-[#504B04]'
+  if (status === 'draft') return 'bg-amber-500'
+  if (status === 'paused') return 'bg-zinc-400'
+  if (status === 'completed') return 'bg-emerald-500'
+  return 'bg-zinc-300'
+}
+
+function LifecycleBadge({ status }: { status: GoalStatus }) {
+  return (
+    <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-zinc-50 px-2.5 text-xs text-zinc-600 ring-1 ring-inset ring-zinc-200/70">
+      <span
+        className={cn('size-1.5 shrink-0 rounded-full', lifecycleDotTone(status))}
+        aria-hidden
+      />
+      {titleCaseStatus(status)}
+    </span>
+  )
 }
 
 function evaluationTone(
@@ -432,8 +450,8 @@ function GoalListItem({
       className={cn(
         'group w-full rounded-xl px-3.5 py-3.5 text-left transition-[background-color,box-shadow] duration-200',
         active
-          ? 'bg-zinc-100/90 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.035)]'
-          : 'bg-transparent hover:bg-zinc-50'
+          ? 'bg-[#504B04]/[0.06] shadow-[inset_0_0_0_1px_rgba(80,75,4,0.06)] hover:bg-[#504B04]/[0.09]'
+          : 'bg-transparent hover:bg-zinc-100/80'
       )}
       aria-pressed={active}
     >
@@ -446,9 +464,7 @@ function GoalListItem({
               : metricLabel(goal.primary_metric)}
           </div>
         </div>
-        <span className={cn('rounded-full border px-2 py-0.5 text-xs', lifecycleTone(goal.status))}>
-          {titleCaseStatus(goal.status)}
-        </span>
+        <LifecycleBadge status={goal.status} />
       </div>
 
       <div className="mt-3.5 grid grid-cols-2 gap-3 text-[13px]">
@@ -491,7 +507,7 @@ function GoalListItem({
       {progress !== null ? (
         <div className="mt-3.5 h-1 overflow-hidden rounded-full bg-zinc-200/80">
           <div
-            className="h-full rounded-full bg-zinc-900 transition-[width] duration-500"
+            className="h-full rounded-full bg-[#504B04] transition-[width] duration-500"
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -510,11 +526,7 @@ function SavingsGoalDetail({ goal }: { goal: Goal & { kind: 'savings'; savings: 
       <div className="flex flex-col gap-4 px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={cn('rounded-full border px-2.5 py-1 text-xs', lifecycleTone(goal.status))}
-            >
-              {titleCaseStatus(goal.status)}
-            </span>
+            <LifecycleBadge status={goal.status} />
             <Badge variant="outline" size="sm">
               Savings
             </Badge>
@@ -584,7 +596,7 @@ function SavingsGoalDetail({ goal }: { goal: Goal & { kind: 'savings'; savings: 
             aria-valuenow={progress}
           >
             <div
-              className="h-full rounded-full bg-zinc-900 transition-[width] duration-500"
+              className="h-full rounded-full bg-[#504B04] transition-[width] duration-500"
               style={{ width: `${progress}%` }}
             />
           </div>
@@ -748,11 +760,7 @@ function GoalDetail({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={cn('rounded-full border px-2.5 py-1 text-xs', lifecycleTone(goal.status))}
-            >
-              {titleCaseStatus(goal.status)}
-            </span>
+            <LifecycleBadge status={goal.status} />
             <Badge variant={evaluationTone(goal.latest_snapshot?.status)} size="sm">
               {titleCaseStatus(goal.latest_snapshot?.status)}
             </Badge>
@@ -817,12 +825,8 @@ function GoalsOverviewRail({
       className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4"
     >
       {summary.map((item) => (
-        <MetricCard
-          key={item.label}
-          label={item.label}
-          contentClassName="flex h-[96px] flex-col justify-center p-4"
-        >
-          <div className="text-3xl font-light leading-none tracking-tight tabular-nums text-zinc-900">
+        <MetricCard key={item.label} layout="kpi" label={item.label}>
+          <div className="text-[28px] font-light leading-none tracking-tight tabular-nums text-zinc-900">
             {item.value}
           </div>
         </MetricCard>
@@ -891,14 +895,12 @@ export function GoalsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex w-full flex-col gap-8 overflow-x-hidden p-4 select-none sm:p-6 lg:p-8 [&_input]:select-text [&_textarea]:select-text"
+          className="flex w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Goals"
         >
           <h1 className="sr-only">Goals</h1>
 
           <GoalsOverviewRail summary={summary} />
-
-          <DashboardMetricGrid quantReport={quantReport} currency={currency} />
 
           <Separator className="bg-zinc-200/70" decorative />
 
@@ -917,7 +919,7 @@ export function GoalsPage() {
               </Button>
             </div>
           ) : goals.length && selectedGoal ? (
-            <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
+            <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
               <section className="min-w-0" aria-label="Goal portfolio">
                 <div className="mb-3 flex items-baseline justify-between gap-3 px-1">
                   <h2 className="text-[13px] font-medium text-zinc-900">Goal portfolio</h2>
@@ -939,28 +941,43 @@ export function GoalsPage() {
               <GoalDetail goal={selectedGoal} quantReport={quantReport} />
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-4 py-20 text-center">
-              <div className="flex size-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
-                <HugeiconsIcon
-                  icon={Target02Icon}
-                  size={20}
-                  strokeWidth={1.6}
-                  className="text-zinc-500"
-                  aria-hidden
-                />
-              </div>
-              <div className="space-y-1.5">
-                <p className="text-sm font-medium text-zinc-900">No goals yet</p>
-                <p className="max-w-sm text-[13px] text-zinc-500">
+            <div
+              className="flex flex-col items-center justify-center gap-4 py-24 text-center"
+              role="status"
+            >
+              <HugeiconsIcon
+                icon={Target02Icon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
+              />
+              <div className="flex max-w-sm flex-col gap-1.5">
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No goals yet</p>
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
                   Create a savings goal here, or use Vestry to define a quantified target.
                 </p>
               </div>
-              <Button type="button" variant="outline" onClick={() => setCreateOpen(true)}>
-                <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+              >
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  size={14}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-500"
+                  aria-hidden
+                />
                 Create savings goal
-              </Button>
+              </button>
             </div>
           )}
+
+          <Separator className="bg-zinc-200/70" decorative />
+
+          <DashboardMetricGrid quantReport={quantReport} currency={currency} />
         </main>
       </div>
 

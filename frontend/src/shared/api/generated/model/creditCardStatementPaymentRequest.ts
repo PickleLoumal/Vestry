@@ -7,12 +7,15 @@
  */
 import type { CreditCardStatementPaymentRequestMode } from './creditCardStatementPaymentRequestMode'
 import type { CreditCardStatementPaymentRequestCustomAmount } from './creditCardStatementPaymentRequestCustomAmount'
+import type { CreditCardStatementPaymentRequestFundingAmount } from './creditCardStatementPaymentRequestFundingAmount'
 import type { CreditCardStatementPaymentRequestOverUnderDecision } from './creditCardStatementPaymentRequestOverUnderDecision'
 
 export interface CreditCardStatementPaymentRequest {
   mode: CreditCardStatementPaymentRequestMode
   custom_amount?: CreditCardStatementPaymentRequestCustomAmount
   funding_account_id: string
+  /** Amount debited from the funding account in its own currency */
+  funding_amount?: CreditCardStatementPaymentRequestFundingAmount
   over_under_decision?: CreditCardStatementPaymentRequestOverUnderDecision
   /**
    * @minLength 8

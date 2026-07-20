@@ -7,9 +7,11 @@
  */
 import type { CsvImportRowEntityResponseId } from './csvImportRowEntityResponseId'
 import type { CsvImportRowEntityResponsePath } from './csvImportRowEntityResponsePath'
+import type { CsvImportRowEntityResponseType } from './csvImportRowEntityResponseType'
 
 export interface CsvImportRowEntityResponse {
   id?: CsvImportRowEntityResponseId
   name: string
   path?: CsvImportRowEntityResponsePath
+  type?: CsvImportRowEntityResponseType
 }

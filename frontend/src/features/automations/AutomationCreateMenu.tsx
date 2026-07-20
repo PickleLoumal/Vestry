@@ -1,7 +1,12 @@
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
-import { ArrowDown01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import {
+  PlusSignIcon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 
 const DEFAULT_AI_PREFILL =

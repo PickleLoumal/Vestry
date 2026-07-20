@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import replace
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
+from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
 from vestry.infrastructure.clients.responses_types import (
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
@@ -21,6 +23,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseToolCall,
 )
 from vestry.logging import get_logger
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 logger = get_logger(__name__)
 
@@ -55,7 +58,7 @@ def _load_continuation_state(state: dict[str, Any]) -> tuple[list[Any], str | No
 
 
 def _continuation_output_items(value: Any) -> list[Any]:
-    """Keep replay items while excluding plaintext provider reasoning."""
+    """Keep replay items in the exact shape required by xAI continuations."""
 
     if not isinstance(value, list):
         return []
@@ -63,9 +66,16 @@ def _continuation_output_items(value: Any) -> list[Any]:
     for item in items:
         if not isinstance(item, dict) or item.get("type") != "reasoning":
             continue
-        # Stateless hydration keeps only the provider's opaque encrypted
-        # payload. Plaintext reasoning and summaries are neither rendered nor
-        # persisted in Vestry's continuation envelope.
+        # Grok 4.5 treats encrypted_content and the surrounding reasoning item
+        # as one opaque compaction envelope. Removing even an empty `summary`
+        # makes the next Responses request fail with "Could not decode the
+        # compaction blob". Preserve encrypted items byte-for-byte at the JSON
+        # value level; they remain internal and are never rendered to the user.
+        if isinstance(item.get("encrypted_content"), str):
+            continue
+
+        # Older responses without an encrypted continuation blob can still be
+        # sanitized because they are not replayable compaction envelopes.
         item.pop("content", None)
         item.pop("text", None)
         item.pop("reasoning_text", None)
@@ -92,6 +102,15 @@ def _event_output_index(value: Any) -> int | None:
     return None
 
 
+def _optional_nonnegative_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return None
+
+
 def _message_output_text(item: dict[str, Any]) -> str:
     text_parts: list[str] = []
     for part in item.get("content") or []:
@@ -104,15 +123,7 @@ def _message_output_text(item: dict[str, Any]) -> str:
 
 
 def _coerce_usage(usage: dict[str, Any] | None) -> dict[str, int]:
-    if not usage:
-        return {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
-
-    details = usage.get("output_tokens_details") or {}
-    return {
-        "input_tokens": int(usage.get("input_tokens", 0) or 0),
-        "output_tokens": int(usage.get("output_tokens", 0) or 0),
-        "reasoning_tokens": int(details.get("reasoning_tokens", 0) or 0),
-    }
+    return normalized_usage_dict(usage)
 
 
 def _response_output_text(response: dict[str, Any]) -> str:
@@ -225,7 +236,7 @@ class XAIResponsesClient:
         base_url: str | None = None,
         timeout: int = 300,
     ) -> None:
-        self._api_key = api_key or settings.xai_api_key or settings.grok_api_key
+        self._explicit_api_key = api_key
         self._base_url = (base_url or _XAI_RESPONSES_BASE_URL).rstrip("/")
         self._timeout = timeout
         self._http: httpx.AsyncClient | None = None
@@ -233,7 +244,14 @@ class XAIResponsesClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._api_key)
+        return bool(self._api_key())
+
+    def _api_key(self) -> str | None:
+        return resolve_provider_api_key(
+            "xai",
+            explicit=self._explicit_api_key,
+            deployment_fallback=settings.xai_api_key or settings.grok_api_key,
+        )
 
     def _require_enabled(self) -> None:
         if not self.enabled:
@@ -247,7 +265,6 @@ class XAIResponsesClient:
             self._http = httpx.AsyncClient(
                 base_url=self._base_url,
                 headers={
-                    "Authorization": f"Bearer {self._api_key}",
                     "Content-Type": "application/json",
                 },
                 timeout=httpx.Timeout(self._timeout, connect=30),
@@ -364,31 +381,64 @@ class XAIResponsesClient:
         )
 
         client = self._get_http()
+        started_at = time.perf_counter()
 
         if not stream:
-            resp = await client.post("/responses", content=json.dumps(body))
-            resp.raise_for_status()
-            return resp.json()
+            resp = await client.post(
+                "/responses",
+                content=json.dumps(body),
+                headers={"Authorization": f"Bearer {self._api_key()}"},
+            )
+            if resp.status_code >= 400:
+                raise RuntimeError(
+                    f"xAI API error {resp.status_code}: {resp.text[:1000]}"
+                )
+            payload = resp.json()
+            await record_ai_usage(
+                provider="xai",
+                model=model,
+                usage=payload.get("usage"),
+                metadata=metadata,
+                duration_ms=int((time.perf_counter() - started_at) * 1000),
+            )
+            return payload
 
-        return self._stream_sse(client, body)
+        return self._stream_sse(
+            client,
+            body,
+            model=model,
+            metadata=metadata,
+            started_at=started_at,
+        )
 
     async def _stream_sse(
         self,
         client: httpx.AsyncClient,
         body: dict[str, Any],
+        *,
+        model: str,
+        metadata: dict[str, str] | None,
+        started_at: float,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         function_calls: dict[str, dict[str, Any]] = {}
         assistant_messages: dict[str, dict[str, Any]] = {}
         source_map: dict[str, ResponseSource] = {}
         buffered_turn_events: list[ResponseStreamEvent] = []
         reasoning_started = False
+        usage_recorded = False
 
         async with client.stream(
             "POST",
             "/responses",
             content=json.dumps(body),
+            headers={"Authorization": f"Bearer {self._api_key()}"},
         ) as resp:
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                error_body = await resp.aread()
+                raise RuntimeError(
+                    f"xAI API error {resp.status_code}: "
+                    f"{error_body.decode(errors='replace')[:1000]}"
+                )
             buffer = ""
             async for chunk in resp.aiter_text():
                 buffer += chunk
@@ -437,6 +487,18 @@ class XAIResponsesClient:
                                 yield result
                             continue
                         if isinstance(result, ResponseCompleted):
+                            if not usage_recorded:
+                                await record_ai_usage(
+                                    provider="xai",
+                                    model=model,
+                                    usage=result.usage,
+                                    cost_usd_ticks=result.cost_usd_ticks,
+                                    metadata=metadata,
+                                    duration_ms=int(
+                                        (time.perf_counter() - started_at) * 1000
+                                    ),
+                                )
+                                usage_recorded = True
                             fallback_phase: AssistantMessagePhase = (
                                 "commentary" if function_calls else "final_answer"
                             )
@@ -624,6 +686,10 @@ class XAIResponsesClient:
                     _collect_sources_from_item(item, source_map)
 
             usage = _coerce_usage(response.get("usage"))
+            raw_usage = response.get("usage") or {}
+            cost_usd_ticks = _optional_nonnegative_int(
+                raw_usage.get("cost_in_usd_ticks")
+            )
             response_id = str(response.get("id", ""))
             continuation = {
                 "schema_version": _CONTINUATION_SCHEMA_VERSION,
@@ -643,6 +709,7 @@ class XAIResponsesClient:
                     usage=usage,
                     sources=list(source_map.values()),
                     continuation_state=continuation,
+                    cost_usd_ticks=cost_usd_ticks,
                 )
             )
 

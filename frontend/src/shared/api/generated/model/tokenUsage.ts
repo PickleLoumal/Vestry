@@ -13,6 +13,8 @@ export interface TokenUsage {
   /** @minimum 0 */
   input_tokens?: number
   /** @minimum 0 */
+  cached_input_tokens?: number
+  /** @minimum 0 */
   output_tokens?: number
   /** @minimum 0 */
   reasoning_tokens?: number

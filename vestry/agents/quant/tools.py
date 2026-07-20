@@ -1042,6 +1042,23 @@ async def market_macro_indicators_impl(agent: "QuantAgent") -> Any:
     return _normalize_output(result)
 
 
+async def market_quote_history_impl(
+    agent: "QuantAgent",
+    tickers: list[str],
+    period: str = "3mo",
+) -> Any:
+    tickers = _normalize_market_tickers(tickers)
+    period = _normalize_market_period(period)
+    result = await agent.market_data_engine.get_quote_history(
+        tickers=tickers,
+        period=period,
+    )
+    normalized = _normalize_output(result)
+    if not normalized.get("market_data"):
+        raise RuntimeError("No market quote or history data was returned")
+    return normalized
+
+
 async def market_historical_returns_impl(
     agent: "QuantAgent",
     tickers: list[str],
@@ -1462,6 +1479,18 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         return await market_macro_indicators_impl(agent=agent)
 
     @tool
+    async def market_quote_history(
+        tickers: list[str],
+        period: str = "3mo",
+    ) -> Any:
+        """Fetch latest quotes and historical trend summaries in one request."""
+        return await market_quote_history_impl(
+            agent=agent,
+            tickers=tickers,
+            period=period,
+        )
+
+    @tool
     async def market_historical_returns(
         tickers: list[str],
         period: str = "5y",
@@ -1532,6 +1561,7 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         valuation_prepay_vs_invest,
         market_fx_rates,
         market_macro_indicators,
+        market_quote_history,
         market_historical_returns,
         scoring_anomaly_detection,
         scoring_burn_stats,

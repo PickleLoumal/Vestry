@@ -18,7 +18,9 @@ import { useMarketData } from './hooks'
 import {
   AccountDetailPage,
   AccountsPage,
+  AiModelsPage,
   AiProviderKeysPage,
+  AiUsagePage,
   ArchivedChatsPage,
   ArticlesPage,
   AutomationDetailPage,
@@ -97,7 +99,9 @@ function AppContent() {
             <Route index element={<Navigate to="profile" replace />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="privacy" element={<PrivacyDiagnosticsPage />} />
+            <Route path="ai-models" element={<AiModelsPage />} />
             <Route path="ai-providers" element={<AiProviderKeysPage />} />
+            <Route path="ai-usage" element={<AiUsagePage />} />
             <Route path="categories" element={<CategoriesPage />} />
             <Route path="budgeting" element={<BudgetingPage />} />
             <Route path="imports/csv" element={<CsvImportPage />} />

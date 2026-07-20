@@ -14,8 +14,10 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn, formatCurrency } from '@/lib/utils'
+import { FilterMailIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { format, parseISO } from 'date-fns'
-import { Filter, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 function txMethodLabel(tx: TransactionResponse): string {
@@ -115,7 +117,7 @@ function RecentTransactionsCardInner({
             type="button"
             className="h-10 rounded-lg border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
           >
-            <Filter />
+            <HugeiconsIcon icon={FilterMailIcon} size={16} strokeWidth={1.8} aria-hidden />
             Filter
           </Button>
         </div>

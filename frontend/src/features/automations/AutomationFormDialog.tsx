@@ -1,12 +1,5 @@
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/Select'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
@@ -20,7 +13,14 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import { CHAT_MODEL_PROVIDERS, getModelById } from '@/pages/ChatPage/chatModelSelection'
+import { ChatModelEffortPicker } from '@/pages/ChatPage/ChatModelEffortPicker'
+import {
+  CHAT_MODEL_PROVIDERS,
+  DEFAULT_CHAT_MODEL_ID,
+  chatModelModeIdsForProvider,
+  getModelById,
+  providerOptionsForChatModel,
+} from '@/pages/ChatPage/chatModelSelection'
 import {
   AiSecurity02Icon,
   Calendar03Icon,
@@ -35,7 +35,6 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { automationPrimarySchedule } from './AutomationCard'
-import { compileAutomationTrigger } from './api'
 import {
   useAutomationSkills,
   useAutomationToolCapabilities,
@@ -45,7 +44,6 @@ import type {
   Automation,
   AutomationGrant,
   AutomationSchedule,
-  AutomationTriggers,
   AutomationUpsertInput,
 } from './types'
 
@@ -64,10 +62,6 @@ type FormState = {
   onceAt: string
   cronExpression: string
   timezone: string
-  triggerMode: 'schedule' | 'natural'
-  triggerDescription: string
-  compiledTriggers: AutomationTriggers | null
-  triggerPreview: string
   modelMode: string
   webSearch: boolean
   skillIds: string[]
@@ -75,7 +69,7 @@ type FormState = {
 }
 
 const MODEL_IDS = new Set(
-  CHAT_MODEL_PROVIDERS.flatMap((provider) => [provider.fastId, provider.thinkingId])
+  CHAT_MODEL_PROVIDERS.flatMap((provider) => chatModelModeIdsForProvider(provider))
 )
 
 function systemTimezone() {
@@ -150,10 +144,13 @@ function zonedLocalDateTimeToIso(value: string, timezone: string) {
 function selectedModelMode(automation: Automation | null) {
   const configured = automation?.execution_config.options.mode
   if (typeof configured === 'string' && MODEL_IDS.has(configured)) return configured
-  const provider = CHAT_MODEL_PROVIDERS.find(
-    (candidate) => candidate.provider === automation?.execution_config.provider
-  )
-  return provider?.thinkingId ?? 'reasoning'
+  // Legacy alias ids (glm / glm-thinking / …) and retired non-GLM ids all
+  // resolve through getModelById onto the GLM ladder.
+  if (typeof configured === 'string') {
+    const resolved = getModelById(configured)
+    if (MODEL_IDS.has(resolved.id)) return resolved.id
+  }
+  return DEFAULT_CHAT_MODEL_ID
 }
 
 function formFromAutomation(automation: Automation | null): FormState {
@@ -166,10 +163,6 @@ function formFromAutomation(automation: Automation | null): FormState {
     onceAt: toLocalDateTime(schedule?.kind === 'once' ? schedule.run_at : null, timezone),
     cronExpression: schedule?.kind === 'cron' ? schedule.expression : '0 9 * * 1-5',
     timezone,
-    triggerMode: !automation || schedule ? 'schedule' : 'natural',
-    triggerDescription: '',
-    compiledTriggers: automation?.triggers ?? null,
-    triggerPreview: '',
     modelMode: selectedModelMode(automation),
     webSearch: automation?.execution_config.web_search ?? false,
     skillIds: automation?.execution_config.skill_ids ?? [],
@@ -222,21 +215,6 @@ function scheduleFromForm(form: FormState): AutomationSchedule | null {
   }
 }
 
-function ModelOptionLabel({ modelId }: { modelId: string }) {
-  const provider = CHAT_MODEL_PROVIDERS.find(
-    (candidate) => candidate.fastId === modelId || candidate.thinkingId === modelId
-  )
-  if (!provider) return <>{modelId}</>
-  const thinking = provider.thinkingId === modelId
-  return (
-    <span className="flex items-center gap-2">
-      <span className="flex size-4 items-center justify-center">{provider.icon(15)}</span>
-      <span>{provider.label}</span>
-      <span className="text-zinc-400">· {thinking ? 'Thinking' : 'Fast'}</span>
-    </span>
-  )
-}
-
 export function AutomationFormDialog({
   open,
   automation,
@@ -275,19 +253,6 @@ export function AutomationFormDialog({
     )
     resetGrantInference()
   }, [automation, open, resetGrantInference])
-
-  useEffect(() => {
-    if (!open || !automation || automationPrimarySchedule(automation)) return
-    let cancelled = false
-    void compileAutomationTrigger({ triggers: automation.triggers }).then((result) => {
-      if (!cancelled) {
-        setForm((current) => ({ ...current, triggerPreview: result.preview }))
-      }
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [automation, open])
 
   const filteredSkills = useMemo(() => {
     const query = skillSearch.trim().toLowerCase()
@@ -346,11 +311,7 @@ export function AutomationFormDialog({
   const accessIsCurrent = reviewedSignature === reviewSignature
   const allGrantsApproved = grants.every((grant) => approvedTools.has(grantApprovalKey(grant)))
   const canSubmit =
-    Boolean(
-      form.name.trim() &&
-        form.instruction.trim() &&
-        (form.triggerMode === 'schedule' ? form.timezone.trim() && schedule : form.compiledTriggers)
-    ) &&
+    Boolean(form.name.trim() && form.instruction.trim() && form.timezone.trim() && schedule) &&
     accessIsCurrent &&
     allGrantsApproved &&
     !saving
@@ -376,48 +337,26 @@ export function AutomationFormDialog({
   }
 
   const submit = async () => {
-    if (!canSubmit || (form.triggerMode === 'schedule' && !schedule)) return
+    if (!canSubmit || !schedule) return
     const selection = getModelById(form.modelMode)
+    const providerOptions = providerOptionsForChatModel(form.modelMode)
     await onSubmit({
       name: form.name.trim(),
       instruction: form.instruction.trim(),
-      triggers:
-        form.triggerMode === 'natural' && form.compiledTriggers
-          ? form.compiledTriggers
-          : { version: 1, root: { kind: 'schedule', schedule: schedule! } },
+      triggers: { version: 1, root: { kind: 'schedule', schedule } },
       execution_config: {
         provider: selection.provider,
         model: selection.providerModel,
-        options: { mode: form.modelMode },
+        options: {
+          mode: form.modelMode,
+          ...(providerOptions ?? {}),
+        },
         web_search: form.webSearch,
         skill_ids: form.skillIds,
         enabled_tool_names: enabledToolNames,
       },
       grants,
     })
-  }
-
-  const compileNaturalTrigger = async () => {
-    if (!form.triggerDescription.trim()) {
-      toast.error('Describe when this automation should run.')
-      return
-    }
-    try {
-      const result = await compileAutomationTrigger({
-        description: form.triggerDescription.trim(),
-        timezone: form.timezone.trim() || systemTimezone(),
-      })
-      setForm((current) => ({
-        ...current,
-        compiledTriggers: result.triggers,
-        triggerPreview: result.preview,
-      }))
-    } catch (error) {
-      setForm((current) => ({ ...current, compiledTriggers: null, triggerPreview: '' }))
-      toast.error('Could not compile trigger', {
-        description: error instanceof Error ? error.message : 'Try a more specific description.',
-      })
-    }
   }
 
   return (
@@ -491,141 +430,87 @@ export function AutomationFormDialog({
                     Triggers
                   </h3>
                 </div>
-                <div className="mb-4 grid grid-cols-2 gap-1 rounded-[11px] bg-zinc-100 p-1">
-                  {(['schedule', 'natural'] as const).map((mode) => (
+                <div className="grid grid-cols-2 gap-1 rounded-[11px] bg-zinc-100 p-1">
+                  {(['cron', 'once'] as const).map((kind) => (
                     <button
-                      key={mode}
+                      key={kind}
                       type="button"
                       className={cn(
                         'h-8 rounded-[8px] text-[12px] font-medium transition-colors',
-                        form.triggerMode === mode
+                        form.scheduleKind === kind
                           ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
                           : 'text-zinc-500 hover:text-zinc-800'
                       )}
-                      onClick={() => setForm((current) => ({ ...current, triggerMode: mode }))}
-                      aria-pressed={form.triggerMode === mode}
+                      onClick={() => setForm((current) => ({ ...current, scheduleKind: kind }))}
+                      aria-pressed={form.scheduleKind === kind}
                     >
-                      {mode === 'schedule' ? 'Schedule' : 'Event or condition'}
+                      {kind === 'cron' ? 'Recurring' : 'One time'}
                     </button>
                   ))}
                 </div>
-                {form.triggerMode === 'schedule' ? (
-                  <>
-                    <div className="grid grid-cols-2 gap-1 rounded-[11px] bg-zinc-100 p-1">
-                      {(['cron', 'once'] as const).map((kind) => (
-                        <button
-                          key={kind}
-                          type="button"
-                          className={cn(
-                            'h-8 rounded-[8px] text-[12px] font-medium transition-colors',
-                            form.scheduleKind === kind
-                              ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
-                              : 'text-zinc-500 hover:text-zinc-800'
-                          )}
-                          onClick={() => setForm((current) => ({ ...current, scheduleKind: kind }))}
-                          aria-pressed={form.scheduleKind === kind}
-                        >
-                          {kind === 'cron' ? 'Recurring' : 'One time'}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                      {form.scheduleKind === 'cron' ? (
-                        <label htmlFor="automation-cron-input" className="block space-y-1.5">
-                          <span className="text-[12px] font-medium text-zinc-600">
-                            Cron expression
-                          </span>
-                          <Input
-                            id="automation-cron-input"
-                            value={form.cronExpression}
-                            onChange={(event) =>
-                              setForm((current) => ({
-                                ...current,
-                                cronExpression: event.target.value,
-                              }))
-                            }
-                            className="h-10 rounded-[10px] border-zinc-200 font-mono text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
-                            placeholder="0 9 * * 1-5"
-                            data-testid="automation-cron"
-                          />
-                          <span className="block text-[11px] leading-4 text-zinc-400">
-                            Minute · hour · day · month · weekday
-                          </span>
-                        </label>
-                      ) : (
-                        <label htmlFor="automation-once-input" className="block space-y-1.5">
-                          <span className="text-[12px] font-medium text-zinc-600">Run at</span>
-                          <Input
-                            id="automation-once-input"
-                            type="datetime-local"
-                            value={form.onceAt}
-                            onChange={(event) =>
-                              setForm((current) => ({ ...current, onceAt: event.target.value }))
-                            }
-                            className="h-10 rounded-[10px] border-zinc-200 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
-                            data-testid="automation-once-at"
-                          />
-                        </label>
-                      )}
-                      <label htmlFor="automation-timezone-input" className="block space-y-1.5">
-                        <span className="text-[12px] font-medium text-zinc-600">Timezone</span>
-                        <div className="relative">
-                          <HugeiconsIcon
-                            icon={Clock03Icon}
-                            size={14}
-                            strokeWidth={1.7}
-                            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
-                          />
-                          <Input
-                            id="automation-timezone-input"
-                            value={form.timezone}
-                            onChange={(event) =>
-                              setForm((current) => ({ ...current, timezone: event.target.value }))
-                            }
-                            className="h-10 rounded-[10px] border-zinc-200 pl-9 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
-                            placeholder="Asia/Hong_Kong"
-                            data-testid="automation-timezone"
-                          />
-                        </div>
-                      </label>
-                    </div>
-                    {!schedule ? (
-                      <p className="mt-2 text-[10px] leading-4 text-red-600" role="alert">
-                        Check the run time, five-field cron expression, and IANA timezone.
-                      </p>
-                    ) : null}
-                  </>
-                ) : (
-                  <div className="space-y-3">
-                    <label htmlFor="automation-trigger-description" className="block space-y-1.5">
-                      <span className="text-[12px] font-medium text-zinc-600">
-                        Describe when it should run
-                      </span>
-                      <Textarea
-                        id="automation-trigger-description"
-                        value={form.triggerDescription}
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  {form.scheduleKind === 'cron' ? (
+                    <label htmlFor="automation-cron-input" className="block space-y-1.5">
+                      <span className="text-[12px] font-medium text-zinc-600">Cron expression</span>
+                      <Input
+                        id="automation-cron-input"
+                        value={form.cronExpression}
                         onChange={(event) =>
                           setForm((current) => ({
                             ...current,
-                            triggerDescription: event.target.value,
-                            compiledTriggers: null,
+                            cronExpression: event.target.value,
                           }))
                         }
-                        placeholder="当出现 Apple transaction 之后运行"
-                        className="min-h-20 resize-y rounded-[10px] border-zinc-200 shadow-none"
-                        data-testid="automation-trigger-description"
+                        className="h-10 rounded-[10px] border-zinc-200 font-mono text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+                        placeholder="0 9 * * 1-5"
+                        data-testid="automation-cron"
+                      />
+                      <span className="block text-[11px] leading-4 text-zinc-400">
+                        Minute · hour · day · month · weekday
+                      </span>
+                    </label>
+                  ) : (
+                    <label htmlFor="automation-once-input" className="block space-y-1.5">
+                      <span className="text-[12px] font-medium text-zinc-600">Run at</span>
+                      <Input
+                        id="automation-once-input"
+                        type="datetime-local"
+                        value={form.onceAt}
+                        onChange={(event) =>
+                          setForm((current) => ({ ...current, onceAt: event.target.value }))
+                        }
+                        className="h-10 rounded-[10px] border-zinc-200 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+                        data-testid="automation-once-at"
                       />
                     </label>
-                    <Button type="button" variant="outline" onClick={compileNaturalTrigger}>
-                      Compile trigger
-                    </Button>
-                    {form.triggerPreview ? (
-                      <p className="rounded-[10px] bg-zinc-50 px-3 py-2 text-[11px] text-zinc-600">
-                        {form.triggerPreview}
-                      </p>
-                    ) : null}
-                  </div>
-                )}
+                  )}
+                  <label htmlFor="automation-timezone-input" className="block space-y-1.5">
+                    <span className="text-[12px] font-medium text-zinc-600">Timezone</span>
+                    <div className="relative">
+                      <HugeiconsIcon
+                        icon={Clock03Icon}
+                        size={14}
+                        strokeWidth={1.7}
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+                      />
+                      <Input
+                        id="automation-timezone-input"
+                        value={form.timezone}
+                        onChange={(event) =>
+                          setForm((current) => ({ ...current, timezone: event.target.value }))
+                        }
+                        className="h-10 rounded-[10px] border-zinc-200 pl-9 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+                        placeholder="Asia/Hong_Kong"
+                        data-testid="automation-timezone"
+                      />
+                    </div>
+                  </label>
+                </div>
+                {!schedule ? (
+                  <p className="mt-2 text-[10px] leading-4 text-red-600" role="alert">
+                    Check the run time, five-field cron expression, and IANA timezone.
+                  </p>
+                ) : null}
               </section>
 
               <section aria-labelledby="automation-runtime-heading">
@@ -641,32 +526,18 @@ export function AutomationFormDialog({
                   </h3>
                 </div>
                 <div className="space-y-4">
-                  <label htmlFor="automation-model-trigger" className="block space-y-1.5">
+                  <div className="space-y-1.5">
                     <span className="text-[12px] font-medium text-zinc-600">Model</span>
-                    <Select
-                      value={form.modelMode}
-                      onValueChange={(modelMode) =>
-                        setForm((current) => ({ ...current, modelMode }))
-                      }
-                    >
-                      <SelectTrigger
-                        id="automation-model-trigger"
-                        className="h-10 rounded-[10px] border-zinc-200 shadow-none focus:ring-1 focus:ring-zinc-300"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {CHAT_MODEL_PROVIDERS.flatMap((provider) => [
-                          <SelectItem key={provider.fastId} value={provider.fastId}>
-                            <ModelOptionLabel modelId={provider.fastId} />
-                          </SelectItem>,
-                          <SelectItem key={provider.thinkingId} value={provider.thinkingId}>
-                            <ModelOptionLabel modelId={provider.thinkingId} />
-                          </SelectItem>,
-                        ])}
-                      </SelectContent>
-                    </Select>
-                  </label>
+                    <div className="flex h-10 items-center rounded-[10px] border border-zinc-200 px-2.5">
+                      <ChatModelEffortPicker
+                        model={form.modelMode}
+                        onModelChange={(modelMode) =>
+                          setForm((current) => ({ ...current, modelMode }))
+                        }
+                        ariaLabel="Model"
+                      />
+                    </div>
+                  </div>
                   <div className="flex items-center justify-between rounded-[12px] border border-zinc-200 px-3.5 py-3">
                     <div className="pr-4">
                       <p className="text-[12px] font-medium text-zinc-800">Web search</p>

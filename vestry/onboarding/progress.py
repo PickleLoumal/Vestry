@@ -36,6 +36,10 @@ def _present(mapping: dict[str, Any], key: str) -> bool:
     return True
 
 
+def _answered(mapping: dict[str, Any], key: str) -> bool:
+    return key in mapping and mapping[key] is not None
+
+
 def _record(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -90,6 +94,21 @@ def _profile_fields(draft: dict[str, Any]) -> list[_FieldSnapshot]:
             step,
             _present(draft, "primary_financial_goal"),
         ),
+        _field(
+            "profile.household_responsibilities",
+            step,
+            _answered(draft, "household_responsibilities"),
+        ),
+        _field(
+            "profile.off_ledger_assets",
+            step,
+            _answered(draft, "off_ledger_assets"),
+        ),
+        _field(
+            "profile.housing_status",
+            step,
+            _present(draft, "housing_status"),
+        ),
     ]
 
 
@@ -102,7 +121,6 @@ def _accounts_fields(draft: dict[str, Any]) -> list[_FieldSnapshot]:
         fields.extend(
             [
                 _field(f"{prefix}.name", step, _present(account, "name")),
-                _field(f"{prefix}.subtype", step, _present(account, "subtype")),
                 _field(f"{prefix}.balance", step, _present(account, "balance")),
                 _field(
                     f"{prefix}.currency_code",
@@ -126,6 +144,16 @@ def _accounts_fields(draft: dict[str, Any]) -> list[_FieldSnapshot]:
                         has_card_answer and _present(card, "name"),
                     ),
                     _field(
+                        f"{prefix}.network",
+                        step,
+                        has_card_answer and _present(card, "card_network"),
+                    ),
+                    _field(
+                        f"{prefix}.last4",
+                        step,
+                        has_card_answer and _present(card, "card_last4"),
+                    ),
+                    _field(
                         f"{prefix}.exposure",
                         step,
                         has_card_answer and _present(card, "bank_total_exposure"),
@@ -134,11 +162,6 @@ def _accounts_fields(draft: dict[str, Any]) -> list[_FieldSnapshot]:
                         f"{prefix}.limit",
                         step,
                         has_card_answer and _present(card, "credit_limit"),
-                    ),
-                    _field(
-                        f"{prefix}.repayment",
-                        step,
-                        has_card_answer and _present(card, "repayment_behavior"),
                     ),
                 ]
             )
@@ -161,6 +184,50 @@ def _accounts_fields(draft: dict[str, Any]) -> list[_FieldSnapshot]:
                 ),
             ]
         )
+    has_subscription_answer = isinstance(draft.get("has_subscriptions"), bool)
+    has_subscriptions = draft.get("has_subscriptions") is True
+    subscriptions = _records(draft.get("subscriptions"))
+    if not has_subscription_answer or has_subscriptions:
+        for index, subscription in enumerate(subscriptions or [{}]):
+            prefix = f"accounts.subscriptions.{index}"
+            fields.extend(
+                [
+                    _field(
+                        f"{prefix}.name",
+                        step,
+                        has_subscription_answer and _present(subscription, "name"),
+                    ),
+                    _field(
+                        f"{prefix}.amount",
+                        step,
+                        has_subscription_answer and _present(subscription, "amount"),
+                    ),
+                    _field(
+                        f"{prefix}.currency",
+                        step,
+                        has_subscription_answer
+                        and _present(subscription, "currency"),
+                    ),
+                    _field(
+                        f"{prefix}.frequency",
+                        step,
+                        has_subscription_answer
+                        and _present(subscription, "frequency"),
+                    ),
+                    _field(
+                        f"{prefix}.billing_anchor_date",
+                        step,
+                        has_subscription_answer
+                        and _present(subscription, "billing_anchor_date"),
+                    ),
+                    _field(
+                        f"{prefix}.account",
+                        step,
+                        has_subscription_answer
+                        and _present(subscription, "account_draft_id"),
+                    ),
+                ]
+            )
     return fields
 
 
@@ -197,11 +264,6 @@ def _budget_fields(draft: dict[str, Any]) -> list[_FieldSnapshot]:
             "budget.category_allocation_count",
             step,
             _present(draft, "category_allocations"),
-        ),
-        _field(
-            "budget.tag_allocation_count",
-            step,
-            _present(draft, "tag_allocations"),
         ),
     ]
 

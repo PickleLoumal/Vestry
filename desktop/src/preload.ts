@@ -5,8 +5,8 @@ import { contextBridge, ipcRenderer } from 'electron'
  * the desktop shell. Typed mirror lives at
  * frontend/src/types/vestry-desktop.d.ts — keep both in sync.
  *
- * Secrets are write-only from the renderer: it can set/clear keys and see
- * which ones exist, but plaintext never crosses this boundary outward.
+ * Provider credentials deliberately do not cross this device-level bridge;
+ * the renderer manages them through the authenticated user API.
  */
 
 export interface BackendStatus {
@@ -63,15 +63,6 @@ const api = {
       ipcRenderer.removeListener('backend:event', handler)
     }
   },
-
-  getSecretsStatus: (): Promise<Record<string, boolean>> =>
-    ipcRenderer.invoke('secrets:status'),
-
-  setSecret: (name: string, value: string): Promise<Record<string, boolean>> =>
-    ipcRenderer.invoke('secrets:set', name, value),
-
-  clearSecret: (name: string): Promise<Record<string, boolean>> =>
-    ipcRenderer.invoke('secrets:clear', name),
 
   getLicenseStatus: (): Promise<unknown> => ipcRenderer.invoke('license:status'),
 

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import base64
 import os
 import secrets
 import sys
@@ -36,13 +37,14 @@ from urllib.parse import urlsplit, urlunsplit
 from vestry.desktop.embedded_pg import (
     EmbeddedPostgres,
     EmbeddedPostgresError,
-    pick_port,
 )
 
 DEFAULT_API_PORT = 8642
 DEFAULT_PG_PORT = 5842
 LEDGER_DB_NAME = "vestry_ledger"
 RAG_DB_NAME = "vestry_rag"
+_STATIC_ROOT_ENV = "VESTRY_DESKTOP_STATIC_ROOT"
+_NO_SPA_ENV = "VESTRY_DESKTOP_NO_SPA"
 
 _SAFE_URL_PATH_SEGMENTS = {
     "accounts",
@@ -316,6 +318,19 @@ def _ensure_session_secret(home: Path) -> str:
     return secret
 
 
+def _ensure_provider_credential_key(home: Path) -> str:
+    """Stable installation key for encrypting user-owned provider credentials."""
+    key_file = home / "provider_credential_key"
+    if key_file.exists():
+        value = key_file.read_text(encoding="utf-8").strip()
+        if value:
+            return value
+    value = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
+    key_file.write_text(value + "\n", encoding="utf-8")
+    key_file.chmod(0o600)
+    return value
+
+
 def _export_environment(
     home: Path,
     ledger_dsn: str | None,
@@ -328,6 +343,10 @@ def _export_environment(
     if rag_dsn:
         env["RAG_DB_LOCAL_DSN"] = rag_dsn
     env.setdefault("VESTRY_SESSION_SECRET", _ensure_session_secret(home))
+    env.setdefault(
+        "VESTRY_PROVIDER_CREDENTIAL_KEY",
+        _ensure_provider_credential_key(home),
+    )
     env.setdefault("VESTRY_USER_UPLOAD_ROOT", str(home / "uploads"))
     env.setdefault("VESTRY_AUTOMATION_ROOT", str(home / "automations"))
     # Desktop runs without Jaeger; silence the OTLP exporter by default.
@@ -347,6 +366,24 @@ def _run_migrations(root: Path) -> None:
 def _announce(tag: str, **fields: object) -> None:
     payload = " ".join(f"{key}={value}" for key, value in fields.items())
     print(f"{tag} {payload}".strip(), flush=True)
+
+
+def create_desktop_app():
+    """Create the API in the Uvicorn worker after the parent exports its env."""
+    from vestry.desktop.spa import mount_spa
+    from vestry.presentation.app import create_app
+
+    _init_sentry()
+    app = create_app()
+    if os.environ.get(_NO_SPA_ENV) != "1":
+        static_root = Path(
+            os.environ.get(_STATIC_ROOT_ENV, backend_root() / "frontend" / "dist")
+        )
+        try:
+            mount_spa(app, static_root)
+        except FileNotFoundError as exc:
+            print(f"VESTRY_DESKTOP_WARN stage=spa error={exc}", flush=True)
+    return app
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -396,22 +433,27 @@ def main(argv: list[str] | None = None) -> int:
     # Environment is final — safe to materialize Settings now.
     import uvicorn
 
-    from vestry.desktop.spa import mount_spa
-    from vestry.presentation.app import create_app
+    os.environ[_STATIC_ROOT_ENV] = str(args.static or (root / "frontend" / "dist"))
+    os.environ[_NO_SPA_ENV] = "1" if args.no_spa else "0"
 
-    app = create_app()
-
-    if not args.no_spa:
-        static_root = args.static or (root / "frontend" / "dist")
-        try:
-            mount_spa(app, static_root)
-        except FileNotFoundError as exc:
-            print(f"VESTRY_DESKTOP_WARN stage=spa error={exc}", flush=True)
-
-    api_port = pick_port(args.port)
+    # The renderer proxy and Electron main process share one fixed API-port
+    # contract. Silently drifting to the next free port leaves the UI talking
+    # to an obsolete listener and produces a permanent white screen. Port
+    # ownership/replacement is handled by SidecarManager before this process
+    # starts, so a bind conflict must fail visibly instead of changing ports.
+    api_port = args.port
     _announce("VESTRY_DESKTOP_READY", port=api_port)
 
-    uvicorn.run(app, host="127.0.0.1", port=api_port, log_level="info")
+    dev_reload = os.environ.get("VESTRY_DESKTOP_DEV") == "1"
+    uvicorn.run(
+        "vestry.desktop.serve:create_desktop_app",
+        factory=True,
+        host="127.0.0.1",
+        port=api_port,
+        log_level="info",
+        reload=dev_reload,
+        reload_dirs=[str(root / "vestry")] if dev_reload else None,
+    )
     return 0
 
 

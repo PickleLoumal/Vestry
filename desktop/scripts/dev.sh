@@ -15,11 +15,23 @@ fi
 
 vite_pid=""
 
+kill_api_port_listeners() {
+  # Dev Electron restarts intentionally leave the sidecar alive. When the
+  # whole `npm run dev` stack exits, reap whatever still owns the API port.
+  local pids
+  pids="$(lsof -nP -iTCP:"${API_PORT}" -sTCP:LISTEN -t 2>/dev/null || true)"
+  if [[ -n "$pids" ]]; then
+    # shellcheck disable=SC2086
+    kill $pids 2>/dev/null || true
+  fi
+}
+
 cleanup() {
   if [[ -n "$vite_pid" ]] && kill -0 "$vite_pid" 2>/dev/null; then
     kill "$vite_pid" 2>/dev/null || true
     wait "$vite_pid" 2>/dev/null || true
   fi
+  kill_api_port_listeners
 }
 
 trap cleanup EXIT INT TERM
@@ -76,6 +88,7 @@ fi
 
 echo "Starting Electron shell; API proxy target is http://127.0.0.1:${API_PORT}"
 cd "$DESKTOP_DIR"
-VESTRY_DESKTOP_API_PORT="$API_PORT" \
+VESTRY_DESKTOP_DEV=1 \
+  VESTRY_DESKTOP_API_PORT="$API_PORT" \
   VESTRY_DESKTOP_RENDERER_URL="$RENDERER_URL" \
   npx tsup --watch --onSuccess "electron ."

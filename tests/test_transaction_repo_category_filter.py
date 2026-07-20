@@ -96,6 +96,32 @@ async def test_resolve_category_filter_ids_none_when_no_category():
     assert ids is None
 
 
+@pytest.mark.asyncio
+async def test_resolve_multiple_category_roots_unions_descendant_subtrees():
+    repo = LedgerTransactionRepository()
+    first_root = uuid4()
+    first_child = uuid4()
+    second_root = uuid4()
+    second_child = uuid4()
+    session = _DummySession(
+        [
+            (first_root, None),
+            (first_child, first_root),
+            (second_root, None),
+            (second_child, second_root),
+        ]
+    )
+
+    ids = await repo._resolve_category_filters_ids(
+        session=session,
+        ledger_id="ledger-1",
+        category_id=[str(first_root), str(second_root)],
+        include_descendants=True,
+    )
+
+    assert ids == {first_root, first_child, second_root, second_child}
+
+
 def test_build_conditions_adds_category_in_clause():
     repo = LedgerTransactionRepository()
     cat_id = uuid4()
@@ -103,6 +129,47 @@ def test_build_conditions_adds_category_in_clause():
     # ledger filter + category IN filter (no date/tag filters requested).
     rendered = [str(c) for c in conditions]
     assert any("category_id" in r for r in rendered)
+
+
+def test_build_conditions_ors_multiple_tags_with_date_and_category_filters():
+    repo = LedgerTransactionRepository()
+    conditions = repo._build_conditions(
+        ledger_id="ledger-1",
+        start_date=date(2026, 6, 1),
+        end_date=date(2026, 6, 30),
+        tag=["Fixed Expenses", "Daily Expenses"],
+        category_ids={uuid4(), uuid4()},
+    )
+
+    rendered = [str(condition) for condition in conditions]
+    assert len(conditions) == 5
+    assert any("transactions.date >=" in condition for condition in rendered)
+    assert any("transactions.date <=" in condition for condition in rendered)
+    assert any("transactions.category_id IN" in condition for condition in rendered)
+    tag_condition = rendered[-1]
+    assert "transactions.tags" in tag_condition
+    assert " OR " in tag_condition
+
+
+def test_build_conditions_negates_selected_tags_and_category_subtrees():
+    repo = LedgerTransactionRepository()
+    conditions = repo._build_conditions(
+        ledger_id="ledger-1",
+        tag=["Fixed Expenses", "Daily Expenses"],
+        category_ids={uuid4(), uuid4()},
+        tag_operator="not",
+        category_operator="not",
+    )
+
+    rendered = [str(condition) for condition in conditions]
+    category_condition = next(
+        condition for condition in rendered if "category_id" in condition
+    )
+    tag_condition = rendered[-1]
+    assert "category_id IS NULL" in category_condition
+    assert "NOT IN" in category_condition
+    assert "NOT" in tag_condition
+    assert "transactions.tags" in tag_condition
 
 
 @pytest.mark.asyncio

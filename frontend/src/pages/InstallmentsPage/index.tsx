@@ -25,6 +25,7 @@ import { Card } from '@/components/ui/Card'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { CompactTabs } from '@/components/ui/compact-tabs'
+import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
@@ -37,6 +38,8 @@ import type {
   InstallmentUpdateRequest,
   LedgerResponse,
 } from '@/shared/api/generated/model'
+import { CreditCardIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { Loader2, Plus, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
@@ -309,7 +312,7 @@ export function InstallmentsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex w-full flex-col gap-8 p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="flex min-h-full w-full flex-col gap-8 p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Installments"
         >
           {/* ───────────── Banners ───────────── */}
@@ -343,7 +346,7 @@ export function InstallmentsPage() {
           <Separator className="bg-zinc-200/70" decorative />
 
           {/* ───────────── Standing plans (Cards list) ───────────── */}
-          <div className="flex flex-col gap-6">
+          <div className="flex min-h-0 flex-1 flex-col gap-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <CompactTabs
                 value={filter}
@@ -373,32 +376,48 @@ export function InstallmentsPage() {
                 ))}
               </div>
             ) : isEmpty ? (
-              <div className="flex flex-col items-center gap-5 py-20 text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
-                  <Plus className="size-5 text-muted-foreground" />
-                </div>
-                <div className="flex max-w-md flex-col gap-1.5">
-                  <p className="text-base font-medium text-foreground">No installments yet</p>
-                  <p className="text-sm text-muted-foreground">
-                    Settle your first card installment to preview the confirmation sheet and create
-                    the setup in one flow.
+              <div
+                className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
+                role="status"
+              >
+                <HugeiconsIcon
+                  icon={CreditCardIcon}
+                  size={20}
+                  strokeWidth={1.6}
+                  className="text-zinc-500"
+                  aria-hidden
+                />
+                <div className="flex max-w-sm flex-col gap-1.5">
+                  <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                    No installments yet
+                  </p>
+                  <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                    Convert a card statement into a staged payment plan.
                   </p>
                 </div>
-                <Button
+                <button
                   type="button"
-                  size="sm"
                   onClick={openCreate}
-                  className="h-8 px-2.5 text-[13px] shadow-none"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
                 >
-                  <Plus data-icon="inline-start" className="size-3.5" />
+                  <HugeiconsIcon
+                    icon={PlusSignIcon}
+                    size={14}
+                    strokeWidth={1.8}
+                    className="shrink-0 text-zinc-500"
+                    aria-hidden
+                  />
                   Settle installment
-                </Button>
+                </button>
               </div>
             ) : groups.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 py-16 text-center">
-                <p className="text-sm font-medium text-foreground">Nothing matches this filter</p>
-                <p className="max-w-md text-xs text-muted-foreground">
-                  Try a different filter or settle a new installment that fits.
+              <div
+                className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
+                role="status"
+              >
+                <EmptyFilterIllustration />
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                  No installments matching this filter
                 </p>
               </div>
             ) : (

@@ -24,8 +24,10 @@ system-prompt section order contract (this file's focus)
 ``build_unified_system_prompt`` assembles sections in this fixed order,
 joined by a blank line ("\\n\\n"), skipping any falsy section:
 
-    1. get_date_header()                      (always first)
-    2. UNIFIED_AGENT_SYSTEM_PROMPT            (identity, always present)
+    1. UNIFIED_AGENT_SYSTEM_PROMPT            (identity, always first — the
+                                                large static block leads so it
+                                                forms a KV-cacheable prefix)
+    2. get_date_header()                      (churns daily; first dynamic section)
     3. skill_runtime_section                  (if provided)
     4. "## CFO Decision Framework" block      (if cfo_knowledge)
     5. "## Conversation History" block        (if memory_context)
@@ -49,14 +51,13 @@ def test_build_unified_system_prompt_golden_all_sections():
         account_schema=["acct:cash", "acct:food"],
         skill_runtime_section="SKILLS",
     )
-    # Order & separator contract: date_header is first, sections joined by "\n\n".
-    # "Date: " is the stable, deterministic leading portion of get_date_header()
-    # (which is "Date: YYYY-MM-DD"). Asserting on the literal prefix avoids a
-    # midnight-rollover race between the two date.today() calls while still
-    # proving the date header is emitted first.
-    assert out.startswith("Date: ")
-    # And the full date header line really is the leading section today.
-    assert out.startswith(get_date_header())
+    # Order & separator contract: the static identity block is first (cacheable
+    # prefix), the churning date header immediately follows it, and sections are
+    # joined by "\n\n".
+    assert out.startswith("You are Vestry Strategist")
+    assert f"\n\n{get_date_header()}\n\n" in out
+    identity_end = out.index("\n\nDate: ")
+    assert "You are Vestry Strategist" in out[:identity_end]
     assert "SKILLS" in out
     assert "## CFO Decision Framework" in out
     assert "CFO" in out
@@ -87,8 +88,8 @@ def test_build_unified_system_prompt_byte_exact_all_sections():
     expected = "\n\n".join(
         s
         for s in [
-            get_date_header(),
             UNIFIED_AGENT_SYSTEM_PROMPT,
+            get_date_header(),
             "SKILLS",
             "## CFO Decision Framework\n\nCFO\n",
             "## Conversation History\n\nMEM\n",

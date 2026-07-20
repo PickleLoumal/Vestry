@@ -11,13 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { DialogClose } from '@/components/ui/dialog'
 import {
   Field,
   FieldDescription,
@@ -29,9 +23,17 @@ import {
   FieldSet,
 } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
+import {
+  WorkspaceFormDialog,
+  workspaceFormControlClassName,
+  workspaceFormHelperClassName,
+  workspaceFormLabelClassName,
+} from '@/components/ui/workspace-form-dialog'
 import type { AccountResponse, CategoryResponse } from '@/shared/api/generated/model'
 import currencyCodes from '@/shared/currency-codes.json'
 
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import type { InstallmentSettleRequestInput } from './api'
 import {
   INSTALLMENT_TENOR_OPTIONS,
@@ -86,14 +88,8 @@ const CURRENCIES = currencyCodes as string[]
 
 const NO_CATEGORY_VALUE = '__none__'
 
-function toISODate(value: Date): string {
-  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(
-    value.getDate()
-  ).padStart(2, '0')}`
-}
-
-function getTodayISO(): string {
-  return toISODate(new Date())
+function todayISO(timeZone: string): string {
+  return getLocalDateKey(new Date(), timeZone)
 }
 
 function toOptionalNumber(value: string): number | undefined {
@@ -112,9 +108,10 @@ function resolveFeeMode(
 }
 
 function buildInitialState(
-  initialValue?: Partial<InstallmentSettleRequestInput> | null
+  initialValue: Partial<InstallmentSettleRequestInput> | null | undefined,
+  timeZone: string
 ): InstallmentSettleFormState {
-  const settleDate = initialValue?.settle_date ?? getTodayISO()
+  const settleDate = initialValue?.settle_date ?? todayISO(timeZone)
   const frequency = (initialValue?.frequency ?? 'monthly') as InstallmentFrequency
   const conversionContext = initialValue?.conversion_context
 
@@ -170,8 +167,9 @@ export function InstallmentSettleForm({
   onClose,
   onPreview,
 }: InstallmentSettleFormProps) {
+  const timezone = useProfileTimezone()
   const [form, setForm] = useState<InstallmentSettleFormState>(() =>
-    buildInitialState(initialValue)
+    buildInitialState(initialValue, timezone)
   )
   const [firstDueDateTouched, setFirstDueDateTouched] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
@@ -247,10 +245,10 @@ export function InstallmentSettleForm({
 
   useEffect(() => {
     if (!open) return
-    setForm(buildInitialState(initialValue))
+    setForm(buildInitialState(initialValue, timezone))
     setFirstDueDateTouched(Boolean(initialValue?.first_due_date))
     setLocalError(null)
-  }, [open, initialValue])
+  }, [open, initialValue, timezone])
 
   useEffect(() => {
     if (eligibleAccounts.some((account) => account.id === form.accountId)) return
@@ -399,468 +397,475 @@ export function InstallmentSettleForm({
   }
 
   return (
-    <Dialog
+    <WorkspaceFormDialog
       open={open}
       onOpenChange={(isOpen) => {
         if (!isOpen) onClose()
       }}
+      title="Settle installment"
+      description="Convert a statement balance into a bank-style installment plan, preview the exact policy, then confirm."
+      maxWidthClassName="max-w-[720px]"
+      onSubmit={handleSubmit}
+      dismissDisabled={isPreviewPending}
+      footer={
+        <>
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" disabled={isPreviewPending}>
+              Cancel
+            </Button>
+          </DialogClose>
+          <Button type="submit" disabled={isPreviewPending}>
+            {isPreviewPending ? 'Generating preview…' : 'Preview confirmation'}
+          </Button>
+        </>
+      }
     >
-      <DialogContent className="max-h-[94vh] max-w-3xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Settle installment</DialogTitle>
-          <DialogDescription>
-            Convert a statement balance into a bank-style installment plan, preview the exact
-            policy, then confirm.
-          </DialogDescription>
-        </DialogHeader>
+      <FieldGroup className="gap-5">
+        {(localError || submitError) && (
+          <Alert variant="destructive">
+            <AlertTitle>Unable to continue</AlertTitle>
+            <AlertDescription>{localError ?? submitError}</AlertDescription>
+          </Alert>
+        )}
 
-        <form onSubmit={handleSubmit}>
+        <FieldSet className="gap-4">
+          <FieldLegend className="mb-1 text-[13px] font-medium text-zinc-800">
+            Basic information
+          </FieldLegend>
           <FieldGroup>
-            {(localError || submitError) && (
-              <Alert variant="destructive">
-                <AlertTitle>Unable to continue</AlertTitle>
-                <AlertDescription>{localError ?? submitError}</AlertDescription>
-              </Alert>
-            )}
+            <Field>
+              <FieldLabel htmlFor="settle-name" className={workspaceFormLabelClassName}>
+                Installment name
+              </FieldLabel>
+              <Input
+                id="settle-name"
+                value={form.name}
+                onChange={(e) => updateField('name', e.target.value)}
+                autoComplete="off"
+                placeholder="March statement installment, MacBook card conversion..."
+                required
+                autoFocus
+                className={workspaceFormControlClassName}
+              />
+            </Field>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <Field>
+                <FieldLabel htmlFor="settle-currency">Currency</FieldLabel>
+                <Select value={form.currency} onValueChange={(v) => updateField('currency', v)}>
+                  <SelectTrigger id="settle-currency">
+                    <SelectValue placeholder="Currency" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CURRENCIES.map((currency) => (
+                      <SelectItem key={currency} value={currency}>
+                        {currency}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="settle-total-amount">Total repayment</FieldLabel>
+                <Input
+                  id="settle-total-amount"
+                  type="number"
+                  inputMode="decimal"
+                  step={currencyInputStep(form.currency)}
+                  min="0"
+                  value={form.totalAmount}
+                  onChange={(e) =>
+                    updateField('totalAmount', e.target.value.replace(/[^0-9.]/g, ''))
+                  }
+                  placeholder="0.00"
+                  required
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="settle-original-amount">Original amount</FieldLabel>
+                <Input
+                  id="settle-original-amount"
+                  type="number"
+                  inputMode="decimal"
+                  step={currencyInputStep(form.currency)}
+                  min="0"
+                  value={form.originalAmount}
+                  onChange={(e) =>
+                    updateField('originalAmount', e.target.value.replace(/[^0-9.]/g, ''))
+                  }
+                  placeholder="Optional"
+                />
+                <FieldDescription>Principal before fees, if known.</FieldDescription>
+              </Field>
+            </div>
+          </FieldGroup>
+        </FieldSet>
 
-            <FieldSet>
-              <FieldLegend>Basic information</FieldLegend>
-              <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="settle-name">Installment name</FieldLabel>
-                  <Input
-                    id="settle-name"
-                    value={form.name}
-                    onChange={(e) => updateField('name', e.target.value)}
-                    autoComplete="off"
-                    placeholder="March statement installment, MacBook card conversion..."
-                    required
-                    autoFocus
-                  />
-                </Field>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <FieldSeparator />
+
+        <FieldSet>
+          <FieldLegend className="mb-1 text-[13px] font-medium text-zinc-800">
+            Installment plan
+          </FieldLegend>
+          <FieldDescription className={workspaceFormHelperClassName}>
+            Tenor is limited to preset bank-style periods. Future charges will be excluded from
+            budget and EI to avoid double counting the original spend.
+          </FieldDescription>
+          <FieldGroup>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <Field>
+                <FieldLabel htmlFor="settle-frequency">Frequency</FieldLabel>
+                <Select
+                  value={form.frequency}
+                  onValueChange={(value: InstallmentFrequency) => updateField('frequency', value)}
+                >
+                  <SelectTrigger id="settle-frequency">
+                    <SelectValue placeholder="Select" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FREQUENCIES.map((frequency) => (
+                      <SelectItem key={frequency.value} value={frequency.value}>
+                        {frequency.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="settle-per-period">Per-period amount</FieldLabel>
+                <Input
+                  id="settle-per-period"
+                  type="number"
+                  inputMode="decimal"
+                  step={currencyInputStep(form.currency)}
+                  min="0"
+                  value={form.installmentAmount}
+                  onChange={(e) =>
+                    updateField('installmentAmount', e.target.value.replace(/[^0-9.]/g, ''))
+                  }
+                  placeholder="0.00"
+                  required
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="settle-fee-mode">Fee input mode</FieldLabel>
+                <Select
+                  value={form.feeMode}
+                  onValueChange={(value: InstallmentFeeMode) => handleFeeModeChange(value)}
+                >
+                  <SelectTrigger id="settle-fee-mode">
+                    <SelectValue placeholder="Choose fee mode" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FEE_MODE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+
+            <Field>
+              <FieldLabel>Tenor presets</FieldLabel>
+              <div className="grid grid-cols-4 gap-2">
+                {INSTALLMENT_TENOR_OPTIONS.map((tenor) => {
+                  const selected = form.installmentsTotal === String(tenor)
+                  return (
+                    <Button
+                      key={tenor}
+                      type="button"
+                      variant={selected ? 'default' : 'outline'}
+                      className="shadow-none"
+                      onClick={() => updateField('installmentsTotal', String(tenor))}
+                    >
+                      {tenor}
+                    </Button>
+                  )
+                })}
+              </div>
+              <FieldDescription>3 / 6 / 12 / 24 periods only.</FieldDescription>
+            </Field>
+
+            {form.feeMode !== 'none' && (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {form.feeMode === 'fee_total' ? (
                   <Field>
-                    <FieldLabel htmlFor="settle-currency">Currency</FieldLabel>
-                    <Select value={form.currency} onValueChange={(v) => updateField('currency', v)}>
-                      <SelectTrigger id="settle-currency">
-                        <SelectValue placeholder="Currency" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {CURRENCIES.map((currency) => (
-                          <SelectItem key={currency} value={currency}>
-                            {currency}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="settle-total-amount">Total repayment</FieldLabel>
+                    <FieldLabel htmlFor="settle-fee-total">Total fee</FieldLabel>
                     <Input
-                      id="settle-total-amount"
+                      id="settle-fee-total"
                       type="number"
                       inputMode="decimal"
                       step={currencyInputStep(form.currency)}
                       min="0"
-                      value={form.totalAmount}
+                      value={form.feeTotal}
                       onChange={(e) =>
-                        updateField('totalAmount', e.target.value.replace(/[^0-9.]/g, ''))
+                        updateField('feeTotal', e.target.value.replace(/[^0-9.]/g, ''))
                       }
                       placeholder="0.00"
-                      required
                     />
                   </Field>
+                ) : (
                   <Field>
-                    <FieldLabel htmlFor="settle-original-amount">Original amount</FieldLabel>
+                    <FieldLabel htmlFor="settle-fee-per-period">Fee per period</FieldLabel>
                     <Input
-                      id="settle-original-amount"
+                      id="settle-fee-per-period"
                       type="number"
                       inputMode="decimal"
                       step={currencyInputStep(form.currency)}
                       min="0"
-                      value={form.originalAmount}
+                      value={form.feePerPeriod}
                       onChange={(e) =>
-                        updateField('originalAmount', e.target.value.replace(/[^0-9.]/g, ''))
-                      }
-                      placeholder="Optional"
-                    />
-                    <FieldDescription>Principal before fees, if known.</FieldDescription>
-                  </Field>
-                </div>
-              </FieldGroup>
-            </FieldSet>
-
-            <FieldSeparator />
-
-            <FieldSet>
-              <FieldLegend>Installment plan</FieldLegend>
-              <FieldDescription>
-                Tenor is limited to preset bank-style periods. Future charges will be excluded from
-                budget and EI to avoid double counting the original spend.
-              </FieldDescription>
-              <FieldGroup>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <Field>
-                    <FieldLabel htmlFor="settle-frequency">Frequency</FieldLabel>
-                    <Select
-                      value={form.frequency}
-                      onValueChange={(value: InstallmentFrequency) =>
-                        updateField('frequency', value)
-                      }
-                    >
-                      <SelectTrigger id="settle-frequency">
-                        <SelectValue placeholder="Select" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {FREQUENCIES.map((frequency) => (
-                          <SelectItem key={frequency.value} value={frequency.value}>
-                            {frequency.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="settle-per-period">Per-period amount</FieldLabel>
-                    <Input
-                      id="settle-per-period"
-                      type="number"
-                      inputMode="decimal"
-                      step={currencyInputStep(form.currency)}
-                      min="0"
-                      value={form.installmentAmount}
-                      onChange={(e) =>
-                        updateField('installmentAmount', e.target.value.replace(/[^0-9.]/g, ''))
+                        updateField('feePerPeriod', e.target.value.replace(/[^0-9.]/g, ''))
                       }
                       placeholder="0.00"
-                      required
                     />
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="settle-fee-mode">Fee input mode</FieldLabel>
-                    <Select
-                      value={form.feeMode}
-                      onValueChange={(value: InstallmentFeeMode) => handleFeeModeChange(value)}
-                    >
-                      <SelectTrigger id="settle-fee-mode">
-                        <SelectValue placeholder="Choose fee mode" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {FEE_MODE_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                </div>
-
-                <Field>
-                  <FieldLabel>Tenor presets</FieldLabel>
-                  <div className="grid grid-cols-4 gap-2">
-                    {INSTALLMENT_TENOR_OPTIONS.map((tenor) => {
-                      const selected = form.installmentsTotal === String(tenor)
-                      return (
-                        <Button
-                          key={tenor}
-                          type="button"
-                          variant={selected ? 'default' : 'outline'}
-                          className="shadow-none"
-                          onClick={() => updateField('installmentsTotal', String(tenor))}
-                        >
-                          {tenor}
-                        </Button>
-                      )
-                    })}
-                  </div>
-                  <FieldDescription>3 / 6 / 12 / 24 periods only.</FieldDescription>
-                </Field>
-
-                {form.feeMode !== 'none' && (
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    {form.feeMode === 'fee_total' ? (
-                      <Field>
-                        <FieldLabel htmlFor="settle-fee-total">Total fee</FieldLabel>
-                        <Input
-                          id="settle-fee-total"
-                          type="number"
-                          inputMode="decimal"
-                          step={currencyInputStep(form.currency)}
-                          min="0"
-                          value={form.feeTotal}
-                          onChange={(e) =>
-                            updateField('feeTotal', e.target.value.replace(/[^0-9.]/g, ''))
-                          }
-                          placeholder="0.00"
-                        />
-                      </Field>
-                    ) : (
-                      <Field>
-                        <FieldLabel htmlFor="settle-fee-per-period">Fee per period</FieldLabel>
-                        <Input
-                          id="settle-fee-per-period"
-                          type="number"
-                          inputMode="decimal"
-                          step={currencyInputStep(form.currency)}
-                          min="0"
-                          value={form.feePerPeriod}
-                          onChange={(e) =>
-                            updateField('feePerPeriod', e.target.value.replace(/[^0-9.]/g, ''))
-                          }
-                          placeholder="0.00"
-                        />
-                      </Field>
-                    )}
-
-                    <div className="rounded-xl border border-zinc-100 bg-zinc-50 p-4 text-sm text-zinc-600">
-                      <p className="font-medium text-zinc-900">Fee allocation preview</p>
-                      <p className="mt-2">
-                        Base fee per period:{' '}
-                        <span className="tabular-nums text-zinc-900">
-                          {feePreview.derivedFeePerPeriod.toFixed(2)}
-                        </span>
-                      </p>
-                      <p>
-                        Total fee:{' '}
-                        <span className="tabular-nums text-zinc-900">
-                          {feePreview.derivedFeeTotal.toFixed(2)}
-                        </span>
-                      </p>
-                      <p>
-                        Last period fee:{' '}
-                        <span className="tabular-nums text-zinc-900">
-                          {feePreview.lastPeriodFee.toFixed(2)}
-                        </span>
-                      </p>
-                      <p>
-                        Remainder absorbed by last period:{' '}
-                        <span className="tabular-nums text-zinc-900">
-                          {feePreview.remainder.toFixed(2)}
-                        </span>
-                      </p>
-                    </div>
-                  </div>
                 )}
-              </FieldGroup>
-            </FieldSet>
 
-            <FieldSeparator />
-
-            <FieldSet>
-              <FieldLegend>Statement conversion</FieldLegend>
-              <FieldDescription>
-                Add statement amount or date-range hints so the conversion is auditable even without
-                a single source transaction.
-              </FieldDescription>
-              <FieldGroup>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <Field>
-                    <FieldLabel htmlFor="settle-statement-amount">Statement amount</FieldLabel>
-                    <Input
-                      id="settle-statement-amount"
-                      type="number"
-                      inputMode="decimal"
-                      step={currencyInputStep(form.currency)}
-                      min="0"
-                      value={form.statementAmount}
-                      onChange={(e) =>
-                        updateField('statementAmount', e.target.value.replace(/[^0-9.]/g, ''))
-                      }
-                      placeholder="Optional"
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="settle-source-tx">Source transaction ID</FieldLabel>
-                    <Input
-                      id="settle-source-tx"
-                      value={form.sourceTransactionId}
-                      onChange={(e) => updateField('sourceTransactionId', e.target.value)}
-                      placeholder="Optional hard link"
-                    />
-                  </Field>
-                </div>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <Field>
-                    <FieldLabel htmlFor="settle-statement-start">Statement period start</FieldLabel>
-                    <Input
-                      id="settle-statement-start"
-                      type="date"
-                      value={form.statementPeriodStart}
-                      onChange={(e) => updateField('statementPeriodStart', e.target.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="settle-statement-end">Statement period end</FieldLabel>
-                    <Input
-                      id="settle-statement-end"
-                      type="date"
-                      value={form.statementPeriodEnd}
-                      onChange={(e) => updateField('statementPeriodEnd', e.target.value)}
-                    />
-                  </Field>
-                </div>
-                <Field>
-                  <FieldLabel htmlFor="settle-statement-note">Statement note</FieldLabel>
-                  <Input
-                    id="settle-statement-note"
-                    value={form.statementNote}
-                    onChange={(e) => updateField('statementNote', e.target.value)}
-                    placeholder="March card statement, Japan trip purchases, etc."
-                  />
-                </Field>
-              </FieldGroup>
-            </FieldSet>
-
-            <FieldSeparator />
-
-            <FieldSet>
-              <FieldLegend>Schedule</FieldLegend>
-              <FieldDescription>
-                {wouldRecordFirstPayment
-                  ? 'The first installment will be recorded immediately at settle.'
-                  : 'Only the conversion will be created now; the first charge stays pending until due.'}
-              </FieldDescription>
-              <FieldGroup>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <Field>
-                    <FieldLabel htmlFor="settle-date">Settle date</FieldLabel>
-                    <Input
-                      id="settle-date"
-                      type="date"
-                      value={form.settleDate}
-                      onChange={(e) => updateField('settleDate', e.target.value)}
-                      required
-                    />
-                  </Field>
-                  <Field>
-                    <div className="flex items-center justify-between">
-                      <FieldLabel htmlFor="settle-first-due">First due date</FieldLabel>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFirstDueDateTouched(false)
-                          updateField('firstDueDate', suggestedFirstDueDate)
-                        }}
-                        className="text-muted-foreground hover:text-foreground text-xs"
-                      >
-                        Use suggested
-                      </button>
-                    </div>
-                    <Input
-                      id="settle-first-due"
-                      type="date"
-                      value={form.firstDueDate}
-                      onChange={(e) => {
-                        setFirstDueDateTouched(true)
-                        updateField('firstDueDate', e.target.value)
-                      }}
-                      required
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="settle-first-payment">First payment date</FieldLabel>
-                    <Input
-                      id="settle-first-payment"
-                      type="date"
-                      value={form.firstPaymentDate}
-                      onChange={(e) => updateField('firstPaymentDate', e.target.value)}
-                    />
-                    <FieldDescription>
-                      Used only when settle date is on or after first due date.
-                    </FieldDescription>
-                  </Field>
-                </div>
-              </FieldGroup>
-            </FieldSet>
-
-            <FieldSeparator />
-
-            <FieldSet>
-              <FieldLegend>Account and category</FieldLegend>
-              <FieldGroup>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <Field>
-                    <FieldLabel>Liability account</FieldLabel>
-                    <Combobox
-                      value={effectiveAccountId || undefined}
-                      onValueChange={(value) => updateField('accountId', value)}
-                      options={accountOptions}
-                      disabled={accountOptions.length === 0}
-                      placeholder="Select account"
-                      searchPlaceholder="Search accounts"
-                      emptyText="No account found"
-                    />
-                    {accountOptions.length === 0 && (
-                      <FieldError>
-                        Create a liability or card account in ledger settings first.
-                      </FieldError>
-                    )}
-                  </Field>
-                  <Field>
-                    <FieldLabel>Category</FieldLabel>
-                    <Combobox
-                      value={form.categoryId || NO_CATEGORY_VALUE}
-                      onValueChange={(value) =>
-                        updateField('categoryId', value === NO_CATEGORY_VALUE ? '' : value)
-                      }
-                      options={categoryOptions}
-                      placeholder="Select category"
-                      searchPlaceholder="Search categories"
-                      emptyText="No category found"
-                    />
-                  </Field>
-                </div>
-              </FieldGroup>
-            </FieldSet>
-
-            <FieldSeparator />
-
-            <FieldSet>
-              <FieldLegend>Posting policy</FieldLegend>
-              <FieldGroup>
                 <div className="rounded-xl border border-zinc-100 bg-zinc-50 p-4 text-sm text-zinc-600">
-                  <p className="font-medium text-zinc-900">Exclusion policy</p>
+                  <p className="font-medium text-zinc-900">Fee allocation preview</p>
                   <p className="mt-2">
-                    Original posted purchases stay counted. The balance-restoring adjustment and all
-                    future installment charges stay excluded from budget and EI.
+                    Base fee per period:{' '}
+                    <span className="tabular-nums text-zinc-900">
+                      {feePreview.derivedFeePerPeriod.toFixed(2)}
+                    </span>
+                  </p>
+                  <p>
+                    Total fee:{' '}
+                    <span className="tabular-nums text-zinc-900">
+                      {feePreview.derivedFeeTotal.toFixed(2)}
+                    </span>
+                  </p>
+                  <p>
+                    Last period fee:{' '}
+                    <span className="tabular-nums text-zinc-900">
+                      {feePreview.lastPeriodFee.toFixed(2)}
+                    </span>
+                  </p>
+                  <p>
+                    Remainder absorbed by last period:{' '}
+                    <span className="tabular-nums text-zinc-900">
+                      {feePreview.remainder.toFixed(2)}
+                    </span>
                   </p>
                 </div>
-                <Field>
-                  <FieldLabel htmlFor="settle-notes">Notes</FieldLabel>
-                  <textarea
-                    id="settle-notes"
-                    value={form.notes}
-                    onChange={(e) => updateField('notes', e.target.value)}
-                    rows={3}
-                    placeholder="Optional audit context for the confirmation snapshot..."
-                    className="border-input bg-background ring-ring/10 flex min-h-16 w-full rounded-md border px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-4"
-                  />
-                </Field>
-                <Field orientation="horizontal">
-                  <Switch
-                    id="settle-auto-post"
-                    checked={form.autoPost}
-                    onCheckedChange={(checked) => updateField('autoPost', checked)}
-                  />
-                  <FieldLabel htmlFor="settle-auto-post">
-                    Auto-post future periods on their due dates
-                  </FieldLabel>
-                </Field>
-              </FieldGroup>
-            </FieldSet>
+              </div>
+            )}
+          </FieldGroup>
+        </FieldSet>
 
-            <Field orientation="horizontal" className="justify-end pt-2">
-              <Button type="button" variant="outline" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isPreviewPending}>
-                {isPreviewPending ? 'Generating preview...' : 'Preview confirmation'}
-              </Button>
+        <FieldSeparator />
+
+        <FieldSet>
+          <FieldLegend className="mb-1 text-[13px] font-medium text-zinc-800">
+            Statement conversion
+          </FieldLegend>
+          <FieldDescription className={workspaceFormHelperClassName}>
+            Add statement amount or date-range hints so the conversion is auditable even without a
+            single source transaction.
+          </FieldDescription>
+          <FieldGroup>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="settle-statement-amount">Statement amount</FieldLabel>
+                <Input
+                  id="settle-statement-amount"
+                  type="number"
+                  inputMode="decimal"
+                  step={currencyInputStep(form.currency)}
+                  min="0"
+                  value={form.statementAmount}
+                  onChange={(e) =>
+                    updateField('statementAmount', e.target.value.replace(/[^0-9.]/g, ''))
+                  }
+                  placeholder="Optional"
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="settle-source-tx">Source transaction ID</FieldLabel>
+                <Input
+                  id="settle-source-tx"
+                  value={form.sourceTransactionId}
+                  onChange={(e) => updateField('sourceTransactionId', e.target.value)}
+                  placeholder="Optional hard link"
+                />
+              </Field>
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="settle-statement-start">Statement period start</FieldLabel>
+                <Input
+                  id="settle-statement-start"
+                  type="date"
+                  value={form.statementPeriodStart}
+                  onChange={(e) => updateField('statementPeriodStart', e.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="settle-statement-end">Statement period end</FieldLabel>
+                <Input
+                  id="settle-statement-end"
+                  type="date"
+                  value={form.statementPeriodEnd}
+                  onChange={(e) => updateField('statementPeriodEnd', e.target.value)}
+                />
+              </Field>
+            </div>
+            <Field>
+              <FieldLabel htmlFor="settle-statement-note">Statement note</FieldLabel>
+              <Input
+                id="settle-statement-note"
+                value={form.statementNote}
+                onChange={(e) => updateField('statementNote', e.target.value)}
+                placeholder="March card statement, Japan trip purchases, etc."
+              />
             </Field>
           </FieldGroup>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </FieldSet>
+
+        <FieldSeparator />
+
+        <FieldSet>
+          <FieldLegend className="mb-1 text-[13px] font-medium text-zinc-800">Schedule</FieldLegend>
+          <FieldDescription className={workspaceFormHelperClassName}>
+            {wouldRecordFirstPayment
+              ? 'The first installment will be recorded immediately at settle.'
+              : 'Only the conversion will be created now; the first charge stays pending until due.'}
+          </FieldDescription>
+          <FieldGroup>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <Field>
+                <FieldLabel htmlFor="settle-date">Settle date</FieldLabel>
+                <Input
+                  id="settle-date"
+                  type="date"
+                  value={form.settleDate}
+                  onChange={(e) => updateField('settleDate', e.target.value)}
+                  required
+                />
+              </Field>
+              <Field>
+                <div className="flex items-center justify-between">
+                  <FieldLabel htmlFor="settle-first-due">First due date</FieldLabel>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFirstDueDateTouched(false)
+                      updateField('firstDueDate', suggestedFirstDueDate)
+                    }}
+                    className="text-muted-foreground hover:text-foreground text-xs"
+                  >
+                    Use suggested
+                  </button>
+                </div>
+                <Input
+                  id="settle-first-due"
+                  type="date"
+                  value={form.firstDueDate}
+                  onChange={(e) => {
+                    setFirstDueDateTouched(true)
+                    updateField('firstDueDate', e.target.value)
+                  }}
+                  required
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="settle-first-payment">First payment date</FieldLabel>
+                <Input
+                  id="settle-first-payment"
+                  type="date"
+                  value={form.firstPaymentDate}
+                  onChange={(e) => updateField('firstPaymentDate', e.target.value)}
+                />
+                <FieldDescription>
+                  Used only when settle date is on or after first due date.
+                </FieldDescription>
+              </Field>
+            </div>
+          </FieldGroup>
+        </FieldSet>
+
+        <FieldSeparator />
+
+        <FieldSet>
+          <FieldLegend className="mb-1 text-[13px] font-medium text-zinc-800">
+            Account and category
+          </FieldLegend>
+          <FieldGroup>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field>
+                <FieldLabel>Liability account</FieldLabel>
+                <Combobox
+                  value={effectiveAccountId || undefined}
+                  onValueChange={(value) => updateField('accountId', value)}
+                  options={accountOptions}
+                  disabled={accountOptions.length === 0}
+                  placeholder="Select account"
+                  searchPlaceholder="Search accounts"
+                  emptyText="No account found"
+                />
+                {accountOptions.length === 0 && (
+                  <FieldError>
+                    Create a liability or card account in ledger settings first.
+                  </FieldError>
+                )}
+              </Field>
+              <Field>
+                <FieldLabel>Category</FieldLabel>
+                <Combobox
+                  value={form.categoryId || NO_CATEGORY_VALUE}
+                  onValueChange={(value) =>
+                    updateField('categoryId', value === NO_CATEGORY_VALUE ? '' : value)
+                  }
+                  options={categoryOptions}
+                  placeholder="Select category"
+                  searchPlaceholder="Search categories"
+                  emptyText="No category found"
+                />
+              </Field>
+            </div>
+          </FieldGroup>
+        </FieldSet>
+
+        <FieldSeparator />
+
+        <FieldSet>
+          <FieldLegend className="mb-1 text-[13px] font-medium text-zinc-800">
+            Posting policy
+          </FieldLegend>
+          <FieldGroup>
+            <div className="rounded-xl border border-zinc-100 bg-zinc-50 p-4 text-sm text-zinc-600">
+              <p className="font-medium text-zinc-900">Exclusion policy</p>
+              <p className="mt-2">
+                Original posted purchases stay counted. The balance-restoring adjustment and all
+                future installment charges stay excluded from budget and EI.
+              </p>
+            </div>
+            <Field>
+              <FieldLabel htmlFor="settle-notes">Notes</FieldLabel>
+              <textarea
+                id="settle-notes"
+                value={form.notes}
+                onChange={(e) => updateField('notes', e.target.value)}
+                rows={3}
+                placeholder="Optional audit context for the confirmation snapshot..."
+                className="border-input bg-background ring-ring/10 flex min-h-16 w-full rounded-md border px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-4"
+              />
+            </Field>
+            <Field orientation="horizontal">
+              <Switch
+                id="settle-auto-post"
+                checked={form.autoPost}
+                onCheckedChange={(checked) => updateField('autoPost', checked)}
+              />
+              <FieldLabel htmlFor="settle-auto-post">
+                Auto-post future periods on their due dates
+              </FieldLabel>
+            </Field>
+          </FieldGroup>
+        </FieldSet>
+      </FieldGroup>
+    </WorkspaceFormDialog>
   )
 }

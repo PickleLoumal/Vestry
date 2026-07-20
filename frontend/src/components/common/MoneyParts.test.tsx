@@ -32,4 +32,28 @@ describe('MoneyParts', () => {
       currency: 'HKD',
     })
   })
+
+  it('keeps MoneyParts typography when animated via NumberFlow + currency sibling', () => {
+    const { container } = render(
+      <MoneyParts
+        amount={25800}
+        currency="HKD"
+        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+        animated
+        currencyClassName="text-zinc-900"
+      />
+    )
+
+    const flow = container.querySelector('number-flow-react')
+    expect(flow).toBeTruthy()
+    expect(flow?.className).toContain('[font-weight:inherit]')
+    expect(flow?.className).toContain('[&::part(fraction)]:text-[0.78em]')
+    expect(flow?.className).not.toContain('[&::part(suffix)]')
+
+    const currency = container.querySelector('span.text-\\[0\\.78em\\]')
+    expect(currency?.textContent).toBe('HKD')
+    expect(currency?.className).toContain('font-normal')
+    expect(currency?.className).toContain('text-zinc-900')
+    expect(screen.getByLabelText('25,800.00 HKD')).toBeInTheDocument()
+  })
 })

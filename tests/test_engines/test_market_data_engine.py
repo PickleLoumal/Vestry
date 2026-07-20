@@ -10,7 +10,7 @@ Tests the market data bridge to Scout's OpenBB integration:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pandas as pd
@@ -88,6 +88,43 @@ class TestGetFxRates:
         rates2 = await market_engine.get_fx_rates("HKD")
         
         assert rates1 == rates2
+
+    @pytest.mark.asyncio
+    async def test_historical_fx_uses_only_bounded_prior_closes(
+        self,
+        market_engine: MarketDataEngine,
+        monkeypatch,
+    ):
+        class _Ticker:
+            def __init__(self, symbol: str):
+                self.symbol = symbol
+
+            def history(self, **_kwargs):
+                if self.symbol != "USDHKD=X":
+                    return pd.DataFrame()
+                return pd.DataFrame(
+                    {"Close": [7.81, 7.82]},
+                    index=pd.to_datetime(["2026-07-03", "2026-07-06"]),
+                )
+
+        class _Yf:
+            Ticker = _Ticker
+
+        monkeypatch.setattr(
+            "vestry.agents.quant.engines.market_data.yf",
+            _Yf,
+        )
+
+        rates = await market_engine.get_historical_fx_pair_rates(
+            "USD",
+            "HKD",
+            as_of_dates=(date(2026, 7, 4), date(2026, 7, 6)),
+        )
+
+        assert rates == {
+            date(2026, 7, 4): 7.81,
+            date(2026, 7, 6): 7.82,
+        }
 
 
 class TestCacheValidity:
@@ -345,4 +382,3 @@ class TestEdgeCases:
             
             result = await market_engine.get_historical_returns(["BTC-USD"], "1y")
             assert isinstance(result, pd.DataFrame)
-

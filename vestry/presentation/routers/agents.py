@@ -68,6 +68,12 @@ from vestry.presentation.schemas.agents import (
     ToolExecuteResponse,
     ToolResultMetadata,
 )
+from vestry.presentation.schemas.model_preferences import (
+    ModelOptionSchema,
+    ModelPreferencesResponse,
+    ModelPreferencesUpdate,
+    ModelSlotStateSchema,
+)
 from vestry.presentation.schemas.skills import (
     SkillCatalogItem,
     SkillCatalogResponse,
@@ -82,6 +88,16 @@ from vestry.presentation.schemas.ws import (
     SubscribeOp,
     ToolPermissionOpModel,
     UserTurnOpModel,
+)
+from vestry.runtime.model_routing import (
+    MODEL_OPTIONS,
+    ModelSlot,
+    SlotOverride,
+    UserModelPreferences,
+    get_slot_definition,
+    load_user_model_preferences,
+    resolve_all,
+    save_user_model_preferences,
 )
 from vestry.runtime.skills.models import UserSkillPreferences
 from vestry.runtime.skills.preferences import (
@@ -1214,3 +1230,123 @@ async def put_skills_preferences(
         disabled_ids=sorted(prefs.disabled_ids),
         version=prefs.version,
     )
+
+
+def _model_preferences_response(
+    prefs: UserModelPreferences,
+) -> ModelPreferencesResponse:
+    slots: list[ModelSlotStateSchema] = []
+    allowed: set[str] = set()
+    for binding in resolve_all(prefs=prefs):
+        definition = get_slot_definition(binding.slot)
+        if not definition.user_configurable:
+            continue
+        allowed.update(definition.allowed_keys)
+        override = prefs.override_for(binding.slot) if prefs else None
+        slots.append(
+            ModelSlotStateSchema(
+                slot=binding.slot.value,
+                group=definition.group,
+                title=definition.title,
+                description=definition.description,
+                provider=binding.provider,
+                model=binding.model,
+                label=binding.label,
+                enabled=binding.enabled,
+                has_enable_flag=definition.has_enable_flag,
+                allowed_keys=sorted(definition.allowed_keys),
+                source=binding.source,
+                mode=override.mode if override is not None else None,
+            )
+        )
+    options = [
+        ModelOptionSchema(
+            provider=option.provider,
+            model=option.model,
+            label=option.label,
+            key=option.key,
+        )
+        for option in MODEL_OPTIONS
+        if option.key in allowed
+    ]
+    return ModelPreferencesResponse(
+        version=prefs.version,
+        options=options,
+        slots=slots,
+    )
+
+
+@router.get(
+    "/model-preferences",
+    response_model=ModelPreferencesResponse,
+)
+async def get_model_preferences(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+) -> ModelPreferencesResponse:
+    prefs = await load_user_model_preferences(
+        memory_service, actor=current_user.actor
+    )
+    return _model_preferences_response(prefs)
+
+
+@router.put(
+    "/model-preferences",
+    response_model=ModelPreferencesResponse,
+)
+async def put_model_preferences(
+    body: ModelPreferencesUpdate,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+) -> ModelPreferencesResponse:
+    if memory_service is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Memory service is unavailable; cannot persist model preferences.",
+        )
+
+    overrides: dict[ModelSlot, SlotOverride] = {}
+    for entry in body.slots:
+        try:
+            slot = ModelSlot(entry.slot)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Unknown model slot: {entry.slot}"
+            ) from exc
+        # Chat turn model lives in ChatInput — never accept settings overrides.
+        if slot is ModelSlot.CHAT_DEFAULT:
+            continue
+        try:
+            definition = get_slot_definition(slot)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Unknown model slot: {entry.slot}"
+            ) from exc
+        if not definition.user_configurable:
+            continue
+        key = f"{entry.provider}:{entry.model}"
+        if key not in definition.allowed_keys:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Model {key} is not allowed for slot {slot.value}",
+            )
+        enabled = entry.enabled if definition.has_enable_flag else None
+        mode = (
+            entry.mode.strip()
+            if isinstance(entry.mode, str) and entry.mode.strip()
+            else None
+        )
+        overrides[slot] = SlotOverride(
+            provider=entry.provider,
+            model=entry.model,
+            enabled=enabled,
+            mode=mode,
+        )
+
+    prefs = UserModelPreferences(overrides=overrides, version=1)
+    await save_user_model_preferences(
+        memory_service,
+        actor=current_user.actor,
+        prefs=prefs,
+    )
+    return _model_preferences_response(prefs)

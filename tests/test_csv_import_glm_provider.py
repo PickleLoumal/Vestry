@@ -326,6 +326,80 @@ async def test_configured_csv_runtime_uses_glm_for_second_layer_semantics(
 
 
 @pytest.mark.asyncio
+async def test_repeated_semantic_rows_use_one_ai_representative(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[dict[str, Any]] = []
+
+    class FakeGLMResponsesClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            return None
+
+        async def create(self, **kwargs: Any) -> dict[str, Any]:
+            requests.append(kwargs)
+            return {
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [
+                            {
+                                "type": "output_text",
+                                "text": (
+                                    '{"decisions":[{"row_number":7,'
+                                    '"classification":"expense","confidence":0.96,'
+                                    '"reason":"Peer transfer","related_row_numbers":[],'
+                                    '"source_account":"Wallet",'
+                                    '"destination_account":null,'
+                                    '"requires_user_confirmation":false}]}'
+                                ),
+                            }
+                        ],
+                    }
+                ]
+            }
+
+        async def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(llm_module.settings, "llm_provider", "glm")
+    monkeypatch.setattr(llm_module.settings, "glm_api_key", "glm-secret")
+    monkeypatch.setattr(llm_module.settings, "csv_import_ai_enabled", True)
+    monkeypatch.setattr(llm_module, "GLMResponsesClient", FakeGLMResponsesClient)
+    rows = tuple(
+        CsvImportRow(
+            id=UUID(int=row_number),
+            row_number=row_number,
+            raw_data={"类型": "转账", "说明": "Transfer to Alice"},
+            normalized_data={
+                "description": "Transfer to Alice",
+                "transaction_type": "expense",
+                "currency": "HKD",
+            },
+            confidence=1.0,
+            decision="include",
+            issues=(),
+            duplicate=None,
+            relationship=None,
+            fingerprint=None,
+            transaction_id=None,
+        )
+        for row_number in (7, 8)
+    )
+    mapping: dict[str, Any] = {}
+
+    result = await analyze_csv_semantics_with_configured_ai(
+        rows,
+        mapping,
+        CsvImportAnalysisContext(),
+    )
+
+    assert result is not None
+    assert [decision.row_number for decision in result.decisions] == [7, 8]
+    assert len(requests) == 1
+    assert mapping["semantic_compression_runs"][0]["ai_reviewed_rows"] == 1
+
+
+@pytest.mark.asyncio
 async def test_glm_semantic_batches_retry_transient_disconnects(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

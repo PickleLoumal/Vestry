@@ -44,7 +44,7 @@ export class AccountMentionNode extends DecoratorNode<JSX.Element> {
 
   createDOM(_config: EditorConfig): HTMLElement {
     const span = document.createElement('span')
-    span.className = 'inline-flex align-baseline'
+    span.className = 'inline-flex align-middle'
     return span
   }
 

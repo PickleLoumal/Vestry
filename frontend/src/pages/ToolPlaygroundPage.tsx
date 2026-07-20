@@ -5,8 +5,6 @@ import { cn } from '@/lib/utils'
 import { ApiError, customFetch } from '@/shared/api'
 import {
   Alert02Icon,
-  ArrowDown01Icon,
-  ArrowReloadHorizontalIcon,
   CheckmarkCircle02Icon,
   CodeIcon,
   FileBracesIcon,
@@ -14,6 +12,10 @@ import {
   PlayIcon,
   Search01Icon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+  ArrowReloadHorizontalIcon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { type KeyboardEvent, useEffect, useMemo, useState } from 'react'
@@ -600,7 +602,7 @@ export function ToolPlaygroundPage() {
               <h1 className="text-2xl font-medium tracking-[-0.035em] text-zinc-950">
                 Tool playground
               </h1>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-500">
+              <p className="mt-2 text-sm leading-6 text-zinc-500">
                 Inspect registered capabilities, shape arguments, and run safe local tools against
                 the active ledger context.
               </p>

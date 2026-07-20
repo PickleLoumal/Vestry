@@ -1,5 +1,6 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
+import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -193,7 +194,20 @@ export function ProfilePage() {
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
+  const [timezone, setTimezone] = useState('Asia/Hong_Kong')
   const [reportingCurrency, setReportingCurrency] = useState('HKD')
+  const timezoneOptions = useMemo(() => {
+    try {
+      if (typeof Intl !== 'undefined' && 'supportedValuesOf' in Intl) {
+        return (Intl as typeof Intl & { supportedValuesOf: (key: string) => string[] }).supportedValuesOf(
+          'timeZone'
+        )
+      }
+    } catch {
+      /* fall through */
+    }
+    return ['Asia/Hong_Kong', 'UTC', 'America/New_York', 'Europe/London', 'Asia/Tokyo']
+  }, [])
   const [saving, setSaving] = useState(false)
   const [savingFinancialPreferences, setSavingFinancialPreferences] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
@@ -217,7 +231,8 @@ export function ProfilePage() {
     setUsername(me?.username ?? '')
     setDisplayName(me?.displayName ?? '')
     setAvatarUrl(me?.avatarUrl ?? '')
-  }, [me?.username, me?.displayName, me?.avatarUrl])
+    setTimezone(me?.timezone ?? 'Asia/Hong_Kong')
+  }, [me?.username, me?.displayName, me?.avatarUrl, me?.timezone])
 
   useEffect(() => {
     setReportingCurrency(canonicalLedger?.reporting_currency ?? 'HKD')
@@ -232,6 +247,7 @@ export function ProfilePage() {
         username,
         displayName: displayName || null,
         avatarUrl: avatarUrl || null,
+        timezone: timezone.trim() || 'Asia/Hong_Kong',
       })
       setMessage('Profile updated.')
     } catch (err) {
@@ -313,7 +329,8 @@ export function ProfilePage() {
   const profileChanged =
     username !== (me?.username ?? '') ||
     displayName !== (me?.displayName ?? '') ||
-    avatarUrl !== (me?.avatarUrl ?? '')
+    avatarUrl !== (me?.avatarUrl ?? '') ||
+    timezone !== (me?.timezone ?? 'Asia/Hong_Kong')
   const financialPreferencesChanged = Boolean(
     canonicalLedger && normalizedReportingCurrency !== canonicalLedger.reporting_currency
   )
@@ -337,7 +354,7 @@ export function ProfilePage() {
           <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
             <header className="mb-2">
               <h1 className="text-2xl font-medium tracking-[-0.03em]">Profile</h1>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
+              <p className="mt-2 text-sm leading-6 text-zinc-500">
                 Manage your personal details and financial preferences.
               </p>
             </header>
@@ -399,6 +416,33 @@ export function ProfilePage() {
                     />
                   </div>
                 </div>
+
+                <div className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
+                  <div>
+                    <label className="text-sm font-medium text-zinc-900" htmlFor="profile-timezone">
+                      Timezone
+                    </label>
+                    <p className="mt-1 text-sm leading-5 text-zinc-500">
+                      Calendar day for transactions, budgets, and statements.
+                    </p>
+                  </div>
+                  <div>
+                    <Input
+                      id="profile-timezone"
+                      list="profile-timezone-options"
+                      value={timezone}
+                      onChange={(event) => setTimezone(event.target.value)}
+                      maxLength={64}
+                      placeholder="Asia/Hong_Kong"
+                      className="focus-visible:border-zinc-400 focus-visible:ring-0 focus-visible:ring-offset-0"
+                    />
+                    <datalist id="profile-timezone-options">
+                      {timezoneOptions.map((option) => (
+                        <option key={option} value={option} />
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
               </div>
 
               {message ? <p className="w-full text-sm text-zinc-700">{message}</p> : null}
@@ -409,9 +453,7 @@ export function ProfilePage() {
               <div className="flex flex-col gap-4 p-4">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
                   <div className="min-w-0">
-                    <h2 className="text-base font-medium tracking-[-0.02em] text-zinc-950">
-                      Reporting currency
-                    </h2>
+                    <SettingsRowTitle>Reporting currency</SettingsRowTitle>
                     <p className="mt-1 text-sm leading-6 text-zinc-500">
                       Used for totals and financial summaries across Vestry.
                     </p>

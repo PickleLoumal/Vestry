@@ -10,7 +10,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 from statistics import median
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import aliased
@@ -43,6 +43,7 @@ from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     row_matches_business_tag_filter,
 )
+from vestry.ledger.business_date import ledger_business_date
 
 
 def _tags_match_untagged_filter(tags: list[str] | None) -> bool:
@@ -50,10 +51,34 @@ def _tags_match_untagged_filter(tags: list[str] | None) -> bool:
     return extract_business_tag_from_stored(tags) is None
 
 
+def _normalize_filter_values(values: str | list[str] | None) -> list[str]:
+    raw_values = [values] if isinstance(values, str) else values or []
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for value in raw_values:
+        item = value.strip()
+        if not item or item.casefold() == "all" or item in seen:
+            continue
+        seen.add(item)
+        normalized.append(item)
+    return normalized
+
+
+def _tags_match_any_filter(
+    stored_tags: list[str] | None, selected_tags: list[str]
+) -> bool:
+    return any(
+        _tags_match_untagged_filter(stored_tags)
+        if selected.casefold() == TAG_QUERY_UNTAGGED.casefold()
+        else row_matches_business_tag_filter(stored_tags, selected)
+        for selected in selected_tags
+    )
+
+
 def _empty_account_activity_series(
     account_id: str, reporting_currency: str, days_safe: int
 ) -> dict[str, Any]:
-    end_d = date.today()
+    end_d = ledger_business_date()
     start_d = end_d - timedelta(days=max(1, days_safe) - 1)
     day_points: list[dict[str, Any]] = []
     cur = start_d
@@ -211,13 +236,21 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         normalized_currency = (currency or base_currency).upper()
         if normalized_currency == base_currency:
             return amount
-        cache_key = (normalized_currency, base_currency, as_of.isoformat())
+        # Future obligations are projections, not historical settlements. Use
+        # the latest available quote instead of requesting a close that cannot
+        # exist yet for the projected billing date.
+        fx_as_of = as_of if as_of <= self._today() else None
+        cache_key = (
+            normalized_currency,
+            base_currency,
+            fx_as_of.isoformat() if fx_as_of is not None else "current",
+        )
         rate = rate_cache.get(cache_key)
         if rate is None:
             rate = await self._fx_service.get_rate(
                 normalized_currency,
                 base_currency,
-                as_of=as_of,
+                as_of=fx_as_of,
                 session=session,
                 ledger_id=ledger_id,
             )
@@ -271,11 +304,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         start_bound: date | None = None,
         end_bound: date | None = None,
         tx_type: str | None = None,
-        tag: str | None = None,
+        tag: str | list[str] | None = None,
+        tag_operator: Literal["any", "not"] = "any",
         respect_budget_exclusion: bool = False,
         respect_ei_exclusion: bool = False,
     ) -> list[dict[str, Any]]:
-        normalized_tag = (tag or "").strip().lower() or None
+        normalized_tags = _normalize_filter_values(tag)
         rate_cache: dict[tuple[str, str, str], Decimal] = {}
         rows: list[dict[str, Any]] = []
         category_cache: dict[tuple[str | None, str], dict[str, Any]] = {}
@@ -328,11 +362,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         legacy_rows = (await session.execute(legacy_stmt)).all()
         for row in legacy_rows:
             tags = list(row.tags or [])
-            if normalized_tag is not None:
-                if normalized_tag == TAG_QUERY_UNTAGGED:
-                    if not _tags_match_untagged_filter(tags):
-                        continue
-                elif not row_matches_business_tag_filter(tags, tag or ""):
+            if normalized_tags:
+                matches_tag = _tags_match_any_filter(tags, normalized_tags)
+                if (tag_operator == "any" and not matches_tag) or (
+                    tag_operator == "not" and matches_tag
+                ):
                     continue
             exclude_from_budget = bool(getattr(row, "exclude_from_budget", False))
             exclude_from_ei = bool(getattr(row, "exclude_from_ei", False))
@@ -428,11 +462,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             if tx_type is not None and flow_type != tx_type:
                 continue
             tags = list(row.projection_tags or [])
-            if normalized_tag is not None:
-                if normalized_tag == TAG_QUERY_UNTAGGED:
-                    if not _tags_match_untagged_filter(tags):
-                        continue
-                elif not row_matches_business_tag_filter(tags, tag or ""):
+            if normalized_tags:
+                matches_tag = _tags_match_any_filter(tags, normalized_tags)
+                if (tag_operator == "any" and not matches_tag) or (
+                    tag_operator == "not" and matches_tag
+                ):
                     continue
             exclude_from_budget = bool(getattr(row, "exclude_from_budget", False))
             exclude_from_ei = bool(getattr(row, "exclude_from_ei", False))
@@ -557,7 +591,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     amount=raw_balance,
                     currency=account.currency,
                     base_currency=base_currency,
-                    as_of=date.today(),
+                    as_of=ledger_business_date(),
                     session=session,
                     ledger_id=ledger_id,
                     rate_cache=rate_cache,
@@ -606,7 +640,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     amount=exposure.contractual_remaining_amount,
                     currency=exposure.currency,
                     base_currency=base_currency,
-                    as_of=date.today(),
+                    as_of=ledger_business_date(),
                     session=session,
                     ledger_id=ledger_id,
                     rate_cache=rate_cache,
@@ -668,7 +702,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     ) -> list[dict[str, Any]]:
         months_safe = max(1, months)
         start_date = self._start_of_month(
-            self._shift_months(date.today(), months_safe - 1)
+            self._shift_months(ledger_business_date(), months_safe - 1)
         )
 
         async with session_scope() as session:
@@ -712,7 +746,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         as_of: date | None = None,
         horizon_days: int = 30,
     ) -> dict[str, Any]:
-        anchor = as_of or date.today()
+        anchor = as_of or ledger_business_date()
         horizon = anchor + timedelta(days=max(1, int(horizon_days)))
 
         async with session_scope() as session:
@@ -927,17 +961,27 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         tx_type: str,
         tag: str | None = None,
         anchor_date: date | None = None,
+        range_start: date | None = None,
     ) -> dict[str, Any]:
         """
-        Calendar-month daily totals with prior-month same-DOM comparison.
+        Daily flow totals with prior-period same-DOM comparison.
 
-        Current window: the full calendar month containing ``anchor_date`` (or today when
-        omitted). Each day compares to the same calendar day in the previous month (DOM
-        clamped). Headline prior total matches the full prior calendar month.
+        Current window defaults to the full calendar month containing ``anchor_date``
+        (or today). When ``range_start`` is provided, the window is the inclusive
+        span ``[range_start, anchor]`` so Overview short ranges (30d, custom) can
+        request cross-month daily series. Each day compares to the same calendar
+        day in the previous month (DOM clamped). Headline prior total matches the
+        full prior calendar month of the anchor.
         """
-        anchor = anchor_date or date.today()
-        start_current = date(anchor.year, anchor.month, 1)
-        end_current = date(anchor.year, anchor.month, monthrange(anchor.year, anchor.month)[1])
+        anchor = anchor_date or ledger_business_date()
+        if range_start is not None:
+            start_current = min(range_start, anchor)
+            end_current = max(range_start, anchor)
+        else:
+            start_current = date(anchor.year, anchor.month, 1)
+            end_current = date(
+                anchor.year, anchor.month, monthrange(anchor.year, anchor.month)[1]
+            )
         if anchor.month == 1:
             py, pm = anchor.year - 1, 12
         else:
@@ -949,7 +993,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         cur_field = "expense" if is_expense else "income"
         prior_field = "prior_period_expense" if is_expense else "prior_period_income"
 
-        range_start = min(start_prior, start_current)
+        # Include the prior-DOM of the first current day (may precede start_prior
+        # when the window starts mid-month, e.g. 30d spanning two months).
+        prior_of_start = self._calendar_aligned_prior_month_day(start_current)
+        query_start = min(start_prior, start_current, prior_of_start)
 
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
@@ -958,7 +1005,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
                 base_currency=base_currency,
-                start_bound=range_start,
+                start_bound=query_start,
                 end_bound=end_current,
                 tx_type=tx_type,
                 respect_ei_exclusion=True,
@@ -1061,25 +1108,36 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         }
 
     async def get_expense_daily_windows_1m(
-        self, tag: str | None = None, anchor_date: date | None = None
+        self,
+        tag: str | None = None,
+        anchor_date: date | None = None,
+        range_start: date | None = None,
     ) -> dict[str, Any]:
         """
-        Calendar-month daily expense (reporting currency) with prior-month comparison.
+        Daily expense (reporting currency) with prior-period comparison.
 
-        Current window: full selected calendar month. Chart prior series uses the same
-        calendar day in the previous month. Headline compares the selected month to the
-        prior full month.
+        Default window: full calendar month of ``anchor_date``. Pass ``range_start``
+        for an inclusive ``[range_start, anchor]`` span (Overview 30d / custom).
         """
         return await self._flow_daily_calendar_month_mtd(
-            tx_type="expense", tag=tag, anchor_date=anchor_date
+            tx_type="expense",
+            tag=tag,
+            anchor_date=anchor_date,
+            range_start=range_start,
         )
 
     async def get_income_daily_windows_1m(
-        self, tag: str | None = None, anchor_date: date | None = None
+        self,
+        tag: str | None = None,
+        anchor_date: date | None = None,
+        range_start: date | None = None,
     ) -> dict[str, Any]:
-        """Calendar month-to-date daily income; same windowing as expense overview."""
+        """Daily income; same windowing as expense overview."""
         return await self._flow_daily_calendar_month_mtd(
-            tx_type="income", tag=tag, anchor_date=anchor_date
+            tx_type="income",
+            tag=tag,
+            anchor_date=anchor_date,
+            range_start=range_start,
         )
 
     async def _flow_mtd_vs_prior_calendar_month(
@@ -1088,7 +1146,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         tx_type: str,
         tag: str | None = None,
     ) -> dict[str, float]:
-        today = date.today()
+        today = ledger_business_date()
         start_current = date(today.year, today.month, 1)
         if today.month == 1:
             py, pm = today.year - 1, 12
@@ -1200,7 +1258,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             )
 
         days_safe = max(7, min(365, int(days)))
-        end_d = date.today()
+        end_d = ledger_business_date()
         start_d = end_d - timedelta(days=days_safe - 1)
 
         async with session_scope() as session:
@@ -1931,16 +1989,86 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             result["financial_structure"] = net_worth.get("financial_structure", {})
         return result
 
+    async def _resolve_category_filter_ids(
+        self,
+        *,
+        session,
+        ledger_id,
+        category_id: str | None,
+        include_descendants: bool = True,
+    ) -> set[Any] | None:
+        """Resolve a category filter to matching category ids (optional subtree)."""
+        if not category_id:
+            return None
+        root_uuid = self._coerce_uuid(category_id)
+        if root_uuid is None:
+            return None
+        ids: set[Any] = {root_uuid}
+        if not include_descendants:
+            return ids
+        rows = (
+            await session.execute(
+                select(CategoryModel.id, CategoryModel.parent_id).where(
+                    CategoryModel.ledger_id == ledger_id
+                )
+            )
+        ).all()
+        children_by_parent: dict[Any, list[Any]] = {}
+        for child_id, parent_id in rows:
+            if parent_id is not None:
+                children_by_parent.setdefault(parent_id, []).append(child_id)
+        stack = [root_uuid]
+        while stack:
+            current = stack.pop()
+            for child in children_by_parent.get(current, []):
+                if child not in ids:
+                    ids.add(child)
+                    stack.append(child)
+        return ids
+
+    async def _resolve_category_filters_ids(
+        self,
+        *,
+        session,
+        ledger_id,
+        category_id: str | list[str] | None,
+        include_descendants: bool = True,
+    ) -> set[Any] | None:
+        roots = _normalize_filter_values(category_id)
+        if not roots:
+            return None
+        resolved: set[Any] = set()
+        for root in roots:
+            root_ids = await self._resolve_category_filter_ids(
+                session=session,
+                ledger_id=ledger_id,
+                category_id=root,
+                include_descendants=include_descendants,
+            )
+            if root_ids:
+                resolved.update(root_ids)
+        return resolved
+
     async def get_transaction_summary(
         self,
         *,
         start_date: date | None = None,
         end_date: date | None = None,
-        tag: str | None = None,
+        tag: str | list[str] | None = None,
+        category_id: str | list[str] | None = None,
+        include_descendants: bool = True,
+        tag_operator: Literal["any", "not"] = "any",
+        category_operator: Literal["any", "not"] = "any",
     ) -> dict[str, float | int | str]:
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             base_currency = await self._reporting_currency(session, ledger_id)
+            category_ids = await self._resolve_category_filters_ids(
+                session=session,
+                ledger_id=ledger_id,
+                category_id=category_id,
+                include_descendants=include_descendants,
+            )
             flow_rows = await self._flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -1949,8 +2077,20 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 end_bound=end_date,
                 tx_type=None,
                 tag=tag,
+                tag_operator=tag_operator,
                 respect_ei_exclusion=True,
             )
+            if category_ids is not None:
+                allowed = {str(cid) for cid in category_ids}
+                flow_rows = [
+                    row
+                    for row in flow_rows
+                    if (
+                        row.get("category_id") is not None
+                        and str(row["category_id"]) in allowed
+                    )
+                    == (category_operator == "any")
+                ]
             entries_stmt = select(func.count(TransactionModel.id)).where(
                 TransactionModel.ledger_id == ledger_id,
                 TransactionModel.exclude_from_ei.is_(False),
@@ -1960,21 +2100,41 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     end_bound=end_date,
                 ),
             )
-            normalized_tag = (tag or "").strip().lower()
-            if normalized_tag == TAG_QUERY_UNTAGGED:
-                has_canonical = or_(
-                    *[
-                        TransactionModel.tags.contains([label])
-                        for label in CANONICAL_LEDGER_TAGS
-                    ]
-                )
-                entries_stmt = entries_stmt.where(~has_canonical)
-            elif normalized_tag:
-                lit_list = list(business_tag_literals_for_filter(tag or ""))
-                if lit_list:
-                    entries_stmt = entries_stmt.where(
-                        or_(*[TransactionModel.tags.contains([lit]) for lit in lit_list])
+            if category_ids is not None:
+                category_predicate = TransactionModel.category_id.in_(category_ids)
+                entries_stmt = entries_stmt.where(
+                    category_predicate
+                    if category_operator == "any"
+                    else or_(
+                        TransactionModel.category_id.is_(None), ~category_predicate
                     )
+                )
+            tag_predicates: list[Any] = []
+            for selected_tag in _normalize_filter_values(tag):
+                if selected_tag.casefold() == TAG_QUERY_UNTAGGED.casefold():
+                    has_canonical = or_(
+                        *[
+                            TransactionModel.tags.contains([label])
+                            for label in CANONICAL_LEDGER_TAGS
+                        ]
+                    )
+                    tag_predicates.append(~has_canonical)
+                    continue
+                lit_list = list(business_tag_literals_for_filter(selected_tag))
+                if lit_list:
+                    tag_predicates.append(
+                        or_(
+                            *[
+                                TransactionModel.tags.contains([lit])
+                                for lit in lit_list
+                            ]
+                        )
+                    )
+            if tag_predicates:
+                tag_predicate = or_(*tag_predicates)
+                entries_stmt = entries_stmt.where(
+                    tag_predicate if tag_operator == "any" else ~tag_predicate
+                )
             entries = await session.scalar(entries_stmt)
 
             income = round(
@@ -2293,7 +2453,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return total
 
     def _today(self) -> date:
-        return date.today()
+        return ledger_business_date()
 
     def _category_filter_matches(
         self,

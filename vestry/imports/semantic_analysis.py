@@ -124,9 +124,18 @@ def select_semantic_review_rows(
     return tuple(
         row
         for row in rows
-        if row.issues
-        or row.row_number in relationship_row_numbers
-        or _has_complex_semantics(row)
+        if (
+            row.issues
+            or row.row_number in relationship_row_numbers
+            or (
+                (
+                    not isinstance(row.relationship, Mapping)
+                    or row.relationship.get("status")
+                    not in {"auto_resolved", "mirrored_row_excluded"}
+                )
+                and _has_complex_semantics(row)
+            )
+        )
     )
 
 

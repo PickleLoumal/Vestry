@@ -266,9 +266,10 @@ async def _seed_user_profiles(
                 username,
                 display_name,
                 is_admin,
-                is_active
+                is_active,
+                timezone
             )
-            VALUES ($1, $2, $3, $4, $5)
+            VALUES ($1, $2, $3, $4, $5, $6)
             ON CONFLICT (auth_user_id) DO UPDATE
             SET username = EXCLUDED.username,
                 display_name = EXCLUDED.display_name,
@@ -281,6 +282,7 @@ async def _seed_user_profiles(
             profile.display_name,
             profile.is_admin,
             profile.is_active,
+            "Asia/Hong_Kong",
         )
     return len(profiles)
 

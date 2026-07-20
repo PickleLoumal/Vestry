@@ -6,7 +6,6 @@ import {
 } from '@/components/layout/appSidebarResizeLifecycle'
 import GradualBlur from '@/components/ui/GradualBlur'
 import { ReferenceList } from '@/components/widgets'
-import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   CsvImportCard,
   type CsvImportSession,
@@ -18,21 +17,44 @@ import {
 } from '@/features/csv-import'
 import { cn } from '@/lib/utils'
 import {
+  Activity01Icon,
   AirplaneTakeOff01Icon,
+  Alert02Icon,
   Analytics02Icon,
+  ArrowDataTransferHorizontalIcon,
+  BalanceScaleIcon,
+  BellDotIcon,
   Calendar03Icon,
   Cancel01Icon,
   ChartAnalysisIcon,
+  ChartAverageIcon,
+  ChartDecreaseIcon,
+  ChartIncreaseIcon,
+  ChartLineData02Icon,
   CoinsSwapIcon,
+  DashboardSpeed01Icon,
+  File01Icon,
+  FlashIcon,
+  HeartCheckIcon,
+  Home01Icon,
+  HourglassIcon,
+  MoneyBag02Icon,
+  PauseIcon,
+  PieChartIcon,
   PiggyBankIcon,
   ReceiptTextIcon,
+  RefreshIcon,
+  Scissor01Icon,
+  SearchVisualIcon,
   Shield01Icon,
+  ShoppingBag01Icon,
   ShuffleIcon,
+  Store01Icon,
   Target01Icon,
   Wallet01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import {
   type ReactNode,
   type UIEvent,
@@ -55,7 +77,7 @@ import {
   resolveTimelineToolPermission,
   setStorageItem,
 } from './chatStreamUtils'
-import { pickRandomSuggestedTasks } from './suggestedTasks'
+import { pickRandomSuggestedTasks, type SuggestedTask } from './suggestedTasks'
 import type { ChatMessage } from './types'
 import { useChatPageController } from './useChatPageController'
 
@@ -69,34 +91,64 @@ const SUGGESTION_ACCENT_CLASSES = [
 const ACTIVE_CSV_IMPORT_STORAGE_KEY = 'vestry:active-csv-import'
 const CSV_IMPORT_POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
 
-function getGreeting() {
-  const hour = new Date().getHours()
-  if (hour < 12) return 'Good morning'
-  if (hour < 18) return 'Good afternoon'
-  return 'Good evening'
+/** Empty-state greetings — professional, simple financial check-in questions (Mark / Humanizer). */
+const EMPTY_STATE_GREETINGS = [
+  'What would you like to analyze today?',
+  'Would like to adjust your budget targets?',
+  'What would you like to query in your ledger?',
+  'Would like to model a travel budget today?',
+  'What financial scenarios should we model next?',
+  'Curious about your recent spending patterns?',
+  'Curious where your money is going?',
+] as const
+
+function pickEmptyStateGreeting(): string {
+  const index = Math.floor(Math.random() * EMPTY_STATE_GREETINGS.length)
+  return EMPTY_STATE_GREETINGS[index] ?? EMPTY_STATE_GREETINGS[0]
 }
 
-const SUGGESTED_TASK_ICON_RULES: ReadonlyArray<{
-  terms: readonly string[]
-  icon: IconSvgElement
-}> = [
-  { terms: ['travel', 'tokyo'], icon: AirplaneTakeOff01Icon },
-  { terms: ['subscription'], icon: Calendar03Icon },
-  { terms: ['convert', 'exchange'], icon: CoinsSwapIcon },
-  { terms: ['investment', 'portfolio', 'rebalance'], icon: ChartAnalysisIcon },
-  { terms: ['saving', 'emergency', 'runway'], icon: PiggyBankIcon },
-  { terms: ['budget'], icon: Target01Icon },
-  { terms: ['income-drop', 'safety', 'risk'], icon: Shield01Icon },
-  { terms: ['account', 'cash', 'purchase', 'rent'], icon: Wallet01Icon },
-  { terms: ['spending', 'expense', 'merchant', 'lifestyle'], icon: ReceiptTextIcon },
-]
+/** Per-task icons — keyed by `SuggestedTask.id` so titles never collide. */
+const SUGGESTED_TASK_ICONS: Readonly<Record<string, IconSvgElement>> = {
+  'tokyo-trip-liquidity': AirplaneTakeOff01Icon,
+  'account-health-review': HeartCheckIcon,
+  'last-month-expense-breakdown': ReceiptTextIcon,
+  'burn-rate-runway-now': HourglassIcon,
+  'abnormal-expenses-this-month': SearchVisualIcon,
+  'portfolio-weekly-check': ChartAnalysisIcon,
+  'savings-rate-thirty': PiggyBankIcon,
+  'spending-trend-twelve-months': ChartLineData02Icon,
+  'subscription-audit': BellDotIcon,
+  'apartment-upgrade-stress-test': Home01Icon,
+  'emergency-buffer-adequacy': Shield01Icon,
+  'fastest-rising-categories': Alert02Icon,
+  'big-purchase-funding-plan': ShoppingBag01Icon,
+  'idle-cash-analysis': MoneyBag02Icon,
+  'fixed-vs-discretionary-split': PieChartIcon,
+  'budget-slippage-review': Target01Icon,
+  'merchant-spend-creep': Store01Icon,
+  'cashflow-by-account': ArrowDataTransferHorizontalIcon,
+  'annual-prepay-decision': Calendar03Icon,
+  'lifestyle-creep-analysis': ChartIncreaseIcon,
+  'travel-spending-habit': AirplaneTakeOff01Icon,
+  'best-rebalance-move': BalanceScaleIcon,
+  'rmb-to-hkd-conversion': CoinsSwapIcon,
+  'cash-allocation-plan': Wallet01Icon,
+  'discretionary-freeze-sixty-days': PauseIcon,
+  'current-spending-pressure-points': DashboardSpeed01Icon,
+  'income-drop-twenty-percent': ChartDecreaseIcon,
+  'month-end-forecast': Calendar03Icon,
+  'spending-clusters': ChartAverageIcon,
+  'next-forty-five-day-safety': Shield01Icon,
+  'account-anomaly-scan': Activity01Icon,
+  'avoidable-expenses-last-quarter': Scissor01Icon,
+  'build-safety-buffer-faster': PiggyBankIcon,
+  'quarterly-money-brief': File01Icon,
+  'budget-reset-recommendations': RefreshIcon,
+  'highest-leverage-move-this-month': FlashIcon,
+}
 
-function getSuggestedTaskIcon(taskId: string, title: string): IconSvgElement {
-  const subject = `${taskId} ${title}`.toLowerCase()
-  return (
-    SUGGESTED_TASK_ICON_RULES.find(({ terms }) => terms.some((term) => subject.includes(term)))
-      ?.icon ?? Analytics02Icon
-  )
+function getSuggestedTaskIcon(taskId: string, _title: string): IconSvgElement {
+  return SUGGESTED_TASK_ICONS[taskId] ?? Analytics02Icon
 }
 
 /**
@@ -134,10 +186,11 @@ export default function ChatPage({
 }: ChatPageProps = {}) {
   const { setChatSessionApi } = useOutletContext<AppLayoutChatOutletContext>()
   const isOnboarding = mode === 'onboarding'
-  const { me } = useUserAuth()
+  const prefersReducedMotion = useReducedMotion()
   const [suggestedTasks, setSuggestedTasks] = useState(() =>
     pickRandomSuggestedTasks(EMPTY_STATE_SUGGESTION_COUNT)
   )
+  const [appliedSuggestedTask, setAppliedSuggestedTask] = useState<SuggestedTask | null>(null)
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
   const [factsMessageId, setFactsMessageId] = useState<number | null>(null)
   const [composerReservePx, setComposerReservePx] = useState(160)
@@ -149,7 +202,7 @@ export default function ChatPage({
   const composerReserveObserverRef = useRef<ResizeObserver | null>(null)
   const composerReserveNodeRef = useRef<HTMLDivElement | null>(null)
   const composerReservePendingRef = useRef(false)
-  const greetingName = me?.displayName?.trim() || me?.username || 'there'
+  const [emptyStateGreeting] = useState(pickEmptyStateGreeting)
 
   const rememberCsvImportSession = useCallback((next: CsvImportSession) => {
     setCsvImportSession(next)
@@ -261,8 +314,6 @@ export default function ChatPage({
     setMentions,
     modelPreference,
     setModelPreference,
-    webSearchEnabled,
-    setWebSearchEnabled,
     sessionId,
     sessionRefreshTrigger,
     chatHistory,
@@ -296,6 +347,26 @@ export default function ChatPage({
     scrollContainerRef,
     scrollContentRef,
   } = useChatPageController({ fixedSessionId, onSessionSettled })
+
+  const applySuggestedTask = useCallback(
+    (task: SuggestedTask) => {
+      setAppliedSuggestedTask(task)
+      setInput(task.prompt)
+    },
+    [setInput]
+  )
+
+  const dismissAppliedSuggestion = useCallback(() => {
+    setAppliedSuggestedTask(null)
+    setInput('')
+  }, [setInput])
+
+  useEffect(() => {
+    if (!appliedSuggestedTask) return
+    if (input !== appliedSuggestedTask.prompt) {
+      setAppliedSuggestedTask(null)
+    }
+  }, [appliedSuggestedTask, input])
 
   const draftUpdateKeysRef = useRef(new Set<string>())
   const showOnboardingIntro = isOnboarding && isEmptySession && Boolean(onboardingIntro)
@@ -630,7 +701,10 @@ export default function ChatPage({
           {pendingQuestion ? (
             <div
               data-testid="pending-question-dock"
-              className="mx-auto max-h-[min(34rem,calc(100vh-12rem))] w-full max-w-[700px] overflow-y-auto"
+              className={cn(
+                'mx-auto max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto',
+                isOnboarding ? 'max-w-[30rem]' : 'max-w-[700px]'
+              )}
             >
               <AskQuestionCard
                 permission={pendingQuestion.permission}
@@ -646,11 +720,11 @@ export default function ChatPage({
                     answers
                   )
                 }
-                onCancel={() =>
-                  handleToolPermissionDecision(
+                onSkip={(answers) =>
+                  handleAskUserQuestionSubmit(
                     pendingQuestion.message.id,
                     pendingQuestion.permission,
-                    false
+                    answers
                   )
                 }
               />
@@ -669,8 +743,6 @@ export default function ChatPage({
             focusKey={composerFocusKey}
             model={modelPreference}
             onModelChange={setModelPreference}
-            webSearchEnabled={webSearchEnabled}
-            onWebSearchEnabledChange={setWebSearchEnabled}
             focusMode={isOnboarding}
             onAddFiles={handleCsvFiles}
             dropUp
@@ -687,7 +759,7 @@ export default function ChatPage({
       data-testid="chat-page-surface"
       data-chat-page-mode={mode}
       className={cn(
-        'flex h-full min-h-0 flex-1 flex-col overflow-hidden text-[16px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white',
+        'flex h-full min-h-0 flex-1 flex-col overflow-hidden text-[15px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white',
         isOnboarding ? 'relative z-10 bg-transparent' : 'bg-white'
       )}
     >
@@ -700,56 +772,124 @@ export default function ChatPage({
           )}
         >
           {isEmptySession && !isOnboarding ? (
-            /* EMPTY SESSION: a centered launchpad above the unchanged welcome composer. */
+            /* EMPTY SESSION: greeting → centered composer → suggestion pills below. */
             <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
-                className="mx-auto flex min-h-0 w-full max-w-[1040px] flex-1 flex-col"
+                className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col overflow-y-auto scrollbar-hide"
               >
-                <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide">
-                  <div className="flex min-h-full flex-col items-center justify-center py-10 md:py-14">
-                    <motion.span
-                      className="inline-flex size-14 shrink-0 cursor-pointer items-center justify-center"
-                      whileHover={{ y: -2, scale: 1.08, rotate: -3 }}
-                      whileTap={{ scale: 0.96, rotate: 0 }}
-                      transition={{ type: 'spring', stiffness: 420, damping: 18, mass: 0.7 }}
-                      data-testid="new-chat-logo"
-                    >
-                      <VestryLogo variant="muted" className="size-full" />
-                    </motion.span>
-                    <h1 className="mb-0 mt-7 flex items-center justify-center gap-2 text-center text-[30px] font-light leading-[1.15] tracking-[-0.045em] text-zinc-900 [font-family:var(--font-family-sans)] md:text-[36px]">
-                      <span>{getGreeting()}</span>, <span>{greetingName}</span>
-                    </h1>
+                <div className="flex min-h-full flex-col items-center justify-center py-10 md:py-14">
+                  <motion.span
+                    className="inline-flex size-14 shrink-0 cursor-pointer items-center justify-center"
+                    whileHover={{ y: -2, scale: 1.08, rotate: -3 }}
+                    whileTap={{ scale: 0.96, rotate: 0 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 18, mass: 0.7 }}
+                    data-testid="new-chat-logo"
+                  >
+                    <VestryLogo variant="muted" className="size-full" />
+                  </motion.span>
+                  <h1 className="mb-0 mt-7 text-center text-[20px] leading-[1.15] tracking-[-0.02em] text-zinc-900 [font-family:var(--font-family-sans)] md:text-[24px]">
+                    {emptyStateGreeting}
+                  </h1>
+
+                  {/* Shared LayoutGroup: pill width morph + composer height grow share timing. */}
+                  <LayoutGroup id="chat-empty-suggestion-pills">
+                    <div className="relative z-[1] mt-8 w-full max-w-[760px]">
+                      {renderComposerStack({ composerPlaceholderVariant: 'welcome' })}
+                    </div>
 
                     {!hasPendingQuestion ? (
-                      <div className="mx-auto mt-9 w-full max-w-[920px]">
-                        <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                          {suggestedTasks.map((task, index) => (
-                            <button
-                              key={task.id}
-                              type="button"
-                              className="group flex min-h-[108px] flex-col justify-between rounded-[14px] bg-white px-4 py-4 text-left shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)] transition-[scale,background-color,box-shadow] duration-150 ease-out hover:bg-zinc-100 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_0_rgba(0,0,0,0.06)] active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
-                              onClick={() => setInput(task.prompt)}
-                            >
-                              <HugeiconsIcon
-                                icon={getSuggestedTaskIcon(task.id, task.title)}
-                                size={15}
-                                strokeWidth={1.7}
+                      <div className="mx-auto mt-6 w-full max-w-[760px]">
+                        <div className="flex w-full flex-nowrap items-center justify-center gap-2">
+                          {suggestedTasks.map((task, index) => {
+                            const isApplied = appliedSuggestedTask?.id === task.id
+                            return (
+                              <motion.div
+                                key={task.id}
+                                layout={!prefersReducedMotion}
+                                transition={{
+                                  layout: {
+                                    duration: prefersReducedMotion ? 0 : 0.2,
+                                    ease: [0.23, 1, 0.32, 1],
+                                  },
+                                }}
                                 className={cn(
-                                  'shrink-0',
-                                  SUGGESTION_ACCENT_CLASSES[
-                                    index % SUGGESTION_ACCENT_CLASSES.length
-                                  ]
+                                  'group inline-flex h-8 items-center rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)] transition-[background-color,box-shadow] duration-150 ease-out hover:bg-zinc-100 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_0_rgba(0,0,0,0.06)]',
+                                  isApplied
+                                    ? 'min-w-0 shrink-0 grow-0 bg-zinc-100 shadow-[0_0_0_1px_rgba(0,0,0,0.1),0_1px_2px_-1px_rgba(0,0,0,0.08)]'
+                                    : 'min-w-0 max-w-full shrink'
                                 )}
-                                aria-hidden
-                              />
-                              <span className="mt-5 line-clamp-3 text-balance text-[13px] font-medium leading-[1.35] tracking-[-0.01em] text-zinc-900">
-                                {task.title}
-                              </span>
-                            </button>
-                          ))}
+                              >
+                                <button
+                                  type="button"
+                                  aria-pressed={isApplied}
+                                  className={cn(
+                                    'inline-flex h-8 items-center gap-2 rounded-full pl-3.5 text-left transition-[padding,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4',
+                                    isApplied ? 'min-w-max shrink-0 pr-1' : 'min-w-0 pr-3.5'
+                                  )}
+                                  onClick={() => {
+                                    if (isApplied) dismissAppliedSuggestion()
+                                    else applySuggestedTask(task)
+                                  }}
+                                >
+                                  <HugeiconsIcon
+                                    icon={getSuggestedTaskIcon(task.id, task.title)}
+                                    size={14}
+                                    strokeWidth={1.7}
+                                    className={cn(
+                                      'shrink-0',
+                                      SUGGESTION_ACCENT_CLASSES[
+                                        index % SUGGESTION_ACCENT_CLASSES.length
+                                      ]
+                                    )}
+                                    aria-hidden
+                                  />
+                                  <span
+                                    className={cn(
+                                      'text-[13px]/[16px] font-medium tracking-[-0.01em] text-zinc-900',
+                                      isApplied
+                                        ? 'whitespace-nowrap'
+                                        : 'min-w-0 truncate'
+                                    )}
+                                  >
+                                    {task.title}
+                                  </span>
+                                </button>
+                                <div
+                                  className={cn(
+                                    'grid transition-[grid-template-columns] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none',
+                                    isApplied ? 'grid-cols-[1fr]' : 'grid-cols-[0fr]'
+                                  )}
+                                >
+                                  <div className="min-w-0 overflow-hidden">
+                                    <button
+                                      type="button"
+                                      tabIndex={isApplied ? 0 : -1}
+                                      disabled={!isApplied}
+                                      aria-hidden={!isApplied}
+                                      className={cn(
+                                        'mr-1.5 flex size-5 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[opacity,background-color,color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-zinc-200/80 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 motion-reduce:transition-none',
+                                        isApplied
+                                          ? 'opacity-100'
+                                          : 'pointer-events-none opacity-0'
+                                      )}
+                                      aria-label={`Clear suggestion ${task.title}`}
+                                      onClick={dismissAppliedSuggestion}
+                                    >
+                                      <HugeiconsIcon
+                                        icon={Cancel01Icon}
+                                        size={12}
+                                        strokeWidth={1.8}
+                                        aria-hidden
+                                      />
+                                    </button>
+                                  </div>
+                                </div>
+                              </motion.div>
+                            )
+                          })}
                         </div>
                         <button
                           type="button"
@@ -766,11 +906,7 @@ export default function ChatPage({
                         </button>
                       </div>
                     ) : null}
-                  </div>
-                </div>
-
-                <div className="relative z-[1] flex shrink-0 justify-center pb-6 pt-3">
-                  {renderComposerStack({ composerPlaceholderVariant: 'welcome' })}
+                  </LayoutGroup>
                 </div>
               </motion.div>
             </div>

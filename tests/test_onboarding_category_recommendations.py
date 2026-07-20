@@ -427,13 +427,11 @@ async def test_new_sessions_seed_the_versioned_profile_question_contract() -> No
         state.stage(OnboardingStep.PROFILE).draft["recommendation_inputs_version"] == 1
     )
     progress_keys = {row["key"] for row in state.to_dict()["form_progress"]["fields"]}
-    assert progress_keys.isdisjoint(
-        {
-            "profile.household_responsibilities",
-            "profile.housing_status",
-            "profile.off_ledger_assets",
-        }
-    )
+    assert {
+        "profile.household_responsibilities",
+        "profile.housing_status",
+        "profile.off_ledger_assets",
+    } <= progress_keys
     with pytest.raises(InvalidStageDraftError):
         await service.review_stage(
             "user-1",

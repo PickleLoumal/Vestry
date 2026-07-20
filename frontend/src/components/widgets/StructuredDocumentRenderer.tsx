@@ -10,6 +10,7 @@ import type { AnalysisPart, ArtifactPayload, FactRow, VerifiedClaim } from '@/sh
 
 import { type FactHoverTone, FactSpan } from './FactSpan'
 import { DREAM_PROFILE_PATH, linkifyDreamProfileRevisionIds } from './dreamProfileRevisionLink'
+import { normalizeCurrencyMarkdown } from './markdownNormalization'
 
 interface StructuredDocumentRendererProps {
   parts?: AnalysisPart[] | null
@@ -69,12 +70,12 @@ const responsiveTableClassName = 'w-full min-w-[42rem] table-fixed'
 const responsiveTableHeaderCellClassName =
   'px-4 py-2.5 text-left align-top text-[12px] font-medium text-zinc-500 tracking-tight whitespace-normal break-words first:pl-0 last:pr-0'
 const responsiveTableCellClassName =
-  'px-4 py-2.5 align-top text-[14px] font-normal text-zinc-900 whitespace-normal break-words first:pl-0 last:pr-0'
+  'px-4 py-2.5 align-top text-[13px] font-normal text-zinc-900 whitespace-normal break-words first:pl-0 last:pr-0'
 const inlineArtifactTableBaseClassName = 'w-full table-auto border-collapse text-left'
 const unorderedListClassName = 'my-4 list-outside list-disc space-y-2.5 pl-5'
 const orderedListClassName = 'my-4 list-outside list-decimal space-y-2.5 pl-5'
 const listItemClassName =
-  'pl-1 text-[16px] font-normal text-zinc-900 leading-7 marker:font-normal marker:text-zinc-400 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
+  'pl-1 text-[14px] font-normal text-zinc-900 leading-7 marker:font-normal marker:text-zinc-400 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
 
 /**
  * Resolved FACT cites often leak legacy `[`/`［`; models may omit closing `]` when punctuation follows (`[-9.3% ,`).
@@ -437,7 +438,7 @@ export const StructuredDocumentRenderer = ({
       rehypePlugins={[rehypeKatex]}
       components={{
         p: ({ children }) => (
-          <p className="mb-4 last:mb-0 text-[16px] font-normal text-zinc-900 leading-7">
+          <p className="mb-4 last:mb-0 text-[14px] font-normal text-zinc-900 leading-7">
             {withFactTokens(children, `${key}-p`)}
           </p>
         ),
@@ -448,17 +449,17 @@ export const StructuredDocumentRenderer = ({
         ),
         em: ({ children }) => <em>{withFactTokens(children, `${key}-em`)}</em>,
         h1: ({ children }) => (
-          <h1 className="mt-10 mb-6 text-[24px] font-medium text-zinc-900 tracking-tight first:mt-0">
+          <h1 className="mt-10 mb-6 text-[22px] font-medium text-zinc-900 tracking-tight first:mt-0">
             {withFactTokens(children, `${key}-h1`)}
           </h1>
         ),
         h2: ({ children }) => (
-          <h2 className="mt-8 mb-4 text-[20px] font-medium text-zinc-900 tracking-tight first:mt-0">
+          <h2 className="mt-8 mb-4 text-[18px] font-medium text-zinc-900 tracking-tight first:mt-0">
             {withFactTokens(children, `${key}-h2`)}
           </h2>
         ),
         h3: ({ children }) => (
-          <h3 className="mt-6 mb-3 text-[16px] font-medium text-zinc-900 tracking-tight first:mt-0">
+          <h3 className="mt-6 mb-3 text-[15px] font-medium text-zinc-900 tracking-tight first:mt-0">
             {withFactTokens(children, `${key}-h3`)}
           </h3>
         ),
@@ -526,13 +527,15 @@ export const StructuredDocumentRenderer = ({
         ),
       }}
     >
-      {linkifyDreamProfileRevisionIds(normalizeQuotedStrongMarkdown(document))}
+      {linkifyDreamProfileRevisionIds(
+        normalizeQuotedStrongMarkdown(normalizeCurrencyMarkdown(document))
+      )}
     </ReactMarkdown>
   )
 
   return (
     <div className="w-full">
-      <div className="max-w-none text-[16px] font-normal text-zinc-900 leading-7">
+      <div className="max-w-none text-[14px] font-normal text-zinc-900 leading-7">
         {contentBlocks.map((block) => {
           if (block.type === 'markdown') {
             return renderMarkdown(block.document, block.key)

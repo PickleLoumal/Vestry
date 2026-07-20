@@ -1,3 +1,4 @@
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import {
   Command,
@@ -10,7 +11,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { useGSAP } from '@gsap/react'
-import { ArrowDown01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import gsap from 'gsap'
 import { useMemo, useRef, useState } from 'react'
@@ -37,7 +38,11 @@ export interface CurrencyPickerProps {
   currencyCodes: string[]
   userCurrencyCodes?: string[]
   disabled?: boolean
-  variant?: 'standalone' | 'embedded' | 'settings'
+  readOnly?: boolean
+  variant?: 'standalone' | 'embedded' | 'settings' | 'pill'
+  /** Dashed outline for the pill variant (unconfirmed / prefill contexts). */
+  dashed?: boolean
+  ariaLabel?: string
   onValueChange: (value: string) => void
 }
 
@@ -89,14 +94,31 @@ function useCurrencyPopoverMotion(rootRef: { current: HTMLDivElement | null }, o
   )
 }
 
-function CurrencyOptionRow({ option }: { option: CurrencyPickerOption }) {
+function CurrencyOptionRow({
+  option,
+  compact = false,
+}: {
+  option: CurrencyPickerOption
+  compact?: boolean
+}) {
   return (
-    <div className="flex min-w-0 items-center gap-3">
-      <CurrencyFlag code={option.code} />
-      <span className="shrink-0 text-sm font-semibold tracking-[-0.02em] text-zinc-950">
+    <div className={cn('flex min-w-0 items-center', compact ? 'gap-1.5' : 'gap-3')}>
+      <CurrencyFlag
+        code={option.code}
+        variant={compact ? 'small' : 'default'}
+        className={compact ? 'size-3.5' : undefined}
+      />
+      <span
+        className={cn(
+          'shrink-0 tracking-[-0.02em] text-zinc-950',
+          compact ? 'text-[12px] font-medium' : 'text-sm font-semibold'
+        )}
+      >
         {option.code}
       </span>
-      <span className="truncate text-sm text-zinc-500">{option.name}</span>
+      <span className={cn('truncate text-zinc-500', compact ? 'text-[11px]' : 'text-sm')}>
+        {option.name}
+      </span>
     </div>
   )
 }
@@ -107,7 +129,10 @@ export function CurrencyPicker({
   currencyCodes,
   userCurrencyCodes = [],
   disabled = false,
+  readOnly = false,
   variant = 'standalone',
+  dashed = false,
+  ariaLabel,
   onValueChange,
 }: CurrencyPickerProps) {
   const [open, setOpen] = useState(false)
@@ -138,25 +163,40 @@ export function CurrencyPicker({
   const allOptions = options.filter((option) => !hiddenFromAll.has(option.code))
   useCurrencyPopoverMotion(popoverContentRef, open)
 
+  const compact = variant === 'pill'
+  /** Embedded / settings menus stay denser than the standalone money-field picker. */
+  const denseMenu = compact || variant === 'embedded' || variant === 'settings'
+
   const renderOption = (option: CurrencyPickerOption) => (
     <CommandItem
       key={option.code}
       value={`${option.code} ${option.name}`}
       aria-label={option.code}
       data-currency-option
-      className="h-14 rounded-xl px-3 transition-colors data-[selected='true']:bg-zinc-50 data-[selected=true]:bg-zinc-50"
+      className={cn(
+        'transition-colors data-[selected=true]:bg-zinc-50',
+        compact ? 'h-8 rounded-md px-2' : denseMenu ? 'h-9 rounded-lg px-2' : 'h-14 rounded-xl px-3'
+      )}
       onSelect={() => {
         onValueChange(option.code)
         setOpen(false)
       }}
     >
-      <CurrencyOptionRow option={option} />
+      <CurrencyOptionRow option={option} compact={denseMenu} />
       {option.code === normalizedValue ? (
         <span
           aria-label="Selected"
-          className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-500"
+          className={cn(
+            'ml-auto flex shrink-0 items-center justify-center text-zinc-500',
+            denseMenu ? 'size-4' : 'size-6 rounded-full bg-zinc-100'
+          )}
         >
-          <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.2} aria-hidden />
+          <HugeiconsIcon
+            icon={Tick02Icon}
+            size={denseMenu ? 11 : 14}
+            strokeWidth={2.2}
+            aria-hidden
+          />
         </span>
       ) : null}
     </CommandItem>
@@ -167,7 +207,9 @@ export function CurrencyPicker({
       <CommandGroup
         heading={heading}
         className={cn(
-          '[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-2 [&_[cmdk-group-heading]]:pt-1 [&_[cmdk-group-heading]]:text-[13px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-500',
+          denseMenu
+            ? '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-0.5 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-400'
+            : '[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-2 [&_[cmdk-group-heading]]:pt-1 [&_[cmdk-group-heading]]:text-[13px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-500',
           className
         )}
       >
@@ -207,16 +249,67 @@ export function CurrencyPicker({
             variant="ghost"
             // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
             role="combobox"
-            aria-label="Currency"
+            aria-label={ariaLabel ?? 'Currency'}
+            aria-expanded={open}
+            aria-readonly={readOnly || undefined}
+            disabled={disabled || readOnly}
+            data-currency-picker
+            className={cn(
+              'h-10 w-auto min-w-0 shrink-0 justify-start gap-2 rounded-full bg-zinc-50 px-3 py-0 text-left shadow-none ring-1 ring-black/[0.02] hover:bg-zinc-100/70 disabled:opacity-50',
+              readOnly && 'disabled:cursor-default disabled:opacity-100'
+            )}
+          >
+            <CurrencyFlag
+              key={selected?.code ?? normalizedValue}
+              code={normalizedValue}
+              variant="small"
+              className="size-4"
+            />
+            <span className="truncate text-[14px] font-semibold tracking-[-0.02em] text-zinc-950">
+              {selected ? selected.code : 'Select Currency'}
+            </span>
+          </Button>
+        ) : variant === 'pill' ? (
+          <Button
+            id={id}
+            type="button"
+            variant="ghost"
+            // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
+            role="combobox"
+            aria-label={ariaLabel ?? 'Currency'}
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker
-            className="h-12 w-auto min-w-[6.75rem] shrink-0 justify-start gap-3 rounded-[16px] bg-zinc-50 px-3 py-2 text-left shadow-none ring-1 ring-black/[0.02] hover:bg-zinc-100/70 disabled:opacity-50"
+            className={cn(
+              'h-6 min-w-[4.5rem] shrink-0 justify-between gap-1.5 rounded-full bg-white px-2 py-0 text-left shadow-none hover:bg-zinc-50 disabled:opacity-50',
+              dashed
+                ? 'border border-dashed border-zinc-300 hover:border-zinc-400'
+                : 'border-[0.5px] border-black/[0.08]'
+            )}
           >
-            <CurrencyFlag key={selected?.code ?? normalizedValue} code={normalizedValue} />
-            <span className="truncate text-[16px] font-semibold tracking-[-0.02em] text-zinc-950">
-              {selected ? selected.code : 'Select Currency'}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <CurrencyFlag
+                key={selected?.code ?? normalizedValue}
+                code={normalizedValue}
+                variant="small"
+                className="size-3"
+              />
+              <span
+                className={cn(
+                  'whitespace-nowrap text-[11px] font-medium',
+                  selected ? 'text-zinc-700' : 'text-zinc-500'
+                )}
+              >
+                {selected ? selected.code : 'Add currency'}
+              </span>
             </span>
+            <HugeiconsIcon
+              icon={ArrowDown01Icon}
+              size={11}
+              strokeWidth={1.7}
+              className="shrink-0 text-zinc-400"
+              aria-hidden
+            />
           </Button>
         ) : (
           <Button
@@ -258,34 +351,48 @@ export function CurrencyPicker({
       <PopoverContent
         ref={popoverContentRef}
         align={variant === 'settings' ? 'end' : 'start'}
-        sideOffset={12}
+        sideOffset={denseMenu ? 6 : 12}
         onWheelCapture={(event) => event.stopPropagation()}
         onTouchMoveCapture={(event) => event.stopPropagation()}
         className={cn(
-          'rounded-[18px] border border-zinc-100 bg-white/98 p-4 shadow-[0_24px_70px_-38px_rgba(24,24,27,0.5)] backdrop-blur',
-          variant === 'standalone'
-            ? 'w-[min(34rem,var(--radix-popover-trigger-width))]'
-            : 'w-[min(34rem,calc(100vw-2rem))]'
+          'border border-zinc-100 bg-white/98 backdrop-blur',
+          compact
+            ? 'w-56 rounded-xl p-1.5 shadow-[0_0_0_1px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(24,24,27,0.35)]'
+            : denseMenu
+              ? 'w-[min(18rem,calc(100vw-2rem))] rounded-2xl p-2 shadow-[0_16px_40px_-28px_rgba(24,24,27,0.45)]'
+              : 'w-[min(34rem,var(--radix-popover-trigger-width))] rounded-[18px] p-4 shadow-[0_24px_70px_-38px_rgba(24,24,27,0.5)]'
         )}
       >
         <Command
-          className="[&_[cmdk-input-wrapper]]:border-b-0"
+          className={cn(
+            '[&_[cmdk-input-wrapper]]:border-b-0',
+            denseMenu &&
+              '[&_[cmdk-input-wrapper]]:h-8 [&_[cmdk-input-wrapper]_svg]:size-3.5 [&_[cmdk-input-wrapper]]:px-2'
+          )}
           filter={(optionValue, search) =>
             optionValue.toLowerCase().includes(search.toLowerCase()) ? 1 : 0
           }
         >
           <CommandInput
-            placeholder="Type a currency / country"
-            className="h-12 text-[15px] placeholder:text-zinc-400"
+            placeholder={denseMenu ? 'Search currency' : 'Type a currency / country'}
+            className={cn(
+              'placeholder:text-zinc-400',
+              compact ? 'h-8 text-[12px]' : denseMenu ? 'h-8 text-[13px]' : 'h-12 text-[15px]'
+            )}
           />
           <CommandList
             data-currency-command-list
-            className="max-h-[26rem] touch-pan-y overscroll-contain pt-3"
+            className={cn(
+              'touch-pan-y overscroll-contain',
+              compact ? 'max-h-64 pt-1' : denseMenu ? 'max-h-72 pt-1.5' : 'max-h-[26rem] pt-3'
+            )}
           >
-            <CommandEmpty>No matching ISO currency.</CommandEmpty>
+            <CommandEmpty className={denseMenu ? 'py-4 text-[11px]' : undefined}>
+              No matching ISO currency.
+            </CommandEmpty>
             {renderGroup('Your currency', userCurrencyOptions)}
-            {renderGroup('Popular currencies', popularOptions, 'mt-3')}
-            {renderGroup('All currencies', allOptions, 'mt-3')}
+            {renderGroup('Popular currencies', popularOptions, denseMenu ? 'mt-1' : 'mt-3')}
+            {renderGroup('All currencies', allOptions, denseMenu ? 'mt-1' : 'mt-3')}
           </CommandList>
         </Command>
       </PopoverContent>

@@ -27,11 +27,13 @@ import currencyCodes from '@/shared/currency-codes.json'
 import { currencyAmountInputToWire } from '@/shared/currencyMoney'
 import {
   Archive03Icon,
+  Cancel01Icon,
+} from '@hugeicons/core-free-icons'
+import {
   ArrowDownLeft01Icon,
   ArrowRight01Icon,
   ArrowUpRight01Icon,
-  Cancel01Icon,
-} from '@hugeicons/core-free-icons'
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type FormEvent, useMemo, useRef, useState } from 'react'
 

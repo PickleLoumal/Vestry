@@ -119,12 +119,17 @@ def test_goal_prompt_and_permission_summary_use_single_proposal_confirmation() -
     assert "never an earmark, allocation" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "propose_goal_funds_transfer" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "Automation capability grant" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "never auto-completes the Goal" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "never set `status=archived`" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "single execution preview source of truth" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Call `market_fx_rates` only when an indicative estimate" in (
-        UNIFIED_AGENT_SYSTEM_PROMPT
-    )
+    assert "goal-builder" in UNIFIED_AGENT_SYSTEM_PROMPT
+
+    from vestry.runtime.skills.registry import SkillRegistry
+
+    goal_protocol = SkillRegistry.default().load_body("goal-builder")
+    assert goal_protocol is not None
+    assert "never auto-completes the Goal" in goal_protocol
+    assert "never set `status=archived`" in goal_protocol
+    assert "business-date frozen preview" in goal_protocol
+    assert "market_fx_rates" in goal_protocol
+    assert "Automation" in goal_protocol
 
 
 @pytest.mark.asyncio

@@ -260,7 +260,7 @@ export function CategoriesPage() {
           <div className="w-full">
             <header className="mb-8">
               <h1 className="text-2xl font-medium tracking-[-0.03em] text-zinc-950">Categories</h1>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
+              <p className="mt-2 text-sm leading-6 text-zinc-500">
                 Organize transactions with reusable groups and nested labels.
               </p>
             </header>

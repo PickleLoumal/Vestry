@@ -1,5 +1,6 @@
 import { useQuantDeepscan, useTransactionSummary } from '@/components/transactions/api'
 import { useLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/quant/OverviewKpiRow'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
@@ -40,7 +41,7 @@ function MonthFlowMetric({
 }
 
 export function AppLayoutSpendToolbar({ className }: { className?: string }) {
-  const today = useLocalDateKey()
+  const today = useLocalDateKey(useProfileTimezone())
   const month = today.slice(0, 7)
 
   const quantQuery = useQuantDeepscan({ overviewAnchorDate: today })

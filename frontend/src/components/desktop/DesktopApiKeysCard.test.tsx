@@ -1,32 +1,19 @@
 import { render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+const api = vi.hoisted(() => ({
+  get: vi.fn(),
+  put: vi.fn(),
+  delete: vi.fn(),
+}))
+
+vi.mock('@/lib/userClient', () => ({ userClient: api }))
 
 import { DesktopApiKeysCard } from './DesktopApiKeysCard'
 
-function installDesktopBridge(status: Record<string, boolean>) {
-  Object.defineProperty(window, 'vestryDesktop', {
-    configurable: true,
-    value: {
-      getAppInfo: vi.fn(),
-      getBackendStatus: vi.fn(),
-      restartBackend: vi.fn(),
-      onBackendEvent: vi.fn(),
-      getSecretsStatus: vi.fn().mockResolvedValue(status),
-      setSecret: vi.fn(),
-      clearSecret: vi.fn(),
-      getLicenseStatus: vi.fn(),
-      validateLicense: vi.fn(),
-    },
-  })
-}
-
 describe('DesktopApiKeysCard', () => {
-  afterEach(() => {
-    Reflect.deleteProperty(window, 'vestryDesktop')
-  })
-
-  it('shows the Z.ai key field from desktop secret status', async () => {
-    installDesktopBridge({ ZAI_API_KEY: true })
+  it('shows the current user Z.ai key status in every runtime', async () => {
+    api.get.mockResolvedValue({ configured: { glm: true } })
 
     render(<DesktopApiKeysCard />)
 
@@ -37,6 +24,6 @@ describe('DesktopApiKeysCard', () => {
     })
     expect(screen.getByLabelText('Saved')).toBeInTheDocument()
     expect(screen.queryByText('Configured')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove saved key' })).toBeInTheDocument()
   })
 })

@@ -10,13 +10,6 @@ import {
 import * as Sentry from '@sentry/electron/main'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import {
-  clearSecret,
-  decryptSecretsForEnv,
-  getSecretsStatus,
-  isAllowedSecretKey,
-  setSecret,
-} from './keystore'
 import { buildDesktopCsp } from './csp'
 import { currentStatus, validateOnline } from './license'
 import { loadAppConfig, resolveRuntimePaths } from './paths'
@@ -124,10 +117,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
+    focusOrCreateMainWindow()
   })
 }
 
@@ -182,6 +172,9 @@ function createWindow(): BrowserWindow {
     },
   })
 
+  win.once('closed', () => {
+    if (mainWindow === win) mainWindow = null
+  })
   win.once('ready-to-show', () => win.show())
 
   // External links open in the system browser, never in-app.
@@ -207,6 +200,31 @@ function createWindow(): BrowserWindow {
   })
 
   return win
+}
+
+function getLiveMainWindow(): BrowserWindow | null {
+  const win = mainWindow
+  return win && !win.isDestroyed() ? win : null
+}
+
+function focusOrCreateMainWindow(): void {
+  const current = getLiveMainWindow()
+  if (current) {
+    if (current.isMinimized()) current.restore()
+    current.show()
+    current.focus()
+    return
+  }
+  if (!app.isReady() || !sidecar) return
+
+  const win = createWindow()
+  mainWindow = win
+  const status = sidecar.getStatus()
+  if (status.state === 'ready' && status.apiPort) {
+    void win.loadURL(getAppUrl(status.apiPort) ?? SPLASH_HTML)
+  } else {
+    void win.loadURL(SPLASH_HTML)
+  }
 }
 
 function isAllowedOrigin(url: string): boolean {
@@ -274,25 +292,6 @@ function registerIpc(): void {
     if (!sidecar) return null
     await sidecar.restart(sidecarEnvironment())
     return sidecar.getStatus()
-  })
-
-  ipcMain.handle('secrets:status', () => getSecretsStatus())
-  ipcMain.handle('secrets:set', (_event, name: unknown, value: unknown) => {
-    if (typeof name !== 'string' || !isAllowedSecretKey(name)) {
-      throw new Error(`Unknown secret: ${String(name)}`)
-    }
-    if (typeof value !== 'string' || value.trim().length === 0) {
-      throw new Error('Secret value must be a non-empty string')
-    }
-    setSecret(name, value.trim())
-    return getSecretsStatus()
-  })
-  ipcMain.handle('secrets:clear', (_event, name: unknown) => {
-    if (typeof name !== 'string' || !isAllowedSecretKey(name)) {
-      throw new Error(`Unknown secret: ${String(name)}`)
-    }
-    clearSecret(name)
-    return getSecretsStatus()
   })
 
   ipcMain.handle('license:status', () => currentStatus(appConfig))
@@ -385,7 +384,8 @@ function registerIpc(): void {
 
 function sidecarEnvironment(): Record<string, string | undefined> {
   return {
-    ...decryptSecretsForEnv(),
+    VESTRY_DESKTOP_BUILD_ID: app.isPackaged ? app.getVersion() : 'dev',
+    VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : '1',
     SENTRY_DSN:
       appConfig.sentry?.enabled && readTelemetryPreferences().crashReports
         ? appConfig.sentry.sidecarDsn
@@ -396,10 +396,11 @@ function sidecarEnvironment(): Record<string, string | undefined> {
 }
 
 function openFeedback(): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('feedback:open')
-    mainWindow.show()
-    mainWindow.focus()
+  const win = getLiveMainWindow()
+  if (win) {
+    win.webContents.send('feedback:open')
+    win.show()
+    win.focus()
   }
 }
 
@@ -451,17 +452,20 @@ async function boot(): Promise<void> {
     dataHome,
     {
       onStateChange: (status) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('backend:event', status)
+        const win = getLiveMainWindow()
+        if (win) {
+          win.webContents.send('backend:event', status)
         }
       },
       onLog: () => {},
     },
     path.join(app.getPath('logs'), 'vestry-backend.log')
   )
-  sidecar.start(sidecarEnvironment())
 
   try {
+    // Dev/tsup restarts Electron often; attach to a healthy API when present
+    // so Vite's proxy never sees a cold-boot ECONNREFUSED window.
+    await sidecar.ensureReady(sidecarEnvironment())
     const status = await sidecar.waitUntilReady()
     if (!status.apiPort) throw new Error('Backend reported ready without an API port')
     const backendUrl = `http://127.0.0.1:${status.apiPort}/`
@@ -470,7 +474,8 @@ async function boot(): Promise<void> {
     const appUrl = getAppUrl(status.apiPort)
     if (!appUrl) throw new Error('No renderer URL is available')
     if (appUrl !== backendUrl) await waitForHealth(appUrl)
-    await mainWindow?.loadURL(appUrl)
+    const win = getLiveMainWindow()
+    if (win) await win.loadURL(appUrl)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (readTelemetryPreferences().crashReports) {
@@ -501,15 +506,7 @@ async function waitForHealth(healthUrl: string, timeoutMs = 60_000): Promise<voi
 app.whenReady().then(boot)
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0 && sidecar) {
-    mainWindow = createWindow()
-    const status = sidecar.getStatus()
-    if (status.state === 'ready' && status.apiPort) {
-      void mainWindow.loadURL(getAppUrl(status.apiPort) ?? SPLASH_HTML)
-    } else {
-      void mainWindow.loadURL(SPLASH_HTML)
-    }
-  }
+  if (BrowserWindow.getAllWindows().length === 0) focusOrCreateMainWindow()
 })
 
 app.on('window-all-closed', () => {
@@ -519,6 +516,9 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', (event) => {
   if (shuttingDown || !sidecar) return
+  // Unpackaged/dev: leave the sidecar running so tsup --watch Electron
+  // restarts can attach instantly. Packaged builds always tear it down.
+  if (!app.isPackaged) return
   event.preventDefault()
   shuttingDown = true
   void sidecar.stop().finally(() => app.exit(0))

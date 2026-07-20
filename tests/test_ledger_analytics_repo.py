@@ -5,9 +5,10 @@ Replaces test_firefly_sql_repo.py after Firefly/MariaDB removal.
 """
 
 from contextlib import asynccontextmanager
+from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -131,6 +132,34 @@ def test_resolve_last_complete_months_excludes_current_month() -> None:
     assert end.day >= 28
 
 
+@pytest.mark.parametrize("day_offset", [-14, 0, 14])
+@pytest.mark.asyncio
+async def test_projection_fx_rate_date_policy(day_offset: int) -> None:
+    repo = LedgerAnalyticsRepository()
+    ledger_id = uuid4()
+    projection_date = date.today() + timedelta(days=day_offset)
+    repo._fx_service.get_rate = AsyncMock(return_value=Decimal("7.8"))
+
+    class _Session:
+        async def scalar(self, _statement):
+            return "HKD"
+
+    converted = await repo.convert_projection_amounts_to_base(
+        [(Decimal("10"), "USD", projection_date)],
+        session=_Session(),
+        ledger_id=ledger_id,
+    )
+
+    assert converted == [Decimal("78.0")]
+    repo._fx_service.get_rate.assert_awaited_once_with(
+        "USD",
+        "HKD",
+        as_of=None if day_offset > 0 else projection_date,
+        session=ANY,
+        ledger_id=ledger_id,
+    )
+
+
 def test_budget_category_diagnostic_marks_repeated_amount_as_fixed_candidate() -> None:
     repo = LedgerAnalyticsRepository()
 
@@ -233,6 +262,69 @@ async def test_transaction_summary_uses_reporting_currency_and_hybrid_flow_rows(
     assert summary["entries"] == 3
     assert summary["currency"] == "USD"
     assert flow_rows_mock.await_args.kwargs["respect_ei_exclusion"] is True
+
+
+@pytest.mark.asyncio
+async def test_transaction_summary_filters_by_category_id(monkeypatch):
+    repo = LedgerAnalyticsRepository()
+    flow_rows_mock = AsyncMock(
+        return_value=[
+            {
+                "type": "expense",
+                "amount_base": 80.0,
+                "category_id": "cat-a",
+            },
+            {
+                "type": "expense",
+                "amount_base": 20.0,
+                "category_id": "cat-b",
+            },
+            {
+                "type": "income",
+                "amount_base": 50.0,
+                "category_id": "cat-a",
+            },
+        ]
+    )
+
+    class _DummySession:
+        async def scalar(self, _stmt):
+            return 2
+
+        async def execute(self, _stmt):
+            class _Result:
+                def all(self):
+                    return []
+
+            return _Result()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
+    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
+    monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
+    monkeypatch.setattr(
+        repo,
+        "_resolve_category_filter_ids",
+        AsyncMock(return_value={"cat-a"}),
+    )
+
+    summary = await repo.get_transaction_summary(category_id="cat-a")
+
+    assert summary["expense"] == 80.0
+    assert summary["income"] == 50.0
+    assert summary["balance"] == -30.0
+    assert summary["entries"] == 2
+
+    excluded = await repo.get_transaction_summary(
+        category_id="cat-a", category_operator="not"
+    )
+    assert excluded["expense"] == 20.0
+    assert excluded["income"] == 0.0
+    assert excluded["balance"] == -20.0
 
 
 @pytest.mark.asyncio

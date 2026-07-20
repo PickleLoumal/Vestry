@@ -25,6 +25,25 @@ const buildFact = (
 })
 
 describe('StructuredDocumentRenderer', () => {
+  it('renders prose currency amounts as readable text instead of one math expression', () => {
+    const { container } = render(
+      <StructuredDocumentRenderer
+        parts={[
+          {
+            type: 'text',
+            text: 'Based on monthly income of $6,000 and monthly expenses of $4,000. Outstanding balance of **$500 USD**, or a surplus of $500 USD?',
+          },
+        ]}
+      />
+    )
+
+    expect(container).toHaveTextContent(
+      'Based on monthly income of USD 6,000 and monthly expenses of USD 4,000.'
+    )
+    expect(container).toHaveTextContent('Outstanding balance of USD 500, or a surplus of USD 500?')
+    expect(container.querySelector('.katex')).toBeNull()
+  })
+
   it('renders proposal references at their exact position between narrative parts', () => {
     const renderProposalRef = vi.fn((groupId: string) => (
       <section data-testid={`proposal-ref-${groupId}`}>Proposal {groupId}</section>
@@ -408,8 +427,18 @@ describe('StructuredDocumentRenderer', () => {
                   value_type: 'percent',
                   source: 'backend',
                 },
-                { key: 'recovery_months', label: '恢复周期', value_type: 'months', source: 'backend' },
-                { key: 'is_within_threshold', label: '达标', value_type: 'boolean', source: 'backend' },
+                {
+                  key: 'recovery_months',
+                  label: '恢复周期',
+                  value_type: 'months',
+                  source: 'backend',
+                },
+                {
+                  key: 'is_within_threshold',
+                  label: '达标',
+                  value_type: 'boolean',
+                  source: 'backend',
+                },
                 { key: 'verdict', label: '判断', source: 'llm_text' },
               ],
               rows: [

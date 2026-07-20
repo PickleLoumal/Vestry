@@ -35,6 +35,31 @@ from vestry.orchestrator.langgraph.memory_extractor import (
     ExtractorResult,
     MemoryExtractorNodeService,
 )
+from vestry.runtime.model_routing import (
+    ModelSlot,
+    SlotOverride,
+    UserModelPreferences,
+    preferences_scope,
+)
+
+
+def _extractor_prefs(*, enabled: bool) -> UserModelPreferences:
+    return UserModelPreferences(
+        overrides={
+            ModelSlot.MEMORY_EXTRACTOR: SlotOverride(
+                provider="xai",
+                model="grok-4-1-fast-reasoning",
+                enabled=enabled,
+            )
+        }
+    )
+
+
+@pytest.fixture(autouse=True)
+def _enable_memory_extractor_slot():
+    """Enablement comes from the memory_extractor model slot (settings page)."""
+    with preferences_scope(_extractor_prefs(enabled=True)):
+        yield
 
 
 # ---------------------------------------------------------------------------
@@ -190,13 +215,14 @@ async def test_skip_reason_short_circuits_but_advances_cursor() -> None:
 
 
 @pytest.mark.asyncio
-async def test_disabled_flag_skips_with_cursor_advance() -> None:
+async def test_disabled_slot_skips_with_cursor_advance() -> None:
     svc, _curated, registry = _make(settings=_settings(enabled=False))
-    result = await svc.run(
-        user_id="u-1",
-        session_id=None,
-        messages_since_cursor=_msgs(),
-    )
+    with preferences_scope(_extractor_prefs(enabled=False)):
+        result = await svc.run(
+            user_id="u-1",
+            session_id=None,
+            messages_since_cursor=_msgs(),
+        )
     assert result.status == "skipped"
     assert result.reason == "feature_off"
     assert result.cursor_advanced is True
@@ -290,7 +316,7 @@ async def test_disabled_xai_client_recorded_as_error_not_raised() -> None:
         user_id="u-1", session_id=None, messages_since_cursor=_msgs()
     )
     assert result.status == "error"
-    assert result.error and "xAI" in result.error
+    assert result.error and "provider is disabled" in result.error
 
 
 # ---------------------------------------------------------------------------

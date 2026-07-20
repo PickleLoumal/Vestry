@@ -9,6 +9,7 @@ import type { DataReference } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 import { CitationText } from './CitationText'
 import { DREAM_PROFILE_PATH, linkifyDreamProfileRevisionIds } from './dreamProfileRevisionLink'
+import { normalizeCurrencyMarkdown } from './markdownNormalization'
 
 interface MarkdownProps {
   content: string
@@ -36,11 +37,11 @@ const responsiveTableClassName = 'w-full min-w-[42rem] table-fixed'
 const responsiveTableHeaderCellClassName =
   'px-4 py-2.5 text-left align-top text-[12px] font-medium text-brown-900 tracking-tight whitespace-normal break-words first:pl-0 last:pr-0'
 const responsiveTableCellClassName =
-  'px-4 py-2.5 align-top text-[14px] font-normal text-brown-900 whitespace-normal break-words first:pl-0 last:pr-0'
+  'px-4 py-2.5 align-top text-[13px] font-normal text-brown-900 whitespace-normal break-words first:pl-0 last:pr-0'
 const unorderedListClassName = 'my-4 list-outside list-disc space-y-2.5 pl-5'
 const orderedListClassName = 'my-4 list-outside list-decimal space-y-2.5 pl-5'
 const listItemClassName =
-  'pl-1 text-[16px] font-normal text-brown-900 leading-7 marker:font-normal marker:text-brown-500/70 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
+  'pl-1 text-[14px] font-normal text-brown-900 leading-7 marker:font-normal marker:text-brown-500/70 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
 
 /** Humanize formula names: opportunity_cost_10yr → Opportunity Cost (10yr) */
 const humanizeFormulaName = (name: string): string => {
@@ -71,26 +72,17 @@ export const Markdown: React.FC<MarkdownProps> = ({
 
   // Pre-process content to fix common formatting issues from LLM output
   const processedContent = normalizeQuotedStrongMarkdown(
-    content
-      // CRITICAL: Convert literal \n (backslash-n) to actual newlines
-      // This happens when JSON contains \\n which becomes \n in the string
-      .replace(/\\n/g, '\n')
-      // Normalize legacy Grok inline citation tags into simple reference markers.
-      .replace(
-        /<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi,
-        '[$1]'
-      )
-      // CRITICAL: Escape $ signs used for currency BEFORE remarkMath processes them.
-      // Without this, "$1 trillion" opens an unclosed LaTeX scope that corrupts all subsequent
-      // content including [[citations]]. remarkMath treats $...$ as inline math.
-      // Strategy: Convert currency-$ to "USD" prefix. Only targets $ followed by digits.
-      // Order matters: handle compound patterns first, then simple $NUMBER.
-      .replace(/US\$\s*(\d)/g, 'USD $1') // US$500 → USD 500
-      .replace(
-        /\$(\d[\d,]*\.?\d*)\s*(trillion|billion|million|thousand|T|B|M|K|bn|mn)\b/gi, // $1 trillion → USD 1 trillion
-        'USD $1 $2'
-      )
-      .replace(/\$(\d[\d,]*\.?\d*)/g, 'USD $1') // $500 → USD 500
+    normalizeCurrencyMarkdown(
+      content
+        // CRITICAL: Convert literal \n (backslash-n) to actual newlines
+        // This happens when JSON contains \\n which becomes \n in the string
+        .replace(/\\n/g, '\n')
+        // Normalize legacy Grok inline citation tags into simple reference markers.
+        .replace(
+          /<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi,
+          '[$1]'
+        )
+    )
       // Ensure **I. Section** headers have proper line breaks after them
       .replace(/(\*\*[IVX]+\.\s[^*]+\*\*)\s*(?=\S)/g, '$1\n\n')
       // Ensure **Tactical Options:** has proper line breaks
@@ -108,7 +100,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
           rehypePlugins={[rehypeKatex]}
           components={{
             p: ({ children }) => (
-              <p className="mb-4 last:mb-0 text-[16px] font-normal text-brown-900 leading-7">
+              <p className="mb-4 last:mb-0 text-[14px] font-normal text-brown-900 leading-7">
                 <CitationText references={references} onCitationClick={scrollToRef}>
                   {children}
                 </CitationText>
@@ -141,7 +133,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
 
               if (isSectionHeader) {
                 return (
-                  <span className="block font-semibold text-brown-900 text-[15px] mt-7 first:mt-0 mb-2 tracking-tight">
+                  <span className="block font-semibold text-brown-900 text-[14px] mt-7 first:mt-0 mb-2 tracking-tight">
                     <CitationText references={references} onCitationClick={scrollToRef}>
                       {children}
                     </CitationText>
@@ -199,7 +191,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
                 return null
               }
               return (
-                <h3 className="text-[15px] font-semibold text-brown-900 mt-6 mb-3 first:mt-0">
+                <h3 className="text-[14px] font-semibold text-brown-900 mt-6 mb-3 first:mt-0">
                   {children}
                 </h3>
               )

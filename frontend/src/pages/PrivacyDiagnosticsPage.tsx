@@ -1,4 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/switch'
 import { useUserAuth } from '@/contexts/UserAuthContext'
@@ -59,9 +60,9 @@ export function PrivacyDiagnosticsPage() {
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <header className="mb-2">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">Privacy and diagnostics</h1>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
-              Choose whether Vestry may send pseudonymous analytics to the EU and scrubbed crash
-              reports to Germany. Financial data remains on this device.
+            <p className="mt-2 text-sm leading-6 text-zinc-500">
+              Choose whether Vestry may share product analytics and crash reports. Financial data
+              remains on this device.
             </p>
           </header>
 
@@ -150,7 +151,7 @@ function SettingRow({
   return (
     <div className="grid min-h-20 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
       <div>
-        <h2 className="text-base font-medium tracking-[-0.02em] text-zinc-950">{title}</h2>
+        <SettingsRowTitle>{title}</SettingsRowTitle>
         <p className="mt-1 max-w-2xl text-sm leading-6 text-zinc-500">{description}</p>
       </div>
       <Switch
@@ -177,7 +178,7 @@ function ActionRow({
   return (
     <div className="grid min-h-20 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
       <div>
-        <h2 className="text-base font-medium tracking-[-0.02em] text-zinc-950">{title}</h2>
+        <SettingsRowTitle>{title}</SettingsRowTitle>
         <p className="mt-1 max-w-2xl text-sm leading-6 text-zinc-500">{description}</p>
       </div>
       <Button type="button" variant="outline" onClick={onClick}>

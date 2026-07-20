@@ -4,7 +4,38 @@ import { ChartTooltip } from '@/components/charts/tooltip'
 import { XAxis } from '@/components/charts/x-axis'
 import { moneyDisplayString } from '@/components/common/MoneyParts'
 import type { MonthlySnapshot } from '@/shared/api/generated/model'
+import { Chart03Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
+
+/**
+ * Chart03 two-tone: Hugeicons only treats paths with `opacity` as secondary,
+ * so mark the trend polyline — then primaryColor/secondaryColor stick.
+ */
+const EmptyTrendChartIcon = [
+  Chart03Icon[0],
+  [
+    Chart03Icon[1][0],
+    {
+      ...Chart03Icon[1][1],
+      opacity: 1,
+    },
+  ],
+] as IconSvgElement
+
+function EmptyTrendIllustration() {
+  return (
+    <HugeiconsIcon
+      icon={EmptyTrendChartIcon}
+      size={40}
+      strokeWidth={1.6}
+      primaryColor="#3F3F46"
+      secondaryColor="#D4D4D8"
+      disableSecondaryOpacity
+      aria-hidden
+    />
+  )
+}
 
 export type TrendPeriod = '1m' | '3m' | '6m' | '1y' | 'all'
 
@@ -30,6 +61,12 @@ export interface NetWorthTrendChartProps {
    * series is used as-is and axis labels switch to day formatting.
    */
   granularity?: TrendGranularity
+  /** Tooltip label for the plotted value (defaults to "Net worth"). */
+  tooltipValueLabel?: string
+  /** Fill color when the point sits above the baseline. */
+  upColor?: string
+  /** Fill color when the point sits below the baseline. */
+  downColor?: string
 }
 
 const PERIOD_LABELS: Record<TrendPeriod, string> = {
@@ -219,6 +256,9 @@ export function NetWorthTrendChart({
   baselineLabel: externalBaselineLabel,
   baselineTooltipLabel = 'Vs P75',
   granularity = 'month',
+  tooltipValueLabel = 'Net worth',
+  upColor = NET_WORTH_UP_COLOR,
+  downColor = NET_WORTH_DOWN_COLOR,
 }: NetWorthTrendChartProps) {
   const [internalPeriod, setInternalPeriod] = useState<TrendPeriod>('6m')
 
@@ -263,12 +303,12 @@ export function NetWorthTrendChart({
     () => (point: Record<string, unknown>) => {
       const netWorth = typeof point.netWorth === 'number' ? point.netWorth : null
       const delta = typeof point.delta === 'number' ? point.delta : 0
-      const trendColor = delta >= 0 ? NET_WORTH_UP_COLOR : NET_WORTH_DOWN_COLOR
+      const trendColor = delta >= 0 ? upColor : downColor
       const moneyOptions = { minimumFractionDigits: 0, maximumFractionDigits: 0 } as const
       return [
         {
           color: trendColor,
-          label: 'Net worth',
+          label: tooltipValueLabel,
           value: netWorth != null ? moneyDisplayString(netWorth, baseCurrency, moneyOptions) : '—',
         },
         {
@@ -278,19 +318,22 @@ export function NetWorthTrendChart({
         },
       ]
     },
-    [baseCurrency, baselineTooltipLabel]
+    [baseCurrency, baselineTooltipLabel, tooltipValueLabel, upColor, downColor]
   )
   const tooltipDotColor = useMemo(
     () => (point: Record<string, unknown>) =>
-      typeof point.delta === 'number' && point.delta < 0
-        ? NET_WORTH_DOWN_COLOR
-        : NET_WORTH_UP_COLOR,
-    []
+      typeof point.delta === 'number' && point.delta < 0 ? downColor : upColor,
+    [upColor, downColor]
   )
   if (!data || data.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center text-xs font-medium tracking-wide text-zinc-300">
-        No trend data
+      <div
+        className="flex h-full flex-col items-center justify-center gap-5 text-center"
+        role="status"
+        data-trend-empty
+      >
+        <EmptyTrendIllustration />
+        <p className="text-[13px] font-medium tracking-[-0.01em] text-zinc-600">No trend data</p>
       </div>
     )
   }
@@ -303,8 +346,15 @@ export function NetWorthTrendChart({
 
       <div className="relative min-h-[220px] flex-1">
         {chartData.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-sm text-zinc-400">
-            No points in this range
+          <div
+            className="flex h-full flex-col items-center justify-center gap-5 text-center"
+            role="status"
+            data-trend-empty
+          >
+            <EmptyTrendIllustration />
+            <p className="text-[13px] font-medium tracking-[-0.01em] text-zinc-600">
+              No points in this range
+            </p>
           </div>
         ) : (
           <AreaChart
@@ -320,11 +370,7 @@ export function NetWorthTrendChart({
               baselineLabel={baselineLabel}
               showVerticalGrid
             />
-            <BaselineDeltaSeries
-              dataKey="delta"
-              upColor={NET_WORTH_UP_COLOR}
-              downColor={NET_WORTH_DOWN_COLOR}
-            />
+            <BaselineDeltaSeries dataKey="delta" upColor={upColor} downColor={downColor} />
             <XAxis tickMode="nice" />
             <ChartTooltip rows={chartRows} dotColor={tooltipDotColor} />
           </AreaChart>

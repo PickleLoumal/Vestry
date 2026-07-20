@@ -10,12 +10,16 @@ from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Any, Literal
 from urllib.parse import urlparse
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
 from vestry.application.services.bookkeeping_defaults import rank_matching_transactions
 from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.ledger.business_date import (
+    DEFAULT_LEDGER_TIMEZONE,
+    get_actor_timezone,
+    ledger_business_date,
+)
 from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
@@ -49,11 +53,7 @@ class LedgerReadService:
         self._account_repo = account_repo or LedgerAccountRepository()
         self._subscription_repo = subscription_repo or LedgerSubscriptionRepository()
         self._installment_repo = installment_repo or LedgerInstallmentRepository()
-        self._today_provider = today_provider or self._hong_kong_today
-
-    @staticmethod
-    def _hong_kong_today() -> date:
-        return datetime.now(ZoneInfo("Asia/Hong_Kong")).date()
+        self._today_provider = today_provider or ledger_business_date
 
     def _today(self) -> date:
         return self._today_provider()
@@ -144,7 +144,7 @@ class LedgerReadService:
                 "mode": mode,
                 "start_date": effective_start.isoformat() if effective_start else None,
                 "end_date": effective_end.isoformat() if effective_end else None,
-                "timezone": "Asia/Hong_Kong",
+                "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
             },
         }
 

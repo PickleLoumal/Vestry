@@ -40,11 +40,10 @@ class KnowledgeStore:
         self._dsn = dsn or settings.rag_dsn
         self._embedding_dim = settings.rag_embedding_dim
 
-        if use_voyage_embeddings and settings.voyage_api_key:
+        if use_voyage_embeddings:
             self._embedder = VoyageEmbeddingFunction()
         else:
             self._embedder = None
-            logger.warning("knowledge_store_no_embedder", reason="voyage_api_key_not_configured")
 
         self._pool: asyncpg.Pool | None = None
         self._table_ensured = False

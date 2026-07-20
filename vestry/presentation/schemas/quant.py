@@ -441,7 +441,15 @@ class QuantDeepScanRequest(BaseModel):
     overview_anchor_date: str | None = Field(
         default=None,
         description=(
-            "ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. "
+            "ISO YYYY-MM-DD end date for 1M overview daily windows. "
             "Defaults to today when omitted."
+        ),
+    )
+    overview_range_start: str | None = Field(
+        default=None,
+        description=(
+            "ISO YYYY-MM-DD start date for overview daily windows. When set with "
+            "overview_anchor_date, days span [overview_range_start, overview_anchor_date] "
+            "instead of the anchor's full calendar month (powers Overview 30d / custom ranges)."
         ),
     )

@@ -11,6 +11,7 @@
  */
 export interface UsageSummary {
   input_tokens?: number
+  cached_input_tokens?: number
   output_tokens?: number
   reasoning_tokens?: number
 }

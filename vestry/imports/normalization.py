@@ -17,6 +17,7 @@ from typing import Any
 class CsvTransactionDirection(str, Enum):
     EXPENSE = "expense"
     INCOME = "income"
+    TRANSFER = "transfer"
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,11 +34,15 @@ class CsvTransactionDraft:
     direction: CsvTransactionDirection | None
     currency: str
     description: str
+    counterparty: str | None
     external_id: str | None
     account_source_value: str | None
     category_source_value: str | None
     account_id: str | None
     category_id: str | None
+    settled_amount: Decimal | None
+    settled_currency: str | None
+    executed_fx_rate: Decimal | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +78,11 @@ def _mapped_value(
         unicodedata.normalize("NFKC", str(value)).strip().casefold()
         for value in rule.get("placeholders") or ()
     }
-    if field in {"account", "category", "external_id", "description"}:
+    value_aliases = {
+        unicodedata.normalize("NFKC", str(key)).strip().casefold(): str(value)
+        for key, value in dict(rule.get("value_aliases") or {}).items()
+    }
+    if field in {"account", "category", "counterparty", "external_id", "description"}:
         placeholders.update({"/", "-", "--", "n/a", "null"})
     accepted: list[str] = []
     for column in columns:
@@ -82,13 +91,31 @@ def _mapped_value(
             continue
         normalized = unicodedata.normalize("NFKC", str(value)).strip()
         if normalized and normalized.casefold() not in placeholders:
+            normalized = value_aliases.get(normalized.casefold(), normalized)
             if field == "external_id":
                 normalized = _external_id_from_metadata(normalized)
+            if field == "account" and rule.get("split_delimiter"):
+                normalized = next(
+                    (
+                        part.strip()
+                        for part in normalized.split(str(rule["split_delimiter"]))
+                        if part.strip()
+                    ),
+                    normalized,
+                )
             if strategy != "combine":
                 return normalized
             accepted.append(normalized)
     if accepted:
         return " / ".join(accepted)
+    default_value = rule.get("default_value")
+    if default_value is not None:
+        normalized_default = unicodedata.normalize(
+            "NFKC",
+            str(default_value),
+        ).strip()
+        if normalized_default:
+            return normalized_default
     return None
 
 
@@ -249,6 +276,8 @@ def _mapped_direction(
         return CsvTransactionDirection.EXPENSE, None
     if mapped == CsvTransactionDirection.INCOME.value:
         return CsvTransactionDirection.INCOME, None
+    if mapped == CsvTransactionDirection.TRANSFER.value:
+        return CsvTransactionDirection.TRANSFER, None
     if mapped == "neutral":
         return None, CsvNormalizationIssue(
             "neutral_transaction",
@@ -315,6 +344,63 @@ def normalize_csv_row(
                 "invalid_currency", "A three-letter currency is required.", "currency"
             )
         )
+    elif mapping.get("currency_requires_confirmation") and not source_currency:
+        issues.append(
+            CsvNormalizationIssue(
+                "currency_confirmation_required",
+                "Confirm the currency because the source file does not provide one.",
+                "currency",
+            )
+        )
+
+    raw_settled_amount = _mapped_value(mapping, raw_row, "settled_amount")
+    settled_amount = _parse_decimal(
+        raw_settled_amount,
+        str(mapping.get("decimal_separator") or "") or None,
+    )
+    if raw_settled_amount and (settled_amount is None or settled_amount == 0):
+        issues.append(
+            CsvNormalizationIssue(
+                "invalid_settled_amount",
+                "The actual settled amount is invalid.",
+                "settled_amount",
+            )
+        )
+        settled_amount = None
+    elif settled_amount is not None:
+        settled_amount = abs(settled_amount)
+
+    raw_settled_currency = _mapped_value(mapping, raw_row, "settled_currency")
+    settled_currency = (
+        aliases.get(raw_settled_currency.casefold())
+        if raw_settled_currency
+        else None
+    ) or raw_settled_currency
+    if settled_currency:
+        settled_currency = settled_currency.upper()
+        if len(settled_currency) != 3:
+            issues.append(
+                CsvNormalizationIssue(
+                    "invalid_settled_currency",
+                    "A three-letter settled currency is required.",
+                    "settled_currency",
+                )
+            )
+            settled_currency = None
+
+    raw_executed_fx_rate = _mapped_value(mapping, raw_row, "executed_fx_rate")
+    executed_fx_rate = _parse_decimal(raw_executed_fx_rate)
+    if raw_executed_fx_rate and (
+        executed_fx_rate is None or executed_fx_rate <= 0
+    ):
+        issues.append(
+            CsvNormalizationIssue(
+                "invalid_executed_fx_rate",
+                "The executed FX rate must be greater than zero.",
+                "executed_fx_rate",
+            )
+        )
+        executed_fx_rate = None
     fatal_issue_codes = {"invalid_date", "invalid_amount", "invalid_currency"}
     if any(issue.code in fatal_issue_codes for issue in issues):
         return CsvNormalizationResult(draft=None, issues=tuple(issues))
@@ -328,11 +414,15 @@ def normalize_csv_row(
             direction=direction,
             currency=currency,
             description=_mapped_value(mapping, raw_row, "description") or "",
+            counterparty=_mapped_value(mapping, raw_row, "counterparty"),
             external_id=_mapped_value(mapping, raw_row, "external_id"),
             account_source_value=_mapped_value(mapping, raw_row, "account"),
             category_source_value=_mapped_value(mapping, raw_row, "category"),
             account_id=defaults.account_id or mapping.get("default_account_id"),
             category_id=defaults.category_id or mapping.get("default_category_id"),
+            settled_amount=settled_amount,
+            settled_currency=settled_currency,
+            executed_fx_rate=executed_fx_rate,
         ),
         issues=tuple(issues),
     )

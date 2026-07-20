@@ -159,7 +159,7 @@ export function MemoryManagerPage() {
         <div className="mx-auto flex w-full max-w-4xl flex-col select-none [&_input]:select-text [&_textarea]:select-text">
           <header className="mb-8">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">Memory</h1>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
+            <p className="mt-2 text-sm leading-6 text-zinc-500">
               Review and manage the facts Vestry remembers about you.
             </p>
           </header>

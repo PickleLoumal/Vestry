@@ -374,6 +374,7 @@ def test_run_completed_event_round_trips_terminal_payloads() -> None:
             ],
             "usage": {
                 "input_tokens": 128,
+                "cached_input_tokens": 0,
                 "output_tokens": 42,
                 "reasoning_tokens": 17,
             },

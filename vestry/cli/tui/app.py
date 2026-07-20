@@ -30,6 +30,7 @@ from vestry.cli.tui.theme import APP_CSS
 from vestry.cli.tui.widgets import StatusBar, build_transaction_table
 from vestry.ledger.db import initialize_ledger_engine
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.business_date import ledger_business_date
 
 
 @dataclass(slots=True)
@@ -243,7 +244,7 @@ class VestryApp(App[None]):
         await initialize_ledger_engine()
 
         normalized_scope = (scope or "month").lower()
-        today = date.today()
+        today = ledger_business_date()
         if normalized_scope == "today":
             start_date, end_date, title = today, today, "Today"
         elif normalized_scope == "week":
@@ -527,11 +528,11 @@ def _coerce_date(value: Any) -> date:
     if isinstance(value, date):
         return value
     if not value:
-        return date.today()
+        return ledger_business_date()
     try:
         return date.fromisoformat(str(value))
     except ValueError:
-        return date.today()
+        return ledger_business_date()
 
 
 def _normalize_optional_str(value: Any) -> str | None:

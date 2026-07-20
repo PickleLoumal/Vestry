@@ -8,6 +8,7 @@ minor units without silently rounding the user's amount.
 
 from __future__ import annotations
 
+from datetime import date as Date
 from decimal import Decimal, InvalidOperation
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -51,6 +52,10 @@ class TargetBalanceReconcileRequest(BaseModel):
         ),
     )
     idempotency_key: str = Field(..., min_length=8, max_length=255)
+    date: Date = Field(
+        default_factory=Date.today,
+        description="Ledger date for the reconciliation correction entry",
+    )
     notes: str | None = Field(None, max_length=2048)
 
     @field_validator("target_balance", "expected_current_balance")

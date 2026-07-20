@@ -6,11 +6,12 @@ import {
   CreditCardChangeIcon,
   File02Icon,
   Home03Icon,
-  Layers02Icon,
-  LeftToRightListBulletIcon,
+  Layers01Icon,
   PencilEdit02Icon,
   PieChart03Icon,
+  Target02Icon,
   Task01Icon,
+  TransactionIcon,
   WalletCardsIcon,
   WalletDone02Icon,
 } from '@hugeicons/core-free-icons'
@@ -26,6 +27,7 @@ type HeaderIcon = ComponentProps<typeof HugeiconsIcon>['icon']
 interface BreadcrumbItem {
   label: string
   to?: string
+  onClick?: () => void
   icon?: HeaderIcon
 }
 
@@ -39,8 +41,8 @@ const WORKSPACE_HEADER_ICONS: Array<{ label: string; icon: HeaderIcon }> = [
   { label: 'Agent Reports', icon: Task01Icon },
   { label: 'Accounts', icon: WalletCardsIcon },
   { label: 'Budgeting', icon: ChartHistogramIcon },
-  { label: 'Categories', icon: Layers02Icon },
-  { label: 'Goals', icon: Task01Icon },
+  { label: 'Categories', icon: Layers01Icon },
+  { label: 'Goals', icon: Target02Icon },
   { label: 'Installments', icon: CreditCardChangeIcon },
   { label: 'Memory', icon: Bookmark02Icon },
   { label: 'Overview', icon: Home03Icon },
@@ -49,9 +51,47 @@ const WORKSPACE_HEADER_ICONS: Array<{ label: string; icon: HeaderIcon }> = [
   { label: 'Savings', icon: WalletDone02Icon },
   { label: 'Skills', icon: File02Icon },
   { label: 'Subscriptions', icon: Calendar03Icon },
-  { label: 'Transactions', icon: LeftToRightListBulletIcon },
+  { label: 'Transactions', icon: TransactionIcon },
   { label: 'Ask Vestry', icon: PencilEdit02Icon },
 ]
+
+const INTERACTIVE_BREADCRUMB_CLASS =
+  'electron-no-drag flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
+
+function BreadcrumbControl({
+  item,
+  isLast,
+  children,
+}: {
+  item: BreadcrumbItem
+  isLast: boolean
+  children: ReactNode
+}) {
+  if (item.to && !isLast) {
+    return (
+      <Link to={item.to} className={INTERACTIVE_BREADCRUMB_CLASS}>
+        {children}
+      </Link>
+    )
+  }
+  if (item.onClick && !isLast) {
+    return (
+      <button type="button" onClick={item.onClick} className={INTERACTIVE_BREADCRUMB_CLASS}>
+        {children}
+      </button>
+    )
+  }
+  return (
+    <span
+      className={cn(
+        'flex cursor-default items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] transition-colors hover:bg-zinc-100',
+        isLast ? 'text-zinc-900' : 'text-zinc-500 hover:text-zinc-900'
+      )}
+    >
+      {children}
+    </span>
+  )
+}
 
 export function AccountsWorkspaceHeader({
   breadcrumbs,
@@ -78,7 +118,7 @@ export function AccountsWorkspaceHeader({
 
             const content = (
               <>
-                {isFirst && firstIcon ? (
+                {isFirst && firstIcon && !item.onClick ? (
                   <HugeiconsIcon
                     icon={firstIcon}
                     size={15}
@@ -93,23 +133,9 @@ export function AccountsWorkspaceHeader({
 
             return (
               <div key={`${item.label}-${index}`} className="flex min-w-0 items-center gap-1">
-                {item.to && !isLast ? (
-                  <Link
-                    to={item.to}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
-                  >
-                    {content}
-                  </Link>
-                ) : (
-                  <span
-                    className={cn(
-                      'flex cursor-default items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] transition-colors hover:bg-zinc-100',
-                      isLast ? 'text-zinc-900' : 'text-zinc-500 hover:text-zinc-900'
-                    )}
-                  >
-                    {content}
-                  </span>
-                )}
+                <BreadcrumbControl item={item} isLast={isLast}>
+                  {content}
+                </BreadcrumbControl>
                 {!isLast ? (
                   <ChevronRightIcon className="size-3 shrink-0 text-zinc-400" aria-hidden />
                 ) : null}

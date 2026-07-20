@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { ListTransactionsTransactionsListGetTagOperator } from './listTransactionsTransactionsListGetTagOperator'
+import type { ListTransactionsTransactionsListGetCategoryOperator } from './listTransactionsTransactionsListGetCategoryOperator'
 
 export type ListTransactionsTransactionsListGetParams = {
   /**
@@ -29,11 +31,19 @@ export type ListTransactionsTransactionsListGetParams = {
   /**
    * Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.
    */
-  tag?: string | null
+  tag?: string[] | null
   /**
    * Filter by category id (Accounts matrix drill-down)
    */
-  category_id?: string | null
+  category_id?: string[] | null
+  /**
+   * Include or exclude the selected tag values.
+   */
+  tag_operator?: ListTransactionsTransactionsListGetTagOperator
+  /**
+   * Include or exclude the selected category subtrees.
+   */
+  category_operator?: ListTransactionsTransactionsListGetCategoryOperator
   /**
    * When category_id is set, include all descendant categories.
    */

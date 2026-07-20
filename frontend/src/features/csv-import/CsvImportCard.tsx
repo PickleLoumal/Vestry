@@ -2,86 +2,21 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import {
   AlertCircleIcon,
-  ArrowRight01Icon,
-  CheckmarkCircle02Icon,
-  Clock03Icon,
   File02Icon,
+  ReceiptTextIcon,
   RefreshIcon,
-  Upload02Icon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import type { ComponentProps } from 'react'
+import { CsvImportJourney } from './CsvImportJourney'
 import type { CsvImportSession, CsvImportStatus } from './types'
-
-type Icon = ComponentProps<typeof HugeiconsIcon>['icon']
-
-interface StatusPresentation {
-  label: string
-  icon: Icon
-  badgeClass: string
-  iconClass: string
-}
-
-const STATUS_PRESENTATION: Record<CsvImportStatus, StatusPresentation> = {
-  uploaded: {
-    label: 'Uploaded',
-    icon: Upload02Icon,
-    badgeClass: 'border-stone-200 bg-stone-100 text-stone-700',
-    iconClass: 'text-stone-600',
-  },
-  queued: {
-    label: 'Queued for analysis',
-    icon: Clock03Icon,
-    badgeClass: 'border-stone-200 bg-stone-100 text-stone-700',
-    iconClass: 'text-stone-600',
-  },
-  parsing: {
-    label: 'Reading transactions',
-    icon: RefreshIcon,
-    badgeClass: 'border-sky-100 bg-sky-50 text-sky-800',
-    iconClass: 'animate-spin text-sky-700',
-  },
-  analyzing: {
-    label: 'Matching your ledger',
-    icon: RefreshIcon,
-    badgeClass: 'border-sky-100 bg-sky-50 text-sky-800',
-    iconClass: 'animate-spin text-sky-700',
-  },
-  needs_input: {
-    label: 'Needs input',
-    icon: AlertCircleIcon,
-    badgeClass: 'border-amber-100 bg-amber-50 text-amber-900',
-    iconClass: 'text-amber-700',
-  },
-  ready: {
-    label: 'Ready to import',
-    icon: CheckmarkCircle02Icon,
-    badgeClass: 'border-emerald-100 bg-emerald-50 text-emerald-900',
-    iconClass: 'text-emerald-700',
-  },
-  committing: {
-    label: 'Posting to ledger',
-    icon: RefreshIcon,
-    badgeClass: 'border-sky-100 bg-sky-50 text-sky-800',
-    iconClass: 'animate-spin text-sky-700',
-  },
-  committed: {
-    label: 'Imported',
-    icon: CheckmarkCircle02Icon,
-    badgeClass: 'border-emerald-100 bg-emerald-50 text-emerald-900',
-    iconClass: 'text-emerald-700',
-  },
-  failed: {
-    label: 'Import failed',
-    icon: AlertCircleIcon,
-    badgeClass: 'border-red-100 bg-red-50 text-red-800',
-    iconClass: 'text-red-600',
-  },
-}
 
 export interface CsvImportCardProps {
   session: CsvImportSession
   onOpenWorkspace: () => void
+  /** Retained for callers while final approval moves into the review workspace. */
   onApprove?: () => void
   onRetry?: () => void
   actionPending?: boolean
@@ -102,207 +37,258 @@ function formatDateRange(session: CsvImportSession): string | null {
   return `${formatter.format(start)} – ${formatter.format(end)}`
 }
 
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.max(0, Math.min(100, value))
+function aiSummary(session: CsvImportSession): string {
+  if (!session.ai_enabled) {
+    return 'Deterministic analysis. AI is off for this import.'
+  }
+  if (session.status === 'failed') {
+    return 'AI fallback was enabled for this import.'
+  }
+  if (session.ai_used) {
+    return 'AI helped with uncertain rows.'
+  }
+  if (
+    session.status === 'ready' ||
+    session.status === 'needs_input' ||
+    session.status === 'committed'
+  ) {
+    return 'AI was available. No model call was needed.'
+  }
+  return 'AI fallback is available for uncertain rows.'
 }
 
-export function CsvImportCard({
-  session,
-  onOpenWorkspace,
-  onApprove,
-  onRetry,
-  actionPending = false,
-  className,
-}: CsvImportCardProps) {
-  const status = STATUS_PRESENTATION[session.status]
-  const dateRange = formatDateRange(session)
-  const currencies = session.currencies ?? []
-  const showProgress = ['uploaded', 'queued', 'parsing', 'analyzing', 'committing'].includes(
-    session.status
-  )
-  const progress = clampPercent(
-    session.progress?.percent ?? (session.status === 'uploaded' ? 4 : 0)
-  )
-  const canApprove =
-    session.status === 'ready' &&
-    session.counts.included > 0 &&
-    (!session.allowed_actions || session.allowed_actions.includes('approve'))
+function rowSummary(session: CsvImportSession): string | null {
+  const count = session.row_count ?? session.counts.total
+  if (count <= 0) return null
+  return `${count.toLocaleString()} ${count === 1 ? 'row' : 'rows'}`
+}
+
+function FileHeader({ session }: { session: CsvImportSession }) {
+  const metadata = [
+    rowSummary(session),
+    formatDateRange(session),
+    session.currencies?.length ? session.currencies.join(', ') : null,
+  ].filter((value): value is string => Boolean(value))
 
   return (
-    <article
-      className={cn(
-        'overflow-hidden rounded-[20px] border border-stone-200/80 bg-[#fbfaf8] shadow-[0_14px_42px_rgba(41,37,32,0.06)]',
-        className
-      )}
-      aria-label={`CSV import for ${session.filename}`}
+    <header className="flex items-start gap-2.5">
+      <HugeiconsIcon
+        icon={File02Icon}
+        size={17}
+        strokeWidth={1.6}
+        className="mt-0.5 shrink-0 text-zinc-500"
+        aria-hidden
+      />
+      <div className="min-w-0 flex-1">
+        <h3 className="truncate text-[13px] font-medium tracking-[-0.01em] text-zinc-950">
+          {session.filename}
+        </h3>
+        {metadata.length > 0 ? (
+          <p className="mt-0.5 text-[10px] leading-4 text-zinc-500">{metadata.join(' · ')}</p>
+        ) : null}
+      </div>
+    </header>
+  )
+}
+
+function shouldShowCounts(session: CsvImportSession): boolean {
+  return (
+    session.counts.total > 0 &&
+    ['needs_input', 'ready', 'committing', 'committed', 'failed'].includes(session.status)
+  )
+}
+
+function ImportCounts({ session }: { session: CsvImportSession }) {
+  if (!shouldShowCounts(session)) return null
+
+  const items = [
+    { label: 'Included', value: session.counts.included },
+    { label: 'Duplicates', value: session.counts.duplicates },
+    { label: 'Needs attention', value: session.counts.exceptions },
+    { label: 'Excluded', value: session.counts.excluded },
+  ]
+
+  return (
+    <dl className="mt-4 grid grid-cols-2 border-y border-zinc-100 py-3 sm:grid-cols-4">
+      {items.map((item, index) => (
+        <div
+          key={item.label}
+          className={cn(
+            'px-3 first:pl-0 last:pr-0',
+            index % 2 !== 0 && 'border-l border-zinc-100',
+            index >= 2 && 'mt-3 border-t border-zinc-100 pt-3 sm:mt-0 sm:border-t-0 sm:pt-0',
+            index > 0 && 'sm:border-l sm:border-zinc-100'
+          )}
+        >
+          <dt className="text-[9px] leading-4 text-zinc-500">{item.label}</dt>
+          <dd className="mt-0.5 text-[14px] font-medium tabular-nums tracking-[-0.02em] text-zinc-900">
+            {item.value.toLocaleString()}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function ImportFailure({ session }: { session: CsvImportSession }) {
+  if (session.status !== 'failed' || !session.error) return null
+
+  return (
+    <div
+      role="alert"
+      className="mt-3 flex items-start gap-2 border-l-2 border-red-200 bg-red-50/60 px-3 py-2 text-[10px] leading-4 text-red-700"
     >
-      <div className="px-5 pb-4 pt-5 sm:px-6">
-        <div className="flex items-start gap-3.5">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-[12px] border border-stone-200 bg-white text-stone-700 shadow-[0_4px_14px_rgba(41,37,32,0.05)]">
-            <HugeiconsIcon icon={File02Icon} size={18} strokeWidth={1.6} aria-hidden />
-          </span>
+      <HugeiconsIcon
+        icon={AlertCircleIcon}
+        size={13}
+        strokeWidth={1.7}
+        className="mt-px shrink-0"
+        aria-hidden
+      />
+      <span>{session.error}</span>
+    </div>
+  )
+}
 
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-              <div className="min-w-0">
-                <h3 className="truncate text-[14px] font-semibold tracking-[-0.015em] text-zinc-950">
-                  {session.filename}
-                </h3>
-                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-4 text-stone-500">
-                  <span>{session.counts.total.toLocaleString()} rows</span>
-                  {dateRange ? (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span>{dateRange}</span>
-                    </>
-                  ) : null}
-                  {currencies.length > 0 ? (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span>{currencies.join(', ')}</span>
-                    </>
-                  ) : null}
-                </p>
-              </div>
+function ImportReceipt({ session }: { session: CsvImportSession }) {
+  const committed = session.counts.committed
+  const hasCommittedCount = typeof committed === 'number'
 
-              <output
-                className={cn(
-                  'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium',
-                  status.badgeClass
-                )}
-              >
-                <HugeiconsIcon
-                  icon={status.icon}
-                  size={12}
-                  strokeWidth={1.8}
-                  className={status.iconClass}
-                  aria-hidden
-                />
-                {status.label}
-              </output>
-            </div>
-
-            {showProgress ? (
-              <div className="mt-3.5">
-                <div
-                  className="h-1.5 overflow-hidden rounded-full bg-stone-200/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2"
-                  role="progressbar"
-                  aria-label="Import progress"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round(progress)}
-                  tabIndex={0}
-                >
-                  <div
-                    className="h-full rounded-full bg-zinc-800 transition-[width] duration-500"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
-                <div className="mt-1.5 flex justify-between gap-3 text-[10px] text-stone-500">
-                  <span>{session.progress?.message || status.label}</span>
-                  <span className="shrink-0 tabular-nums">{Math.round(progress)}%</span>
-                </div>
-              </div>
-            ) : null}
+  return (
+    <section
+      className="mt-4 border-t border-zinc-100 pt-4"
+      aria-labelledby="csv-import-receipt-title"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <HugeiconsIcon
+            icon={ReceiptTextIcon}
+            size={15}
+            strokeWidth={1.7}
+            className="mt-0.5 shrink-0 text-[#504B04]"
+            aria-hidden
+          />
+          <div className="min-w-0">
+            <h4 id="csv-import-receipt-title" className="text-[11px] font-medium text-zinc-900">
+              Import receipt
+            </h4>
+            <p className="mt-0.5 text-[10px] leading-4 text-zinc-500">
+              {hasCommittedCount
+                ? `${committed.toLocaleString()} ${committed === 1 ? 'transaction' : 'transactions'} imported`
+                : 'Import complete'}
+            </p>
           </div>
         </div>
+        <Button asChild variant="ghost" size="sm" className="text-zinc-700">
+          <a href="/transactions">
+            View transactions
+            <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
+          </a>
+        </Button>
+      </div>
 
-        <dl className="mt-5 grid grid-cols-2 overflow-hidden rounded-[14px] border border-stone-200/80 bg-white sm:grid-cols-4">
-          {[
-            { label: 'Included', value: session.counts.included },
-            { label: 'Duplicates', value: session.counts.duplicates },
-            { label: 'Needs attention', value: session.counts.exceptions },
-            { label: 'Excluded', value: session.counts.excluded },
-          ].map((item, index) => (
-            <div
-              key={item.label}
-              className={cn(
-                'px-3 py-3',
-                index % 2 !== 0 && 'border-l border-stone-100',
-                index >= 2 && 'border-t border-stone-100 sm:border-t-0',
-                index > 0 && 'sm:border-l sm:border-stone-100'
-              )}
-            >
-              <dt className="text-[10px] leading-4 text-stone-500">{item.label}</dt>
-              <dd className="mt-0.5 text-[15px] font-semibold tabular-nums tracking-[-0.02em] text-zinc-900">
-                {item.value.toLocaleString()}
-              </dd>
-            </div>
-          ))}
-        </dl>
-
-        {session.error ? (
-          <p className="mt-3 rounded-[12px] border border-red-100 bg-red-50 px-3 py-2 text-[11px] leading-4 text-red-700">
-            {session.error}
-          </p>
-        ) : null}
-        <p className="mt-3 text-[9px] leading-4 text-stone-400">
-          When AI mapping is enabled, the filename, source-prefix rows, headers, statistics and a
-          bounded structural sample are sent to your configured model provider. No ledger entry is
-          posted before approval.
-        </p>
-        {session.status === 'committed' && session.reconciliation_accounts?.length ? (
-          <div className="mt-3 rounded-[12px] border border-amber-100 bg-amber-50 px-3 py-2.5">
-            <p className="text-[10px] font-medium text-amber-950">Reconcile the opening balance</p>
-            <p className="mt-0.5 text-[9px] leading-4 text-amber-800">
-              The new account started at zero. Confirm its current balance to finish setup.
+      {session.reconciliation_accounts?.length ? (
+        <div className="mt-3 flex items-start gap-2.5 border-t border-zinc-100 pt-3">
+          <HugeiconsIcon
+            icon={AlertCircleIcon}
+            size={14}
+            strokeWidth={1.7}
+            className="mt-0.5 shrink-0 text-amber-700"
+            aria-hidden
+          />
+          <div className="min-w-0">
+            <p className="text-[10px] font-medium text-zinc-800">Reconcile the opening balance</p>
+            <p className="mt-0.5 text-[9px] leading-4 text-zinc-500">
+              Confirm the current balance for each new account.
             </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
               {session.reconciliation_accounts.map((account) => (
                 <a
                   key={account.account_id}
                   href={`/accounts/${encodeURIComponent(account.account_id)}`}
-                  className="rounded-full border border-amber-200 bg-white px-2.5 py-1 text-[9px] font-medium text-amber-900 transition-colors hover:border-amber-300 hover:bg-amber-100/50"
+                  className="rounded-sm text-[10px] font-medium text-amber-800 underline decoration-amber-300 underline-offset-2 hover:text-amber-950 hover:decoration-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60"
                 >
                   Reconcile {account.name}
                 </a>
               ))}
             </div>
           </div>
-        ) : null}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 bg-white/70 px-5 py-3 sm:px-6">
-        <p className="text-[10px] leading-4 text-stone-500">
-          {session.questions?.length
-            ? `${session.questions.length} ${session.questions.length === 1 ? 'question' : 'questions'} to resolve`
-            : session.proposal_groups?.length
-              ? `${session.proposal_groups.length} recurring proposal ${session.proposal_groups.length === 1 ? 'card is' : 'cards are'} ready for review.`
-              : 'Account, category and duplicate matches are traceable.'}
-        </p>
-        <div className="flex items-center gap-1.5">
-          {session.status === 'failed' && onRetry ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onRetry}
-              disabled={actionPending}
-            >
-              <HugeiconsIcon icon={RefreshIcon} size={13} strokeWidth={1.8} aria-hidden />
-              Retry
-            </Button>
-          ) : null}
-          {canApprove && onApprove ? (
-            <Button type="button" size="sm" onClick={onApprove} disabled={actionPending}>
-              Approve {session.counts.included.toLocaleString()}{' '}
-              {session.counts.included === 1 ? 'transaction' : 'transactions'}
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onOpenWorkspace}
-            aria-label="Open import workspace"
-            className="text-zinc-700 hover:bg-stone-100"
-          >
-            Open workspace
-            <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
-          </Button>
         </div>
+      ) : null}
+    </section>
+  )
+}
+
+interface CardActionsProps {
+  status: CsvImportStatus
+  onOpenWorkspace: () => void
+  onRetry?: () => void
+  actionPending: boolean
+}
+
+function CardActions({ status, onOpenWorkspace, onRetry, actionPending }: CardActionsProps) {
+  const showWorkspaceAction = status === 'ready' || status === 'needs_input'
+  const showRetry = status === 'failed' && Boolean(onRetry)
+
+  if (!showWorkspaceAction && !showRetry) return null
+
+  return (
+    <footer className="flex items-center justify-end gap-1.5 border-t border-zinc-100 px-5 py-3 sm:px-6">
+      {showRetry && onRetry ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onRetry}
+          disabled={actionPending}
+        >
+          <HugeiconsIcon icon={RefreshIcon} size={13} strokeWidth={1.8} aria-hidden />
+          Retry
+        </Button>
+      ) : null}
+      {showWorkspaceAction ? (
+        <Button type="button" size="sm" onClick={onOpenWorkspace} disabled={actionPending}>
+          {status === 'ready' ? 'Review and import' : 'Resolve issues'}
+          <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
+        </Button>
+      ) : null}
+    </footer>
+  )
+}
+
+export function CsvImportCard({
+  session,
+  onOpenWorkspace,
+  onRetry,
+  actionPending = false,
+  className,
+}: CsvImportCardProps) {
+  return (
+    <article
+      className={cn(
+        'overflow-hidden rounded-[18px] border border-zinc-200 bg-white shadow-[0_8px_30px_rgba(24,24,27,0.045)]',
+        className
+      )}
+      aria-label={`CSV import for ${session.filename}`}
+    >
+      <div className="px-5 py-4 sm:px-6">
+        <FileHeader session={session} />
+        <CsvImportJourney
+          status={session.status}
+          entitySetup={session.entity_setup}
+          className="mt-4 border-t border-zinc-100 pt-4"
+        />
+        <ImportCounts session={session} />
+        <p className="mt-3 text-[9px] leading-4 text-zinc-400">{aiSummary(session)}</p>
+        <ImportFailure session={session} />
+        {session.status === 'committed' ? <ImportReceipt session={session} /> : null}
       </div>
+      <CardActions
+        status={session.status}
+        onOpenWorkspace={onOpenWorkspace}
+        onRetry={onRetry}
+        actionPending={actionPending}
+      />
     </article>
   )
 }

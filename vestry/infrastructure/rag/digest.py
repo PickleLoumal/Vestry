@@ -246,14 +246,17 @@ class SessionDigestService:
 
         llm = AsyncLLMClient(provider=settings.llm_provider)
         try:
-            return await llm.chat(
-                messages=[
-                    {"role": "system", "content": _DIGEST_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_prompt},
-                ],
-                max_tokens=800,
-                temperature=0.1,
-                json_mode=True,
-            )
+            from vestry.infrastructure.ai_usage import ai_usage_scope
+
+            with ai_usage_scope(scenario="memory_extractor"):
+                return await llm.chat(
+                    messages=[
+                        {"role": "system", "content": _DIGEST_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    max_tokens=800,
+                    temperature=0.1,
+                    json_mode=True,
+                )
         finally:
             await llm.close()

@@ -34,11 +34,13 @@ class CsvImportCommitService:
         *,
         session_id: UUID,
         owner_user_id: str,
+        version: int,
         idempotency_key: str,
     ) -> CsvImportSession:
         return await self._store.commit_import(
             session_id=session_id,
             owner_user_id=owner_user_id,
+            version=version,
             idempotency_key=idempotency_key,
             transaction_writer=self._transaction_writer,
         )

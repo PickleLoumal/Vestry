@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
+import * as net from 'node:net'
 import * as path from 'node:path'
 import * as readline from 'node:readline'
 import type { RuntimePaths } from './paths'
@@ -11,9 +13,34 @@ import type { RuntimePaths } from './paths'
  *   VESTRY_DESKTOP_PG_READY port=5842 reused=false
  *   VESTRY_DESKTOP_READY port=8642
  *   VESTRY_DESKTOP_FATAL stage=... error=...
+ *
+ * In unpackaged dev, Electron may restart (tsup --watch) while Vite stays
+ * up. We therefore prefer attaching to a healthy API on the preferred port
+ * instead of cold-booting, and we leave an attached sidecar alive across
+ * those Electron restarts so Vite's proxy does not see ECONNREFUSED.
  */
 
 export const DEFAULT_API_PORT = 8642
+export const DESKTOP_SIDECAR_PROTOCOL = 2
+
+const OPENAPI_METHODS = new Set([
+  'get',
+  'put',
+  'post',
+  'delete',
+  'options',
+  'head',
+  'patch',
+  'trace',
+])
+
+interface SidecarHealthProbe {
+  reachable: boolean
+  isVestry: boolean
+  protocol: number | null
+  buildId: string | null
+  apiRouteHash: string | null
+}
 
 export type SidecarState = 'stopped' | 'starting' | 'ready' | 'failed'
 
@@ -32,6 +59,8 @@ export interface SidecarEvents {
 
 export class SidecarManager {
   private child: ChildProcess | null = null
+  /** True only when this manager spawned the child and should reap it. */
+  private ownsChild = false
   private status: SidecarStatus = {
     state: 'stopped',
     apiPort: null,
@@ -40,6 +69,7 @@ export class SidecarManager {
     lastError: null,
   }
   private readyResolvers: Array<(status: SidecarStatus) => void> = []
+  private stopRequested = false
 
   constructor(
     private readonly paths: RuntimePaths,
@@ -50,6 +80,15 @@ export class SidecarManager {
 
   getStatus(): SidecarStatus {
     return { ...this.status }
+  }
+
+  /** True when this manager owns a child process it should stop on quit. */
+  isProcessOwner(): boolean {
+    return this.ownsChild && this.child !== null
+  }
+
+  preferredApiPort(): number {
+    return parsePreferredPort(process.env.VESTRY_DESKTOP_API_PORT, DEFAULT_API_PORT)
   }
 
   /** Resolves when the API is ready (or rejects on fatal startup error). */
@@ -67,14 +106,115 @@ export class SidecarManager {
     })
   }
 
-  start(secretsEnv: Record<string, string | undefined>): void {
-    if (this.child) return
-    this.transition({ state: 'starting', lastError: null })
+  /**
+   * Prefer a healthy existing sidecar on the preferred port (dev hot-reload),
+   * otherwise spawn a new one.
+   */
+  async ensureReady(secretsEnv: Record<string, string | undefined>): Promise<void> {
+    const apiPort = this.preferredApiPort()
+    const healthUrl = `http://127.0.0.1:${apiPort}/health`
+    let probe = await probeSidecar(healthUrl)
+    const expectedBuildId = secretsEnv.VESTRY_DESKTOP_BUILD_ID ?? null
+    const expectedApiRouteHash = this.expectedApiRouteHash()
+    if (isCompatibleSidecar(probe, expectedBuildId, expectedApiRouteHash)) {
+      this.attach(apiPort)
+      return
+    }
+    if (
+      probe.isVestry &&
+      probe.protocol === DESKTOP_SIDECAR_PROTOCOL &&
+      (!expectedBuildId || probe.buildId === expectedBuildId) &&
+      expectedApiRouteHash &&
+      probe.apiRouteHash !== expectedApiRouteHash
+    ) {
+      // Uvicorn's dev reloader normally closes this gap itself. Give its new
+      // worker time to publish the updated route fingerprint before replacing
+      // the long-lived supervisor.
+      probe = await waitForCompatibleSidecar(
+        healthUrl,
+        expectedBuildId,
+        expectedApiRouteHash,
+        5_000
+      )
+      if (isCompatibleSidecar(probe, expectedBuildId, expectedApiRouteHash)) {
+        this.attach(apiPort)
+        return
+      }
+    }
+    const preferredPortOccupied = await isPortListening(apiPort)
+    if (probe.reachable || preferredPortOccupied) {
+      if (!probe.isVestry) {
+        if (probe.reachable) {
+          throw new Error(`Port ${apiPort} is occupied by a non-Vestry service`)
+        }
+        this.appendLog(
+          `--- sidecar replace ${new Date().toISOString()} port=${apiPort}` +
+            ' reason=listener-unhealthy ---\n'
+        )
+        await killListenersOnPort(apiPort)
+        this.start(secretsEnv)
+        return
+      }
+      this.appendLog(
+        `--- sidecar replace ${new Date().toISOString()} port=${apiPort}` +
+          ` protocol=${probe.protocol ?? 'missing'}` +
+          ` build=${probe.buildId ?? 'missing'}` +
+          ` routes=${probe.apiRouteHash ?? 'missing'} ---\n`
+      )
+      await killListenersOnPort(apiPort)
+    }
+    this.start(secretsEnv)
+  }
 
-    const preferredApiPort = parsePreferredPort(
-      process.env.VESTRY_DESKTOP_API_PORT,
-      DEFAULT_API_PORT
+  /**
+   * Attach to an already-running API without spawning. Returns true when the
+   * health endpoint answered OK.
+   */
+  async tryAttach(apiPort: number): Promise<boolean> {
+    if (this.child || this.status.state === 'ready') return this.status.state === 'ready'
+    const probe = await probeSidecar(`http://127.0.0.1:${apiPort}/health`)
+    if (!isCompatibleSidecar(probe, null, this.expectedApiRouteHash())) return false
+    this.attach(apiPort)
+    return true
+  }
+
+  private attach(apiPort: number): void {
+    this.ownsChild = false
+    this.transition({
+      state: 'ready',
+      apiPort,
+      pid: null,
+      lastError: null,
+    })
+    this.appendLog(
+      `--- sidecar attach ${new Date().toISOString()} port=${apiPort} ---\n`
     )
+    this.flushReady()
+  }
+
+  private expectedApiRouteHash(): string | null {
+    const contractFile = path.join(
+      this.paths.backendRoot,
+      'frontend',
+      'src',
+      'shared',
+      'api',
+      'openapi.json'
+    )
+    try {
+      return apiRouteHash(JSON.parse(fs.readFileSync(contractFile, 'utf8')))
+    } catch {
+      // Packaged builds do not ship the development OpenAPI artifact.
+      return null
+    }
+  }
+
+  start(secretsEnv: Record<string, string | undefined>): void {
+    if (this.child || this.status.state === 'ready') return
+    this.transition({ state: 'starting', lastError: null })
+    this.ownsChild = true
+
+    const preferredApiPort = this.preferredApiPort()
     const args = [
       '-m',
       'vestry.desktop.serve',
@@ -101,10 +241,16 @@ export class SidecarManager {
     const logStream = fs.createWriteStream(this.logFile, { flags: 'a' })
     logStream.write(`\n--- sidecar start ${new Date().toISOString()} ---\n`)
 
+    // Detach in unpackaged runs so a hard Electron kill (tsup --onSuccess)
+    // does not tear down the API while Vite is still proxying to it.
+    const detachChild =
+      env.VESTRY_DESKTOP_DEV === '1' &&
+      process.env.VESTRY_DESKTOP_DETACH_SIDECAR !== '0'
     const child = spawn(this.paths.python, args, {
       cwd: this.paths.backendRoot,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: detachChild,
     })
     this.child = child
     this.transition({ pid: child.pid ?? null })
@@ -120,6 +266,7 @@ export class SidecarManager {
     })
 
     child.on('error', (error) => {
+      this.ownsChild = false
       this.transition({ state: 'failed', lastError: error.message })
       this.flushReady()
     })
@@ -127,6 +274,7 @@ export class SidecarManager {
       logStream.write(`--- sidecar exit code=${code} signal=${signal} ---\n`)
       logStream.end()
       this.child = null
+      this.ownsChild = false
       if (this.status.state !== 'failed') {
         const state = this.stopRequested ? 'stopped' : 'failed'
         this.transition({
@@ -141,11 +289,15 @@ export class SidecarManager {
     })
   }
 
-  private stopRequested = false
-
   async stop(timeoutMs = 25_000): Promise<void> {
     const child = this.child
-    if (!child) return
+    if (!child || !this.ownsChild) {
+      // Attached (not owned) sidecars survive Electron restarts in dev.
+      if (!child && this.status.state === 'ready') {
+        this.transition({ state: 'stopped', lastError: null, pid: null })
+      }
+      return
+    }
     this.stopRequested = true
     child.kill('SIGTERM')
     await new Promise<void>((resolve) => {
@@ -161,8 +313,27 @@ export class SidecarManager {
   }
 
   async restart(secretsEnv: Record<string, string | undefined>): Promise<void> {
-    await this.stop()
+    await this.stopOwnedOrKillPort()
+    this.transition({
+      state: 'stopped',
+      apiPort: null,
+      pgPort: null,
+      pid: null,
+      lastError: null,
+    })
     this.start(secretsEnv)
+  }
+
+  /** Force-stop an owned child, or kill whatever still owns the API port. */
+  private async stopOwnedOrKillPort(): Promise<void> {
+    if (this.child && this.ownsChild) {
+      await this.stop()
+      return
+    }
+    const port = this.status.apiPort ?? this.preferredApiPort()
+    await killListenersOnPort(port)
+    this.child = null
+    this.ownsChild = false
   }
 
   private handleProtocolLine(line: string): void {
@@ -171,7 +342,17 @@ export class SidecarManager {
       return
     }
     if (line.startsWith('VESTRY_DESKTOP_READY')) {
-      this.transition({ state: 'ready', apiPort: parseField(line, 'port') })
+      const announcedPort = parseField(line, 'port')
+      const expectedPort = this.preferredApiPort()
+      if (announcedPort !== expectedPort) {
+        this.transition({
+          state: 'failed',
+          lastError: `Backend bound unexpected port ${announcedPort ?? 'missing'}; expected ${expectedPort}`,
+        })
+        this.flushReady()
+        return
+      }
+      this.transition({ state: 'ready', apiPort: announcedPort })
       this.flushReady()
       return
     }
@@ -191,6 +372,173 @@ export class SidecarManager {
     this.readyResolvers = []
     for (const resolve of resolvers) resolve(this.getStatus())
   }
+
+  private appendLog(line: string): void {
+    try {
+      fs.mkdirSync(path.dirname(this.logFile), { recursive: true })
+      fs.appendFileSync(this.logFile, line)
+    } catch {
+      // Logging must never block boot.
+    }
+  }
+}
+
+async function probeSidecar(healthUrl: string): Promise<SidecarHealthProbe> {
+  try {
+    const response = await fetch(healthUrl, { signal: AbortSignal.timeout(1500) })
+    if (!response.ok) {
+      return {
+        reachable: true,
+        isVestry: false,
+        protocol: null,
+        buildId: null,
+        apiRouteHash: null,
+      }
+    }
+    const body = (await response.json()) as Record<string, unknown>
+    return {
+      reachable: true,
+      isVestry: body.vestry_sidecar === true || typeof body.ledger_db_ok === 'boolean',
+      protocol:
+        typeof body.desktop_sidecar_protocol === 'number'
+          ? body.desktop_sidecar_protocol
+          : null,
+      buildId: typeof body.desktop_build_id === 'string' ? body.desktop_build_id : null,
+      apiRouteHash: typeof body.api_route_hash === 'string' ? body.api_route_hash : null,
+    }
+  } catch {
+    return {
+      reachable: false,
+      isVestry: false,
+      protocol: null,
+      buildId: null,
+      apiRouteHash: null,
+    }
+  }
+}
+
+function isCompatibleSidecar(
+  probe: SidecarHealthProbe,
+  expectedBuildId: string | null,
+  expectedApiRouteHash: string | null
+): boolean {
+  return (
+    probe.reachable &&
+    probe.isVestry &&
+    probe.protocol === DESKTOP_SIDECAR_PROTOCOL &&
+    (!expectedBuildId || probe.buildId === expectedBuildId) &&
+    (!expectedApiRouteHash || probe.apiRouteHash === expectedApiRouteHash)
+  )
+}
+
+async function waitForCompatibleSidecar(
+  healthUrl: string,
+  expectedBuildId: string | null,
+  expectedApiRouteHash: string | null,
+  timeoutMs: number
+): Promise<SidecarHealthProbe> {
+  const deadline = Date.now() + timeoutMs
+  let probe = await probeSidecar(healthUrl)
+  while (
+    Date.now() < deadline &&
+    !isCompatibleSidecar(probe, expectedBuildId, expectedApiRouteHash)
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    probe = await probeSidecar(healthUrl)
+  }
+  return probe
+}
+
+function apiRouteHash(schema: unknown): string | null {
+  if (!schema || typeof schema !== 'object') return null
+  const paths = (schema as { paths?: unknown }).paths
+  if (!paths || typeof paths !== 'object') return null
+  const routes: string[] = []
+  for (const [apiPath, rawPathItem] of Object.entries(paths)) {
+    if (!rawPathItem || typeof rawPathItem !== 'object') continue
+    for (const [method, rawOperation] of Object.entries(rawPathItem)) {
+      if (!OPENAPI_METHODS.has(method) || !rawOperation || typeof rawOperation !== 'object') {
+        continue
+      }
+      const operationId = (rawOperation as { operationId?: unknown }).operationId
+      routes.push(
+        JSON.stringify([
+          method.toUpperCase(),
+          apiPath,
+          typeof operationId === 'string' ? operationId : '',
+        ])
+      )
+    }
+  }
+  return createHash('sha256').update(routes.sort().join('\n')).digest('hex')
+}
+
+async function killListenersOnPort(port: number): Promise<void> {
+  if (!Number.isInteger(port) || port <= 0) return
+  const pids = await new Promise<number[]>((resolve) => {
+    const probe = spawn('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    let stdout = ''
+    probe.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8')
+    })
+    probe.on('close', () => {
+      resolve([
+        ...new Set(
+          stdout
+            .split(/\s+/)
+            .map((part) => Number(part.trim()))
+            .filter((pid) => Number.isInteger(pid) && pid > 0)
+        ),
+      ])
+    })
+    probe.on('error', () => resolve([]))
+  })
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGTERM')
+    } catch {
+      // Already gone.
+    }
+  }
+  if (await waitForPortToClose(port, 8_000)) return
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // Already gone.
+    }
+  }
+  if (!(await waitForPortToClose(port, 2_000))) {
+    throw new Error(`Could not replace the outdated sidecar on port ${port}`)
+  }
+}
+
+async function waitForPortToClose(port: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (!(await isPortListening(port))) return true
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return !(await isPortListening(port))
+}
+
+function isPortListening(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host: '127.0.0.1', port })
+    let settled = false
+    const finish = (listening: boolean) => {
+      if (settled) return
+      settled = true
+      socket.destroy()
+      resolve(listening)
+    }
+    socket.setTimeout(300)
+    socket.once('connect', () => finish(true))
+    socket.once('error', () => finish(false))
+    socket.once('timeout', () => finish(false))
+  })
 }
 
 function parseField(line: string, field: string): number | null {

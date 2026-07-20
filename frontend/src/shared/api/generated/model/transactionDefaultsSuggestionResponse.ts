@@ -13,6 +13,8 @@ import type { TransactionDefaultsSuggestionResponseTopAccount } from './transact
 import type { TransactionDefaultsSuggestionResponseTopCategory } from './transactionDefaultsSuggestionResponseTopCategory'
 import type { TransactionDefaultsAccountSuggestion } from './transactionDefaultsAccountSuggestion'
 import type { TransactionDefaultsCategorySuggestion } from './transactionDefaultsCategorySuggestion'
+import type { TransactionDefaultsSuggestionResponseSuggestedTitle } from './transactionDefaultsSuggestionResponseSuggestedTitle'
+import type { TransactionDefaultsSuggestionResponseTitleConfidence } from './transactionDefaultsSuggestionResponseTitleConfidence'
 import type { TransactionDefaultsRecentMatch } from './transactionDefaultsRecentMatch'
 import type { TransactionDefaultsSuggestionResponseMatchStrategy } from './transactionDefaultsSuggestionResponseMatchStrategy'
 import type { TransactionDefaultsSuggestionResponseOverallScore } from './transactionDefaultsSuggestionResponseOverallScore'
@@ -37,6 +39,8 @@ export interface TransactionDefaultsSuggestionResponse {
   top_accounts?: TransactionDefaultsAccountSuggestion[]
   top_categories?: TransactionDefaultsCategorySuggestion[]
   suggested_tags?: string[]
+  suggested_title?: TransactionDefaultsSuggestionResponseSuggestedTitle
+  title_confidence?: TransactionDefaultsSuggestionResponseTitleConfidence
   recent_matches?: TransactionDefaultsRecentMatch[]
   description_signal: string
   match_strategy: TransactionDefaultsSuggestionResponseMatchStrategy

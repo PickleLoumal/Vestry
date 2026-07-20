@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // ─── Hoisted mocks ────────────────────────────────────────────────────────────
 
@@ -16,6 +16,14 @@ const businessTagsMocks = vi.hoisted(() => ({
 
 const accountsApiMocks = vi.hoisted(() => ({
   useListAccountsAccountsGet: vi.fn(),
+}))
+
+const categoriesMocks = vi.hoisted(() => ({
+  useCategories: vi.fn(),
+}))
+
+const profileTimezoneMocks = vi.hoisted(() => ({
+  useProfileTimezone: vi.fn(() => 'Asia/Hong_Kong'),
 }))
 
 vi.mock('./api', async () => {
@@ -37,6 +45,14 @@ vi.mock('./useTransactionBusinessTags', async (importOriginal) => {
 
 vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
   useListAccountsAccountsGet: accountsApiMocks.useListAccountsAccountsGet,
+}))
+
+vi.mock('@/features/categories/hooks', () => ({
+  useCategories: categoriesMocks.useCategories,
+}))
+
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: profileTimezoneMocks.useProfileTimezone,
 }))
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
@@ -67,9 +83,49 @@ function renderWithClient(ui: React.ReactElement) {
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
+const CATEGORIES_PAYLOAD = {
+  items: [
+    {
+      id: 'cat-food',
+      name: 'Food',
+      type: 'expense',
+      full_path: 'Food',
+      depth: 0,
+      is_leaf: false,
+      sort_order: 0,
+    },
+    {
+      id: 'cat-coffee',
+      name: 'Coffee',
+      type: 'expense',
+      parent_id: 'cat-food',
+      full_path: 'Food / Coffee',
+      depth: 1,
+      is_leaf: true,
+      sort_order: 1,
+    },
+    {
+      id: 'cat-tea',
+      name: 'Tea',
+      type: 'expense',
+      parent_id: 'cat-food',
+      full_path: 'Food / Tea',
+      depth: 1,
+      is_leaf: true,
+      sort_order: 2,
+    },
+  ],
+  total: 2,
+}
+
 describe('TransactionList — date range and business tag filters', () => {
   beforeEach(() => {
+    profileTimezoneMocks.useProfileTimezone.mockReturnValue('Asia/Hong_Kong')
     accountsApiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
+    categoriesMocks.useCategories.mockReturnValue({
+      data: CATEGORIES_PAYLOAD,
+      isLoading: false,
+    })
     transactionApiMocks.useTransactionsList.mockReturnValue({
       data: EMPTY_LIST,
       isPending: false,
@@ -84,7 +140,31 @@ describe('TransactionList — date range and business tag filters', () => {
     })
   })
 
-  it('renders Vestry date tabs and API-driven business tags in a dropdown', async () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('uses the saved profile timezone for preset query boundaries', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-20T01:00:00Z'))
+    profileTimezoneMocks.useProfileTimezone.mockReturnValue('America/New_York')
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        startDate: '2026-07-01',
+        endDate: '2026-07-19',
+      })
+    )
+  })
+
+  it('renders simplified date presets and a Tag · Category cascade filter', async () => {
     businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
       data: BUSINESS_TAGS_PAYLOAD,
       isLoading: false,
@@ -94,19 +174,39 @@ describe('TransactionList — date range and business tag filters', () => {
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
 
-    expect(screen.getByRole('tab', { name: '1D' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '1M' })).toHaveAttribute('data-state', 'active')
-    expect(screen.getByRole('tab', { name: 'MAX' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Custom date range' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '3M' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '6M' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '30d' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'MTD' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'YTD' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'MTD' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(
+      screen.getByRole('button', { name: /Custom date range:/ })
+    ).toBeInTheDocument()
 
-    const tagFilter = screen.getByRole('button', { name: 'Filter by business tag: All' })
-    expect(tagFilter).toHaveTextContent('All')
-    await user.click(tagFilter)
+    const filterTrigger = screen.getByRole('button', { name: /^Filter$/ })
+    expect(filterTrigger).toHaveAttribute('aria-label', 'Filter')
+    expect(filterTrigger).toHaveAttribute('title', 'Filter')
+    await user.click(filterTrigger)
 
+    expect(screen.getByRole('button', { name: /^Tag/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Category/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^Tag/ }))
     expect(screen.getByRole('button', { name: '未分类' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Fixed Expenses' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Daily Expenses' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Unexpected Expenses' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^Category/ }))
+    // Parent with children drills into a third-level cascade; leaves stay nested.
+    expect(screen.getByRole('button', { name: /^Food/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Coffee' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^Food/ }))
+    expect(screen.getByRole('button', { name: 'Coffee' })).toBeInTheDocument()
   })
 
   it('does not render __untagged__ as a visible dropdown label', async () => {
@@ -118,7 +218,8 @@ describe('TransactionList — date range and business tag filters', () => {
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Filter by business tag: All' }))
+    await user.click(screen.getByRole('button', { name: /^Filter$/ }))
+    await user.click(screen.getByRole('button', { name: /^Tag/ }))
 
     expect(screen.queryByText('__untagged__')).not.toBeInTheDocument()
   })
@@ -132,7 +233,8 @@ describe('TransactionList — date range and business tag filters', () => {
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Filter by business tag: All' }))
+    await user.click(screen.getByRole('button', { name: /^Filter$/ }))
+    await user.click(screen.getByRole('button', { name: /^Tag/ }))
 
     expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Fixed Expenses' })).toBeInTheDocument()
@@ -150,11 +252,115 @@ describe('TransactionList — date range and business tag filters', () => {
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
 
-    expect(screen.getByRole('button', { name: 'Filter by business tag: All' })).toHaveTextContent(
-      'All'
+    expect(screen.getByRole('button', { name: /^Filter$/ })).toHaveAttribute(
+      'aria-label',
+      'Filter'
     )
-    await user.click(screen.getByRole('button', { name: 'Filter by business tag: All' }))
+    await user.click(screen.getByRole('button', { name: /^Filter$/ }))
+    await user.click(screen.getByRole('button', { name: /^Tag/ }))
     expect(screen.getByRole('button', { name: '未分类' })).toBeInTheDocument()
+  })
+
+  it('toggles multiple category leaves without closing the cascade', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: /^Filter$/ }))
+    await user.click(screen.getByRole('button', { name: /^Category/ }))
+    await user.click(screen.getByRole('button', { name: /^Food/ }))
+    await user.click(screen.getByRole('button', { name: 'Coffee' }))
+    await user.click(screen.getByRole('button', { name: 'Tea' }))
+
+    expect(screen.getByRole('button', { name: 'Coffee' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Tea' })).toHaveAttribute('aria-pressed', 'true')
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ categoryId: ['cat-coffee', 'cat-tea'] })
+    )
+  })
+
+  it('toggles multiple tags with OR filter params and keeps the popover open', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: /^Filter$/ }))
+    await user.click(screen.getByRole('button', { name: /^Tag/ }))
+    await user.click(screen.getByRole('button', { name: 'Fixed Expenses' }))
+    await user.click(screen.getByRole('button', { name: 'Daily Expenses' }))
+
+    expect(screen.getByRole('button', { name: 'Fixed Expenses' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Daily Expenses' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tag: ['Fixed Expenses', 'Daily Expenses'] })
+    )
+  })
+
+  it('shows the filtered empty state when filters match no rows', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(
+      <TransactionList activeTags={['Fixed Expenses']} categoryIds={['cat-coffee']} />
+    )
+
+    expect(screen.getByRole('status')).toHaveAttribute('data-filtered-empty')
+    expect(screen.getByText('No transactions matching the filters')).toBeInTheDocument()
+    expect(screen.queryByText('No activity in this period.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add transaction' })).not.toBeInTheDocument()
+  })
+
+  it('selects root-level category leaves without a third cascade', async () => {
+    categoriesMocks.useCategories.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: 'cat-salary',
+            name: 'Salary',
+            type: 'income',
+            full_path: 'Salary',
+            depth: 0,
+            is_leaf: true,
+            sort_order: 0,
+          },
+        ],
+        total: 1,
+      },
+      isLoading: false,
+    })
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+    const onCategoryIdsChange = vi.fn()
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList onCategoryIdsChange={onCategoryIdsChange} />)
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: /^Filter$/ }))
+    await user.click(screen.getByRole('button', { name: /^Category/ }))
+    await user.click(screen.getByRole('button', { name: 'Salary' }))
+
+    expect(onCategoryIdsChange).toHaveBeenCalledWith(['cat-salary'])
   })
 
   it('opens the shared two-month date picker from the custom calendar tab', async () => {
@@ -167,7 +373,7 @@ describe('TransactionList — date range and business tag filters', () => {
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
 
-    await user.click(screen.getByRole('tab', { name: 'Custom date range' }))
+    await user.click(screen.getByRole('button', { name: /Custom date range:/ }))
 
     expect(screen.getByRole('heading', { name: 'Set date range' })).toBeInTheDocument()
     const calendar = screen.getByTestId('transaction-date-range-calendar')
@@ -177,8 +383,8 @@ describe('TransactionList — date range and business tag filters', () => {
     const rangeStart = calendar.querySelector('button[data-range-start="true"]')
     const rangeMiddle = calendar.querySelector('button[data-range-middle="true"]')
     expect(rangeStart).not.toHaveClass('bg-primary')
-    expect(rangeStart?.querySelector('[data-day-highlight]')).toHaveClass('bg-[#504B04]')
-    expect(rangeMiddle?.querySelector('[data-day-highlight]')).not.toHaveClass('bg-[#504B04]')
+    expect(rangeStart?.querySelector('[data-day-highlight]')).toHaveClass('bg-zinc-900')
+    expect(rangeMiddle?.querySelector('[data-day-highlight]')).not.toHaveClass('bg-zinc-900')
     expect(rangeStart?.querySelector('[data-day-range-highlight]')).toHaveClass(
       'h-[1.875rem]',
       'left-[calc(50%-0.875rem)]',
@@ -208,9 +414,9 @@ describe('TransactionList — date range and business tag filters', () => {
     )
 
     await user.click(screen.getByRole('button', { name: 'Apply range' }))
-    expect(screen.getByRole('tab', { name: 'Custom date range' })).toHaveAttribute(
-      'data-state',
-      'active'
+    expect(screen.getByRole('button', { name: /Custom date range:/ })).toHaveAttribute(
+      'aria-pressed',
+      'true'
     )
   })
 

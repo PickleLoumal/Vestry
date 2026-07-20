@@ -160,14 +160,7 @@ export function AutomationsPage() {
 
   return (
     <div className="relative min-h-0 flex-1 overflow-y-auto bg-white text-zinc-950 antialiased">
-      <div className="absolute right-6 top-5 z-10 md:right-8">
-        <AutomationCreateMenu
-          onCreateWithAI={() => openCreateWithAI()}
-          onManualSetup={openCreate}
-        />
-      </div>
-
-      <main className="mx-auto w-full max-w-[800px] px-6 pb-20 pt-16 md:px-8 md:pt-14">
+      <main className="mx-auto w-full max-w-[800px] px-6 pb-20 pt-10 md:px-8 md:pt-12">
         <header>
           <h1 className="text-[28px] font-medium leading-tight tracking-[-0.035em] text-zinc-950">
             Scheduled tasks
@@ -197,6 +190,12 @@ export function AutomationsPage() {
             onResume={(automation) => void performAction(automation, 'resume', resume.mutateAsync)}
             onDelete={setDeleteTarget}
             busyAction={busyAction}
+            headerAction={
+              <AutomationCreateMenu
+                onCreateWithAI={() => openCreateWithAI()}
+                onManualSetup={openCreate}
+              />
+            }
           />
         </div>
 

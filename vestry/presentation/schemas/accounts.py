@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import normalize_currency_code
 
-CardNetwork = Literal["generic", "visa", "mastercard", "unionpay"]
+CardNetwork = Literal["generic", "visa", "mastercard", "amex", "unionpay", "jcb"]
 EditableAccountSubtype = Literal[
     "checking",
     "savings",
@@ -208,6 +208,11 @@ class CreditCardStatementPaymentRequest(BaseModel):
     mode: PaymentMode
     custom_amount: float | None = Field(None, ge=0)
     funding_account_id: str
+    funding_amount: float | None = Field(
+        None,
+        gt=0,
+        description="Amount debited from the funding account in its own currency",
+    )
     over_under_decision: OverUnderDecision | None = Field(None)
     idempotency_key: str = Field(..., min_length=8, max_length=255)
 
@@ -244,7 +249,7 @@ class AccountUpdateRequest(BaseModel):
     notes: str | None = Field(None, description="Account notes")
     card_network: CardNetwork | None = Field(
         None,
-        description="Payment card brand for UI (visa, mastercard, unionpay, generic)",
+        description="Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)",
     )
     card_last4: str | None = Field(
         None,
@@ -297,7 +302,7 @@ class AccountCreateRequest(BaseModel):
     display_order: int = Field(default=0, ge=0)
     card_network: CardNetwork = Field(
         default="generic",
-        description="Payment card brand for UI (visa, mastercard, unionpay, generic)",
+        description="Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)",
     )
     card_last4: str | None = Field(
         default=None,
@@ -388,7 +393,7 @@ class AccountResponse(BaseModel):
     notes: str | None = Field(None, description="Account notes")
     card_network: CardNetwork = Field(
         ...,
-        description="Payment card brand for UI (visa, mastercard, unionpay, generic)",
+        description="Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)",
     )
     card_last4: str | None = Field(
         None,

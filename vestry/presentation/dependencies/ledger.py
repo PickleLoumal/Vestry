@@ -15,6 +15,7 @@ from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
+from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
 
 
@@ -60,6 +61,12 @@ def get_subscription_repository(
     return LedgerSubscriptionRepository(owner_user_id=current_user.actor)
 
 
+def get_transaction_repository(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> LedgerTransactionRepository:
+    return LedgerTransactionRepository(owner_user_id=current_user.actor)
+
+
 AccountRepositoryDep = Annotated[
     LedgerAccountRepository,
     Depends(get_account_repository),
@@ -87,4 +94,8 @@ CategoryRepositoryDep = Annotated[
 SubscriptionRepositoryDep = Annotated[
     LedgerSubscriptionRepository,
     Depends(get_subscription_repository),
+]
+TransactionRepositoryDep = Annotated[
+    LedgerTransactionRepository,
+    Depends(get_transaction_repository),
 ]

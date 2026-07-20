@@ -7,6 +7,7 @@ import {
   CsvImportWorkspace,
   approveCsvImport,
   approveCsvImportProposalGroup,
+  deleteCsvImport,
   deleteCsvImportRawData,
   getCsvImport,
   getCsvImportProposalGroup,
@@ -15,6 +16,7 @@ import {
   rejectCsvImportProposalGroup,
   retryCsvImport,
   updateCsvImportMapping,
+  updateCsvImportRow,
   updateCsvImportRowDecisions,
   uploadCsvImport,
 } from './index'
@@ -29,6 +31,8 @@ function makeSession(overrides: Partial<CsvImportSession> = {}): CsvImportSessio
     filename: 'hsbc-june.csv',
     status: 'ready',
     version: 4,
+    ai_enabled: false,
+    ai_used: false,
     row_count: 248,
     date_range: { start: '2026-06-01', end: '2026-06-30' },
     currencies: ['HKD'],
@@ -41,6 +45,12 @@ function makeSession(overrides: Partial<CsvImportSession> = {}): CsvImportSessio
       exceptions: 2,
     },
     progress: { stage: 'validate', completed: 248, total: 248, percent: 100 },
+    entity_setup: {
+      accounts_confirmed_at: '2026-07-11T01:01:00Z',
+      categories_confirmed_at: '2026-07-11T01:01:30Z',
+      category_source: 'csv',
+      strategy_id: null,
+    },
     created_at: '2026-07-11T01:00:00Z',
     updated_at: '2026-07-11T01:03:00Z',
     ...overrides,
@@ -54,7 +64,7 @@ describe('CSV import API', () => {
     })
     vi.mocked(customFetch).mockResolvedValue({ id: 'import-1' })
 
-    await uploadCsvImport(file)
+    await uploadCsvImport(file, true)
 
     expect(customFetch).toHaveBeenCalledOnce()
     const [url, options] = vi.mocked(customFetch).mock.calls[0]
@@ -62,6 +72,7 @@ describe('CSV import API', () => {
     expect(options?.method).toBe('POST')
     expect(options?.body).toBeInstanceOf(FormData)
     expect((options?.body as FormData).get('file')).toBe(file)
+    expect((options?.body as FormData).get('ai_enabled')).toBe('true')
   })
 
   it('loads a persisted import session', async () => {
@@ -78,13 +89,13 @@ describe('CSV import API', () => {
     await getCsvImportRows('import/1', {
       page: 2,
       page_size: 50,
-      decision: 'pending',
+      decision: 'include',
       confidence: 'low',
       account_id: 'account 1',
     })
 
     expect(customFetch).toHaveBeenCalledWith(
-      '/imports/import%2F1/rows?page=2&page_size=50&decision=pending&confidence=low&account_id=account+1',
+      '/imports/import%2F1/rows?page=2&page_size=50&decision=include&confidence=low&account_id=account+1',
       { method: 'GET' },
       undefined
     )
@@ -168,6 +179,30 @@ describe('CSV import API', () => {
     })
   })
 
+  it('deletes an import session from history', async () => {
+    vi.mocked(customFetch).mockResolvedValue(undefined)
+
+    await deleteCsvImport('import-1')
+
+    expect(customFetch).toHaveBeenCalledWith('/imports/import-1', {
+      method: 'DELETE',
+    })
+  })
+
+  it('updates a staged row description', async () => {
+    vi.mocked(customFetch).mockResolvedValue({ id: 'import-1', version: 5 })
+
+    await updateCsvImportRow('import-1', 'row-1', {
+      version: 4,
+      description: 'Morning coffee',
+    })
+
+    expect(customFetch).toHaveBeenCalledWith('/imports/import-1/rows/row-1', {
+      method: 'PATCH',
+      body: { version: 4, description: 'Morning coffee' },
+    })
+  })
+
   it('loads and acts on the canonical recurring proposal cards', async () => {
     vi.mocked(customFetch).mockResolvedValue({ proposal_group: { group_id: 'group-1' } })
 
@@ -190,36 +225,122 @@ describe('CSV import API', () => {
 })
 
 describe('CsvImportCard', () => {
-  it('summarizes a ready file and opens its import workspace', () => {
-    const onOpenWorkspace = vi.fn()
+  it('maps a queued session to the Analyze step without inventing progress', () => {
+    render(
+      <CsvImportCard
+        session={makeSession({
+          status: 'queued',
+          ai_enabled: true,
+          counts: {
+            total: 0,
+            importable: 0,
+            included: 0,
+            excluded: 0,
+            duplicates: 0,
+            exceptions: 0,
+          },
+          progress: { stage: 'upload', completed: 0, total: 1, percent: 0 },
+        })}
+        onOpenWorkspace={vi.fn()}
+      />
+    )
 
-    render(<CsvImportCard session={makeSession()} onOpenWorkspace={onOpenWorkspace} />)
+    const journey = screen.getByRole('list', { name: 'CSV import progress' })
+    expect(journey.querySelector('[data-stage="upload"]')).toHaveAttribute(
+      'data-stage-state',
+      'completed'
+    )
+    expect(journey.querySelector('[data-stage="analyze"]')).toHaveAttribute('aria-current', 'step')
+    expect(journey.querySelector('[data-stage="review"]')).toHaveAttribute(
+      'data-stage-state',
+      'upcoming'
+    )
+    expect(screen.getByText('Queued for analysis')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Analyzing CSV import' })).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.getByText('AI fallback is available for uncertain rows.')).toBeInTheDocument()
+  })
+
+  it('routes a ready import through review instead of approving from the card', () => {
+    const onOpenWorkspace = vi.fn()
+    const onApprove = vi.fn()
+
+    render(
+      <CsvImportCard
+        session={makeSession()}
+        onOpenWorkspace={onOpenWorkspace}
+        onApprove={onApprove}
+      />
+    )
 
     expect(screen.getByRole('heading', { name: 'hsbc-june.csv' })).toBeInTheDocument()
     expect(screen.getByText('Ready to import')).toBeInTheDocument()
     expect(screen.getByText('238')).toBeInTheDocument()
     expect(screen.getByText('Included')).toBeInTheDocument()
+    expect(
+      screen.getByText('Deterministic analysis. AI is off for this import.')
+    ).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open import workspace' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review and import' }))
     expect(onOpenWorkspace).toHaveBeenCalledOnce()
+    expect(onApprove).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /approve/i })).not.toBeInTheDocument()
   })
 
-  it('prompts a new user to reconcile an account created with a zero opening balance', () => {
+  it('shows a committed receipt, transaction link, and required reconciliation', () => {
     render(
       <CsvImportCard
         session={makeSession({
           status: 'committed',
+          counts: {
+            ...makeSession().counts,
+            committed: 237,
+          },
           reconciliation_accounts: [{ account_id: 'account-1', name: 'HSBC current account' }],
         })}
         onOpenWorkspace={vi.fn()}
       />
     )
 
+    expect(screen.getByRole('heading', { name: 'Import receipt' })).toBeInTheDocument()
+    expect(screen.getByText('237 transactions imported')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View transactions' })).toHaveAttribute(
+      'href',
+      '/transactions'
+    )
     expect(screen.getByText('Reconcile the opening balance')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Reconcile HSBC current account' })).toHaveAttribute(
       'href',
       '/accounts/account-1'
     )
+  })
+
+  it('does not invent a committed transaction count when the receipt omits it', () => {
+    render(
+      <CsvImportCard session={makeSession({ status: 'committed' })} onOpenWorkspace={vi.fn()} />
+    )
+
+    expect(screen.getByText('Import complete')).toBeInTheDocument()
+    expect(screen.queryByText(/\d+ transactions imported/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the server error visible in a quiet failed-state alert', () => {
+    render(
+      <CsvImportCard
+        session={makeSession({
+          status: 'failed',
+          error: 'The uploaded file could not be decoded as UTF-8.',
+        })}
+        onOpenWorkspace={vi.fn()}
+        onRetry={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('Import failed')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The uploaded file could not be decoded as UTF-8.'
+    )
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
 })
 
@@ -253,7 +374,7 @@ describe('CsvImportWorkspace', () => {
             {
               id: 'row-1',
               row_number: 1,
-              decision: 'pending',
+              decision: 'include',
               duplicate_status: 'none',
               confidence: 0.5,
               issues: ['Date is unresolved'],
@@ -516,7 +637,8 @@ describe('CsvImportWorkspace', () => {
       />
     )
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve 238 transactions' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue to confirm' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 238 transactions' }))
 
     await waitFor(() => {
       expect(customFetch).toHaveBeenCalledWith('/imports/import-1/approve', {

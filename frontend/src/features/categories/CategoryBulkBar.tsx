@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { cn } from '@/lib/utils'
 import {
   Cancel01Icon,
   CommandIcon,
@@ -18,6 +19,7 @@ type CategoryBulkBarProps = {
   onDelete: () => void
   onChangeGroup: (parentId: string | null) => void
   busy?: boolean
+  className?: string
 }
 
 export function CategoryBulkBar({
@@ -27,6 +29,7 @@ export function CategoryBulkBar({
   onDelete,
   onChangeGroup,
   busy = false,
+  className,
 }: CategoryBulkBarProps) {
   const [actionsOpen, setActionsOpen] = useState(false)
 
@@ -44,7 +47,10 @@ export function CategoryBulkBar({
 
   return (
     <div
-      className="absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200/90 bg-white/95 p-1.5 pl-4 shadow-[0_12px_36px_-12px_rgba(0,0,0,0.28)] backdrop-blur-xl"
+      className={cn(
+        'absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200/90 bg-white/95 p-1.5 pl-4 shadow-[0_12px_36px_-12px_rgba(0,0,0,0.28)] backdrop-blur-xl',
+        className
+      )}
       data-category-selection-toolbar
     >
       <span className="mr-1 whitespace-nowrap text-[12px] font-medium text-zinc-700">

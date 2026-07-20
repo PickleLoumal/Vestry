@@ -10,10 +10,12 @@ Use this skill to keep Vestry work reviewable and recoverable. It complements im
 ## Companion Modules
 
 - **Frontend design**: For any Vestry frontend layout, settings, form, table,
-  filter, hover/focus, selection, or visual-polish task, read
-  [frontend-design.md](frontend-design.md) completely before editing UI. Treat
-  it as the current Vestry design baseline; the user's latest explicit
-  instruction always overrides an older recorded decision.
+  filter, hover/focus, selection, model/effort picker, AI usage, Automations
+  chrome, or visual-polish task, read [frontend-design.md](frontend-design.md)
+  completely before editing UI. Treat it as the current Vestry design baseline;
+  the user's latest explicit instruction always overrides an older recorded
+  decision. When making persistent design decisions mid-session (padding
+  ownership, catalog splits, cascade UX), update that module before closeout.
 
 ## Start Of Work
 
@@ -124,6 +126,13 @@ import { HugeiconsIcon } from '@hugeicons/react'
 ```
 
 Do not introduce new `lucide-react` icon imports. If a touched component already uses lucide icons, migrate the icons touched by the current change to Hugeicons unless the user explicitly asks to preserve a specific existing icon. Existing legacy lucide usage can remain outside the current slice, but do not expand it.
+
+**Sharp arrows exception:** directional arrows (chevron left/right/up/down,
+left-right, reload, up-right, down-left) must use the sharp-cornered icons in
+`frontend/src/components/common/sharpArrowIcons.ts` instead of the rounded
+Hugeicons arrow set. Keep the same export names and `HugeiconsIcon` wrapper;
+only the SVG geometry changes. Do not reintroduce rounded Hugeicons arrows for
+navigation, transfer connectors, mapping canvas arrows, or select chevrons.
 
 ## Frontend Title Casing
 

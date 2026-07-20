@@ -10,7 +10,22 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from vestry.config import get_settings
+from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE, normalize_timezone_name
 from vestry.ledger.db import session_scope
+
+_PROFILE_RETURNING = """
+    id,
+    auth_user_id,
+    username,
+    display_name,
+    avatar_url,
+    is_admin,
+    is_active,
+    legacy_app_user_id,
+    timezone,
+    created_at,
+    updated_at
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +38,7 @@ class UserProfile:
     is_admin: bool
     is_active: bool
     legacy_app_user_id: UUID | None
+    timezone: str
     created_at: datetime
     updated_at: datetime
 
@@ -46,18 +62,8 @@ class ProfileService:
         async with session_scope() as session:
             row = await session.execute(
                 text(
-                    """
-                    SELECT
-                        id,
-                        auth_user_id,
-                        username,
-                        display_name,
-                        avatar_url,
-                        is_admin,
-                        is_active,
-                        legacy_app_user_id,
-                        created_at,
-                        updated_at
+                    f"""
+                    SELECT {_PROFILE_RETURNING}
                     FROM user_profiles
                     WHERE auth_user_id = :auth_user_id
                     """
@@ -66,6 +72,14 @@ class ProfileService:
             )
             record = row.mappings().first()
         return self._from_mapping(record) if record is not None else None
+
+    async def get_timezone(self, auth_user_id: str | UUID | None) -> str:
+        if auth_user_id is None:
+            return DEFAULT_LEDGER_TIMEZONE
+        profile = await self.get_by_auth_user_id(auth_user_id)
+        if profile is None:
+            return DEFAULT_LEDGER_TIMEZONE
+        return profile.timezone or DEFAULT_LEDGER_TIMEZONE
 
     async def get_or_create_from_supabase_claims(
         self,
@@ -86,36 +100,29 @@ class ProfileService:
             async with session_scope() as session:
                 result = await session.execute(
                     text(
-                        """
+                        f"""
                         INSERT INTO user_profiles (
                             auth_user_id,
                             username,
                             display_name,
-                            avatar_url
+                            avatar_url,
+                            timezone
                         )
                         VALUES (
                             :auth_user_id,
                             :username,
                             :display_name,
-                            NULL
+                            NULL,
+                            :timezone
                         )
-                        RETURNING
-                            id,
-                            auth_user_id,
-                            username,
-                            display_name,
-                            avatar_url,
-                            is_admin,
-                            is_active,
-                            legacy_app_user_id,
-                            created_at,
-                            updated_at
+                        RETURNING {_PROFILE_RETURNING}
                         """
                     ),
                     {
                         "auth_user_id": normalized_auth_user_id,
                         "username": username,
                         "display_name": email,
+                        "timezone": DEFAULT_LEDGER_TIMEZONE,
                     },
                 )
                 record = result.mappings().one()
@@ -123,38 +130,31 @@ class ProfileService:
             async with session_scope() as session:
                 result = await session.execute(
                     text(
-                        """
+                        f"""
                         INSERT INTO user_profiles (
                             auth_user_id,
                             username,
                             display_name,
-                            avatar_url
+                            avatar_url,
+                            timezone
                         )
                         VALUES (
                             :auth_user_id,
                             :username,
                             :display_name,
-                            NULL
+                            NULL,
+                            :timezone
                         )
                         ON CONFLICT (auth_user_id) DO UPDATE
                         SET updated_at = user_profiles.updated_at
-                        RETURNING
-                            id,
-                            auth_user_id,
-                            username,
-                            display_name,
-                            avatar_url,
-                            is_admin,
-                            is_active,
-                            legacy_app_user_id,
-                            created_at,
-                            updated_at
+                        RETURNING {_PROFILE_RETURNING}
                         """
                     ),
                     {
                         "auth_user_id": normalized_auth_user_id,
                         "username": f"{username}-{str(normalized_auth_user_id)[:8]}",
                         "display_name": email,
+                        "timezone": DEFAULT_LEDGER_TIMEZONE,
                     },
                 )
                 record = result.mappings().one()
@@ -205,22 +205,12 @@ class ProfileService:
         async with session_scope() as session:
             result = await session.execute(
                 text(
-                    """
+                    f"""
                     UPDATE user_profiles
                     SET avatar_url = :avatar_url,
                         updated_at = NOW()
                     WHERE auth_user_id = :auth_user_id
-                    RETURNING
-                        id,
-                        auth_user_id,
-                        username,
-                        display_name,
-                        avatar_url,
-                        is_admin,
-                        is_active,
-                        legacy_app_user_id,
-                        created_at,
-                        updated_at
+                    RETURNING {_PROFILE_RETURNING}
                     """
                 ),
                 {
@@ -240,41 +230,60 @@ class ProfileService:
         username: str,
         display_name: str | None,
         avatar_url: str | None,
+        timezone: str | None = None,
     ) -> UserProfile:
         normalized_username = _normalize_username(username)
         normalized_display_name = _normalize_display_name(display_name)
         normalized_avatar_url = _normalize_avatar_url(avatar_url)
+        normalized_timezone = (
+            normalize_timezone_name(timezone)
+            if timezone is not None
+            else None
+        )
         try:
             async with session_scope() as session:
-                result = await session.execute(
-                    text(
-                        """
-                        UPDATE user_profiles
-                        SET username = :username,
-                            display_name = :display_name,
-                            avatar_url = :avatar_url,
-                            updated_at = NOW()
-                        WHERE auth_user_id = :auth_user_id
-                        RETURNING
-                            id,
-                            auth_user_id,
-                            username,
-                            display_name,
-                            avatar_url,
-                            is_admin,
-                            is_active,
-                            legacy_app_user_id,
-                            created_at,
-                            updated_at
-                        """
-                    ),
-                    {
-                        "auth_user_id": UUID(str(auth_user_id)),
-                        "username": normalized_username,
-                        "display_name": normalized_display_name,
-                        "avatar_url": normalized_avatar_url,
-                    },
-                )
+                if normalized_timezone is None:
+                    result = await session.execute(
+                        text(
+                            f"""
+                            UPDATE user_profiles
+                            SET username = :username,
+                                display_name = :display_name,
+                                avatar_url = :avatar_url,
+                                updated_at = NOW()
+                            WHERE auth_user_id = :auth_user_id
+                            RETURNING {_PROFILE_RETURNING}
+                            """
+                        ),
+                        {
+                            "auth_user_id": UUID(str(auth_user_id)),
+                            "username": normalized_username,
+                            "display_name": normalized_display_name,
+                            "avatar_url": normalized_avatar_url,
+                        },
+                    )
+                else:
+                    result = await session.execute(
+                        text(
+                            f"""
+                            UPDATE user_profiles
+                            SET username = :username,
+                                display_name = :display_name,
+                                avatar_url = :avatar_url,
+                                timezone = :timezone,
+                                updated_at = NOW()
+                            WHERE auth_user_id = :auth_user_id
+                            RETURNING {_PROFILE_RETURNING}
+                            """
+                        ),
+                        {
+                            "auth_user_id": UUID(str(auth_user_id)),
+                            "username": normalized_username,
+                            "display_name": normalized_display_name,
+                            "avatar_url": normalized_avatar_url,
+                            "timezone": normalized_timezone,
+                        },
+                    )
                 record = result.mappings().first()
         except IntegrityError as exc:
             raise ValueError("username is already taken") from exc
@@ -284,6 +293,13 @@ class ProfileService:
 
     @staticmethod
     def _from_mapping(row) -> UserProfile:
+        raw_tz = row.get("timezone") if hasattr(row, "get") else row["timezone"]
+        try:
+            timezone = normalize_timezone_name(
+                str(raw_tz) if raw_tz is not None else None
+            )
+        except ValueError:
+            timezone = DEFAULT_LEDGER_TIMEZONE
         return UserProfile(
             id=row["id"],
             auth_user_id=row["auth_user_id"],
@@ -293,6 +309,7 @@ class ProfileService:
             is_admin=bool(row["is_admin"]),
             is_active=bool(row["is_active"]),
             legacy_app_user_id=row["legacy_app_user_id"],
+            timezone=timezone,
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )

@@ -79,6 +79,18 @@ class Settings(BaseSettings):
     # LLM Provider Configuration
     # =====================================================
 
+    provider_credential_encryption_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "provider_credential_encryption_key",
+            "VESTRY_PROVIDER_CREDENTIAL_KEY",
+        ),
+        description=(
+            "Base64-encoded 32-byte AES key used to encrypt per-user provider "
+            "credentials at rest. Required by the credential management API."
+        ),
+    )
+
     llm_provider: Literal["xai", "gemini", "glm"] = Field(
         default="xai",
         validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),
@@ -354,12 +366,12 @@ class Settings(BaseSettings):
             "1 + 2) only."
         ),
     )
-    skill_discovery_model: str | None = Field(
-        default=None,
+    skill_discovery_model: str = Field(
+        default="glm-4.7-flash",
         validation_alias=AliasChoices("skill_discovery_model", "SKILL_DISCOVERY_MODEL"),
         description=(
-            "Model id for the skill discovery classifier. When None, falls back "
-            "to the AI critic model (cheap, fast, JSON-friendly)."
+            "Model id for the skill discovery classifier. Runs on the GLM/Zhipu "
+            "provider (cheap, fast, JSON-friendly)."
         ),
     )
 
@@ -418,14 +430,17 @@ class Settings(BaseSettings):
         ),
     )
     csv_import_ai_chunk_max_rows: int = Field(
-        default=2000,
+        default=24,
         ge=1,
         le=10000,
         validation_alias=AliasChoices(
             "csv_import_ai_chunk_max_rows",
             "CSV_IMPORT_AI_CHUNK_MAX_ROWS",
         ),
-        description="Maximum number of full CSV rows sent in one AI mapping chunk.",
+        description=(
+            "Maximum structurally representative CSV rows sent for AI schema "
+            "fallback. Full-file statistics are computed deterministically."
+        ),
     )
     csv_import_ai_chunk_max_characters: int = Field(
         default=150000,

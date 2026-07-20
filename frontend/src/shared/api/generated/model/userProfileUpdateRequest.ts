@@ -7,6 +7,7 @@
  */
 import type { UserProfileUpdateRequestDisplayName } from './userProfileUpdateRequestDisplayName'
 import type { UserProfileUpdateRequestAvatarUrl } from './userProfileUpdateRequestAvatarUrl'
+import type { UserProfileUpdateRequestTimezone } from './userProfileUpdateRequestTimezone'
 
 export interface UserProfileUpdateRequest {
   /**
@@ -16,4 +17,5 @@ export interface UserProfileUpdateRequest {
   username: string
   display_name?: UserProfileUpdateRequestDisplayName
   avatar_url?: UserProfileUpdateRequestAvatarUrl
+  timezone?: UserProfileUpdateRequestTimezone
 }

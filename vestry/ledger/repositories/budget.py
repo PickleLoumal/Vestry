@@ -38,6 +38,7 @@ from vestry.ledger.tag_query import (
     long_business_tag_label,
     short_business_tag_label,
 )
+from vestry.ledger.business_date import ledger_business_date
 
 TAG_BUDGET_PRIORITY = ("Fixed Expenses", "Daily Expenses", "Unexpected Expenses")
 TAG_BUDGET_LONG_LABELS = {
@@ -1017,7 +1018,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         remaining: Decimal,
         as_of: date | None = None,
     ) -> dict[str, Any]:
-        as_of_date = as_of or date.today()
+        as_of_date = as_of or ledger_business_date()
         period_day_count = max((period_end - period_start).days + 1, 0)
         if period_day_count <= 0:
             elapsed_day_count = 0
@@ -1443,7 +1444,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                         normalized_amount,
                         normalized_currency,
                         normalized_comparison_currency,
-                        as_of=date.today(),
+                        as_of=ledger_business_date(),
                         session=session,
                         ledger_id=ledger_id,
                     )

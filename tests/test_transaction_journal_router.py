@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import transactions
 
@@ -335,8 +336,18 @@ def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:
             tag: str | None = None,
             category_id: str | None = None,
             include_descendants: bool = True,
+            tag_operator: str = "any",
+            category_operator: str = "any",
         ):
-            _ = page, limit, tag, category_id, include_descendants
+            _ = (
+                page,
+                limit,
+                tag,
+                category_id,
+                include_descendants,
+                tag_operator,
+                category_operator,
+            )
             return (
                 [
                     Transaction(
@@ -378,6 +389,13 @@ def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:
             return "HKD"
 
     monkeypatch.setattr(transactions, "_get_repo", lambda: _Repo(), raising=False)
+
+    async def _convert(_self, rows):
+        return [amount for amount, _currency, _date in rows]
+
+    monkeypatch.setattr(
+        LedgerAnalyticsRepository, "convert_projection_amounts_to_base", _convert
+    )
     client = TestClient(_transactions_app())
 
     response = client.get(

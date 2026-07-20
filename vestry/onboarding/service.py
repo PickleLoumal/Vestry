@@ -41,6 +41,7 @@ from vestry.onboarding.models import (
     OnboardingStep,
 )
 from vestry.onboarding.repository import OnboardingRepository
+from vestry.ledger.business_date import ledger_business_date
 
 logger = logging.getLogger(__name__)
 
@@ -439,10 +440,10 @@ class OnboardingService:
             OnboardingStep.CATEGORIES,
             state.stage(OnboardingStep.CATEGORIES).draft,
         )
-        if draft["month"] != date.today().strftime("%Y-%m"):
+        if draft["month"] != ledger_business_date().strftime("%Y-%m"):
             raise InvalidStageDraftError(
                 "Budget must begin in the current natural month",
-                expected_month=date.today().strftime("%Y-%m"),
+                expected_month=ledger_business_date().strftime("%Y-%m"),
             )
         reporting_currency = str(baseline.get("reporting_currency") or "").upper()
         if str(draft["currency"]).upper() != reporting_currency:

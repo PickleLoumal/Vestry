@@ -28,6 +28,7 @@ from langfuse import observe
 
 from vestry.domain.health import DataHealthReport
 from vestry.logging import get_logger
+from vestry.ledger.business_date import ledger_business_date
 
 if TYPE_CHECKING:
     from vestry.application.services.references import ReferenceCollector
@@ -1079,6 +1080,7 @@ class QuantAgent:
         account_activity_days: int = 30,
         tag: str | None = None,
         overview_anchor_date: str | None = None,
+        overview_range_start: str | None = None,
     ) -> QuantReport:
         """
         Execute a full scan with currency normalization.
@@ -1109,6 +1111,11 @@ class QuantAgent:
                     if overview_anchor_date
                     else None
                 )
+                overview_start = (
+                    date.fromisoformat(overview_range_start)
+                    if overview_range_start
+                    else None
+                )
 
                 # Per-query timing wrapper. Wraps each repo coroutine so we can see
                 # where the 35s elapsed budget actually goes. The asyncio.gather
@@ -1133,6 +1140,25 @@ class QuantAgent:
                         )
                         raise
 
+                async def _optional_timed(name: str, coro, default):
+                    t0 = time.time()
+                    try:
+                        result = await coro
+                        logger.info(
+                            "quant_subquery_complete",
+                            query=name,
+                            elapsed_ms=int((time.time() - t0) * 1000),
+                        )
+                        return result
+                    except Exception as exc:
+                        logger.warning(
+                            "quant_optional_subquery_unavailable",
+                            query=name,
+                            error=str(exc),
+                            elapsed_ms=int((time.time() - t0) * 1000),
+                        )
+                        return default
+
                 (
                     cash_flow,
                     expenses,
@@ -1149,9 +1175,23 @@ class QuantAgent:
                     _timed("monthly_cashflow", repo.get_monthly_cashflow(cash_flow_months, tag=tag_norm)),
                     _timed("category_breakdown_expense", repo.get_category_breakdown("Expense", tag=tag_norm)),
                     _timed("category_breakdown_revenue", repo.get_category_breakdown("Revenue", tag=tag_norm)),
-                    _timed("expense_daily_windows_1m", repo.get_expense_daily_windows_1m(tag_norm, anchor_date=overview_anchor)),
+                    _timed(
+                        "expense_daily_windows_1m",
+                        repo.get_expense_daily_windows_1m(
+                            tag_norm,
+                            anchor_date=overview_anchor,
+                            range_start=overview_start,
+                        ),
+                    ),
                     _timed("expense_mtd_vs_prior", repo.get_expense_mtd_vs_prior_mtd(tag_norm)),
-                    _timed("income_daily_windows_1m", repo.get_income_daily_windows_1m(tag_norm, anchor_date=overview_anchor)),
+                    _timed(
+                        "income_daily_windows_1m",
+                        repo.get_income_daily_windows_1m(
+                            tag_norm,
+                            anchor_date=overview_anchor,
+                            range_start=overview_start,
+                        ),
+                    ),
                     _timed("income_mtd_vs_prior", repo.get_income_mtd_vs_prior_mtd(tag_norm)),
                     _timed(
                         "necessary_fixed_cashflow",
@@ -1171,9 +1211,12 @@ class QuantAgent:
                             tag="Unexpected Expenses",
                         ),
                     ),
-                    _timed(
+                    _optional_timed(
                         "resilience_floor_inputs",
-                        repo.get_resilience_floor_inputs(as_of=overview_anchor, horizon_days=30),
+                        # Overview chart windows may pin overview_anchor to a
+                        # historical period; floor/baseline stay as-of today.
+                        repo.get_resilience_floor_inputs(as_of=None, horizon_days=30),
+                        {},
                     ),
                 )
                 parallel_elapsed_ms = int((time.time() - query_start) * 1000)
@@ -1191,7 +1234,7 @@ class QuantAgent:
                         "Daily Expenses": daily_cash_flow,
                         "Unexpected Expenses": unexpected_cash_flow,
                     },
-                    as_of=overview_anchor,
+                    as_of=None,
                 )
 
                 # Calculate avg_expense for net_worth calculation
@@ -1293,7 +1336,7 @@ class QuantAgent:
                         "as_of": str(
                             resilience_floor_inputs.get(
                                 "as_of",
-                                (overview_anchor or date.today()).isoformat(),
+                                ledger_business_date().isoformat(),
                             )
                         ),
                         "method": (

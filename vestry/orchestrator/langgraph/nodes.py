@@ -15,7 +15,10 @@ from vestry.application.services.facts import FactCollector
 from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
-from vestry.orchestrator.citation_normalizer import CitationNormalizer
+from vestry.orchestrator.citation_normalizer import (
+    CitationNormalizer,
+    normalize_fact_id,
+)
 from vestry.orchestrator.context_compaction import (
     ContextCompactor,
     policy_from_settings,
@@ -95,6 +98,7 @@ from vestry.runtime import (
     VerificationIssue,
     WorkUpdateEvent,
 )
+from vestry.runtime.chat_run_events import ITEM_KIND_EMITTED_EVENT
 from vestry.runtime.skills.catalog_formatter import (
     format_skill_catalog_markdown,
 )
@@ -130,6 +134,7 @@ from .types import (
 logger = get_logger(__name__)
 
 _RAW_REF_MARKER_RE = re.compile(r"\s*\[ref:[A-Za-z0-9_:-]+\]")
+_FACT_TOKEN_RE = re.compile(r"\{\{FACT:([A-Za-z0-9_:-]+)\}\}")
 _FACT_SEQUENCE_RE = re.compile(r"_(\d+)$")
 _MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES = frozenset(
     {
@@ -264,8 +269,7 @@ def _derive_permission_summary(
     return PermissionSummary(
         ask_gated_tools=tuple(ask),
         has_propose_tools=any(
-            td.display.interaction_kind == "proposal"
-            for td in tool_registry.tool_defs
+            td.display.interaction_kind == "proposal" for td in tool_registry.tool_defs
         ),
     )
 
@@ -312,13 +316,8 @@ def _request_scoped_tool_registry(
 
     base_ctx = request_ctx or registry.request_ctx or ToolPoolRequest()
     disabled_tool_names = set(base_ctx.disabled_tool_names)
-    automation_web_search_enabled = (
-        base_ctx.automation_id is not None
-        and bool(
-            base_ctx.enabled_tool_names.intersection(
-                _MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES
-            )
-        )
+    automation_web_search_enabled = base_ctx.automation_id is not None and bool(
+        base_ctx.enabled_tool_names.intersection(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
     )
     if (
         request_metadata.get("native_web_search_enabled") is True
@@ -391,10 +390,24 @@ def _format_fact_rows_for_revise(facts: Any) -> str:
 def _finalize_answer_text(answer_text: str, *, known_fact_ids: set[str]) -> str:
     second_pass = CitationNormalizer(known_fact_ids)
     normalized = second_pass.feed(answer_text) + second_pass.flush()
-    sanitized = _RAW_REF_MARKER_RE.sub("", normalized)
+    # Literal `{{FACT:...}}` tokens the model copied verbatim (typically from
+    # replayed history) bypass the ref normalizer. Canonicalize the ones that
+    # match a known fact id and strip the orphans — otherwise the frontend
+    # renders an unresolvable gray placeholder pill.
+    canonical_by_key = {normalize_fact_id(fid): fid for fid in known_fact_ids if fid}
+
+    def _rewrite_fact_token(match: re.Match[str]) -> str:
+        canonical = canonical_by_key.get(normalize_fact_id(match.group(1)))
+        if canonical is None:
+            return ""
+        return f"{{{{FACT:{canonical}}}}}"
+
+    sanitized = _FACT_TOKEN_RE.sub(_rewrite_fact_token, normalized)
+    sanitized = _RAW_REF_MARKER_RE.sub("", sanitized)
     sanitized = re.sub(r"\s+([,.;:!?])", r"\1", sanitized)
     sanitized = re.sub(r" {2,}", " ", sanitized).strip()
     return sanitized
+
 
 def _truncate(value: str, *, limit: int) -> str:
     if len(value) <= limit:
@@ -564,6 +577,108 @@ def _coerce_resume_fact_rows(value: Any) -> tuple[FactRow, ...]:
         with suppress(Exception):
             rows.append(FactRow.model_validate(dict(item)))
     return tuple(rows)
+
+
+def _fact_row_from_evidence_record(raw: Mapping[str, Any]) -> FactRow | None:
+    """Inverse of `_evidence_from_fact_rows` for one persisted evidence record.
+
+    Only fact-backed records qualify: their metadata carries the full FactRow
+    projection (source / fact_kind / fact_scope / display_value / …). Tool
+    evidence that never originated from a FactRow is skipped.
+    """
+    metadata = raw.get("metadata")
+    if not isinstance(metadata, Mapping):
+        return None
+    source = _fact_source(metadata.get("source"))
+    kind = _fact_kind(metadata.get("fact_kind"))
+    fact_scope = _fact_scope(metadata.get("fact_scope"))
+    if source is None or kind is None or fact_scope is None:
+        return None
+    record_id = _normalized_string(raw.get("record_id"))
+    label = _normalized_string(raw.get("label"))
+    if record_id is None or label is None:
+        return None
+    display_value = metadata.get("display_value")
+    if not isinstance(display_value, str) or not display_value:
+        display_value = _normalized_string(raw.get("summary")) or ""
+    if not display_value:
+        return None
+    value = raw.get("value")
+    numeric_value = (
+        float(value) if isinstance(value, int | float) and not isinstance(value, bool)
+        else None
+    )
+    raw_fields = metadata.get("raw_fields")
+    nested_metadata = metadata.get("metadata")
+    payload: dict[str, Any] = {
+        "id": record_id,
+        "source": source,
+        "kind": kind,
+        "label": label,
+        "numeric_value": numeric_value,
+        "display_value": display_value,
+        "unit": _normalized_string(metadata.get("unit")),
+        "currency": _normalized_string(metadata.get("currency")),
+        "query_timestamp": _normalized_string(metadata.get("query_timestamp")) or "",
+        "tool_name": _normalized_string(metadata.get("tool_name")),
+        "api_endpoint": _normalized_string(metadata.get("api_endpoint")),
+        "field_path": _normalized_string(metadata.get("field_path")),
+        "raw_fields": (
+            [str(item) for item in raw_fields]
+            if isinstance(raw_fields, list | tuple)
+            else None
+        ),
+        "url": _normalized_string(metadata.get("url")),
+        "calculation_method": _normalized_string(metadata.get("calculation_method")),
+        "confidence": raw.get("confidence"),
+        "fact_scope": fact_scope,
+        "group": _normalized_string(metadata.get("group")),
+        "metadata": dict(nested_metadata) if isinstance(nested_metadata, Mapping) else None,
+        "display_order": (
+            metadata.get("display_order")
+            if isinstance(metadata.get("display_order"), int)
+            else None
+        ),
+    }
+    if not payload["query_timestamp"]:
+        return None
+    with suppress(Exception):
+        return FactRow.model_validate(payload)
+    return None
+
+
+def _session_fact_rows_from_rollout(records: Iterable[Any]) -> tuple[FactRow, ...]:
+    """Reconstruct fact rows from persisted `run_completed` evidence records.
+
+    Fact ids are collected chronologically with later runs winning on id
+    collision (legacy sessions numbered facts per-run, so `q_001` could exist
+    in several turns; the most recent occurrence is what the model most likely
+    cites). The result seeds cross-turn citation continuity: `known_fact_ids`,
+    the collector sequence floor, and post-answer evidence re-emission.
+    """
+    by_id: dict[str, FactRow] = {}
+    for record in records:
+        if getattr(record, "item_kind", None) != ITEM_KIND_EMITTED_EVENT:
+            continue
+        event = getattr(record, "event", None)
+        if not isinstance(event, Mapping) or event.get("event") != "run_completed":
+            continue
+        output = event.get("output")
+        if not isinstance(output, Mapping):
+            continue
+        evidence = output.get("evidence")
+        if not isinstance(evidence, Mapping):
+            continue
+        raw_records = evidence.get("records")
+        if not isinstance(raw_records, list | tuple):
+            continue
+        for raw in raw_records:
+            if not isinstance(raw, Mapping):
+                continue
+            fact = _fact_row_from_evidence_record(raw)
+            if fact is not None:
+                by_id[fact.id] = fact
+    return tuple(by_id.values())
 
 
 def _evidence_from_fact_rows(
@@ -862,9 +977,7 @@ class SynthesisNodeService:
         # Layer 3 — collect the background skill-discovery recommendations here
         # (single call site) so we can both inject them into the prompt and
         # surface a "Loaded N skills" visibility event once sequencing starts.
-        recommended_skill_ids: list[str] = list(
-            turn_context.automation_skill_ids()
-        )
+        recommended_skill_ids: list[str] = list(turn_context.automation_skill_ids())
         if is_resume:
             # Resume builds loop_input solely from prepared_outputs; the system
             # prompt is never read, so skip the DB-backed prompt build entirely.
@@ -917,6 +1030,31 @@ class SynthesisNodeService:
         resume_fact_sequence_floor = _max_fact_sequence(seed_fact_rows)
         if resume_fact_sequence_floor > 0:
             fact_collector.advance_to(resume_fact_sequence_floor)
+        # Cross-turn citation continuity (multi-turn sessions): reconstruct the
+        # fact rows persisted by prior runs of this session so (a) fact ids the
+        # model reuses from replayed history stay resolvable, and (b) new fact
+        # ids continue the session-wide sequence instead of colliding with
+        # earlier turns. Revise passes skip this — they reuse the current
+        # run's collected facts verbatim.
+        prior_session_facts: tuple[FactRow, ...] = ()
+        session_transcript_store: TranscriptStore | None = None
+        if not is_revise:
+            session_transcript_store = await _build_transcript_store(
+                context=context,
+                memory_service=self._memory_service,
+                session_id=turn_context.session_id,
+                user_id=turn_context.user_id or turn_context.actor,
+                exclude_run_id=run_id,
+            )
+            prior_session_facts = _session_fact_rows_from_rollout(
+                getattr(session_transcript_store, "records", ())
+            )
+            prior_fact_sequence_floor = _max_fact_sequence(prior_session_facts)
+            if prior_fact_sequence_floor > 0:
+                fact_collector.advance_to(prior_fact_sequence_floor)
+        prior_facts_by_id = {
+            fact.id: fact for fact in prior_session_facts if fact.id
+        }
         runtime_handlers = build_runtime_tool_handlers(
             custom_tool_handlers=tool_registry.custom_tool_handlers,
             fact_collector=fact_collector,
@@ -1000,16 +1138,12 @@ class SynthesisNodeService:
             )
             raw_loop_state = resume_payload.get("loop_state")
             resume_loop_state = (
-                dict(raw_loop_state)
-                if isinstance(raw_loop_state, Mapping)
-                else None
+                dict(raw_loop_state) if isinstance(raw_loop_state, Mapping) else None
             )
             # Preserve current behavior: resume + revise still appends the
             # revise block after the prepared outputs.
             if is_revise and revise_context_block:
-                loop_input.append(
-                    {"role": "system", "content": revise_context_block}
-                )
+                loop_input.append({"role": "system", "content": revise_context_block})
         else:
             # Non-resume path: ContextManager owns loop_input assembly. It
             # injects prior session conversation as real user/assistant message
@@ -1021,17 +1155,13 @@ class SynthesisNodeService:
             # single transcript truth) via rollout reconstruction; the in-flight
             # run is excluded so the current query is not echoed into history.
             # Revise turns discard history (build_loop_input skips it), so skip
-            # the rollout DB fetch entirely and use an empty store.
-            if is_revise:
+            # the rollout DB fetch entirely and use an empty store. The
+            # non-revise store was already fetched once above (for cross-turn
+            # fact seeding) and is reused here.
+            if is_revise or session_transcript_store is None:
                 transcript_store: TranscriptStore = ChatRunEventsTranscriptStore()
             else:
-                transcript_store = await _build_transcript_store(
-                    context=context,
-                    memory_service=self._memory_service,
-                    session_id=turn_context.session_id,
-                    user_id=turn_context.user_id or turn_context.actor,
-                    exclude_run_id=run_id,
-                )
+                transcript_store = session_transcript_store
                 transcript_store = await self._compact_transcript_if_needed(
                     context=context,
                     transcript_store=transcript_store,
@@ -1051,9 +1181,7 @@ class SynthesisNodeService:
             # skill_discovery attachment), not only as a hint buried in the
             # system prompt. Skipped on revise (tool_choice="none" anyway).
             if recommended_skill_ids and not is_revise:
-                skill_reminder = build_skill_discovery_reminder(
-                    recommended_skill_ids
-                )
+                skill_reminder = build_skill_discovery_reminder(recommended_skill_ids)
                 if skill_reminder:
                     loop_input.append({"role": "user", "content": skill_reminder})
 
@@ -1096,6 +1224,13 @@ class SynthesisNodeService:
             loop_kwargs["extra_body"] = {
                 "provider_options": dict(turn_context.provider_options)
             }
+            reasoning_effort = turn_context.provider_options.get("reasoning_effort")
+            if context.provider.name is ProviderName.XAI and reasoning_effort in {
+                "low",
+                "medium",
+                "high",
+            }:
+                loop_kwargs["reasoning"] = {"effort": reasoning_effort}
         metadata = turn_context.to_provider_metadata(
             provider=context.provider.name.value,
         )
@@ -1119,6 +1254,11 @@ class SynthesisNodeService:
         collected_artifacts: list[ArtifactPayload] = []
         known_fact_ids: set[str] = set()
         known_fact_ids.update(fact.id for fact in seed_fact_rows if fact.id)
+        # Prior-session fact ids stay citable across turns: `[ref:q_005]`
+        # written in a later turn normalizes to a fact token instead of being
+        # stripped, and literal tokens copied from replayed history survive
+        # the orphan sweep in `_finalize_answer_text`.
+        known_fact_ids.update(prior_facts_by_id)
         # On revise, no tools fire so RuntimeToolEnd never registers fact IDs.
         # Seed the normalizer + known_fact_ids with the prior synthesis pass's
         # collected_facts so `[ref:qXXX]` markers in the revised draft are
@@ -1133,9 +1273,7 @@ class SynthesisNodeService:
             known_fact_ids.update(seed_ids)
         normalizer = CitationNormalizer(known_fact_ids)
         usage: TokenUsage | None = None
-        rollout_response_items = [
-            dict(item) for item in context.rollout_response_items
-        ]
+        rollout_response_items = [dict(item) for item in context.rollout_response_items]
         final_response_identity = (
             dict(context.final_response_identity)
             if context.final_response_identity is not None
@@ -1161,6 +1299,9 @@ class SynthesisNodeService:
         commentary_raw_chunks: dict[str, list[str]] = {}
         commentary_rendered_chunks: dict[str, list[str]] = {}
         commentary_output_indices: dict[str, int] = {}
+        # Finalized commentary texts joined into the cited-prior-facts scan so
+        # a prior-turn fact cited only in commentary still ships its evidence.
+        finalized_commentary_texts: list[str] = []
 
         gen = loop.run(**loop_kwargs)
         loop_error: Exception | None = None
@@ -1237,9 +1378,7 @@ class SynthesisNodeService:
                     commentary_raw_chunks[event.item_id].append(event.text)
                     rendered_delta = normalizer.feed(event.text)
                     if rendered_delta:
-                        commentary_rendered_chunks[event.item_id].append(
-                            rendered_delta
-                        )
+                        commentary_rendered_chunks[event.item_id].append(rendered_delta)
                         writer(
                             AssistantMessageDeltaEvent(
                                 run_id=run_id,
@@ -1299,6 +1438,7 @@ class SynthesisNodeService:
                     )
                     if not commentary_text:
                         continue
+                    finalized_commentary_texts.append(commentary_text)
                     writer(
                         AssistantMessageEvent(
                             run_id=run_id,
@@ -1639,9 +1779,7 @@ class SynthesisNodeService:
                         else current_response_items
                     )
                     if event.final_response_identity is not None:
-                        final_response_identity = dict(
-                            event.final_response_identity
-                        )
+                        final_response_identity = dict(event.final_response_identity)
                     continue
         except Exception as exc:
             loop_error = exc
@@ -1683,6 +1821,35 @@ class SynthesisNodeService:
             known_fact_ids=known_fact_ids,
         )
 
+        # Cross-turn continuity, output side: prior-session facts actually
+        # cited this turn are re-emitted as collected facts + evidence so the
+        # frontend fact lookup and Guardian verification can resolve them in
+        # this run (fact ids are only materialized per-run otherwise).
+        cited_prior_facts: tuple[FactRow, ...] = ()
+        if prior_facts_by_id and not is_revise:
+            current_ids = {fact.id for fact in seed_fact_rows if fact.id}
+            current_ids.update(
+                fact.id for fact in fact_collector.get_facts() if fact.id
+            )
+            citation_scan_text = "\n".join(
+                (answer_text, *finalized_commentary_texts)
+            )
+            cited_ids = {
+                match.group(1)
+                for match in _FACT_TOKEN_RE.finditer(citation_scan_text)
+            }
+            cited_prior_facts = tuple(
+                prior_facts_by_id[fact_id]
+                for fact_id in sorted(cited_ids)
+                if fact_id in prior_facts_by_id and fact_id not in current_ids
+            )
+            if cited_prior_facts:
+                prior_evidence, prior_provenance = _evidence_from_fact_rows(
+                    cited_prior_facts
+                )
+                collected_evidence.extend(prior_evidence)
+                collected_provenance.extend(prior_provenance)
+
         state_updates = (
             {"tool_runtime_state": tool_runtime_state.to_dict()}
             if tool_runtime_state.has_persisted_state
@@ -1703,7 +1870,11 @@ class SynthesisNodeService:
             collected_facts=(
                 ()
                 if is_revise
-                else (*seed_fact_rows, *tuple(fact_collector.get_facts()))
+                else (
+                    *seed_fact_rows,
+                    *cited_prior_facts,
+                    *tuple(fact_collector.get_facts()),
+                )
             ),
             final_answer=AnswerPayload(
                 format="markdown",
@@ -1782,6 +1953,7 @@ class SynthesisNodeService:
             f"{message.get('role', 'unknown')}: {message.get('content', '')}"
             for message in messages
         )
+        turn_context = RuntimeTurnContext.from_graph_request(context.request)
         response = await context.provider.client.create(
             model=context.provider.model,
             input=[
@@ -1798,6 +1970,20 @@ class SynthesisNodeService:
             stream=False,
             temperature=0.0,
             max_output_tokens=min(1024, self._max_output_tokens),
+            metadata={
+                "usage_scenario": "context_compaction",
+                "run_id": context.request.run_id,
+                **(
+                    {"user_id": turn_context.user_id}
+                    if turn_context.user_id is not None
+                    else {}
+                ),
+                **(
+                    {"session_id": turn_context.session_id}
+                    if turn_context.session_id is not None
+                    else {}
+                ),
+            },
         )
         text = extract_response_text(response)
         if not text and isinstance(response, dict):
@@ -2079,9 +2265,8 @@ GuardianVerificationNodeService = VerificationNodeService
 class AiCriticNodeService:
     """LLM self-review node that audits the draft answer against fact rows.
 
-    Runs strictly on xAI's `grok-4-1-fast-reasoning` (or whatever
-    `critic_model` is configured) regardless of the synthesis-side provider so
-    the audit voice stays consistent. Emits a structured verdict that the
+    Provider/model/enablement resolve through ``ModelSlot.AI_CRITIC`` so the
+    settings page owns the binding. Emits a structured verdict that the
     LangGraph router uses to decide whether to revise.
     """
 
@@ -2089,13 +2274,14 @@ class AiCriticNodeService:
         self,
         *,
         provider_registry: ProviderRegistry,
-        critic_model: str = "grok-4-1-fast-reasoning",
+        critic_model: str | None = None,
         max_revisions: int = 1,
         temperature: float = 0.0,
         max_output_tokens: int = 1024,
     ) -> None:
         self._provider_registry = provider_registry
-        self._critic_model = critic_model
+        # Legacy constructor arg kept for tests; production resolves the slot.
+        self._critic_model_override = critic_model
         self._max_revisions = max(0, int(max_revisions))
         self._temperature = float(temperature)
         self._max_output_tokens = int(max_output_tokens)
@@ -2104,12 +2290,39 @@ class AiCriticNodeService:
     def max_revisions(self) -> int:
         return self._max_revisions
 
+    @staticmethod
+    def enabled_for_current_actor() -> bool:
+        """Expose the runtime preference at the graph routing seam."""
+
+        from vestry.runtime.model_routing import ModelSlot, resolve
+
+        return bool(resolve(ModelSlot.AI_CRITIC).enabled)
+
     async def __call__(self, context: GraphNodeContext) -> GraphNodeResult:
         from vestry.orchestrator.prompts.ai_critic import (
             AI_CRITIC_JSON_SCHEMA,
             AI_CRITIC_SYSTEM_PROMPT,
             build_ai_critic_user_prompt,
         )
+        from vestry.runtime.model_routing import ModelSlot, resolve
+
+        binding = resolve(ModelSlot.AI_CRITIC)
+        if not binding.enabled:
+            directive = CriticDirective(
+                should_revise=False,
+                feedback="AI critic disabled for this actor.",
+            )
+            return GraphNodeResult(
+                message="AI critic skipped: disabled.",
+                verification=VerificationRecord(
+                    verifier="ai_critic",
+                    status="passed",
+                    summary="AI critic disabled via model preferences.",
+                    issues=(),
+                ),
+                critic_directive=directive.to_state(),
+                revise_count=context.revise_count,
+            )
 
         answer_text = self._answer_text_from_context(context)
         facts = tuple(context.collected_facts)
@@ -2126,8 +2339,7 @@ class AiCriticNodeService:
                     verifier="ai_critic",
                     status="failed",
                     summary=(
-                        "AI critic could not run because the draft answer was "
-                        "empty."
+                        "AI critic could not run because the draft answer was empty."
                     ),
                     issues=(
                         VerificationIssue(
@@ -2395,10 +2607,17 @@ class AiCriticNodeService:
         schema: dict[str, Any],
         user_prompt_builder: Callable[..., str],
     ) -> dict[str, Any]:
-        resolved = self._provider_registry.resolve(provider=ProviderName.XAI)
-        client = resolved.client
+        from vestry.runtime.model_routing import ModelSlot, resolve_provider_client
+
+        client, binding = resolve_provider_client(
+            ModelSlot.AI_CRITIC,
+            provider_registry=self._provider_registry,
+        )
         if not getattr(client, "enabled", False):
-            raise RuntimeError("xAI provider is disabled; AI critic cannot run")
+            raise RuntimeError(
+                f"{binding.provider} provider is disabled; AI critic cannot run"
+            )
+        critic_model = self._critic_model_override or binding.model
 
         facts_block = self._format_facts_block(facts)
         user_prompt = user_prompt_builder(
@@ -2409,7 +2628,7 @@ class AiCriticNodeService:
         )
 
         response = await client.create(
-            model=self._critic_model,
+            model=critic_model,
             input=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -2418,6 +2637,7 @@ class AiCriticNodeService:
             temperature=self._temperature,
             max_output_tokens=self._max_output_tokens,
             text={"format": {"type": "json_schema", **schema}},
+            metadata={"usage_scenario": "ai_critic"},
         )
 
         text = self._extract_response_text(response)

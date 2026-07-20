@@ -35,8 +35,8 @@ from vestry.ledger.services.credit_card_statements import (
     payment_progress,
     remaining_statement_due,
     resolve_payment_amount,
-    validate_funding_currency,
 )
+from vestry.ledger.business_date import ledger_business_date
 
 PaymentMode = Literal["minimum", "full", "custom"]
 OverUnderDecision = Literal["carry", "overpay", "reconcile"]
@@ -53,6 +53,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         mode: PaymentMode,
         custom_amount: Decimal | None = None,
         funding_account_id: str | None = None,
+        funding_amount: Decimal | None = None,
         decision: OverUnderDecision | None = None,
         payment_date: date | None = None,
         idempotency_key: str | None = None,
@@ -73,7 +74,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             account = statement.account
             if account is None or account.subtype != "credit_card":
                 raise ValueError("Statement account is not a credit card")
-            if decision == "reconcile" and statement.closing_date > date.today():
+            if decision == "reconcile" and statement.closing_date > ledger_business_date():
                 raise ValueError(
                     "Cannot reconcile an open cycle that is still accruing charges"
                 )
@@ -103,24 +104,25 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             funding = (await session.execute(funding_stmt)).scalars().first()
             if funding is None:
                 raise ValueError("Funding account not found")
-            validate_funding_currency(
-                card_currency=account.currency,
-                funding_currency=funding.currency,
-            )
 
             normalized_idempotency_key = (idempotency_key or "").strip() or None
             if normalized_idempotency_key is not None:
-                existing_transaction = await self._load_idempotent_payment_transaction(
+                existing_payment = await self._load_idempotent_payment_transaction(
                     session,
                     statement_id=statement.id,
                     ledger_id=account.ledger_id,
                     idempotency_key=normalized_idempotency_key,
                 )
-                if existing_transaction is not None:
+                if existing_payment is not None:
+                    existing_transaction, existing_payment_amount = existing_payment
                     self._validate_idempotent_payment_replay(
                         existing_transaction,
+                        payment_amount=existing_payment_amount,
                         funding_account_id=funding.id,
                         card_account_id=account.id,
+                        card_currency=account.currency,
+                        funding_currency=funding.currency,
+                        funding_amount=funding_amount,
                         mode=mode,
                         custom_amount=custom_amount,
                         payment_date=payment_date,
@@ -170,6 +172,13 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     raise ValueError("Minimum payment is already satisfied")
                 raise ValueError("Payment amount must be greater than zero")
 
+            source_amount = self._resolve_funding_amount(
+                payment_amount=amount,
+                card_currency=account.currency,
+                funding_amount=funding_amount,
+                funding_currency=funding.currency,
+            )
+
             payment_kind = classify_payment(
                 paid_amount=amount,
                 statement_balance=remaining_due,
@@ -193,10 +202,10 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 "type": "transfer",
                 "source_account_id": str(funding.id),
                 "destination_account_id": str(account.id),
-                "amount": float(amount),
-                "currency": account.currency,
-                "date": (payment_date or date.today()).isoformat(),
-                "transaction_date": (payment_date or date.today()).isoformat(),
+                "amount": float(source_amount),
+                "currency": funding.currency,
+                "date": (payment_date or ledger_business_date()).isoformat(),
+                "transaction_date": (payment_date or ledger_business_date()).isoformat(),
                 "description": description,
                 "exclude_from_budget": True,
                 "exclude_from_ei": True,
@@ -204,6 +213,16 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 "source_type": "credit_card_payment",
                 "source_id": str(statement.id),
             }
+            if funding.currency.upper() != account.currency.upper():
+                payment_payload.update(
+                    {
+                        "original_amount": float(source_amount),
+                        "original_currency": funding.currency,
+                        "settled_amount": float(amount),
+                        "settled_currency": account.currency,
+                        "fx_rate_source": "actual_received_amount",
+                    }
+                )
             if normalized_idempotency_key is not None:
                 payment_payload["idempotency_key"] = normalized_idempotency_key
                 payment_payload["external_ref"] = self._payment_external_ref(
@@ -247,7 +266,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             statement.status = self._status_for_paid_amount(
                 paid_amount=paid_amount,
                 statement_balance=statement.statement_balance,
-                is_open=self._statement_is_open(statement, date.today()),
+                is_open=self._statement_is_open(statement, ledger_business_date()),
             )
 
             if decision == "reconcile":
@@ -325,27 +344,39 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         statement_id,
         ledger_id,
         idempotency_key: str,
-    ) -> TransactionModel | None:
-        return await session.scalar(
-            select(TransactionModel)
-            .join(
-                CreditCardStatementPaymentModel,
-                CreditCardStatementPaymentModel.transaction_id
-                == TransactionModel.id,
+    ) -> tuple[TransactionModel, Decimal] | None:
+        row = (
+            await session.execute(
+                select(
+                    TransactionModel,
+                    CreditCardStatementPaymentModel.amount,
+                )
+                .join(
+                    CreditCardStatementPaymentModel,
+                    CreditCardStatementPaymentModel.transaction_id
+                    == TransactionModel.id,
+                )
+                .where(
+                    CreditCardStatementPaymentModel.statement_id == statement_id,
+                    TransactionModel.ledger_id == ledger_id,
+                    TransactionModel.idempotency_key == idempotency_key,
+                )
             )
-            .where(
-                CreditCardStatementPaymentModel.statement_id == statement_id,
-                TransactionModel.ledger_id == ledger_id,
-                TransactionModel.idempotency_key == idempotency_key,
-            )
-        )
+        ).first()
+        if row is None:
+            return None
+        return row[0], row[1]
 
     @staticmethod
     def _validate_idempotent_payment_replay(
         transaction: TransactionModel,
         *,
+        payment_amount: Decimal,
         funding_account_id,
         card_account_id,
+        card_currency: str,
+        funding_currency: str,
+        funding_amount: Decimal | None,
         mode: PaymentMode,
         custom_amount: Decimal | None,
         payment_date: date | None,
@@ -362,15 +393,33 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         if (
             mode == "custom"
             and custom_amount is not None
-            and CreditCardPaymentService._money(
-                custom_amount,
-                currency=transaction.currency,
-                validate=True,
+            and (
+                CreditCardPaymentService._money(
+                    custom_amount,
+                    currency=card_currency,
+                    validate=True,
+                )
+                != CreditCardPaymentService._money(
+                    payment_amount,
+                    currency=card_currency,
+                )
             )
-            != transaction.amount
         ):
             raise ValueError(
                 "idempotency_key was already used with another payment amount"
+            )
+        requested_funding_amount = CreditCardPaymentService._resolve_funding_amount(
+            payment_amount=payment_amount,
+            card_currency=card_currency,
+            funding_amount=funding_amount,
+            funding_currency=funding_currency,
+        )
+        if requested_funding_amount != CreditCardPaymentService._money(
+            transaction.amount,
+            currency=funding_currency,
+        ):
+            raise ValueError(
+                "idempotency_key was already used with another funding amount"
             )
 
     @staticmethod
@@ -423,6 +472,44 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         return quantize_currency_amount(amount, currency)
 
     @staticmethod
+    def _resolve_funding_amount(
+        *,
+        payment_amount: Decimal | float | int | str,
+        card_currency: str,
+        funding_amount: Decimal | float | int | str | None,
+        funding_currency: str,
+    ) -> Decimal:
+        card_amount = CreditCardPaymentService._money(
+            payment_amount,
+            currency=card_currency,
+            validate=True,
+        )
+        if card_currency.upper() == funding_currency.upper():
+            if funding_amount is None:
+                return CreditCardPaymentService._money(
+                    card_amount,
+                    currency=funding_currency,
+                )
+            source_amount = CreditCardPaymentService._money(
+                funding_amount,
+                currency=funding_currency,
+                validate=True,
+            )
+            if source_amount != card_amount:
+                raise ValueError(
+                    "funding_amount must equal the payment amount for "
+                    "same-currency payments"
+                )
+            return source_amount
+        if funding_amount is None:
+            raise ValueError("funding_amount is required for a cross-currency payment")
+        return CreditCardPaymentService._money(
+            funding_amount,
+            currency=funding_currency,
+            validate=True,
+        )
+
+    @staticmethod
     def _effective_paid_baseline(
         *,
         draft_paid: Decimal | float | int | str | None,
@@ -450,8 +537,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             currency=currency,
         )
         return (
-            CreditCardPaymentService._money(current_balance, currency=currency)
-            - delta
+            CreditCardPaymentService._money(current_balance, currency=currency) - delta
         )
 
     @staticmethod
@@ -489,8 +575,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         as_of: date,
     ) -> bool:
         return statement.closing_date > as_of and (
-            statement.manual_close_date is None
-            or statement.manual_close_date > as_of
+            statement.manual_close_date is None or statement.manual_close_date > as_of
         )
 
     @staticmethod
@@ -501,7 +586,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         as_of: date | None = None,
         currency: str = "HKD",
     ) -> dict[str, Any]:
-        today = as_of or date.today()
+        today = as_of or ledger_business_date()
         cash_paid = CreditCardPaymentService._money(
             statement.cash_paid_amount,
             currency=currency,
@@ -531,9 +616,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 "minimum_payment_due": float(statement.minimum_payment_due),
                 "paid_amount": float(cash_paid),
                 "cash_paid_amount": float(cash_paid),
-                "statement_credit_amount": float(
-                    statement.statement_credit_amount
-                ),
+                "statement_credit_amount": float(statement.statement_credit_amount),
                 "remaining_due": float(remaining_due),
                 "payment_progress_label": progress.label,
                 "payment_progress_kind": progress.kind,

@@ -1,0 +1,103 @@
+"""Actor-scoped overrides for ModelSlot bindings."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from vestry.runtime.model_routing.catalog import (
+    ModelSlot,
+    ProviderId,
+    get_option,
+    get_slot_definition,
+    option_key,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SlotOverride:
+    provider: ProviderId
+    model: str
+    enabled: bool | None = None
+    """None means “leave enable flag at settings/catalog default”."""
+
+    mode: str | None = None
+    """Optional Chat-composer mode id (e.g. ``glm-5.2-effort-high``) for UI."""
+
+
+@dataclass(frozen=True, slots=True)
+class UserModelPreferences:
+    """Persisted actor overrides. Missing slots fall through to settings defaults."""
+
+    overrides: dict[ModelSlot, SlotOverride] = field(default_factory=dict)
+    version: int = 1
+
+    def override_for(self, slot: ModelSlot) -> SlotOverride | None:
+        return self.overrides.get(slot)
+
+    def to_payload(self) -> dict[str, Any]:
+        slots: dict[str, Any] = {}
+        for slot, override in self.overrides.items():
+            entry: dict[str, Any] = {
+                "provider": override.provider,
+                "model": override.model,
+            }
+            if override.enabled is not None:
+                entry["enabled"] = override.enabled
+            if override.mode:
+                entry["mode"] = override.mode
+            slots[slot.value] = entry
+        return {"version": self.version, "slots": slots}
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any] | None) -> UserModelPreferences:
+        if not isinstance(payload, dict):
+            return cls()
+        raw_slots = payload.get("slots")
+        if not isinstance(raw_slots, dict):
+            return cls(version=_as_version(payload.get("version")))
+
+        overrides: dict[ModelSlot, SlotOverride] = {}
+        for raw_key, raw_value in raw_slots.items():
+            try:
+                slot = ModelSlot(str(raw_key))
+            except ValueError:
+                continue
+            if not isinstance(raw_value, dict):
+                continue
+            provider = str(raw_value.get("provider") or "").strip().lower()
+            model = str(raw_value.get("model") or "").strip()
+            if provider not in {"xai", "gemini", "glm"} or not model:
+                continue
+            # Skip retired / non-settings slots (e.g. legacy chat_default).
+            try:
+                definition = get_slot_definition(slot)
+            except KeyError:
+                continue
+            if not definition.user_configurable:
+                continue
+            if option_key(provider, model) not in definition.allowed_keys:
+                continue
+            if get_option(provider, model) is None:
+                continue
+            enabled_raw = raw_value.get("enabled")
+            enabled = enabled_raw if isinstance(enabled_raw, bool) else None
+            mode_raw = raw_value.get("mode")
+            mode = (
+                mode_raw.strip()
+                if isinstance(mode_raw, str) and mode_raw.strip()
+                else None
+            )
+            overrides[slot] = SlotOverride(
+                provider=provider,  # type: ignore[arg-type]
+                model=model,
+                enabled=enabled,
+                mode=mode,
+            )
+        return cls(overrides=overrides, version=_as_version(payload.get("version")))
+
+
+def _as_version(value: Any) -> int:
+    if isinstance(value, int) and value > 0:
+        return value
+    return 1

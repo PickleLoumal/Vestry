@@ -52,6 +52,8 @@ def _suggestion_payload() -> dict[str, object]:
         "top_accounts": [],
         "top_categories": [],
         "suggested_tags": ["Daily Expenses"],
+        "suggested_title": "Lunch",
+        "title_confidence": "medium",
         "recent_matches": [
             {
                 "description": "Lunch",
@@ -131,6 +133,8 @@ def test_suggest_defaults_allows_omitting_amount(monkeypatch) -> None:
                 "top_accounts": [],
                 "top_categories": [],
                 "suggested_tags": [],
+                "suggested_title": None,
+                "title_confidence": "none",
                 "recent_matches": [],
                 "description_signal": "Transfer",
                 "match_strategy": "none",

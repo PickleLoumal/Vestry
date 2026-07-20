@@ -13,6 +13,8 @@ from enum import Enum
 from io import StringIO
 from typing import Literal
 
+import clevercsv
+
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024
 MAX_ROW_COUNT = 100_000
 MAX_SAMPLED_ROWS = 50
@@ -96,6 +98,13 @@ class CsvProfile:
     columns: tuple[CsvColumnProfile, ...]
 
 
+def _trim_trailing_empty_cells(row: list[str]) -> list[str]:
+    end = len(row)
+    while end and not row[end - 1].strip():
+        end -= 1
+    return row[:end]
+
+
 def _header_candidate_indexes(rows: list[list[str]]) -> tuple[int, ...]:
     candidates: list[tuple[tuple[int, int, int], int]] = []
     for index, row in enumerate(rows[:25]):
@@ -106,10 +115,11 @@ def _header_candidate_indexes(rows: list[list[str]]) -> tuple[int, ...]:
             continue
         if not all(any(character.isalpha() for character in value) for value in values):
             continue
+        minimum_data_width = max(1, len(row) // 2)
         matching_rows = sum(
             1
             for following in rows[index + 1 : index + 11]
-            if following and len(following) == len(row)
+            if following and minimum_data_width <= len(following) <= len(row)
         )
         if matching_rows:
             candidates.append(((matching_rows, len(row), -index), index))
@@ -368,11 +378,35 @@ def parse_csv(
             CsvParseErrorCode.EMPTY_FILE,
             "CSV file is empty",
         )
-    try:
-        delimiter = csv.Sniffer().sniff(text[:65536], delimiters=",;\t|").delimiter
-    except csv.Error:
-        delimiter = ","
-    rows = list(csv.reader(StringIO(text), delimiter=delimiter))
+    # CleverCSV is a research-backed, MIT-licensed drop-in replacement for
+    # csv.Sniffer. Its consistency detector is materially more reliable on
+    # bank exports containing preambles, uneven rows, and delimiter-like text.
+    dialect = clevercsv.Sniffer().sniff(
+        text[:65536],
+        delimiters=(",", ";", "\t", "|"),
+    )
+    delimiter = dialect.delimiter if dialect is not None else ","
+    quotechar = dialect.quotechar if dialect is not None else ""
+    escapechar = dialect.escapechar if dialect is not None else ""
+    if not quotechar:
+        try:
+            standard_dialect = csv.Sniffer().sniff(text[:65536], delimiters=delimiter)
+        except csv.Error:
+            standard_dialect = None
+        if standard_dialect is not None:
+            quotechar = standard_dialect.quotechar
+            escapechar = standard_dialect.escapechar or escapechar
+        elif re.search(r'(?m)(?:^|[,;\t|])\s*"', text):
+            quotechar = '"'
+    rows = [
+        _trim_trailing_empty_cells(row)
+        for row in clevercsv.reader(
+            StringIO(text),
+            delimiter=delimiter,
+            quotechar=quotechar,
+            escapechar=escapechar,
+        )
+    ]
     if not rows:
         raise CsvImportParseError(
             CsvParseErrorCode.EMPTY_FILE,

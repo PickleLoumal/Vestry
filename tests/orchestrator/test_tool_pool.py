@@ -359,7 +359,8 @@ def test_automation_resume_keeps_explicit_native_web_tool_enabled() -> None:
     assert scoped.tools == [{"type": "web_search"}]
 
 
-def test_create_all_tools_includes_tool_search_and_hides_deferred_tool_candidates() -> None:
+def test_create_all_tools_includes_tool_search_without_deferred_catalog_candidates() -> None:
+    from vestry.orchestrator.tool_search import DEFERRED_TOOL_CANDIDATE_NAMES
     from vestry.orchestrator.tools import _ASK_USER_QUESTION_TOOL, create_all_tools
 
     registry = create_all_tools(
@@ -371,13 +372,15 @@ def test_create_all_tools_includes_tool_search_and_hides_deferred_tool_candidate
     function_tools = [tool for tool in registry.tools if tool.get("type") == "function"]
     function_names = {tool["name"] for tool in function_tools}
 
+    assert DEFERRED_TOOL_CANDIDATE_NAMES == frozenset()
     assert "tool_search" in function_names
     assert "ask_user_question" in function_names
-    assert "risk_optimize_allocation" not in function_names
+    assert "risk_optimize_allocation" in function_names
+    assert "quant_eval_formula" in function_names
 
-    deferred_tool = registry.get_tool_def("risk_optimize_allocation")
-    assert deferred_tool is not None
-    assert deferred_tool.semantics.should_defer is True
+    always_available = registry.get_tool_def("risk_optimize_allocation")
+    assert always_available is not None
+    assert always_available.semantics.should_defer is False
 
     ask_tool = registry.get_tool_def("ask_user_question")
     assert ask_tool is not None

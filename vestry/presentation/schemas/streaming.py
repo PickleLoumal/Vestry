@@ -244,6 +244,7 @@ class UsageSummary(BaseModel):
     model_config = STRICT_CONFIG
 
     input_tokens: int = Field(default=0)
+    cached_input_tokens: int = Field(default=0)
     output_tokens: int = Field(default=0)
     reasoning_tokens: int = Field(default=0)
 

@@ -15,6 +15,7 @@ from vestry.ledger.models import (
     CreditCardProfileModel,
     CreditCardStatementModel,
     CreditCardStatementPaymentModel,
+    FxExecutionContextModel,
     JournalEntryModel,
     LedgerModel,
     PostingModel,
@@ -64,6 +65,107 @@ async def _delete_test_ledger(ledger_id) -> None:
             )
         )
         await db.execute(delete(LedgerModel).where(LedgerModel.id == ledger_id))
+
+
+async def test_cross_currency_statement_payment_records_sent_and_received_money() -> (
+    None
+):
+    owner_user_id = f"card-payment-fx-{uuid.uuid4().hex[:12]}"
+    idempotency_key = f"card-payment-fx-{uuid.uuid4()}"
+    ledger_id = None
+
+    with ledger_owner_scope(owner_user_id):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner_user_id
+            ).ensure_primary_ledger()
+            closing_date = date.today() - timedelta(days=1)
+            async with session_scope() as db:
+                funding = AccountModel(
+                    ledger_id=ledger_id,
+                    name="USD repayment funding",
+                    type="asset",
+                    currency="USD",
+                    opening_balance=Decimal("1000.00"),
+                    opening_balance_as_of=closing_date,
+                )
+                card = AccountModel(
+                    ledger_id=ledger_id,
+                    name="HKD repayment card",
+                    type="liability",
+                    subtype="credit_card",
+                    currency="HKD",
+                    opening_balance=Decimal("-1000.00"),
+                    opening_balance_as_of=closing_date,
+                )
+                db.add_all([funding, card])
+                await db.flush()
+                statement = CreditCardStatementModel(
+                    account_id=card.id,
+                    ledger_id=ledger_id,
+                    cycle_start_date=closing_date - timedelta(days=30),
+                    closing_date=closing_date,
+                    due_date=closing_date + timedelta(days=25),
+                    previous_balance=Decimal("0.00"),
+                    new_charges=Decimal("1000.00"),
+                    payments_credits=Decimal("0.00"),
+                    statement_balance=Decimal("1000.00"),
+                    minimum_payment_due=Decimal("100.00"),
+                    paid_amount=Decimal("0.00"),
+                    cash_paid_amount=Decimal("0.00"),
+                    status="unpaid",
+                    source="confirmed",
+                    is_confirmed=True,
+                )
+                db.add(statement)
+                await db.flush()
+                card_id = str(card.id)
+                funding_id = str(funding.id)
+                statement_id = statement.id
+
+            await CreditCardPaymentService(owner_user_id=owner_user_id).pay_statement(
+                account_id=card_id,
+                statement_id=str(statement_id),
+                mode="custom",
+                custom_amount=Decimal("780.00"),
+                funding_account_id=funding_id,
+                funding_amount=Decimal("100.00"),
+                decision="carry",
+                idempotency_key=idempotency_key,
+            )
+
+            async with session_scope() as db:
+                transaction = await db.scalar(
+                    select(TransactionModel).where(
+                        TransactionModel.ledger_id == ledger_id,
+                        TransactionModel.idempotency_key == idempotency_key,
+                    )
+                )
+                payment = await db.scalar(
+                    select(CreditCardStatementPaymentModel).where(
+                        CreditCardStatementPaymentModel.statement_id == statement_id
+                    )
+                )
+                assert transaction is not None
+                fx_context = await db.scalar(
+                    select(FxExecutionContextModel).where(
+                        FxExecutionContextModel.journal_entry_id
+                        == transaction.journal_entry_id
+                    )
+                )
+            assert transaction.amount == Decimal("100.00")
+            assert transaction.currency == "USD"
+            assert payment is not None
+            assert payment.amount == Decimal("780.00")
+            assert fx_context is not None
+            assert fx_context.original_amount == Decimal("100.000000")
+            assert fx_context.original_currency == "USD"
+            assert fx_context.settled_amount == Decimal("780.000000")
+            assert fx_context.settled_currency == "HKD"
+            assert fx_context.executed_rate == Decimal("7.8000000000")
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)
 
 
 async def test_statement_payment_posts_once_through_real_journal_on_retry() -> None:
@@ -175,7 +277,9 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
                 await _delete_test_ledger(ledger_id)
 
 
-async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due() -> None:
+async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due() -> (
+    None
+):
     owner_user_id = f"card-payment-kwd-{uuid.uuid4().hex[:12]}"
     ledger_id = None
 

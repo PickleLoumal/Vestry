@@ -7,7 +7,7 @@ Provides CRUD operations for daily bookkeeping with self-hosted ledger.
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -16,6 +16,7 @@ from vestry.application.services.transaction_defaults_suggestion import (
     TransactionDefaultsSuggestionService,
 )
 from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
@@ -24,7 +25,11 @@ from vestry.ledger.tag_query import (
     TAG_QUERY_UNTAGGED,
     normalize_tags_for_api,
 )
-from vestry.presentation.dependencies import get_current_user
+from vestry.presentation.dependencies import (
+    CurrentUser,
+    get_current_user,
+    get_memory_service,
+)
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.ledger_reads import (
     LedgerRecentSpendingReadResponse,
@@ -48,6 +53,14 @@ from vestry.presentation.schemas.transactions import (
     TransactionSummaryResponse,
     TransactionUpdateRequest,
 )
+from vestry.runtime.model_routing import (
+    load_user_model_preferences,
+    preferences_scope,
+)
+from vestry.runtime.provider_credentials import (
+    load_actor_provider_credentials,
+    provider_credentials_scope,
+)
 
 router = APIRouter()
 
@@ -67,11 +80,23 @@ def _get_defaults_service() -> TransactionDefaultsSuggestionService:
     return TransactionDefaultsSuggestionService()
 
 
+def _normalize_filter_values(values: list[str] | None) -> list[str] | None:
+    """Strip, de-duplicate, and discard empty/``all`` query values."""
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for value in values or []:
+        item = value.strip()
+        if not item or item.casefold() == "all" or item in seen:
+            continue
+        seen.add(item)
+        normalized.append(item)
+    return normalized or None
+
+
 def _normalize_tag(tag: str | None) -> str | None:
-    normalized = (tag or "").strip()
-    if not normalized or normalized.lower() == "all":
-        return None
-    return normalized
+    """Normalize legacy single-value tag filters used by other endpoints."""
+    normalized = _normalize_filter_values([tag] if tag is not None else None)
+    return normalized[0] if normalized else None
 
 
 def _map_request_type(tx_type: str) -> str:
@@ -179,7 +204,7 @@ async def list_transactions(
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
-    tag: str | None = Query(
+    tag: list[str] | None = Query(
         None,
         description=(
             "Filter transactions by historical ledger tag. "
@@ -187,8 +212,14 @@ async def list_transactions(
             f"{', '.join(CANONICAL_LEDGER_TAGS)}."
         ),
     ),
-    category_id: str | None = Query(
+    category_id: list[str] | None = Query(
         None, description="Filter by category id (Accounts matrix drill-down)"
+    ),
+    tag_operator: Literal["any", "not"] = Query(
+        "any", description="Include or exclude the selected tag values."
+    ),
+    category_operator: Literal["any", "not"] = Query(
+        "any", description="Include or exclude the selected category subtrees."
     ),
     include_descendants: bool = Query(
         True,
@@ -211,16 +242,18 @@ async def list_transactions(
     """
     try:
         repo = _get_repo()
-        normalized_tag = _normalize_tag(tag)
-        normalized_category_id = (category_id or "").strip() or None
+        normalized_tags = _normalize_filter_values(tag)
+        normalized_category_ids = _normalize_filter_values(category_id)
 
         if start_date and end_date:
             transactions = await repo.get_by_date_range(
                 start_date,
                 end_date,
-                tag=normalized_tag,
-                category_id=normalized_category_id,
+                tag=normalized_tags,
+                category_id=normalized_category_ids,
                 include_descendants=include_descendants,
+                tag_operator=tag_operator,
+                category_operator=category_operator,
             )
             total = len(transactions)
             # Manual pagination for date-filtered results
@@ -231,9 +264,11 @@ async def list_transactions(
             transactions, total = await repo.get_page(
                 page=page,
                 limit=limit,
-                tag=normalized_tag,
-                category_id=normalized_category_id,
+                tag=normalized_tags,
+                category_id=normalized_category_ids,
                 include_descendants=include_descendants,
+                tag_operator=tag_operator,
+                category_operator=category_operator,
             )
 
         analytics = LedgerAnalyticsRepository()
@@ -325,7 +360,7 @@ async def list_transactions(
 async def transaction_summary(
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
-    tag: str | None = Query(
+    tag: list[str] | None = Query(
         None,
         description=(
             "Filter summary by historical ledger tag. "
@@ -333,14 +368,34 @@ async def transaction_summary(
             f"{', '.join(CANONICAL_LEDGER_TAGS)}."
         ),
     ),
+    category_id: list[str] | None = Query(
+        None,
+        description=(
+            "Filter summary by category id (includes descendants by default)"
+        ),
+    ),
+    tag_operator: Literal["any", "not"] = Query(
+        "any", description="Include or exclude the selected tag values."
+    ),
+    category_operator: Literal["any", "not"] = Query(
+        "any", description="Include or exclude the selected category subtrees."
+    ),
+    include_descendants: bool = Query(
+        True,
+        description="When category_id is set, include all descendant categories.",
+    ),
 ) -> TransactionSummaryResponse:
-    """Get tag/date-filtered transaction summary for the journal header."""
+    """Get tag/date/category-filtered transaction summary for the journal header."""
     try:
         analytics = LedgerAnalyticsRepository()
         summary = await analytics.get_transaction_summary(
             start_date=start_date,
             end_date=end_date,
-            tag=_normalize_tag(tag),
+            tag=_normalize_filter_values(tag),
+            category_id=_normalize_filter_values(category_id),
+            include_descendants=include_descendants,
+            tag_operator=tag_operator,
+            category_operator=category_operator,
         )
         return TransactionSummaryResponse(**summary)
     except Exception as exc:
@@ -381,9 +436,11 @@ async def transaction_category_breakdown(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.post("/parse", dependencies=[Depends(get_current_user)])
+@router.post("/parse")
 async def parse_transaction(
     request: TransactionParseRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> TransactionParseResponse:
     """
     Parse natural language into structured transaction data.
@@ -394,17 +451,22 @@ async def parse_transaction(
     """
     from vestry.application.services.transaction_parse import TransactionParseService
 
+    prefs = await load_user_model_preferences(
+        memory_service, actor=current_user.actor
+    )
+    credentials = await load_actor_provider_credentials(current_user.actor)
     try:
-        service = TransactionParseService()
-        result = await service.parse(text=request.text)
+        with preferences_scope(prefs), provider_credentials_scope(credentials):
+            service = TransactionParseService()
+            result = await service.parse(text=request.text)
         return TransactionParseResponse(**result)
     except RuntimeError as exc:
         if "not configured" in str(exc).lower() or "api_key" in str(exc).lower():
             raise HTTPException(
                 status_code=503,
                 detail=(
-                    "Transaction parse uses xAI only. Set XAI_API_KEY or GROK_API_KEY "
-                    "and optionally TRANSACTION_PARSE_MODEL in config."
+                    "Transaction parse provider is not configured. "
+                    "Set the matching provider API key in AI providers."
                 ),
             ) from exc
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -415,18 +477,24 @@ async def parse_transaction(
 @router.post(
     "/suggest-defaults",
     response_model=TransactionDefaultsSuggestionResponse,
-    dependencies=[Depends(get_current_user)],
 )
 async def suggest_transaction_defaults(
     request: TransactionDefaultsSuggestionRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> TransactionDefaultsSuggestionResponse:
-    """Suggest validated defaults with GLM 5.2 and thinking disabled."""
+    """Suggest validated defaults through the transaction_defaults model slot."""
+    prefs = await load_user_model_preferences(
+        memory_service, actor=current_user.actor
+    )
+    credentials = await load_actor_provider_credentials(current_user.actor)
     try:
-        result = await _get_defaults_service().suggest(
-            query=request.query,
-            amount=request.amount,
-            transaction_type=request.transaction_type,
-        )
+        with preferences_scope(prefs), provider_credentials_scope(credentials):
+            result = await _get_defaults_service().suggest(
+                query=request.query,
+                amount=request.amount,
+                transaction_type=request.transaction_type,
+            )
         return TransactionDefaultsSuggestionResponse.model_validate(result)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

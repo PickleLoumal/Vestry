@@ -13,6 +13,7 @@ from sqlalchemy import select
 from vestry.config import settings
 from vestry.ledger.models import LedgerModel
 from vestry.ledger.tenancy import get_ledger_owner_user_id
+from vestry.ledger.business_date import ledger_business_date
 
 
 class LedgerRepositoryBase:
@@ -42,7 +43,7 @@ class LedgerRepositoryBase:
             return value
         if isinstance(value, str):
             return date.fromisoformat(value)
-        return date.today()
+        return ledger_business_date()
 
     def _coerce_uuid(self, value: str | uuid.UUID | None) -> uuid.UUID | None:
         if value is None:

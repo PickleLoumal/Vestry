@@ -557,6 +557,26 @@ def test_bookkeeping_suggest_tool_summary_softens_amount_only_fallback_language(
     )
 
 
+def test_suggest_line_item_title_from_noisier_query() -> None:
+    from vestry.application.services.bookkeeping_defaults import (
+        _suggest_line_item_title,
+    )
+
+    title, confidence = _suggest_line_item_title(
+        "today morning coffee 48",
+        [{"description": "Morning coffee", "score": 0.9}],
+    )
+    assert title == "Morning coffee"
+    assert confidence == "medium"
+
+    same_title, same_confidence = _suggest_line_item_title(
+        "Morning coffee",
+        [{"description": "Morning coffee", "score": 0.9}],
+    )
+    assert same_title is None
+    assert same_confidence == "none"
+
+
 @pytest.mark.asyncio
 async def test_bookkeeping_suggest_defaults_requires_query() -> None:
     from vestry.application.services.proposals import ProposalService

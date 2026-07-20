@@ -75,6 +75,61 @@ _ONBOARDING_TRANSITION_RESULT_KIND_BY_TOOL = {
     "onboarding_complete": "onboarding_completion",
 }
 
+# A single onboarding answer can legitimately finish one stage and populate the
+# next. Six calls was too small for that path and exposed an internal safety cap to
+# users; 24 still bounds runaway tool loops while covering the full six-stage flow.
+_ONBOARDING_MAX_TOOL_CALLS_PER_HUMAN_ANSWER = 24
+
+_ONBOARDING_FOLLOWUP_TOOL_NAMES_BY_STEP = {
+    "baseline": frozenset(
+        {
+            ASK_USER_QUESTION_TOOL_NAME,
+            "onboarding_state_read",
+            "onboarding_baseline_draft_update",
+            "onboarding_stage_review",
+        }
+    ),
+    "profile": frozenset(
+        {
+            ASK_USER_QUESTION_TOOL_NAME,
+            "onboarding_state_read",
+            "onboarding_profile_draft_update",
+            "onboarding_stage_review",
+        }
+    ),
+    "accounts": frozenset(
+        {
+            ASK_USER_QUESTION_TOOL_NAME,
+            "onboarding_state_read",
+            "onboarding_accounts_draft_update",
+            "onboarding_stage_review",
+        }
+    ),
+    "categories": frozenset(
+        {
+            ASK_USER_QUESTION_TOOL_NAME,
+            "onboarding_state_read",
+            "onboarding_categories_draft_update",
+            "onboarding_stage_review",
+        }
+    ),
+    "budget": frozenset(
+        {
+            ASK_USER_QUESTION_TOOL_NAME,
+            "onboarding_state_read",
+            "onboarding_budget_draft_update",
+            "onboarding_stage_review",
+        }
+    ),
+    "review": frozenset(
+        {
+            ASK_USER_QUESTION_TOOL_NAME,
+            "onboarding_state_read",
+            "onboarding_complete",
+        }
+    ),
+}
+
 _BOOKKEEPING_WRITE_FOLLOWUP_TOOL_NAMES = frozenset(
     {
         SKILL_TOOL_NAME,
@@ -112,6 +167,15 @@ def _successful_text_only_transition_kind(
         return None
     if event.output.get("error") is True:
         return None
+    if (
+        event.tool_name == "onboarding_stage_review"
+        and event.output.get("kind") == expected_kind
+        and isinstance(event.output.get("state"), Mapping)
+    ):
+        # A real stage transition returns the fresh server-owned state. Keep the
+        # provider loop live so it can consume facts the user already supplied for
+        # the newly entered stage instead of forcing a synthetic "continue" turn.
+        return None
     if expected_kind is not None and event.output.get("kind") == expected_kind:
         return "onboarding"
     if (
@@ -122,6 +186,24 @@ def _successful_text_only_transition_kind(
     if isinstance(event.output.get("proposal_group"), dict):
         return "proposal"
     return None
+
+
+def _onboarding_followup_tool_names(
+    event: SchedulerToolResult,
+) -> frozenset[str] | None:
+    if event.tool_name != "onboarding_stage_review":
+        return None
+    if not isinstance(event.output, Mapping):
+        return None
+    if event.output.get("kind") != "onboarding_stage_review":
+        return None
+    state = event.output.get("state")
+    if not isinstance(state, Mapping):
+        return None
+    current_step = state.get("current_step")
+    if not isinstance(current_step, str):
+        return None
+    return _ONBOARDING_FOLLOWUP_TOOL_NAMES_BY_STEP.get(current_step)
 
 
 def _proposal_closeout_extra_body(
@@ -148,7 +230,9 @@ def _onboarding_tool_limit_output(call: BufferedToolCall) -> dict[str, Any]:
             "summary": "No further onboarding actions were executed in this turn.",
             "instruction": (
                 "Give the user a concise progress update and ask them to continue "
-                "in a new message. Do not call any more tools in this turn."
+                "in a new message. Do not mention internal tool-call limits, "
+                "operation limits, or restrictions. Do not call any more tools "
+                "in this turn."
             ),
         },
     )
@@ -292,7 +376,12 @@ class RuntimeCompleted:
 
 _LOOP_STATE_SCHEMA_VERSION = 2
 _LOOP_STATE_LEGACY_SCHEMA_VERSION = 1
-_USAGE_KEYS = ("input_tokens", "output_tokens", "reasoning_tokens")
+_USAGE_KEYS = (
+    "input_tokens",
+    "cached_input_tokens",
+    "output_tokens",
+    "reasoning_tokens",
+)
 
 
 def _nonnegative_int(value: object, *, default: int = 0) -> int:
@@ -339,18 +428,14 @@ class ResponsesLoopState:
         urls = tuple(
             dict.fromkeys(
                 url.strip()
-                for url in (
-                    raw_urls if isinstance(raw_urls, (list, tuple)) else ()
-                )
+                for url in (raw_urls if isinstance(raw_urls, (list, tuple)) else ())
                 if isinstance(url, str) and url.strip()
             )
         )
         raw_facts = payload.get("accumulated_facts")
         facts = tuple(
             dict(fact)
-            for fact in (
-                raw_facts if isinstance(raw_facts, (list, tuple)) else ()
-            )
+            for fact in (raw_facts if isinstance(raw_facts, (list, tuple)) else ())
             if isinstance(fact, Mapping)
         )
         raw_response_items = payload.get("response_items")
@@ -739,6 +824,15 @@ class ResponsesAgentLoop:
                 continue
             self._tool_runtime_state.discovered_tool_names.add(tool_def.name)
 
+    def _refresh_onboarding_tool_scope(self, event: SchedulerToolResult) -> None:
+        enabled_tool_names = _onboarding_followup_tool_names(event)
+        if enabled_tool_names is None:
+            return
+        self._request_ctx = replace(
+            self._request_ctx,
+            enabled_tool_names=enabled_tool_names,
+        )
+
     def _resolve_handler(
         self,
         *,
@@ -996,6 +1090,7 @@ class ResponsesAgentLoop:
                     continue
                 rollout_response_items.append(response_item)
                 recorded_output_call_ids.add(response_item.call_id)
+
         emitted_source_urls = set(
             restored_loop_state.emitted_source_urls
             if restored_loop_state is not None
@@ -1024,16 +1119,14 @@ class ResponsesAgentLoop:
             resolved_max_tool_calls is None
             and turn_runtime_metadata.get("current_route") == "/onboarding"
         ):
-            resolved_max_tool_calls = 6
+            resolved_max_tool_calls = _ONBOARDING_MAX_TOOL_CALLS_PER_HUMAN_ANSWER
         executed_tool_call_count = (
             restored_loop_state.executed_tool_call_count
             if restored_loop_state is not None
             else 0
         )
         turn_index = (
-            restored_loop_state.turn_index
-            if restored_loop_state is not None
-            else 0
+            restored_loop_state.turn_index if restored_loop_state is not None else 0
         )
         onboarding_text_only_closeout = bool(
             restored_loop_state is not None
@@ -1074,13 +1167,9 @@ class ResponsesAgentLoop:
                     bookkeeping_write_followup=bookkeeping_write_followup,
                 )
             )
-            resolved_tool_choice = (
-                None if text_only_closeout else tool_choice
-            )
+            resolved_tool_choice = None if text_only_closeout else tool_choice
             request_max_tool_calls = (
-                None
-                if text_only_closeout
-                else resolved_max_tool_calls
+                None if text_only_closeout else resolved_max_tool_calls
             )
             resolved_parallel_tool_calls = (
                 None
@@ -1333,14 +1422,17 @@ class ResponsesAgentLoop:
                         f"{run_item_scope}:{last_completed.response_id}:"
                         f"assistant:commentary:{turn_index}"
                     )
-                    commentary_output_index = min(
-                        (
-                            call.output_index
-                            for call in buffered_tool_calls
-                            if call.output_index is not None
-                        ),
-                        default=1,
-                    ) - 1
+                    commentary_output_index = (
+                        min(
+                            (
+                                call.output_index
+                                for call in buffered_tool_calls
+                                if call.output_index is not None
+                            ),
+                            default=1,
+                        )
+                        - 1
+                    )
                     commentary_output_index = max(0, commentary_output_index)
                     commentary_snapshots[commentary_item_id] = (
                         commentary_output_index,
@@ -1469,7 +1561,12 @@ class ResponsesAgentLoop:
                 schema_free_closeout=text_only_closeout,
                 bookkeeping_write_followup=bookkeeping_write_followup,
                 input_tokens=_nonnegative_int(last_completed.usage.get("input_tokens")),
-                output_tokens=_nonnegative_int(last_completed.usage.get("output_tokens")),
+                cached_input_tokens=_nonnegative_int(
+                    last_completed.usage.get("cached_input_tokens")
+                ),
+                output_tokens=_nonnegative_int(
+                    last_completed.usage.get("output_tokens")
+                ),
                 reasoning_tokens=_nonnegative_int(
                     last_completed.usage.get("reasoning_tokens")
                 ),
@@ -1540,6 +1637,7 @@ class ResponsesAgentLoop:
                                 and scheduler_event.output.get("error") is True
                             ):
                                 bookkeeping_write_results_ok = False
+                            self._refresh_onboarding_tool_scope(scheduler_event)
                             closeout_kind = _successful_text_only_transition_kind(
                                 scheduler_event
                             )
@@ -1555,10 +1653,7 @@ class ResponsesAgentLoop:
                         raise RuntimeError(
                             "Tool scheduler stream completed without a result"
                         )
-                    if (
-                        bookkeeping_write_candidate
-                        and bookkeeping_write_results_ok
-                    ):
+                    if bookkeeping_write_candidate and bookkeeping_write_results_ok:
                         bookkeeping_write_followup = True
                     pending_tool_outputs.extend(turn_result.pending_tool_outputs)
                     pending_permission_requests.extend(
@@ -1744,6 +1839,7 @@ class ResponsesAgentLoop:
                             active_turn_result = scheduler_event.result
                             continue
                         if isinstance(scheduler_event, SchedulerToolResult):
+                            self._refresh_onboarding_tool_scope(scheduler_event)
                             closeout_kind = _successful_text_only_transition_kind(
                                 scheduler_event
                             )
@@ -1759,12 +1855,15 @@ class ResponsesAgentLoop:
                         raise RuntimeError(
                             "Tool scheduler stream completed without a result"
                         )
-                    pending_tool_outputs.extend(
-                        active_turn_result.pending_tool_outputs
-                    )
+                    pending_tool_outputs.extend(active_turn_result.pending_tool_outputs)
                     pending_permission_requests.extend(
                         active_turn_result.pending_permission_requests
                     )
+                if (
+                    resolution.approved
+                    and pending_call.tool_name == ASK_USER_QUESTION_TOOL_NAME
+                ):
+                    executed_tool_call_count = len(deferred_calls)
 
             if buffered_tool_calls and pending_tool_outputs:
                 record_tool_output_items(

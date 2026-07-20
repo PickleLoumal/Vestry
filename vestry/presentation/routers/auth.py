@@ -109,6 +109,7 @@ async def user_login(
         display_name=user.display_name,
         avatar_url=user.avatar_url,
         is_admin=user.is_admin,
+        timezone=user.timezone,
         expires_in_seconds=USER_SESSION_TTL_SECONDS,
     )
 
@@ -211,6 +212,7 @@ async def update_user_me(
             username=body.username,
             display_name=body.display_name,
             avatar_url=body.avatar_url,
+            timezone=body.timezone,
         )
     except ProductAuthUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -245,5 +247,6 @@ def _auth_user_response(user: ProductAuthUser | CurrentUser) -> UserMeResponse:
         display_name=user.display_name,
         avatar_url=user.avatar_url,
         is_admin=user.is_admin,
+        timezone=getattr(user, "timezone", None) or "Asia/Hong_Kong",
         expires_in_seconds=USER_SESSION_TTL_SECONDS,
     )

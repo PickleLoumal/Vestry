@@ -22,5 +22,7 @@ export interface TargetBalanceReconcileRequest {
    * @maxLength 255
    */
   idempotency_key: string
+  /** Ledger date for the reconciliation correction entry */
+  date?: string
   notes?: TargetBalanceReconcileRequestNotes
 }

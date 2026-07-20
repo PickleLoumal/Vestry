@@ -56,6 +56,9 @@ class CsvImportSessionModel(Base):
     counts: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     account_matches: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     category_matches: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    entity_setup: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
     allowed_actions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     progress_stage: Mapped[str] = mapped_column(
         String(64), nullable=False, default="queued"
@@ -135,6 +138,87 @@ class CsvImportRowModel(Base):
         nullable=True,
         index=True,
     )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class CsvReviewResolutionRunModel(Base):
+    __tablename__ = "csv_review_resolution_runs"
+    __table_args__ = (
+        Index("ix_csv_review_resolution_runs_session_status", "session_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("csv_import_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    base_session_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    selected_row_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    row_statuses: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    token_usage: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    task_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class CsvReviewResolutionItemModel(Base):
+    __tablename__ = "csv_review_resolution_items"
+    __table_args__ = (
+        Index("ix_csv_review_resolution_items_run_status", "run_id", "status"),
+        Index("ix_csv_review_resolution_items_session_row", "session_id", "row_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("csv_review_resolution_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("csv_import_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    row_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("csv_import_rows.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    checklist_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    field: Mapped[str] = mapped_column(String(64), nullable=False)
+    proposed_value: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    basis_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    atomic_group_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

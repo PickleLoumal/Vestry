@@ -49,12 +49,7 @@ describe('SettingsLayout', () => {
     )
   })
 
-  it('exposes AI providers as a separate desktop settings page', () => {
-    Object.defineProperty(window, 'vestryDesktop', {
-      configurable: true,
-      value: {},
-    })
-
+  it('exposes AI providers to every authenticated user', () => {
     render(
       <MemoryRouter initialEntries={['/settings/ai-providers']}>
         <Routes>

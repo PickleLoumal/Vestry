@@ -31,6 +31,38 @@ class Base(DeclarativeBase):
     """Base class for all ledger models."""
 
 
+class ProviderCredentialModel(Base):
+    """Encrypted BYOK credential owned by exactly one authenticated user."""
+
+    __tablename__ = "provider_credentials"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_user_id",
+            "provider",
+            name="uq_provider_credentials_owner_provider",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    encrypted_secret: Mapped[str] = mapped_column(Text, nullable=False)
+    key_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class AutomationEventOutboxModel(Base):
     """Durable ledger-side handoff to the Automation event relay."""
 

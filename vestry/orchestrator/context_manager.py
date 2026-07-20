@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -22,6 +23,20 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 logger = get_logger(__name__)
+
+_FACT_TOKEN_RE = re.compile(r"\{\{FACT:([A-Za-z0-9_:-]+)\}\}")
+
+
+def _sanitize_assistant_history_content(content: str) -> str:
+    """Rewrite persisted `{{FACT:id}}` render tokens to `[ref:id]` citations.
+
+    Final answers are stored with frontend render tokens. Replaying them
+    verbatim teaches the model that raw `{{FACT:...}}` markup is valid answer
+    text, which it then copies into later turns (bypassing the citation
+    normalizer). Rewriting to the `[ref:id]` syntax the system prompt teaches
+    keeps the id linkage while staying inside the sanctioned citation channel.
+    """
+    return _FACT_TOKEN_RE.sub(r"[ref:\1]", content)
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +99,8 @@ class ContextManager:
                 content = message.get("content") or ""
                 if role not in {"system", "user", "assistant"} or not content:
                     continue
+                if role == "assistant" and isinstance(content, str):
+                    content = _sanitize_assistant_history_content(content)
                 normalized: dict[str, Any] = {"role": role, "content": content}
                 if role == "assistant" and message.get("phase") in {
                     "commentary",

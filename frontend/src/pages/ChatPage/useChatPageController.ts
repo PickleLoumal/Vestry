@@ -10,6 +10,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { DEFAULT_CHAT_MODEL_ID, isAllowedChatModelId } from './chatModelSelection'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   MODEL_STORAGE_KEY,
@@ -26,8 +27,7 @@ import type { MessageFeedback } from './types'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
 
-const DEFAULT_MODEL = 'reasoning'
-const ALLOWED_MODELS = ['fast', 'reasoning', 'gemini', 'gemini-thinking', 'glm', 'glm-thinking']
+const DEFAULT_MODEL = DEFAULT_CHAT_MODEL_ID
 const CHAT_DRAFT_PREFIX = 'vestry_chat_draft:'
 
 type InteractionFeedbackResponse = {
@@ -122,10 +122,8 @@ export function useChatPageController({
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
     const stored = getStorageItem(MODEL_STORAGE_KEY)
-    return stored && ALLOWED_MODELS.includes(stored) ? stored : DEFAULT_MODEL
+    return stored && isAllowedChatModelId(stored) ? stored : DEFAULT_MODEL
   })
-  const [webSearchEnabled, setWebSearchEnabled] = useState(false)
-
   const initialSessionId = useMemo(() => {
     return (
       fixedSessionId ??
@@ -148,6 +146,13 @@ export function useChatPageController({
   const historyReady = snapshot.historyReady
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
   const lastRunOutcome = snapshot.lastRunOutcome
+  const completedRunUsage = useMemo(() => {
+    for (let index = chatHistory.length - 1; index >= 0; index -= 1) {
+      const message = chatHistory[index]
+      if (message.role === 'strategist') return message.usage ?? null
+    }
+    return null
+  }, [chatHistory])
   const isSessionHistoryLoading = !historyReady
   const submittedReadCursorsRef = useRef(new Map<string, number>())
 
@@ -215,7 +220,6 @@ export function useChatPageController({
     sessionId,
     currentRoute: location.pathname,
     modelPreference,
-    webSearchEnabled,
     chatHistory,
   })
 
@@ -323,6 +327,10 @@ export function useChatPageController({
   // changes — a once-only initial-bind guard would swallow it (the reported
   // "New session 无效" bug). Allocate a fresh id, reset the composer, and strip
   // the query so a refresh doesn't re-trigger a brand-new session.
+  //
+  // Prefill must be written to draft storage BEFORE setActiveSession: the
+  // sessionId-scoped draft restore effect runs on the next render and would
+  // otherwise clear a brand-new session's empty draft, wiping setInput(prefill).
   useEffect(() => {
     if (fixedSessionId) return
     if (!chatLocationWantsFreshSession(location.search)) {
@@ -332,6 +340,10 @@ export function useChatPageController({
     didBindInitialRef.current = true
     const newId = crypto.randomUUID()
     invalidateHistoryLoads()
+    setStorageItem(
+      draftStorageKey(newId, userId),
+      JSON.stringify({ input: prefill, mentions: [] })
+    )
     setActiveSession(newId)
     bindSession(newId, { fresh: true })
     setInput(prefill)
@@ -347,6 +359,7 @@ export function useChatPageController({
     setActiveSession,
     setComposerMentions,
     fixedSessionId,
+    userId,
   ])
 
   // Legacy fallback: a pre-event-sourcing session has no `chat_run_events`, so
@@ -453,13 +466,23 @@ export function useChatPageController({
     } else if (previous.isProcessing && !isProcessing) {
       setSessionRefreshTrigger((p) => p + 1)
       if (lastRunOutcome === 'completed') {
-        captureTelemetryEvent('chat_run_completed', { result: 'completed' })
+        captureTelemetryEvent('chat_run_completed', {
+          result: 'completed',
+          ...(completedRunUsage
+            ? {
+                input_tokens: completedRunUsage.input_tokens ?? 0,
+                output_tokens: completedRunUsage.output_tokens ?? 0,
+                reasoning_tokens: completedRunUsage.reasoning_tokens ?? 0,
+              }
+            : {}),
+        })
       } else if (lastRunOutcome === 'failed') {
         captureTelemetryEvent('chat_run_failed', { result: 'failed' })
       }
       onSessionSettled?.()
     }
   }, [
+    completedRunUsage,
     isProcessing,
     invalidateHistoryLoads,
     lastRunOutcome,
@@ -966,8 +989,6 @@ export function useChatPageController({
     composerFocusKey,
     modelPreference,
     setModelPreference,
-    webSearchEnabled,
-    setWebSearchEnabled,
     sessionId,
     sessionRefreshTrigger,
     chatHistory,

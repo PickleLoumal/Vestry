@@ -131,6 +131,33 @@ def test_normalize_unsigned_amount_with_direction_and_description_rules() -> Non
     assert [issue.code for issue in neutral.issues] == ["neutral_transaction"]
 
 
+def test_normalize_transfer_direction_from_multilingual_source_values() -> None:
+    mapping = {
+        "date": {"column": "Date"},
+        "amount": {"column": "Amount", "mode": "absolute_with_direction"},
+        "direction": {
+            "column": "Transaction type",
+            "values": {"Transfer": "transfer", "轉賬": "transfer"},
+        },
+        "default_currency": "HKD",
+    }
+
+    for source_value in ("Transfer", "轉賬"):
+        result = normalize_csv_row(
+            mapping,
+            {
+                "Date": "2026-07-01",
+                "Amount": "250",
+                "Transaction type": source_value,
+            },
+            CsvNormalizationDefaults(),
+        )
+
+        assert result.issues == ()
+        assert result.draft is not None
+        assert result.draft.direction is CsvTransactionDirection.TRANSFER
+
+
 def test_account_and_external_id_placeholders_are_not_imported_as_values() -> None:
     result = normalize_csv_row(
         {

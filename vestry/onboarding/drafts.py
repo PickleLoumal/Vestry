@@ -231,7 +231,7 @@ class LegacyAccountsDraft(_DraftModel):
 class CashAccountDraft(_DraftModel):
     draft_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=255)
-    subtype: Literal["cash", "checking", "savings", "e_wallet"]
+    subtype: Literal["cash", "checking", "savings", "e_wallet"] | None = None
     currency_code: str = Field(min_length=3, max_length=3)
     balance: float
 
@@ -246,24 +246,13 @@ class CreditCardDraft(_DraftModel):
     credit_limit: float = Field(gt=0)
     statement_day: int = Field(ge=1, le=31)
     payment_due_day: int = Field(ge=1, le=31)
-    repayment_behavior: Literal["full", "minimum", "custom"]
+    repayment_behavior: Literal["full", "minimum", "custom"] | None = None
     apr: float | None = Field(default=None, ge=0, le=100)
     planned_monthly_payment: float | None = Field(default=None, gt=0)
     default_funding_cash_account_draft_id: str | None = Field(
         default=None,
         max_length=128,
     )
-
-    @model_validator(mode="after")
-    def validate_revolving_fields(self) -> CreditCardDraft:
-        if self.repayment_behavior in {"minimum", "custom"} and (
-            self.apr is None or self.planned_monthly_payment is None
-        ):
-            raise ValueError(
-                "APR and planned monthly payment are required for revolving cards"
-            )
-        return self
-
 
 class InstallmentDraft(_DraftModel):
     draft_id: str = Field(min_length=1, max_length=128)
@@ -330,15 +319,34 @@ class InstallmentDraft(_DraftModel):
         }
 
 
+class SubscriptionDraft(_DraftModel):
+    draft_id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=255)
+    amount: float = Field(gt=0)
+    currency: str = Field(min_length=3, max_length=3)
+    frequency: Literal["weekly", "monthly", "quarterly", "yearly"] = "monthly"
+    billing_anchor_date: date
+    account_draft_id: str = Field(min_length=1, max_length=128)
+    source_url: str | None = Field(default=None, max_length=2000)
+    auto_post: bool = False
+
+
 class AccountsDraft(_DraftModel):
     cash_accounts: list[CashAccountDraft] = Field(min_length=1)
     has_credit_cards: bool
     credit_cards: list[CreditCardDraft] = Field(default_factory=list)
     installments: list[InstallmentDraft] = Field(default_factory=list)
+    has_subscriptions: bool = False
+    subscriptions: list[SubscriptionDraft] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_accounts(self) -> AccountsDraft:
-        all_rows = [*self.cash_accounts, *self.credit_cards, *self.installments]
+        all_rows = [
+            *self.cash_accounts,
+            *self.credit_cards,
+            *self.installments,
+            *self.subscriptions,
+        ]
         draft_ids = [row.draft_id for row in all_rows]
         if len(draft_ids) != len(set(draft_ids)):
             raise ValueError("account and installment draft_id values must be unique")
@@ -348,8 +356,11 @@ class AccountsDraft(_DraftModel):
             raise ValueError("account names must be unique")
         if self.has_credit_cards != bool(self.credit_cards):
             raise ValueError("has_credit_cards must match the credit card list")
+        if self.has_subscriptions != bool(self.subscriptions):
+            raise ValueError("has_subscriptions must match the subscription list")
         cash_ids = {row.draft_id for row in self.cash_accounts}
         card_ids = {row.draft_id for row in self.credit_cards}
+        account_ids = cash_ids | card_ids
         for card in self.credit_cards:
             funding = card.default_funding_cash_account_draft_id
             if funding is not None and funding not in cash_ids:
@@ -359,6 +370,9 @@ class AccountsDraft(_DraftModel):
         for installment in self.installments:
             if installment.credit_card_draft_id not in card_ids:
                 raise ValueError("installment must reference an onboarding credit card")
+        for subscription in self.subscriptions:
+            if subscription.account_draft_id not in account_ids:
+                raise ValueError("subscription must reference an onboarding account")
         return self
 
     def to_application_payload(self) -> dict[str, Any]:
@@ -369,6 +383,10 @@ class AccountsDraft(_DraftModel):
             "has_credit_cards": self.has_credit_cards,
             "credit_cards": [row.model_dump(mode="json") for row in self.credit_cards],
             "installments": [row.to_application_payload() for row in self.installments],
+            "has_subscriptions": self.has_subscriptions,
+            "subscriptions": [
+                row.model_dump(mode="json") for row in self.subscriptions
+            ],
         }
 
 

@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { customFetch } from '@/shared/api'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 
 import { AccountDetailPage } from './AccountDetailPage'
 
@@ -116,10 +117,30 @@ describe('AccountDetailPage', () => {
   it('opens the reconcile balance dialog without entering an update loop', async () => {
     renderAccountDetailPage()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Reconcile balance' }))
+    const reconcileButton = screen.getByRole('button', { name: 'Reconcile balance' })
+    expect(reconcileButton.querySelector('svg')).not.toBeNull()
+    await userEvent.click(reconcileButton)
 
-    expect(screen.getByRole('heading', { name: 'Reconcile current balance' })).toBeInTheDocument()
+    const dialog = screen.getByRole('dialog')
+    const dialogHeader = dialog.querySelector('header')
+    expect(dialogHeader).not.toBeNull()
+    expect(within(dialogHeader as HTMLElement).getByText('Reconcile')).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('heading', { name: 'Reconcile current balance' })
+    ).toBeInTheDocument()
+    const accountPill = within(dialog).getByRole('button', { name: 'Account: Cash account' })
+    expect(accountPill).toBeDisabled()
+    expect(accountPill).toHaveTextContent('Cash account')
+    expect(within(dialog).getByRole('button', { name: 'Date: Today' })).toBeInTheDocument()
     expect(screen.getByDisplayValue('1234.56')).toBeInTheDocument()
+    const currencyPill = screen.getByRole('combobox', { name: 'Currency' })
+    expect(currencyPill).toBeDisabled()
+    expect(currencyPill).toHaveClass('disabled:opacity-100')
+    expect(screen.getByPlaceholderText('What is this reconcile for?')).toHaveAttribute(
+      'aria-label',
+      'Description'
+    )
+    expect(screen.queryByText('Note')).not.toBeInTheDocument()
   })
 
   it('preserves the account currency minor units in reconciliation input', async () => {
@@ -133,6 +154,49 @@ describe('AccountDetailPage', () => {
 
     const input = screen.getByDisplayValue('1.234')
     expect(input).toHaveAttribute('step', '0.001')
+  })
+
+  it('posts the editable reconciliation date selected from the shared date picker', async () => {
+    const yesterday = new Date()
+    yesterday.setDate(yesterday.getDate() - 1)
+    const expectedDate = getLocalDateKey(yesterday)
+
+    renderAccountDetailPage()
+    await userEvent.click(screen.getByRole('button', { name: 'Reconcile balance' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Date: Today' }))
+    await userEvent.click(screen.getByText('Yesterday'))
+    await userEvent.click(screen.getByRole('button', { name: 'Reconcile' }))
+
+    await waitFor(() =>
+      expect(customFetch).toHaveBeenCalledWith(
+        '/accounts/acct_cash/reconciliations/target-balance',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.objectContaining({ date: expectedDate }),
+        })
+      )
+    )
+  })
+
+  it('shows the original balance struck through and previews the adjustment difference', async () => {
+    renderAccountDetailPage()
+    await userEvent.click(screen.getByRole('button', { name: 'Reconcile balance' }))
+
+    const dialog = screen.getByRole('dialog')
+    const originalBalance = within(dialog).getByLabelText('Current balance 1234.56 HKD')
+    expect(originalBalance).toHaveClass('relative')
+    expect(originalBalance.closest('[data-currency-amount-input]')).not.toBeNull()
+
+    const targetInput = within(dialog).getByRole('textbox', { name: 'New balance' })
+    await userEvent.clear(targetInput)
+    await userEvent.type(targetInput, '1500')
+
+    const adjustmentPill = within(dialog).getByLabelText('Increase adjustment of 265.44 HKD')
+    expect(adjustmentPill.closest('footer')).not.toBeNull()
+    expect(adjustmentPill.querySelector('svg')).not.toBeNull()
+    expect(within(dialog).queryByText('Adjustment')).not.toBeInTheDocument()
+    expect(within(dialog).queryByText('Increase')).not.toBeInTheDocument()
+    expect(adjustmentPill).toHaveTextContent('265.44 HKD')
   })
 
   it('disables statement carry forward from the statement detail hover', async () => {
@@ -570,7 +634,7 @@ describe('AccountDetailPage', () => {
     expect(accountHooks.updateAccount.mutateAsync).not.toHaveBeenCalled()
   })
 
-  it('offers only same-currency asset accounts for statement payment', async () => {
+  it('offers asset accounts in every currency for statement payment', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
       type: 'liability',
@@ -591,12 +655,14 @@ describe('AccountDetailPage', () => {
         name: 'HKD current account',
         type: 'asset',
         currency_code: 'HKD',
+        current_balance: 8000,
       },
       {
         id: 'acct-usd',
         name: 'USD current account',
         type: 'asset',
         currency_code: 'USD',
+        current_balance: 1000,
       },
     ]
     vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
@@ -609,10 +675,81 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Pay statement' }))
-    await userEvent.click(screen.getByLabelText('Funding account'))
+    await userEvent.click(screen.getByRole('button', { name: /From account:/ }))
 
-    expect(screen.getByText('HKD current account · HKD')).toBeInTheDocument()
-    expect(screen.queryByText('USD current account · USD')).not.toBeInTheDocument()
+    expect(screen.getByText('HKD current account')).toBeInTheDocument()
+    expect(screen.getByText('USD current account')).toBeInTheDocument()
+  })
+
+  it('posts a cross-currency custom repayment through the shared transfer UI', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'HSBC CNY',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'CNY',
+      current_balance: -1500,
+      account_role: 'liability',
+      credit_card: {
+        statement_day: 14,
+        payment_due_day: 8,
+        minimum_payment_rule: 'issuer_default',
+        default_funding_account_id: null,
+      },
+    })
+    accountHooks.otherAccounts = [
+      {
+        id: 'acct-usd',
+        name: 'USD current account',
+        type: 'asset',
+        currency_code: 'USD',
+        current_balance: 1000,
+      },
+    ]
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([statementFixture()])
+      }
+      if (url === '/accounts/acct_cash/statements/stmt-1/pay') {
+        return Promise.resolve({ statement: statementFixture(), transaction: {} })
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Pay statement' }))
+    expect(screen.getByTestId('transfer-money-panel')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Description')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Received amount')).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('Received amount')).toHaveClass('read-only:text-zinc-400')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Payment amount: Minimum due' }))
+    await userEvent.click(screen.getByText('Custom amount'))
+    expect(screen.getByLabelText('Received amount')).not.toHaveAttribute('readonly')
+    await userEvent.click(screen.getByRole('button', { name: /From account:/ }))
+    await userEvent.click(screen.getByText('USD current account'))
+
+    await userEvent.type(screen.getByLabelText('Amount'), '200')
+    await userEvent.clear(screen.getByLabelText('Received amount'))
+    await userEvent.type(screen.getByLabelText('Received amount'), '1000')
+    expect(
+      screen.getByRole('button', { name: 'Underpayment handling: Carry unpaid balance' })
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Choose how to handle the unpaid remainder.')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Post payment' }))
+
+    const paymentCall = vi
+      .mocked(customFetch)
+      .mock.calls.find(([url]) => url === '/accounts/acct_cash/statements/stmt-1/pay')
+    expect(paymentCall?.[1]?.body).toEqual(
+      expect.objectContaining({
+        mode: 'custom',
+        custom_amount: 1000,
+        funding_account_id: 'acct-usd',
+        funding_amount: 200,
+        over_under_decision: 'carry',
+      })
+    )
   })
 
   it('shows only the unpaid portion of the minimum after a partial payment', async () => {
@@ -657,7 +794,8 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Pay statement' }))
-    expect(screen.getByText(/Current payment amount:/)).toHaveTextContent('300.00')
+    expect(screen.getByLabelText('Amount')).toHaveValue('300.00')
+    expect(screen.getByLabelText('Received amount')).toHaveValue('300.00')
   })
 
   it('describes the full-balance minimum fallback truthfully', async () => {

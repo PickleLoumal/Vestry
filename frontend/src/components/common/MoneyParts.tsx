@@ -1,6 +1,19 @@
 import { type FormatCurrencyOptions, cn } from '@/lib/utils'
+import NumberFlow from '@number-flow/react'
 
 const MONEY_VALUE_RE = /^([+\-−]?)([\d,]+)(\.\d+)?(?:\s+(\S+))?$/
+
+/**
+ * Matches static MoneyDisplayParts fraction typography via NumberFlow shadow
+ * parts. Font-size only — never override line-height here: NumberFlow computes
+ * digit-roll offsets from its own `--number-flow-char-height`. Currency is a
+ * sibling span (not `suffix`) so color/weight match the static path exactly.
+ */
+const MONEY_FLOW_FRACTION_PARTS =
+  // Inherit weight from the surrounding headline (`font-light`, etc.).
+  '[font-weight:inherit] ' +
+  '[&::part(fraction)]:text-[0.78em] [&::part(fraction)]:tracking-normal ' +
+  '[&::part(decimal)]:text-[0.78em] [&::part(decimal)]:tracking-normal'
 
 export type MoneyDisplayPartsValue = {
   sign: string
@@ -44,6 +57,23 @@ export function normalizeMoneyCurrency(currency: string): string {
   return upper
 }
 
+// Intl.NumberFormat construction is expensive (locale data lookup); the
+// journal renders hundreds of MoneyParts per frame, so reuse per digit config.
+const numberFormatCache = new Map<string, Intl.NumberFormat>()
+
+function getMoneyNumberFormat(minFD: number, maxFD: number): Intl.NumberFormat {
+  const key = `${minFD}:${maxFD}`
+  let format = numberFormatCache.get(key)
+  if (!format) {
+    format = new Intl.NumberFormat('en-HK', {
+      minimumFractionDigits: minFD,
+      maximumFractionDigits: maxFD,
+    })
+    numberFormatCache.set(key, format)
+  }
+  return format
+}
+
 export function moneyDisplayString(
   amount: number,
   currency: string,
@@ -53,10 +83,7 @@ export function moneyDisplayString(
   const minFD = options?.minimumFractionDigits ?? 0
   const maxFD = options?.maximumFractionDigits ?? minFD
   const value = normalizeMoneyValue(sign ? Math.abs(amount) : amount, maxFD)
-  const number = new Intl.NumberFormat('en-HK', {
-    minimumFractionDigits: minFD,
-    maximumFractionDigits: maxFD,
-  }).format(value)
+  const number = getMoneyNumberFormat(minFD, maxFD).format(value)
   return `${sign}${number} ${normalizeMoneyCurrency(currency)}`
 }
 
@@ -132,6 +159,7 @@ export function MoneyParts({
   currencyClassName,
   lineThrough = false,
   lineThroughClassName,
+  animated = false,
 }: {
   amount: number
   currency: string
@@ -143,7 +171,44 @@ export function MoneyParts({
   currencyClassName?: string
   lineThrough?: boolean
   lineThroughClassName?: string
+  /**
+   * Digit-roll animation via NumberFlow, keeping MoneyParts typography
+   * (smaller decimals; currency rendered as a matching sibling span).
+   * Ignored when `lineThrough` is set.
+   */
+  animated?: boolean
 }) {
+  if (animated && !lineThrough) {
+    const minFD = options?.minimumFractionDigits ?? 0
+    const maxFD = options?.maximumFractionDigits ?? minFD
+    const value = normalizeMoneyValue(sign ? Math.abs(amount) : amount, maxFD)
+    const code = normalizeMoneyCurrency(currency)
+    const label = moneyDisplayString(amount, currency, options, sign)
+
+    return (
+      <span className={cn('whitespace-nowrap tabular-nums', className)} aria-label={label.trim()}>
+        <NumberFlow
+          value={value}
+          locales="en-HK"
+          format={{
+            minimumFractionDigits: minFD,
+            maximumFractionDigits: maxFD,
+          }}
+          prefix={sign}
+          className={cn('tabular-nums', MONEY_FLOW_FRACTION_PARTS, integerClassName)}
+        />{' '}
+        <span
+          className={cn(
+            'text-[0.78em] leading-none tracking-normal text-current font-normal',
+            currencyClassName
+          )}
+        >
+          {code}
+        </span>
+      </span>
+    )
+  }
+
   return (
     <MoneyDisplayParts
       value={moneyDisplayString(amount, currency, options, sign)}

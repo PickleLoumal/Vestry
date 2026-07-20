@@ -357,13 +357,15 @@ function ContactlessMark({ className }: { className?: string }) {
 }
 
 function NetworkMark({ network }: { network: CardNetwork }) {
-  return (
-    <CardNetworkLogo
-      network={network}
-      surface="dark"
-      className={network === 'visa' ? 'h-4' : network === 'unionpay' ? 'h-6' : 'h-7'}
-    />
-  )
+  const className =
+    network === 'visa'
+      ? 'h-4'
+      : network === 'amex' || network === 'jcb'
+        ? 'h-6'
+        : network === 'unionpay'
+          ? 'h-6'
+          : 'h-7'
+  return <CardNetworkLogo network={network} surface="dark" className={className} />
 }
 
 interface AccountCardFaceProps {
@@ -378,11 +380,6 @@ export function AccountCardFace({ account, className }: AccountCardFaceProps) {
   return (
     <div className={cn('relative w-full select-none', className)}>
       {/* Depth: a quiet slab behind the card */}
-      <div
-        aria-hidden
-        className="absolute inset-x-4 -bottom-2 top-6 rounded-2xl bg-zinc-900/20 blur-[2px]"
-      />
-
       <div
         className="relative flex aspect-[1.586] w-full flex-col justify-between overflow-hidden rounded-2xl p-6 text-white shadow-[0_2px_4px_rgba(0,0,0,0.18),0_18px_40px_rgba(0,0,0,0.28)] ring-1 ring-white/10"
         style={{ backgroundImage: `linear-gradient(135deg, ${brand.from}, ${brand.to})` }}

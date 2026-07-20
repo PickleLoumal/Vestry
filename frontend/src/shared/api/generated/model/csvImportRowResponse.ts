@@ -9,13 +9,22 @@ import type { CsvImportRowResponseDate } from './csvImportRowResponseDate'
 import type { CsvImportRowResponseDescription } from './csvImportRowResponseDescription'
 import type { CsvImportRowResponseAmount } from './csvImportRowResponseAmount'
 import type { CsvImportRowResponseCurrency } from './csvImportRowResponseCurrency'
+import type { CsvImportRowResponseSettledAmount } from './csvImportRowResponseSettledAmount'
+import type { CsvImportRowResponseSettledCurrency } from './csvImportRowResponseSettledCurrency'
 import type { CsvImportRowResponseAccount } from './csvImportRowResponseAccount'
 import type { CsvImportRowResponseCounterAccount } from './csvImportRowResponseCounterAccount'
 import type { CsvImportRowResponseCategory } from './csvImportRowResponseCategory'
 import type { CsvImportRowResponseTransactionType } from './csvImportRowResponseTransactionType'
 import type { CsvImportRowResponseSemantic } from './csvImportRowResponseSemantic'
+import type { CsvImportRowResponseRecurring } from './csvImportRowResponseRecurring'
 import type { CsvImportRowResponseDecision } from './csvImportRowResponseDecision'
 import type { CsvImportRowResponseDuplicateStatus } from './csvImportRowResponseDuplicateStatus'
+import type { CsvImportRowResponseDuplicateDecision } from './csvImportRowResponseDuplicateDecision'
+import type { CsvImportRowDuplicateMatchResponse } from './csvImportRowDuplicateMatchResponse'
+import type { CsvImportRowIssueResponse } from './csvImportRowIssueResponse'
+import type { CsvImportRowReadinessResponse } from './csvImportRowReadinessResponse'
+import type { CsvImportRowResponseAiResolutionStatus } from './csvImportRowResponseAiResolutionStatus'
+import type { CsvReviewResolutionItemResponse } from './csvReviewResolutionItemResponse'
 import type { CsvImportRowResponseRaw } from './csvImportRowResponseRaw'
 
 export interface CsvImportRowResponse {
@@ -25,14 +34,23 @@ export interface CsvImportRowResponse {
   description: CsvImportRowResponseDescription
   amount: CsvImportRowResponseAmount
   currency: CsvImportRowResponseCurrency
+  settled_amount: CsvImportRowResponseSettledAmount
+  settled_currency: CsvImportRowResponseSettledCurrency
   account: CsvImportRowResponseAccount
   counter_account: CsvImportRowResponseCounterAccount
   category: CsvImportRowResponseCategory
   transaction_type: CsvImportRowResponseTransactionType
   semantic: CsvImportRowResponseSemantic
+  recurring?: CsvImportRowResponseRecurring
   decision: CsvImportRowResponseDecision
   duplicate_status: CsvImportRowResponseDuplicateStatus
+  duplicate_decision?: CsvImportRowResponseDuplicateDecision
+  duplicate_matches?: CsvImportRowDuplicateMatchResponse[]
   confidence: number
   issues: string[]
+  issue_details?: CsvImportRowIssueResponse[]
+  readiness: CsvImportRowReadinessResponse
+  ai_resolution_status?: CsvImportRowResponseAiResolutionStatus
+  suggestions?: CsvReviewResolutionItemResponse[]
   raw: CsvImportRowResponseRaw
 }

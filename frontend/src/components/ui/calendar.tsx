@@ -281,7 +281,7 @@ function CalendarDayButton({
           data-day-range-highlight
           aria-hidden
           className={cn(
-            'pointer-events-none absolute top-1/2 z-0 h-[1.875rem] -translate-y-1/2 bg-[#504B04]/10',
+            'pointer-events-none absolute top-1/2 z-0 h-[1.875rem] -translate-y-1/2 bg-zinc-900/10',
             rangeHighlightClass
           )}
         />
@@ -328,7 +328,7 @@ function CalendarDayButton({
               !isSelected &&
               'bg-zinc-100 font-medium text-zinc-900 ring-1 ring-inset ring-zinc-300',
             shouldHighlightDay &&
-              'bg-[#504B04] font-medium text-white group-hover/day:bg-[#504B04] group-focus-visible/day:ring-[#504B04]/35'
+              'bg-zinc-900 font-medium text-white group-hover/day:bg-zinc-900 group-focus-visible/day:ring-zinc-900/35'
           )}
         >
           {children}

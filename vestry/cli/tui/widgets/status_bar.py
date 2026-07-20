@@ -8,6 +8,7 @@ from datetime import date
 
 from rich.text import Text
 from textual.widgets import Static
+from vestry.ledger.business_date import ledger_business_date
 
 
 class StatusBar(Static):
@@ -45,7 +46,7 @@ class StatusBar(Static):
 
     def render(self) -> Text:
         left = f"LEDGER {self._ledger_name} [{self._currency}]"
-        center = date.today().isoformat()
+        center = ledger_business_date().isoformat()
         right = f"{self._version} | {'ONLINE' if self._connected else 'OFFLINE'}"
 
         width = max(self.size.width, len(left) + len(center) + len(right) + 4)

@@ -1,6 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { SET_MONTHLY_BUDGET_CHAT_PREFILL } from '@/components/budgeting/MonthlyPaceCard'
 
 const budgetPlanMocks = vi.hoisted(() => ({
   useBudgetPlan: vi.fn(),
@@ -180,9 +183,11 @@ async function renderBudgetingPage() {
   const queryClient = buildQueryClient()
 
   render(
-    <QueryClientProvider client={queryClient}>
-      <BudgetingPage />
-    </QueryClientProvider>
+    <MemoryRouter>
+      <QueryClientProvider client={queryClient}>
+        <BudgetingPage />
+      </QueryClientProvider>
+    </MemoryRouter>
   )
   fireEvent.change(screen.getByLabelText('Budget month'), { target: { value: '2026-04' } })
 
@@ -242,8 +247,18 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('Food')).toBeInTheDocument()
     expect(screen.getByText('Transport')).toBeInTheDocument()
     expect(screen.getByText('Business tag allocations')).toBeInTheDocument()
-    expect(screen.getByText('固定支出')).toBeInTheDocument()
-    expect(screen.getByText('日常开支')).toBeInTheDocument()
+    expect(screen.getByText('Fixed')).toBeInTheDocument()
+    expect(screen.getByText('Daily')).toBeInTheDocument()
+  })
+
+  it('links Set with AI to a new chat with the monthly budget prefill', async () => {
+    await renderBudgetingPage()
+
+    const aiLink = screen.getByRole('link', { name: 'Set with AI' })
+    expect(aiLink).toHaveAttribute(
+      'href',
+      `/chat?new=1&prefill=${encodeURIComponent(SET_MONTHLY_BUDGET_CHAT_PREFILL)}`
+    )
   })
 
   it('renders monthly pace with deficit, ETA, and historical risk', async () => {
@@ -377,7 +392,7 @@ describe('BudgetingPage', () => {
     savePlanMutateAsync.mockResolvedValue(PLAN_PAYLOAD)
     await renderBudgetingPage()
 
-    fireEvent.change(screen.getByLabelText('Monthly allocation for 固定支出'), {
+    fireEvent.change(screen.getByLabelText('Monthly allocation for Fixed'), {
       target: { value: '3500' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save budget' }))

@@ -15,6 +15,7 @@ export const TRANSACTION_FIELDS: readonly ProposalFieldConfig[] = [
 
 export const INSTALLMENT_DISPLAY_FIELDS: readonly ProposalFieldConfig[] = [
   { key: 'installments_total', label: 'Installments', kind: 'number' },
+  { key: 'installments_paid', label: 'Already Paid', kind: 'number' },
   { key: 'start_date', label: 'Start Date', kind: 'date' },
   { key: 'settle_date', label: 'Settle Date', kind: 'date' },
   { key: 'first_due_date', label: 'First Due Date', kind: 'date' },
@@ -79,6 +80,7 @@ export const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldCon
       options: ['weekly', 'monthly', 'quarterly', 'yearly'],
     },
     { key: 'installments_total', label: 'Installments', kind: 'number' },
+    { key: 'installments_paid', label: 'Already Paid', kind: 'number' },
     { key: 'installment_amount', label: 'Installment Amount', kind: 'number' },
     { key: 'start_date', label: 'Start Date', kind: 'date' },
     { key: 'account_id', label: 'Account', kind: 'text' },

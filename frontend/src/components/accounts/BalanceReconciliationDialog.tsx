@@ -1,0 +1,224 @@
+import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
+import { MoneyParts } from '@/components/common/MoneyParts'
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
+import {
+  AccountPicker,
+  DatePickerChip,
+} from '@/components/transactions/AccountTransactionCreateForm'
+import type { AccountOption } from '@/components/transactions/types'
+import { Button } from '@/components/ui/Button'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import {
+  currencyAmountInputToWire,
+  currencyMoneyOptions,
+  currencyTolerance,
+  formatCurrencyAmountForWire,
+} from '@/shared/currencyMoney'
+import {
+  Cancel01Icon,
+  MinusPlus02Icon,
+  MinusSignIcon,
+  PlusSignIcon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import type { RefObject } from 'react'
+
+export type BalanceAdjustment = {
+  direction: 'increase' | 'decrease'
+  amount: number
+}
+
+export function resolveBalanceAdjustment(
+  currentBalance: number,
+  targetBalanceValue: string,
+  currency: string
+): BalanceAdjustment | null {
+  const targetWire = currencyAmountInputToWire(targetBalanceValue, currency)
+  if (targetWire == null) return null
+
+  const difference = Number(targetWire) - currentBalance
+  if (!Number.isFinite(difference) || Math.abs(difference) <= currencyTolerance(currency)) {
+    return null
+  }
+
+  return {
+    direction: difference > 0 ? 'increase' : 'decrease',
+    amount: Math.abs(difference),
+  }
+}
+
+type BalanceReconciliationDialogProps = {
+  open: boolean
+  account: AccountOption
+  title: string
+  description: string
+  currentBalance: number
+  targetBalanceValue: string
+  currency: string
+  inputStep: string
+  date: string
+  note: string
+  inputRef: RefObject<HTMLInputElement | null>
+  busy?: boolean
+  error?: string | null
+  onOpenChange: (open: boolean) => void
+  onTargetBalanceChange: (value: string) => void
+  onDateChange: (value: string) => void
+  onNoteChange: (value: string) => void
+  onSubmit: () => void | Promise<void>
+}
+
+export function BalanceReconciliationDialog({
+  open,
+  account,
+  title,
+  description,
+  currentBalance,
+  targetBalanceValue,
+  currency,
+  inputStep,
+  date,
+  note,
+  inputRef,
+  busy = false,
+  error,
+  onOpenChange,
+  onTargetBalanceChange,
+  onDateChange,
+  onNoteChange,
+  onSubmit,
+}: BalanceReconciliationDialogProps) {
+  const adjustment = resolveBalanceAdjustment(currentBalance, targetBalanceValue, currency)
+  const moneyOptions = currencyMoneyOptions(currency)
+  const currentBalanceInputValue = formatCurrencyAmountForWire(currentBalance, currency)
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
+      <DialogContent
+        className="flex max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-[40rem] flex-col gap-0 rounded-[22px] p-0 tracking-[-0.01em] [font-family:var(--font-family-sans)]"
+        overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
+      >
+        <header className="flex h-14 shrink-0 items-center justify-between px-5">
+          <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
+            <span className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border-0 bg-white px-2.5 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]">
+              <HugeiconsIcon icon={MinusPlus02Icon} size={14} strokeWidth={1.7} aria-hidden />
+              Reconcile
+            </span>
+            <HugeiconsIcon
+              icon={ArrowRight01Icon}
+              size={12}
+              strokeWidth={1.8}
+              className="shrink-0 text-zinc-300"
+              aria-hidden
+            />
+            <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
+              {title}
+            </DialogTitle>
+            <DialogDescription className="sr-only">{description}</DialogDescription>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            aria-label="Close balance adjustment"
+            disabled={busy}
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:opacity-40"
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
+          </button>
+        </header>
+
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-4">
+          <CurrencyAmountInput
+            id="reconcile-target-balance"
+            currency={currency}
+            currencyOptions={[currency]}
+            userCurrencyCodes={[currency]}
+            amount={targetBalanceValue}
+            amountInputRef={inputRef}
+            amountAriaLabel="New balance"
+            amountAriaInvalid={Boolean(error)}
+            amountInputStep={inputStep}
+            amountLeadingContent={
+              <span
+                aria-label={`Current balance ${currentBalanceInputValue} ${currency.toUpperCase()}`}
+                className="relative inline-block whitespace-nowrap text-[22px] font-light leading-none tabular-nums tracking-[-0.02em] text-zinc-400 [font-family:var(--font-family-sans)] sm:text-[24px]"
+              >
+                {currentBalanceInputValue}
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-zinc-400"
+                />
+              </span>
+            }
+            amountInputClassName="min-w-[3ch] max-w-full flex-none text-[22px] font-light tracking-[-0.02em] [field-sizing:content] [font-family:var(--font-family-sans)] sm:text-[24px]"
+            currencyLabelClassName="text-[15px] font-light tracking-[-0.01em] [font-family:var(--font-family-sans)] sm:text-[16px]"
+            onCurrencyChange={() => undefined}
+            onAmountChange={onTargetBalanceChange}
+            currencyReadOnly
+            disabled={busy}
+            required
+            className="h-14 shrink-0 rounded-full border-zinc-100 py-0 pr-4 pl-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]"
+          />
+
+          <textarea
+            aria-label="Description"
+            value={note}
+            onChange={(event) => onNoteChange(event.target.value)}
+            placeholder="What is this reconcile for?"
+            maxLength={500}
+            disabled={busy}
+            className="mt-3 min-h-20 w-full resize-none rounded-[16px] border-0 bg-gradient-to-b from-zinc-50/80 to-white px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none transition-[opacity] [font-family:var(--font-family-sans)] placeholder:text-zinc-400 focus:from-zinc-50/90 focus:to-white disabled:opacity-50"
+          />
+
+          {error ? (
+            <p role="alert" className="mt-3 text-[12px] text-red-600">
+              {error}
+            </p>
+          ) : null}
+
+          <footer className="mt-4 flex min-h-[30px] flex-wrap items-center gap-2 pt-1">
+            <AccountPicker
+              label="Account"
+              value={account.id}
+              accounts={[account]}
+              onValueChange={() => undefined}
+              readOnly
+            />
+            <DatePickerChip value={date} onValueChange={onDateChange} disabled={busy} />
+            {adjustment ? (
+              <span
+                aria-label={`${adjustment.direction === 'increase' ? 'Increase' : 'Decrease'} adjustment of ${formatCurrencyAmountForWire(adjustment.amount, currency)} ${currency.toUpperCase()}`}
+                className="inline-flex h-7 items-center gap-1.5 rounded-full bg-white px-2.5 text-[12px] shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]"
+              >
+                <HugeiconsIcon
+                  icon={adjustment.direction === 'increase' ? PlusSignIcon : MinusSignIcon}
+                  size={13}
+                  strokeWidth={1.8}
+                  className={
+                    adjustment.direction === 'increase' ? 'text-emerald-600' : 'text-rose-600'
+                  }
+                  aria-hidden
+                />
+                <MoneyParts
+                  amount={adjustment.amount}
+                  currency={currency}
+                  options={moneyOptions}
+                  className="font-medium text-zinc-900"
+                />
+              </span>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              className="ml-auto h-7 rounded-full px-3 text-[12px]"
+              disabled={busy}
+              onClick={() => void onSubmit()}
+            >
+              {busy ? 'Reconciling…' : 'Reconcile'}
+            </Button>
+          </footer>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

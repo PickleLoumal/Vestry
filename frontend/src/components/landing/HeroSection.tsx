@@ -35,7 +35,7 @@ const CASH_PARTS: AnalysisPart[] = [{ type: 'text', text: DEMO_CASH_MARKDOWN }]
 
 /**
  * Local typographic scale-down for the answer. `StructuredDocumentRenderer` is
- * the shared chat surface (16px / leading-7); on the landing hero we want it
+ * the shared chat surface (15px / leading-7); on the landing hero we want it
  * denser, so these descendant overrides shrink the font and tighten the line
  * and block spacing without touching the production component.
  */

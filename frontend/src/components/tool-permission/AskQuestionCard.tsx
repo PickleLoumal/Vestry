@@ -17,6 +17,7 @@ import {
 import type { ToolPermissionState } from './types'
 
 export const ASK_USER_QUESTION_TOOL_NAME = 'ask_user_question'
+export const ASK_USER_QUESTION_SKIPPED_ANSWER = '__vestry_skipped__'
 
 const OTHER_SENTINEL = '__other__'
 
@@ -266,6 +267,7 @@ export interface AskQuestionCardProps {
   selectedFactId?: string | null
   onFactSelect?: (factId: string) => void
   onSubmit?: (answers: Record<string, string>) => Promise<void> | void
+  onSkip?: (answers: Record<string, string>) => Promise<void> | void
   onCancel?: () => Promise<void> | void
 }
 
@@ -278,6 +280,7 @@ export function AskQuestionCard({
   selectedFactId,
   onFactSelect,
   onSubmit,
+  onSkip,
   onCancel,
 }: AskQuestionCardProps) {
   const questions = useMemo(
@@ -426,7 +429,9 @@ export function AskQuestionCard({
                   </p>
                   <p className="mt-1 text-[13px] leading-snug text-zinc-600">
                     {renderInlineFactRefs(
-                      item.answer,
+                      item.answer === ASK_USER_QUESTION_SKIPPED_ANSWER
+                        ? 'Skipped'
+                        : item.answer,
                       inlineFactCtx,
                       `answered-answer-${item.index}`
                     )}
@@ -538,19 +543,26 @@ export function AskQuestionCard({
     }
   }
 
-  const handleCancel = async () => {
-    if (!onCancel) {
+  const handleSkip = async () => {
+    if (!onSkip && !onCancel) {
       return
     }
+    const skippedAnswers = Object.fromEntries(
+      questions.map((item) => [questionAnswerKey(item), ASK_USER_QUESTION_SKIPPED_ANSWER])
+    )
     setBusy(true)
     try {
-      await onCancel()
+      if (onSkip) {
+        await onSkip(skippedAnswers)
+      } else {
+        await onCancel?.()
+      }
     } finally {
       setBusy(false)
     }
   }
 
-  const blocked = Boolean(disabled) || busy || !onSubmit || !onCancel
+  const blocked = Boolean(disabled) || busy || !onSubmit || (!onSkip && !onCancel)
   const answersReady = Boolean(buildAnswers())
 
   const goPrev = () => setActiveIndex((i) => Math.max(0, i - 1))
@@ -562,7 +574,7 @@ export function AskQuestionCard({
       return
     }
     event.preventDefault()
-    void handleCancel()
+    void handleSkip()
   }
 
   return (
@@ -774,7 +786,7 @@ export function AskQuestionCard({
           size="sm"
           className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
           disabled={blocked}
-          onClick={() => void handleCancel()}
+          onClick={() => void handleSkip()}
         >
           <span className="flex items-center gap-1.5">
             Skip

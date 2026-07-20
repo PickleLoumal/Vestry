@@ -20,6 +20,7 @@ export interface UserMe {
   displayName?: string | null
   avatarUrl?: string | null
   isAdmin: boolean
+  timezone: string
   expiresInSeconds?: number | null
 }
 
@@ -27,6 +28,7 @@ export interface UserProfileUpdate {
   username: string
   displayName?: string | null
   avatarUrl?: string | null
+  timezone?: string | null
 }
 
 interface UserMeResponse {
@@ -36,8 +38,11 @@ interface UserMeResponse {
   display_name?: string | null
   avatar_url?: string | null
   is_admin: boolean
+  timezone?: string | null
   expires_in_seconds?: number | null
 }
+
+const DEFAULT_USER_TIMEZONE = 'Asia/Hong_Kong'
 
 function toUserMe(response: UserMeResponse): UserMe {
   return {
@@ -47,6 +52,7 @@ function toUserMe(response: UserMeResponse): UserMe {
     displayName: response.display_name,
     avatarUrl: response.avatar_url,
     isAdmin: response.is_admin,
+    timezone: response.timezone?.trim() || DEFAULT_USER_TIMEZONE,
     expiresInSeconds: response.expires_in_seconds,
   }
 }
@@ -291,6 +297,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
           username: profile.username,
           display_name: profile.displayName,
           avatar_url: profile.avatarUrl,
+          timezone: profile.timezone,
         })
       )
       if (mountedRef.current) {

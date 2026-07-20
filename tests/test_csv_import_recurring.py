@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from uuid import UUID
 
 from vestry.imports.contracts import (
@@ -10,10 +11,15 @@ from vestry.imports.contracts import (
     CsvImportSession,
     CsvImportStatus,
 )
-from vestry.imports.recurring import create_csv_recurring_proposals
+from vestry.imports.matching import ExistingTransaction
+from vestry.imports.recurring import (
+    create_csv_recurring_proposals,
+    detect_deterministic_subscription_candidates,
+    recurring_candidate_id,
+)
 
 
-async def test_recurring_candidates_use_existing_proposal_card_handlers() -> None:
+async def test_confirmed_subscriptions_import_without_second_review() -> None:
     calls: list[tuple[str, dict, str, str]] = []
 
     async def subscription_handler(
@@ -23,15 +29,7 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
         actor: str,
     ) -> dict:
         calls.append(("subscription", arguments, session_id, actor))
-        return {
-            "proposal_group": {
-                "group_id": "grp_subscription",
-                "kind": "subscription_change",
-                "title": "1 subscription change ready",
-                "status": "pending",
-                "items": [{}],
-            }
-        }
+        return {"subscription": {"id": "sub-netflix"}, "created": True}
 
     async def installment_handler(
         arguments: dict,
@@ -122,26 +120,68 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
         fingerprint=None,
         transaction_id=UUID("00000000-0000-0000-0000-000000000666"),
     )
+    subscription_candidate = session.mapping["candidate_proposals"]["subscriptions"][0]
+    installment_candidate = session.mapping["candidate_proposals"]["installments"][0]
+    session = replace(
+        session,
+        mapping={
+            **session.mapping,
+            "recurring_reviews": {
+                recurring_candidate_id("subscription", subscription_candidate): {
+                    "classification": "subscription",
+                    "details": {
+                        "name": "Netflix Family",
+                        "amount": "88",
+                        "currency": "HKD",
+                        "frequency": "monthly",
+                        "billing_anchor_date": "2026-07-01",
+                    },
+                },
+                recurring_candidate_id("installment", installment_candidate): {
+                    "classification": "installment",
+                    "details": {
+                        "name": "MacBook Air and LG 4k",
+                        "currency": "HKD",
+                        "frequency": "monthly",
+                        "installments_total": 12,
+                        "installments_paid": 4,
+                        "installment_amount": "1000",
+                        "total_amount": "12000",
+                        "original_amount": "11400",
+                        "fee_total": "600",
+                        "fee_per_period": "50",
+                        "start_date": "2026-03-01",
+                    },
+                },
+            },
+        },
+    )
 
     result = await create_csv_recurring_proposals(
         session=session,
         rows_by_number={1: row},
         handlers={
-            "propose_subscription_change": subscription_handler,
+            "create_subscription": subscription_handler,
             "propose_installment": installment_handler,
         },
     )
 
     assert [value[0] for value in calls] == ["subscription", "installment"]
-    assert calls[0][1]["changes"][0]["action"] == "create"
-    assert calls[0][1]["changes"][0]["account_id"].endswith("444")
+    assert calls[0][1]["action"] == "create"
+    assert calls[0][1]["name"] == "Netflix Family"
+    assert calls[0][1]["account_id"].endswith("444")
+    assert calls[0][1]["auto_post"] is True
     assert calls[1][1]["installments_total"] == 12
+    assert calls[1][1]["installments_paid"] == 4
+    assert calls[1][1]["original_amount"] == "11400"
+    assert calls[1][1]["fee_total"] == "600"
+    assert calls[1][1]["fee_per_period"] == "50"
+    assert calls[1][1]["start_date"] == "2026-03-01"
     assert calls[1][1]["tags"] == ["Fixed Expenses"]
     assert all(value[2] == f"csv-import:{import_id}" for value in calls)
     assert all(value[3] == "owner-1" for value in calls)
     assert [group["group_id"] for group in result.proposal_groups] == [
-        "grp_subscription",
-        "grp_installment",
+        "grp_installment"
     ]
     assert result.warnings == ()
 
@@ -152,10 +192,301 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
             1: replace(row, decision="exclude", transaction_id=None),
         },
         handlers={
-            "propose_subscription_change": subscription_handler,
+            "create_subscription": subscription_handler,
             "propose_installment": installment_handler,
         },
     )
 
     assert calls == []
     assert excluded_result.proposal_groups == ()
+
+    calls.clear()
+    fallback_candidate = {
+        "merchant": "Netflix",
+        "cadence": "monthly",
+        "amount": "88",
+        "currency": "HKD",
+        "row_indexes": [0, 1],
+        "confidence": 0.91,
+    }
+    fallback_session = replace(
+        session,
+        mapping={
+            "candidate_proposals": {
+                "subscriptions": [fallback_candidate],
+                "installments": [],
+            },
+            "recurring_reviews": {
+                recurring_candidate_id("subscription", fallback_candidate): {
+                    "classification": "subscription",
+                    "details": {
+                        "name": "Netflix",
+                        "amount": "88",
+                        "currency": "HKD",
+                        "frequency": "monthly",
+                        "billing_anchor_date": "2026-07-01",
+                    },
+                }
+            },
+        },
+    )
+    fallback_row = replace(
+        row,
+        id=UUID("00000000-0000-0000-0000-000000000334"),
+        row_number=2,
+        transaction_id=UUID("00000000-0000-0000-0000-000000000667"),
+        normalized_data={**row.normalized_data, "transaction_type": "expense"},
+    )
+    fallback_result = await create_csv_recurring_proposals(
+        session=fallback_session,
+        rows_by_number={
+            1: replace(row, decision="exclude", transaction_id=None),
+            2: fallback_row,
+        },
+        handlers={"create_subscription": subscription_handler},
+    )
+
+    assert [value[0] for value in calls] == ["subscription"]
+    assert fallback_result.proposal_groups == ()
+
+    first_candidate = {
+        "merchant": "Broken subscription",
+        "cadence": "monthly",
+        "amount": "88",
+        "currency": "HKD",
+        "row_indexes": [0],
+        "confidence": 0.91,
+    }
+    second_candidate = {
+        **first_candidate,
+        "merchant": "Healthy subscription",
+    }
+    isolated_session = replace(
+        session,
+        mapping={
+            "candidate_proposals": {
+                "subscriptions": [first_candidate, second_candidate],
+                "installments": [],
+            },
+            "recurring_reviews": {
+                recurring_candidate_id("subscription", candidate): {
+                    "classification": "subscription",
+                    "details": {
+                        "name": candidate["merchant"],
+                        "amount": "88",
+                        "currency": "HKD",
+                        "frequency": "monthly",
+                        "billing_anchor_date": "2026-07-01",
+                    },
+                }
+                for candidate in (first_candidate, second_candidate)
+            },
+        },
+    )
+
+    async def isolated_subscription_handler(
+        arguments: dict,
+        *,
+        session_id: str,
+        actor: str,
+    ) -> dict:
+        del session_id, actor
+        name = arguments["name"]
+        if name == "Broken subscription":
+            raise ValueError("bad candidate")
+        return {"subscription": {"id": "sub-healthy"}, "created": True}
+
+    async def repair_handler(
+        arguments: dict,
+        *,
+        session_id: str,
+        actor: str,
+    ) -> dict:
+        del arguments, session_id, actor
+        return {
+            "proposal_group": {
+                "group_id": "grp_broken_repair",
+                "kind": "subscription_change",
+                "title": "Fix Broken subscription",
+                "status": "pending",
+                "items": [{}],
+            }
+        }
+
+    isolated_result = await create_csv_recurring_proposals(
+        session=isolated_session,
+        rows_by_number={1: row},
+        handlers={
+            "create_subscription": isolated_subscription_handler,
+            "prepare_subscription_repair": repair_handler,
+        },
+    )
+
+    assert [group["group_id"] for group in isolated_result.proposal_groups] == [
+        "grp_broken_repair"
+    ]
+    assert isolated_result.warnings == (
+        "Broken subscription could not be imported automatically. "
+        "Edit its review card and retry.",
+    )
+
+
+def test_deterministic_subscription_detection_uses_cadence_and_stable_amounts() -> None:
+    def row(row_number: int, booked_on: str, amount: float = 88) -> CsvImportRow:
+        return CsvImportRow(
+            id=UUID(int=row_number),
+            row_number=row_number,
+            raw_data={},
+            normalized_data={
+                "date": booked_on,
+                "description": "Netflix Premium",
+                "amount": amount,
+                "currency": "HKD",
+                "transaction_type": "expense",
+                "account": {"id": "account-1", "name": "Daily card"},
+                "category": {"id": "category-1", "name": "Streaming"},
+            },
+            confidence=1,
+            decision="include",
+            issues=(),
+            duplicate=None,
+            relationship=None,
+            fingerprint=None,
+            transaction_id=None,
+        )
+
+    candidates = detect_deterministic_subscription_candidates(
+        (
+            row(1, "2026-01-12"),
+            row(2, "2026-02-12"),
+            row(3, "2026-03-12"),
+        )
+    )
+
+    assert len(candidates) == 1
+    assert candidates[0]["merchant"] == "Netflix Premium"
+    assert candidates[0]["cadence"] == "monthly"
+    assert candidates[0]["row_indexes"] == [2, 1, 0]
+    assert candidates[0]["evidence"]["occurrences"] == 3
+    assert candidates[0]["confidence"] >= 0.9
+
+
+def test_deterministic_subscription_detection_can_join_ledger_history() -> None:
+    imported = CsvImportRow(
+        id=UUID(int=1),
+        row_number=1,
+        raw_data={},
+        normalized_data={
+            "date": "2026-03-12",
+            "description": "Spotify Premium 987654",
+            "amount": 19.41,
+            "currency": "CNY",
+            "transaction_type": "expense",
+            "account": {"id": "account-1", "name": "Daily card"},
+            "category": {"id": "category-1", "name": "Streaming"},
+        },
+        confidence=1,
+        decision="include",
+        issues=(),
+        duplicate=None,
+        relationship=None,
+        fingerprint=None,
+        transaction_id=None,
+    )
+    history = (
+        ExistingTransaction(
+            transaction_id="transaction-1",
+            account_id="account-1",
+            booked_on=date(2026, 1, 12),
+            amount=Decimal("19.41"),
+            currency="CNY",
+            description="Spotify Premium 123456",
+        ),
+        ExistingTransaction(
+            transaction_id="transaction-2",
+            account_id="account-1",
+            booked_on=date(2026, 2, 12),
+            amount=Decimal("19.41"),
+            currency="CNY",
+            description="Spotify Premium 456789",
+        ),
+    )
+
+    candidates = detect_deterministic_subscription_candidates(
+        (imported,), historical_transactions=history
+    )
+
+    assert len(candidates) == 1
+    assert candidates[0]["cadence"] == "monthly"
+    assert candidates[0]["row_indexes"] == [0]
+
+
+def test_deterministic_subscription_detection_rejects_unstable_amounts() -> None:
+    rows = tuple(
+        CsvImportRow(
+            id=UUID(int=index),
+            row_number=index,
+            raw_data={},
+            normalized_data={
+                "date": booked_on,
+                "description": "One-off lunch",
+                "amount": amount,
+                "currency": "HKD",
+                "transaction_type": "expense",
+                "account": {"id": "account-1", "name": "Daily card"},
+            },
+            confidence=1,
+            decision="include",
+            issues=(),
+            duplicate=None,
+            relationship=None,
+            fingerprint=None,
+            transaction_id=None,
+        )
+        for index, (booked_on, amount) in enumerate(
+            (("2026-01-01", 80), ("2026-02-01", 120)), start=1
+        )
+    )
+
+    assert detect_deterministic_subscription_candidates(rows) == ()
+
+
+def test_two_occurrences_need_an_explicit_recurring_signal() -> None:
+    def row(row_number: int, booked_on: str, category: str) -> CsvImportRow:
+        return CsvImportRow(
+            id=UUID(int=row_number),
+            row_number=row_number,
+            raw_data={"Category": category},
+            normalized_data={
+                "date": booked_on,
+                "description": "Corner cafe",
+                "amount": 42,
+                "currency": "HKD",
+                "transaction_type": "expense",
+                "account": {"id": "account-1", "name": "Daily card"},
+                "category": {"id": "category-1", "name": category, "path": [category]},
+            },
+            confidence=1,
+            decision="include",
+            issues=(),
+            duplicate=None,
+            relationship=None,
+            fingerprint=None,
+            transaction_id=None,
+        )
+
+    assert (
+        detect_deterministic_subscription_candidates(
+            (row(1, "2026-01-12", "Dining"), row(2, "2026-02-12", "Dining"))
+        )
+        == ()
+    )
+
+    candidates = detect_deterministic_subscription_candidates(
+        (
+            row(1, "2026-01-12", "App subscription"),
+            row(2, "2026-02-12", "App subscription"),
+        )
+    )
+    assert len(candidates) == 1
+    assert candidates[0]["evidence"]["semantic_signal"] is True

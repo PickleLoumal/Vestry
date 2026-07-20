@@ -1,116 +1,38 @@
 ---
 name: mkt-yfinance-data
 display_name: "yfinance-data"
-version: "1"
+version: "2"
 priority: 50
 enabled_by_default: true
-description: "Fetch financial and market data using the yfinance Python library. Use this skill whenever the user asks for stock prices, historical data, financial statements, options chains, dividends, earnings, analyst recommendations, or any market data. Triggers include: any mention of stock price, ticker sy…"
-when_to_use: "Fetch financial and market data using the yfinance Python library. Use this skill whenever the user asks for stock prices, historical data, financial statements, options chains, dividends, earnings, analyst recommendations, or any market d…"
+description: "Retrieve current and historical market prices through Vestry's verified market-data tools."
+when_to_use: "Use for current prices, price history, performance, trends, highs/lows, drawdowns, and market charts."
 context: inline
 ---
 
-# yfinance Data Skill
+# Market data
 
-Fetches financial and market data from Yahoo Finance using the [yfinance](https://github.com/ranaroussi/yfinance) Python library.
+Use Vestry's market-data tools. Do not install packages, write Python, or call a
+provider directly from chat.
 
-**Important**: yfinance is not affiliated with Yahoo, Inc. Data is for research and educational purposes.
+## Tool routing
 
----
+- Current quote plus any history, trend, performance, range, or chart request:
+  call `market_quote_history` exactly once with the widest period needed.
+- Current quote only: `market_snapshot` is allowed, but
+  `market_quote_history` is preferred when follow-up trend analysis is likely.
+- Portfolio covariance/risk calculations only: `market_historical_returns`.
+- Explicit macroeconomic questions only: `market_macro_indicators`.
 
-## Step 1: Ensure yfinance Is Available
+Never call `market_snapshot` and `market_quote_history` for the same ticker in
+one turn. Never request overlapping history windows; request the widest one and
+derive shorter observations from it. Do not call macro indicators merely to
+answer a price or price-history question.
 
-**Current environment status:**
+## Answer contract
 
-```
-!`python3 -c "import yfinance; print('yfinance ' + yfinance.__version__ + ' installed')" 2>/dev/null || echo "YFINANCE_NOT_INSTALLED"`
-```
+Use only returned fact rows for numerical claims and cite them with their fact
+ids. If a market tool fails or returns no facts, say that current market data is
+unavailable; do not infer or invent prices, dates, returns, highs, or lows.
 
-If `YFINANCE_NOT_INSTALLED`, install it before running any code:
-
-```python
-import subprocess, sys
-subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "yfinance"])
-```
-
-If yfinance is already installed, skip the install step and proceed directly.
-
----
-
-## Step 2: Identify What the User Needs
-
-Match the user's request to one or more data categories below, then use the corresponding code from `references/api_reference.md`.
-
-| User Request | Data Category | Primary Method |
-|---|---|---|
-| Stock price, quote | Current price | `ticker.info` or `ticker.fast_info` |
-| Price history, chart data | Historical OHLCV | `ticker.history()` or `yf.download()` |
-| Balance sheet | Financial statements | `ticker.balance_sheet` |
-| Income statement, revenue | Financial statements | `ticker.income_stmt` |
-| Cash flow | Financial statements | `ticker.cashflow` |
-| Dividends | Corporate actions | `ticker.dividends` |
-| Stock splits | Corporate actions | `ticker.splits` |
-| Options chain, calls, puts | Options data | `ticker.option_chain()` |
-| Earnings, EPS | Analysis | `ticker.earnings_history` |
-| Analyst price targets | Analysis | `ticker.analyst_price_targets` |
-| Recommendations, ratings | Analysis | `ticker.recommendations` |
-| Upgrades/downgrades | Analysis | `ticker.upgrades_downgrades` |
-| Institutional holders | Ownership | `ticker.institutional_holders` |
-| Insider transactions | Ownership | `ticker.insider_transactions` |
-| Company overview, sector | General info | `ticker.info` |
-| Compare multiple stocks | Bulk download | `yf.download()` |
-| Screen/filter stocks | Screener | `yf.Screener` + `yf.EquityQuery` |
-| Sector/industry data | Market data | `yf.Sector` / `yf.Industry` |
-| News | News | `ticker.news` |
-
----
-
-## Step 3: Write and Execute the Code
-
-### General pattern
-
-```python
-import subprocess, sys
-subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "yfinance"])
-
-import yfinance as yf
-
-ticker = yf.Ticker("AAPL")
-# ... use the appropriate method from the reference
-```
-
-### Key rules
-
-1. **Always wrap in try/except** — Yahoo Finance may rate-limit or return empty data
-2. **Use `yf.download()` for multi-ticker comparisons** — it's faster with multi-threading
-3. **For options, list expiration dates first** with `ticker.options` before calling `ticker.option_chain(date)`
-4. **For quarterly data**, use `quarterly_` prefix: `ticker.quarterly_income_stmt`, `ticker.quarterly_balance_sheet`, `ticker.quarterly_cashflow`
-5. **For large date ranges**, be mindful of intraday limits — 1m data only goes back ~7 days, 1h data ~730 days
-6. **Print DataFrames clearly** — use `.to_string()` or `.to_markdown()` for readability, or select key columns
-7. **Timezone handling** — yfinance returns tz-aware datetime indices (e.g., `America/New_York`). When comparing dates, always use `pd.Timestamp(..., tz=...)` or strip timezones with `.tz_localize(None)`. See the reference file for details.
-
-### Valid periods and intervals
-
-| Periods | `1d`, `5d`, `1mo`, `3mo`, `6mo`, `1y`, `2y`, `5y`, `10y`, `ytd`, `max` |
-|---|---|
-| **Intervals** | `1m`, `2m`, `5m`, `15m`, `30m`, `60m`, `90m`, `1h`, `1d`, `5d`, `1wk`, `1mo`, `3mo` |
-
----
-
-## Step 4: Present the Data
-
-After fetching data, present it clearly:
-
-1. **Summarize key numbers** in a brief text response (current price, market cap, P/E, etc.)
-2. **Show tabular data** formatted for readability — use markdown tables or formatted DataFrames
-3. **Highlight notable items** — earnings beats/misses, unusual volume, dividend changes
-4. **Provide context** — compare to sector averages, historical ranges, or analyst consensus when relevant
-
-If the user seems to want a chart or visualization, combine with an appropriate visualization approach (e.g., generate an HTML chart or describe the trend).
-
----
-
-## Reference Files
-
-- `references/api_reference.md` — Complete yfinance API reference with code examples for every data category
-
-Read the reference file when you need exact method signatures or edge case handling.
+State that Yahoo Finance data is delayed and intended for research, not order
+execution, when the distinction matters.

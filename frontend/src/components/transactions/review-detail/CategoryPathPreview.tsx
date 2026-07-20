@@ -1,0 +1,71 @@
+import {
+  CategoryTreeChildConnector,
+  CategoryTreeMarker,
+} from '@/components/common/CategoryTreeBranch'
+import { defaultColorForName } from '@/features/categories/categoryTree'
+import type { ReactNode } from 'react'
+import { MetaStaticPill } from './metaPills'
+
+export type CategoryPathPreviewModel = {
+  name: string
+  /** Hierarchy segments; last segment is the leaf. */
+  path?: string[] | null
+}
+
+/** Parent / leaf category tree used in review detail sidebars. */
+export function CategoryPathPreview({
+  category,
+  leafSlot,
+  parentTestId = 'category-parent-pill',
+}: {
+  category: CategoryPathPreviewModel
+  /** Replaces the leaf node (e.g. a solid editable category pill). */
+  leafSlot?: ReactNode
+  parentTestId?: string
+}) {
+  const path = category.path?.length ? category.path : [category.name]
+  const leaf = path.at(-1) || category.name
+  const parents = path.slice(0, -1)
+  const parent = parents.length ? parents.join(' / ') : null
+
+  const leafRow = leafSlot ?? (
+    <>
+      <span className="flex size-4 shrink-0 items-center justify-center">
+        <CategoryTreeMarker color={defaultColorForName(leaf)} />
+      </span>
+      <span className="min-w-0 truncate font-medium text-zinc-900">{leaf}</span>
+    </>
+  )
+
+  if (!parent) {
+    return (
+      <div className="flex min-h-7 items-center gap-2 px-1 text-[13px] text-zinc-700">
+        {leafRow}
+      </div>
+    )
+  }
+
+  return (
+    <div className="px-1">
+      <div className="flex min-h-7 items-center gap-2 text-[13px] text-zinc-700">
+        <MetaStaticPill
+          testId={parentTestId}
+          label={parent}
+          leading={
+            <span className="flex size-4 shrink-0 items-center justify-center">
+              <CategoryTreeMarker color={defaultColorForName(parent)} group />
+            </span>
+          }
+        />
+      </div>
+      <div className="relative mt-0.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-zinc-700">
+        <CategoryTreeChildConnector
+          isLast
+          showEndMask={false}
+          connectorClassName="left-[7.5px] top-1/2 h-3 w-2 -translate-y-full rounded-bl-[8px]"
+        />
+        {leafRow}
+      </div>
+    </div>
+  )
+}

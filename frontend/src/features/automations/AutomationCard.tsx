@@ -1,8 +1,12 @@
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
-import { CHAT_MODEL_PROVIDERS } from '@/pages/ChatPage/chatModelSelection'
 import {
-  ArrowRight01Icon,
+  CHAT_MODEL_PROVIDERS,
+  chatModelReasoningEffort,
+  chatReasoningEffortLabel,
+  getModelById,
+} from '@/pages/ChatPage/chatModelSelection'
+import {
   Calendar03Icon,
   Delete02Icon,
   Edit02Icon,
@@ -11,6 +15,9 @@ import {
   PlayIcon,
   RepeatIcon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link } from 'react-router-dom'
 import type { Automation, AutomationSchedule, AutomationTriggerNode } from './types'
@@ -145,11 +152,17 @@ function statusMeta(automation: Automation) {
 function modelLabel(automation: Automation) {
   const mode = automation.execution_config.options.mode
   if (typeof mode === 'string') {
+    const selection = getModelById(mode)
     const provider = CHAT_MODEL_PROVIDERS.find(
-      (candidate) => candidate.fastId === mode || candidate.thinkingId === mode
+      (candidate) => candidate.providerModel === selection.providerModel
     )
     if (provider) {
-      return `${provider.label} · ${mode === provider.thinkingId ? 'Thinking' : 'Fast'}`
+      const effort = chatModelReasoningEffort(selection.id)
+      const suffix =
+        effort === 'off' || effort === 'none' || effort === 'minimal'
+          ? 'Off'
+          : chatReasoningEffortLabel(effort)
+      return `${provider.label} · ${suffix}`
     }
   }
   return automation.execution_config.model || 'Default model'

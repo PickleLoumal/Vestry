@@ -1,4 +1,5 @@
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -6,6 +7,11 @@ import { useNavigate } from 'react-router-dom'
 import { AccountPreviewCard } from './AccountPreviewCard'
 import { useAccountPreview } from './accountPreviewApi'
 import type { ChatMention } from './types'
+
+/** Same width as `@` cascade preview panel. */
+const PREVIEW_MENU_WIDTH_PX = 280
+/** Header h-8 + separator + up to 3× h-8 rows + shell pt-1/pb-1. */
+const PREVIEW_MENU_ESTIMATED_HEIGHT_PX = 168
 
 export function AccountMentionPill({
   mention,
@@ -27,31 +33,30 @@ export function AccountMentionPill({
   const computePreviewPosition = () => {
     const rect = triggerRef.current?.getBoundingClientRect()
     if (!rect) return null
-    const estimatedWidth = 336
-    /** Tight envelope for AccountPreviewCard (≤3 txn rows); overestimate → preview sits too high vs pill */
-    const estimatedHeight = 240
     const viewportMargin = 8
     const gapFromTrigger = 8
     const spaceBelow = window.innerHeight - rect.bottom
     const placeAbove =
-      spaceBelow < estimatedHeight + gapFromTrigger + viewportMargin &&
-      rect.top >= estimatedHeight + gapFromTrigger + viewportMargin
+      spaceBelow < PREVIEW_MENU_ESTIMATED_HEIGHT_PX + gapFromTrigger + viewportMargin &&
+      rect.top >= PREVIEW_MENU_ESTIMATED_HEIGHT_PX + gapFromTrigger + viewportMargin
     const left = Math.min(
       Math.max(viewportMargin, rect.left),
-      window.innerWidth - estimatedWidth - viewportMargin
+      window.innerWidth - PREVIEW_MENU_WIDTH_PX - viewportMargin
     )
     const top = placeAbove
-      ? Math.max(viewportMargin, rect.top - estimatedHeight - gapFromTrigger)
+      ? Math.max(viewportMargin, rect.top - PREVIEW_MENU_ESTIMATED_HEIGHT_PX - gapFromTrigger)
       : Math.min(
-          window.innerHeight - estimatedHeight - viewportMargin,
+          window.innerHeight - PREVIEW_MENU_ESTIMATED_HEIGHT_PX - viewportMargin,
           rect.bottom + gapFromTrigger
         )
     return { left, top, placement: placeAbove ? 'top' : 'bottom', rect }
   }
 
+  const previewFetching = previewQuery.isFetching && !previewQuery.data
+
   return (
     <span
-      className="relative inline-flex align-baseline"
+      className="relative inline-flex align-middle"
       onMouseEnter={() => {
         const nextPosition = computePreviewPosition()
         if (nextPosition) {
@@ -87,7 +92,7 @@ export function AccountMentionPill({
           }
         }}
         className={cn(
-          'group inline-flex max-w-full items-center rounded-full border-0 bg-transparent p-0 text-[0.92em] leading-none',
+          'group inline-flex max-w-full items-center rounded-full border-0 bg-transparent p-0 align-middle leading-none',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2',
           unavailable && 'cursor-not-allowed focus-visible:ring-zinc-200'
         )}
@@ -103,25 +108,28 @@ export function AccountMentionPill({
           size="sm"
           fallbackToText={false}
           className={cn(
-            'border-0 bg-zinc-100 py-[5px] pl-1.5 pr-2 text-[0.92em] leading-none transition-colors group-hover:bg-zinc-200/70',
-            unavailable && 'bg-zinc-50 text-zinc-400 group-hover:bg-zinc-50'
+            // White + border shell; h-6 / 13px matches composer line box better than nested 0.92em + text-xs.
+            'h-6 gap-1.5 px-2.5 text-[13px] font-normal leading-none transition-colors group-hover:border-zinc-300 group-hover:bg-zinc-50',
+            unavailable && 'border-zinc-200/50 bg-zinc-50 text-zinc-400 group-hover:bg-zinc-50'
           )}
-          logoClassName={cn(unavailable && 'opacity-45 grayscale')}
+          logoClassName={cn('size-[15px]', unavailable && 'opacity-45 grayscale')}
           textClassName="max-w-[16rem]"
         />
       </button>
       {open && previewPosition
         ? createPortal(
-            <span
-              className="fixed z-[100]"
+            <VestrySelectionMenuShell
+              className="fixed z-[100] w-[280px] pt-1 pb-1"
               style={{ left: previewPosition.left, top: previewPosition.top }}
+              aria-label={`${label} preview`}
             >
               <AccountPreviewCard
-                preview={previewQuery.data}
+                preview={previewQuery.data ?? undefined}
                 labelSnapshot={mention.label_snapshot}
                 unavailable={unavailable}
+                pending={previewFetching}
               />
-            </span>,
+            </VestrySelectionMenuShell>,
             document.body
           )
         : null}

@@ -225,6 +225,27 @@ describe('ChatTranscriptStore — live ingest', () => {
     })
   })
 
+  it('projects a persisted terminal answer even when local run state was lost', () => {
+    store.setActiveSession('sess-1')
+    store.ingestEnvelope(
+      'sess-1',
+      envelope(9, runCompleted('run-recovered', 'Recovered answer'))
+    )
+
+    const snapshot = store.getSnapshot('sess-1')
+    expect(snapshot).toMatchObject({
+      isProcessing: false,
+      activeRunId: null,
+      lastRunOutcome: 'completed',
+    })
+    expect(snapshot.messages).toHaveLength(1)
+    expect(strategistRow(snapshot.messages)).toMatchObject({
+      role: 'strategist',
+      content: 'Recovered answer',
+      isLoading: false,
+    })
+  })
+
   it('applies a duplicate globalSeq envelope only once (replay→live dedup)', () => {
     store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
     store.ingestEnvelope('sess-1', envelope(1, runStarted('run-dup', { input: 'Prompt' })))

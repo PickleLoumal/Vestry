@@ -35,10 +35,13 @@ const CommandDialog = ({ children, ...props }: DialogProps) => {
 
 const CommandInput = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive.Input>,
-  React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input>
->(({ className, ...props }, ref) => (
-  <div className="flex items-center border-b px-3" cmdk-input-wrapper="">
-    <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
+  React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input> & {
+    /** When false, omit the leading search icon (dense pickers). Default true. */
+    showIcon?: boolean
+  }
+>(({ className, showIcon = true, ...props }, ref) => (
+  <div className="flex items-center border-b border-zinc-100 px-3" cmdk-input-wrapper="">
+    {showIcon ? <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" /> : null}
     <CommandPrimitive.Input
       ref={ref}
       className={cn(
@@ -96,7 +99,7 @@ const CommandSeparator = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <CommandPrimitive.Separator
     ref={ref}
-    className={cn('-mx-1 h-px bg-border', className)}
+    className={cn('-mx-1 h-px bg-zinc-100', className)}
     {...props}
   />
 ))

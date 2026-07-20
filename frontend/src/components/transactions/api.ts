@@ -29,6 +29,30 @@ import type {
   TransactionType,
 } from './types'
 
+type TransactionFilterParam = string | string[]
+export type TransactionFilterOperator = 'any' | 'not'
+
+function appendRepeatedFilter(
+  searchParams: URLSearchParams,
+  key: string,
+  value: TransactionFilterParam | undefined,
+  { dropAll = false }: { dropAll?: boolean } = {}
+): boolean {
+  const values = Array.isArray(value) ? value : value == null ? [] : [value]
+  const seen = new Set<string>()
+  let appended = false
+  for (const raw of values) {
+    const normalized = raw.trim()
+    if (!normalized || (dropAll && normalized.toLowerCase() === 'all') || seen.has(normalized)) {
+      continue
+    }
+    seen.add(normalized)
+    searchParams.append(key, normalized)
+    appended = true
+  }
+  return appended
+}
+
 // Query keys for cache invalidation
 export const transactionKeys = {
   all: ['transactions'] as const,
@@ -37,15 +61,19 @@ export const transactionKeys = {
     limit?: number
     startDate?: string
     endDate?: string
-    tag?: string
-    categoryId?: string
+    tag?: TransactionFilterParam
+    categoryId?: TransactionFilterParam
+    tagOperator?: TransactionFilterOperator
+    categoryOperator?: TransactionFilterOperator
     includeDescendants?: boolean
   }) => [...transactionKeys.all, 'list', params] as const,
   summary: (params: {
     startDate?: string
     endDate?: string
-    tag?: string
-    categoryId?: string
+    tag?: TransactionFilterParam
+    categoryId?: TransactionFilterParam
+    tagOperator?: TransactionFilterOperator
+    categoryOperator?: TransactionFilterOperator
   }) => [...transactionKeys.all, 'summary', params] as const,
   categoryBreakdown: (params: { startDate?: string; endDate?: string; tag?: string }) =>
     [...transactionKeys.all, 'categoryBreakdown', params] as const,
@@ -90,6 +118,7 @@ export const quantKeys = {
     accountActivityDays?: number
     tag?: string | null
     overviewAnchorDate?: string | null
+    overviewRangeStart?: string | null
   }) =>
     [
       'quant',
@@ -99,6 +128,7 @@ export const quantKeys = {
       params.accountActivityDays ?? null,
       params.tag ?? null,
       params.overviewAnchorDate ?? null,
+      params.overviewRangeStart ?? null,
     ] as const,
   categoryMatrix: (params: { months: number; tag?: string | null }) =>
     ['quant', 'category-matrix', params.months, params.tag ?? null] as const,
@@ -113,8 +143,10 @@ export function useTransactionsList(
     limit?: number
     startDate?: string
     endDate?: string
-    tag?: string
-    categoryId?: string
+    tag?: TransactionFilterParam
+    categoryId?: TransactionFilterParam
+    tagOperator?: TransactionFilterOperator
+    categoryOperator?: TransactionFilterOperator
     includeDescendants?: boolean
     enabled?: boolean
   } = {}
@@ -127,6 +159,8 @@ export function useTransactionsList(
     endDate,
     tag,
     categoryId,
+    tagOperator = 'any',
+    categoryOperator = 'any',
     includeDescendants = true,
     enabled = true,
   } = params
@@ -141,10 +175,13 @@ export function useTransactionsList(
       })
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)
-      if (tag && tag !== 'all') searchParams.set('tag', tag)
-      if (categoryId) {
-        searchParams.set('category_id', categoryId)
+      appendRepeatedFilter(searchParams, 'tag', tag, { dropAll: true })
+      if (tagOperator === 'not') searchParams.set('tag_operator', tagOperator)
+      if (appendRepeatedFilter(searchParams, 'category_id', categoryId)) {
         searchParams.set('include_descendants', String(includeDescendants))
+      }
+      if (categoryOperator === 'not') {
+        searchParams.set('category_operator', categoryOperator)
       }
 
       return customFetch<TransactionListResponse>(`/transactions/list?${searchParams.toString()}`, {
@@ -188,22 +225,43 @@ export function useTransactionSummary(
   params: {
     startDate?: string
     endDate?: string
-    tag?: string
-    categoryId?: string
+    tag?: TransactionFilterParam
+    categoryId?: TransactionFilterParam
+    tagOperator?: TransactionFilterOperator
+    categoryOperator?: TransactionFilterOperator
     enabled?: boolean
   } = {}
 ) {
-  const { startDate, endDate, tag, categoryId, enabled = true } = params
+  const {
+    startDate,
+    endDate,
+    tag,
+    categoryId,
+    tagOperator = 'any',
+    categoryOperator = 'any',
+    enabled = true,
+  } = params
 
   return useQuery({
-    queryKey: transactionKeys.summary({ startDate, endDate, tag, categoryId }),
+    queryKey: transactionKeys.summary({
+      startDate,
+      endDate,
+      tag,
+      categoryId,
+      tagOperator,
+      categoryOperator,
+    }),
     enabled,
     queryFn: async () => {
       const searchParams = new URLSearchParams()
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)
-      if (tag && tag !== 'all') searchParams.set('tag', tag)
-      if (categoryId) searchParams.set('category_id', categoryId)
+      appendRepeatedFilter(searchParams, 'tag', tag, { dropAll: true })
+      appendRepeatedFilter(searchParams, 'category_id', categoryId)
+      if (tagOperator === 'not') searchParams.set('tag_operator', tagOperator)
+      if (categoryOperator === 'not') {
+        searchParams.set('category_operator', categoryOperator)
+      }
 
       const query = searchParams.toString()
       return customFetch<TransactionSummaryResponse>(
@@ -251,15 +309,20 @@ export type UseQuantDeepscanOptions = {
   accountActivityDays?: number
   /** Business tag filter forwarded to `/quant/deepscan` (ledger SQL). */
   tag?: string | null
-  /** YYYY-MM-DD anchor for backend 1M overview current/prior windows. */
+  /** YYYY-MM-DD end date for overview daily windows. */
   overviewAnchorDate?: string | null
+  /** YYYY-MM-DD start date; with overviewAnchorDate requests an inclusive daily span. */
+  overviewRangeStart?: string | null
   enabled?: boolean
 }
 
 function normalizeQuantDeepscanArgs(
   cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions | undefined
 ): Required<Pick<UseQuantDeepscanOptions, 'cashFlowMonths' | 'accountActivityDays' | 'enabled'>> &
-  Pick<UseQuantDeepscanOptions, 'accountId' | 'tag' | 'overviewAnchorDate'> {
+  Pick<
+    UseQuantDeepscanOptions,
+    'accountId' | 'tag' | 'overviewAnchorDate' | 'overviewRangeStart'
+  > {
   if (typeof cashFlowMonthsOrOptions === 'number') {
     return {
       cashFlowMonths: cashFlowMonthsOrOptions,
@@ -268,6 +331,7 @@ function normalizeQuantDeepscanArgs(
       enabled: true,
       tag: undefined,
       overviewAnchorDate: undefined,
+      overviewRangeStart: undefined,
     }
   }
   const o = cashFlowMonthsOrOptions ?? {}
@@ -278,6 +342,7 @@ function normalizeQuantDeepscanArgs(
     enabled: o.enabled ?? true,
     tag: o.tag,
     overviewAnchorDate: o.overviewAnchorDate,
+    overviewRangeStart: o.overviewRangeStart,
   }
 }
 
@@ -286,12 +351,23 @@ function normalizeQuantDeepscanArgs(
  * Pass `accountId` (+ optional `accountActivityDays`) to include `metrics.account_activity`.
  */
 export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions = 3) {
-  const { cashFlowMonths, accountId, accountActivityDays, enabled, tag, overviewAnchorDate } =
-    normalizeQuantDeepscanArgs(cashFlowMonthsOrOptions)
+  const {
+    cashFlowMonths,
+    accountId,
+    accountActivityDays,
+    enabled,
+    tag,
+    overviewAnchorDate,
+    overviewRangeStart,
+  } = normalizeQuantDeepscanArgs(cashFlowMonthsOrOptions)
   const tagNorm = tag != null && String(tag).trim() !== '' ? String(tag).trim() : undefined
   const overviewAnchorDateNorm =
     overviewAnchorDate != null && String(overviewAnchorDate).trim() !== ''
       ? String(overviewAnchorDate).trim()
+      : undefined
+  const overviewRangeStartNorm =
+    overviewRangeStart != null && String(overviewRangeStart).trim() !== ''
+      ? String(overviewRangeStart).trim()
       : undefined
 
   return useQuery({
@@ -301,6 +377,7 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
       accountActivityDays,
       tag: tagNorm ?? null,
       overviewAnchorDate: overviewAnchorDateNorm ?? null,
+      overviewRangeStart: overviewRangeStartNorm ?? null,
     }),
     queryFn: async () => {
       const body: QuantDeepScanRequest = {
@@ -319,8 +396,10 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
         body.tag = tagNorm
       }
       if (overviewAnchorDateNorm) {
-        ;(body as QuantDeepScanRequest & { overview_anchor_date?: string }).overview_anchor_date =
-          overviewAnchorDateNorm
+        body.overview_anchor_date = overviewAnchorDateNorm
+      }
+      if (overviewRangeStartNorm) {
+        body.overview_range_start = overviewRangeStartNorm
       }
       return customFetch<QuantReport>('/quant/deepscan', {
         method: 'POST',

@@ -165,6 +165,7 @@ async def test_resumed_loop_accumulates_usage_and_deduplicates_prior_sources() -
     completed = next(event for event in events if isinstance(event, RuntimeCompleted))
     assert completed.usage == {
         "input_tokens": 18,
+        "cached_input_tokens": 0,
         "output_tokens": 8,
         "reasoning_tokens": 3,
     }
@@ -225,8 +226,9 @@ async def test_resumed_loop_enforces_cumulative_tool_call_limit() -> None:
 
 
 @pytest.mark.asyncio
-async def test_explicit_assistant_phases_preserve_item_identity_without_tool_heuristics(
-) -> None:
+async def test_explicit_assistant_phases_preserve_item_identity_without_tool_heuristics() -> (
+    None
+):
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeAssistantMessage,
@@ -313,6 +315,7 @@ async def test_explicit_assistant_phases_preserve_item_identity_without_tool_heu
             response_id="resp_explicit",
             usage={
                 "input_tokens": 0,
+                "cached_input_tokens": 0,
                 "output_tokens": 0,
                 "reasoning_tokens": 0,
             },
@@ -321,8 +324,7 @@ async def test_explicit_assistant_phases_preserve_item_identity_without_tool_heu
 
 
 @pytest.mark.asyncio
-async def test_missing_done_keeps_start_output_index(
-) -> None:
+async def test_missing_done_keeps_start_output_index() -> None:
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeAssistantMessage,
@@ -525,10 +527,14 @@ async def test_tool_only_turn_emits_runtime_work_update_before_visible_tools() -
     ]
 
     update_index = next(
-        index for index, event in enumerate(events) if isinstance(event, RuntimeWorkUpdate)
+        index
+        for index, event in enumerate(events)
+        if isinstance(event, RuntimeWorkUpdate)
     )
     tool_index = next(
-        index for index, event in enumerate(events) if isinstance(event, RuntimeToolStart)
+        index
+        for index, event in enumerate(events)
+        if isinstance(event, RuntimeToolStart)
     )
     assert update_index < tool_index
     assert events[update_index] == RuntimeWorkUpdate(
@@ -551,9 +557,7 @@ async def test_tool_only_turn_emits_runtime_work_update_before_visible_tools() -
     assert result.item_id == "fc_match"
     assert result.output_index == 0
     assert result.provider_turn == 0
-    completed = next(
-        event for event in events if isinstance(event, RuntimeCompleted)
-    )
+    completed = next(event for event in events if isinstance(event, RuntimeCompleted))
     assert [item.type for item in completed.response_items] == [
         "function_call",
         "function_call_output",
@@ -747,8 +751,9 @@ async def test_bookkeeping_suggestion_narrows_only_expense_and_income_followup_t
 
 
 @pytest.mark.asyncio
-async def test_tool_start_streams_before_handler_finishes_and_cancel_stops_handler(
-) -> None:
+async def test_tool_start_streams_before_handler_finishes_and_cancel_stops_handler() -> (
+    None
+):
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeReasoning,
@@ -872,6 +877,7 @@ async def test_onboarding_route_closes_out_gracefully_at_total_tool_limit() -> N
                     "parameters": {"type": "object", "properties": {}},
                 }
             ],
+            max_tool_calls=6,
             metadata={"current_route": "/onboarding"},
         )
     ]
@@ -894,12 +900,15 @@ async def test_onboarding_route_closes_out_gracefully_at_total_tool_limit() -> N
         "summary": "No further onboarding actions were executed in this turn.",
         "instruction": (
             "Give the user a concise progress update and ask them to continue "
-            "in a new message. Do not call any more tools in this turn."
+            "in a new message. Do not mention internal tool-call limits, "
+            "operation limits, or restrictions. Do not call any more tools "
+            "in this turn."
         ),
     }
-    assert RuntimeTextDelta(
-        text="I saved the progress from this turn. Please continue."
-    ) in events
+    assert (
+        RuntimeTextDelta(text="I saved the progress from this turn. Please continue.")
+        in events
+    )
     assert isinstance(events[-1], RuntimeCompleted)
 
 
@@ -994,6 +1003,95 @@ async def test_successful_onboarding_transition_forces_text_only_closeout(
 
 
 @pytest.mark.asyncio
+async def test_onboarding_stage_transition_consumes_next_stage_facts() -> None:
+    from vestry.orchestrator.responses_loop import ResponsesAgentLoop
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_review",
+                    tool_name="onboarding_stage_review",
+                    arguments='{"step":"baseline","expected_version":1}',
+                ),
+                ResponseCompleted(
+                    response_id="resp_review",
+                    usage={"input_tokens": 1, "output_tokens": 1},
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseToolCall(
+                    call_id="call_profile",
+                    tool_name="onboarding_profile_draft_update",
+                    arguments='{"draft":{"age_band":"35_44"},"expected_version":0}',
+                ),
+                ResponseCompleted(
+                    response_id="resp_profile",
+                    usage={"input_tokens": 1, "output_tokens": 1},
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(
+                    text="I saved both stages from your original message."
+                ),
+                ResponseCompleted(
+                    response_id="resp_done",
+                    usage={"input_tokens": 1, "output_tokens": 8},
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+    executed: list[str] = []
+
+    async def review(_arguments: dict[str, object]) -> dict[str, object]:
+        executed.append("review")
+        return {
+            "kind": "onboarding_stage_review",
+            "reviewed_step": "baseline",
+            "state": {"status": "in_progress", "current_step": "profile"},
+        }
+
+    async def update_profile(_arguments: dict[str, object]) -> dict[str, object]:
+        executed.append("profile")
+        return {"kind": "onboarding_draft_update", "step": "profile"}
+
+    tools = [
+        _tool_schema("onboarding_stage_review"),
+        _tool_schema("onboarding_profile_draft_update"),
+    ]
+    loop = ResponsesAgentLoop(
+        client=client,
+        custom_tool_handlers={
+            "onboarding_stage_review": review,
+            "onboarding_profile_draft_update": update_profile,
+        },
+    )
+
+    _ = [
+        event
+        async for event in loop.run(
+            model="gemini-test",
+            input=[
+                {
+                    "role": "user",
+                    "content": "Fix the percentages; I am 35-44 and employed.",
+                }
+            ],
+            tools=tools,
+            metadata={"current_route": "/onboarding"},
+        )
+    ]
+
+    assert executed == ["review", "profile"]
+    assert len(client.create_calls) == 3
+    assert client.create_calls[1]["tools"] == tools
+    assert client.create_calls[1]["previous_response_id"] == "resp_review"
+
+
+@pytest.mark.asyncio
 async def test_onboarding_review_validation_result_keeps_tools_available() -> None:
     from vestry.orchestrator.responses_loop import ResponsesAgentLoop
 
@@ -1054,7 +1152,9 @@ async def test_onboarding_review_validation_result_keeps_tools_available() -> No
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_response() -> None:
+async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_response() -> (
+    None
+):
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeCompleted,
@@ -1203,6 +1303,7 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
         response_id="resp_2",
         usage={
             "input_tokens": 14,
+            "cached_input_tokens": 0,
             "output_tokens": 22,
             "reasoning_tokens": 3,
         },
@@ -1238,7 +1339,9 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_emits_permission_request_and_stores_pending_resume_state() -> None:
+async def test_responses_agent_loop_emits_permission_request_and_stores_pending_resume_state() -> (
+    None
+):
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeToolPermissionRequest,
@@ -1272,7 +1375,9 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
                     continuation_state={
                         "schema_version": 1,
                         "provider": "test",
-                        "messages": [{"role": "assistant", "tool_calls": ["call_ask_1"]}],
+                        "messages": [
+                            {"role": "assistant", "tool_calls": ["call_ask_1"]}
+                        ],
                     },
                 ),
             ],
@@ -1299,7 +1404,10 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
                 "type": "function",
                 "name": "propose_transaction",
                 "description": "Prepare a transaction proposal.",
-                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "parameters": {
+                    "type": "object",
+                    "properties": {"amount": {"type": "number"}},
+                },
                 "strict": False,
             },
             {
@@ -1320,7 +1428,10 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
         tool_defs=(
             ToolDef(
                 name="propose_transaction",
-                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                input_schema={
+                    "type": "object",
+                    "properties": {"amount": {"type": "number"}},
+                },
                 handler=propose_transaction,
                 description_builder="Prepare a transaction proposal.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
@@ -1336,7 +1447,9 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
                 semantics=ToolSemanticsSpec(requires_user_interaction=False),
             ),
         ),
-        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+        request_ctx=build_orchestrator_tool_pool_request(
+            provider="xai", model="grok-test"
+        ),
     )
 
     loop = ResponsesAgentLoop(
@@ -1436,9 +1549,7 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
         "messages": [{"role": "assistant", "tool_calls": ["call_ask_1"]}],
     }
     assert pending.prepared_outputs == ()
-    assert [call.call_id for call in pending.deferred_calls] == [
-        "call_ready_after_ask"
-    ]
+    assert [call.call_id for call in pending.deferred_calls] == ["call_ready_after_ask"]
     assert pending.deferred_calls[0].arguments == {"scope": "ledger"}
     assert pending.item_id == "runtime:function-call:3:0"
     assert pending.output_index == 0
@@ -1452,16 +1563,20 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
     assert pending.loop_state["turn_index"] == 4
     assert pending.loop_state["accumulated_usage"] == {
         "input_tokens": 15,
+        "cached_input_tokens": 0,
         "output_tokens": 12,
         "reasoning_tokens": 3,
     }
-    assert [
-        item["type"] for item in pending.loop_state["response_items"]
-    ] == ["function_call", "function_call"]
+    assert [item["type"] for item in pending.loop_state["response_items"]] == [
+        "function_call",
+        "function_call",
+    ]
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_live_permission_resolution_wakes_suspended_turn() -> None:
+async def test_responses_agent_loop_live_permission_resolution_wakes_suspended_turn() -> (
+    None
+):
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeCompleted,
@@ -1554,7 +1669,10 @@ async def test_responses_agent_loop_live_permission_resolution_wakes_suspended_t
                 "type": "function",
                 "name": "propose_transaction",
                 "description": "Prepare a transaction proposal.",
-                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "parameters": {
+                    "type": "object",
+                    "properties": {"amount": {"type": "number"}},
+                },
                 "strict": False,
             },
             {
@@ -1576,7 +1694,10 @@ async def test_responses_agent_loop_live_permission_resolution_wakes_suspended_t
         tool_defs=(
             ToolDef(
                 name="propose_transaction",
-                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                input_schema={
+                    "type": "object",
+                    "properties": {"amount": {"type": "number"}},
+                },
                 handler=propose_transaction,
                 description_builder="Prepare a transaction proposal.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
@@ -1602,7 +1723,9 @@ async def test_responses_agent_loop_live_permission_resolution_wakes_suspended_t
                 semantics=ToolSemanticsSpec(requires_user_interaction=False),
             ),
         ),
-        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+        request_ctx=build_orchestrator_tool_pool_request(
+            provider="xai", model="grok-test"
+        ),
     )
 
     loop = ResponsesAgentLoop(
@@ -1689,14 +1812,17 @@ async def test_responses_agent_loop_live_permission_resolution_wakes_suspended_t
     assert {
         event.call_id for event in events if isinstance(event, RuntimeToolStart)
     } == {"call_ask_live", "call_ask_second", "call_followup_read"}
-    assert {
-        event.call_id for event in events if isinstance(event, RuntimeToolEnd)
-    } == {"call_ask_live", "call_ask_second", "call_followup_read"}
+    assert {event.call_id for event in events if isinstance(event, RuntimeToolEnd)} == {
+        "call_ask_live",
+        "call_ask_second",
+        "call_followup_read",
+    }
     assert events[-2] == RuntimeTextDelta(text="Prepared the proposal.")
     assert events[-1] == RuntimeCompleted(
         response_id="resp_done_live",
         usage={
             "input_tokens": 22,
+            "cached_input_tokens": 0,
             "output_tokens": 14,
             "reasoning_tokens": 0,
         },
@@ -1709,7 +1835,9 @@ async def test_responses_agent_loop_live_permission_resolution_wakes_suspended_t
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_ask_user_question() -> None:
+async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_ask_user_question() -> (
+    None
+):
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeToolEnd,
@@ -1783,7 +1911,10 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
                 "type": "function",
                 "name": "propose_transaction",
                 "description": "Prepare a transaction proposal.",
-                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "parameters": {
+                    "type": "object",
+                    "properties": {"amount": {"type": "number"}},
+                },
                 "strict": False,
             },
             {
@@ -1804,7 +1935,10 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
         tool_defs=(
             ToolDef(
                 name="propose_transaction",
-                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                input_schema={
+                    "type": "object",
+                    "properties": {"amount": {"type": "number"}},
+                },
                 handler=propose_transaction,
                 description_builder="Prepare a transaction proposal.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=False),
@@ -1839,7 +1973,9 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
                 ),
             ),
         ),
-        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+        request_ctx=build_orchestrator_tool_pool_request(
+            provider="xai", model="grok-test"
+        ),
     )
 
     loop = ResponsesAgentLoop(
@@ -1850,7 +1986,9 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
 
     stream = loop.run(
         model="grok-4.3-latest",
-        input=[{"role": "user", "content": "Record the spend, ask if account is unclear"}],
+        input=[
+            {"role": "user", "content": "Record the spend, ask if account is unclear"}
+        ],
         tools=registry.tools,
         metadata={
             "session_id": "sess-defer-ask-1",
@@ -1930,7 +2068,9 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_error() -> None:
+async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_error() -> (
+    None
+):
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeCompleted,
@@ -2024,7 +2164,9 @@ async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_er
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
             ),
         ),
-        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+        request_ctx=build_orchestrator_tool_pool_request(
+            provider="xai", model="grok-test"
+        ),
     )
 
     loop = ResponsesAgentLoop(
@@ -2037,7 +2179,12 @@ async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_er
         event
         async for event in loop.run(
             model="grok-4.3-latest",
-            input=[{"role": "user", "content": "记账：3 月 31 日收入 16600，今天收入 16200"}],
+            input=[
+                {
+                    "role": "user",
+                    "content": "记账：3 月 31 日收入 16600，今天收入 16200",
+                }
+            ],
             tools=registry.tools,
             metadata={
                 "session_id": "sess-1",
@@ -2085,7 +2232,10 @@ async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_er
     assert non_reasoning_events[2].tool_name == "ask_user_question"
     assert non_reasoning_events[2].output["kind"] == "tool_error"
     assert non_reasoning_events[2].output["error_code"] == "tool_execution_failed"
-    assert "at most one transaction or line item" in non_reasoning_events[2].output["summary"]
+    assert (
+        "at most one transaction or line item"
+        in non_reasoning_events[2].output["summary"]
+    )
     assert non_reasoning_events[3] == RuntimeTextDelta(
         text="Need separate clarification questions for each transaction."
     )
@@ -2093,6 +2243,7 @@ async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_er
         response_id="resp_invalid_ask_2",
         usage={
             "input_tokens": 15,
+            "cached_input_tokens": 0,
             "output_tokens": 15,
             "reasoning_tokens": 0,
         },
@@ -2174,7 +2325,11 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
                 "type": "function",
                 "name": "quant_deep_scan",
                 "description": "Run deep financial scan.",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 "strict": False,
             }
         ],
@@ -2182,7 +2337,11 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
         tool_defs=(
             ToolDef(
                 name="quant_deep_scan",
-                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 handler=quant_deep_scan,
                 description_builder="Run deep financial scan.",
                 results=ToolResultSpec(
@@ -2191,7 +2350,9 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
                 ),
             ),
         ),
-        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+        request_ctx=build_orchestrator_tool_pool_request(
+            provider="xai", model="grok-test"
+        ),
     )
     result_store = FileToolResultStore(base_dir=tmp_path)
     runtime_state = ToolRuntimeState()
@@ -2239,6 +2400,7 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
         response_id="resp_heavy_2",
         usage={
             "input_tokens": 14,
+            "cached_input_tokens": 0,
             "output_tokens": 14,
             "reasoning_tokens": 0,
         },
@@ -2264,7 +2426,9 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_discovers_deferred_tools() -> None:
+async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_discovers_deferred_tools() -> (
+    None
+):
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeCompleted,
@@ -2490,6 +2654,7 @@ async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_di
         response_id="resp_risk_2",
         usage={
             "input_tokens": 24,
+            "cached_input_tokens": 0,
             "output_tokens": 20,
             "reasoning_tokens": 0,
         },
@@ -2598,7 +2763,9 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
                 ),
             ),
         ),
-        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+        request_ctx=build_orchestrator_tool_pool_request(
+            provider="xai", model="grok-test"
+        ),
     )
     result_store = FileToolResultStore(base_dir=tmp_path)
     result_store.persist(
@@ -2659,6 +2826,7 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
         response_id="resp_fetch_2",
         usage={
             "input_tokens": 10,
+            "cached_input_tokens": 0,
             "output_tokens": 12,
             "reasoning_tokens": 0,
         },

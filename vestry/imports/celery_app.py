@@ -24,12 +24,15 @@ def create_csv_import_celery_app(settings: Settings | None = None) -> Celery:
         result_expires=resolved_settings.celery_result_expires_seconds,
         result_serializer="json",
         task_serializer="json",
+        task_acks_late=True,
         task_default_queue=CSV_IMPORT_QUEUE,
+        task_reject_on_worker_lost=True,
         task_routes={CSV_IMPORT_TASK_PATTERN: {"queue": CSV_IMPORT_QUEUE}},
         task_soft_time_limit=(
             resolved_settings.csv_import_task_soft_time_limit_seconds
         ),
         task_time_limit=resolved_settings.csv_import_task_time_limit_seconds,
+        worker_prefetch_multiplier=1,
         beat_schedule={
             "csv-import-clean-expired-raw-data": {
                 "task": "vestry.imports.tasks.cleanup_expired_raw_data",

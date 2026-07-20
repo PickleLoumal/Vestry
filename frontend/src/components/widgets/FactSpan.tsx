@@ -731,7 +731,7 @@ export const FactHoverCard = ({
   ).filter(hasVisibleRows)
 
   return (
-    <div className={cn('w-64 rounded-md p-0 text-left', t.surface, className)}>
+    <div className={cn('w-64 rounded-[14px] p-0 text-left', t.surface, className)}>
       <div className="flex flex-col px-3 py-2.5">
         <div className="pt-0.5 pb-1">
           <div className="flex items-center justify-between gap-2.5">

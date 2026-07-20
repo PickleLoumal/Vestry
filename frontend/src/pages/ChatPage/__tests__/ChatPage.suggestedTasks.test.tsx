@@ -24,6 +24,9 @@ vi.mock('framer-motion', () => {
     motion,
     // biome-ignore lint/style/useNamingConvention: mock must match the framer-motion export.
     AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
+    // biome-ignore lint/style/useNamingConvention: mock must match the framer-motion export.
+    LayoutGroup: ({ children }: { children?: ReactNode }) => <>{children}</>,
+    useReducedMotion: () => false,
   }
 })
 
@@ -113,8 +116,6 @@ vi.mock('../useChatPageController', async () => {
         setMentions: vi.fn(),
         modelPreference: 'reasoning',
         setModelPreference: vi.fn(),
-        webSearchEnabled: false,
-        setWebSearchEnabled: vi.fn(),
         sessionId: 'session-a',
         sessionRefreshTrigger: 0,
         chatHistory: [],
@@ -163,7 +164,7 @@ describe('ChatPage empty state composer', () => {
     expect(input).toHaveAttribute('data-placeholder-variant', 'welcome')
   })
 
-  it('renders the muted Vestry logo and shuffled launch cards above the composer', () => {
+  it('renders the muted Vestry logo and shuffled launch pills above the composer', () => {
     render(<ChatPage />)
 
     expect(screen.queryByText('Try asking something like…')).not.toBeInTheDocument()
@@ -175,7 +176,7 @@ describe('ChatPage empty state composer', () => {
     expect(suggestedTaskMocks.pickRandomSuggestedTasks).toHaveBeenCalledWith(4)
   })
 
-  it('injects the full analyst prompt when a suggested question is clicked', () => {
+  it('injects the suggested task prompt when a pill is clicked', () => {
     render(<ChatPage />)
 
     fireEvent.click(screen.getByText('Build a reusable technical indicator calculator.'))

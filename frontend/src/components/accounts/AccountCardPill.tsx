@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { AccountNetworkMark } from './AccountNetworkMark'
 import { CardNetworkLogo } from './CardNetworkLogo'
 import { resolveCardNetwork } from './cardNetwork'
 
@@ -13,10 +14,12 @@ const SIZE_CLASS: Record<AccountCardPillSize, string> = {
 const defaultLogoClassName = (size: AccountCardPillSize, network: string): string => {
   if (size === 'xs') {
     if (network === 'visa') return 'h-1.5 shrink-0'
+    if (network === 'amex' || network === 'jcb') return 'h-2.5 shrink-0'
     if (network === 'unionpay') return 'h-2 shrink-0'
     return 'h-2.5 shrink-0'
   }
   if (network === 'visa') return 'h-2.5 shrink-0'
+  if (network === 'amex' || network === 'jcb') return 'h-4 shrink-0'
   if (network === 'unionpay') return 'h-3 shrink-0'
   return 'h-3.5 shrink-0'
 }
@@ -81,13 +84,17 @@ export function AccountCardPill({
           className
         )}
       >
-        {resolvedNetwork !== 'generic' ? (
-          <CardNetworkLogo
-            network={resolvedNetwork}
-            tone="brand"
-            className={cn(defaultLogoClassName(size, resolvedNetwork), logoClassName)}
-          />
-        ) : null}
+        {/* Always show a leading mark — issuer logo or wallet icon (never text-only). */}
+        <AccountNetworkMark
+          account={{ name: accountLabel || null, card_network: network }}
+          iconSize={size === 'xs' ? 11 : 14}
+          className={cn(
+            resolvedNetwork !== 'generic'
+              ? defaultLogoClassName(size, resolvedNetwork)
+              : undefined,
+            logoClassName
+          )}
+        />
         {accountLabel ? (
           <span className={cn('min-w-0 max-w-[16rem] truncate', textClassName)}>
             {accountLabel}

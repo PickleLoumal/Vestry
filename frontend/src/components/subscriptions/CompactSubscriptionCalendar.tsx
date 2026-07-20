@@ -252,7 +252,7 @@ export function CompactSubscriptionCalendar({
   const todayKey = toCalendarDateKey(today)
 
   return (
-    <div className={cn(showHeader && 'mt-2 border-t border-zinc-100 pt-3', className)}>
+    <div className={cn(showHeader && 'mt-2 pt-3', className)}>
       {showHeader ? (
         <div className="mb-2 flex items-center justify-between gap-3">
           <span className="text-[12px] font-medium text-foreground">

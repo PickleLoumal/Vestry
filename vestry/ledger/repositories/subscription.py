@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from vestry.application.services.recurring_journal import (
     build_subscription_charge_payload,
@@ -17,6 +17,7 @@ from vestry.application.services.transaction_write import TransactionWriteServic
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
+    FxExecutionContextModel,
     JournalEntryModel,
     SubscriptionModel,
     TransactionModel,
@@ -33,6 +34,7 @@ from vestry.ledger.tag_query import (
     normalize_transaction_tags_for_write,
 )
 from vestry.logging import get_logger
+from vestry.ledger.business_date import ledger_business_date
 
 logger = get_logger(__name__)
 
@@ -230,7 +232,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             return True
 
     async def run_auto_post(self, as_of: date | None = None) -> dict[str, Any]:
-        run_date = as_of or date.today()
+        run_date = as_of or ledger_business_date()
         posted: list[dict[str, Any]] = []
 
         async with session_scope() as session:
@@ -367,7 +369,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         as_of: date | None = None,
     ) -> dict[str, Any]:
         subscription_id = self._uuid_str(row.id) or ""
-        run_date = as_of or date.today()
+        run_date = as_of or ledger_business_date()
         existing_external_refs = self._external_refs_from_paid_dates(
             subscription_id, paid_occurrence_dates
         )
@@ -446,21 +448,40 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 TransactionModel.date,
                 TransactionModel.description,
                 TransactionModel.amount,
+                TransactionModel.currency,
                 TransactionModel.external_ref,
                 JournalEntryModel.entry_kind,
+                FxExecutionContextModel.original_amount,
+                FxExecutionContextModel.original_currency,
             )
             .outerjoin(
                 JournalEntryModel,
                 TransactionModel.journal_entry_id == JournalEntryModel.id,
             )
+            .outerjoin(
+                FxExecutionContextModel,
+                JournalEntryModel.id == FxExecutionContextModel.journal_entry_id,
+            )
             .where(
                 TransactionModel.ledger_id == ledger_id,
                 TransactionModel.account_id == row.account_id,
-                TransactionModel.currency == row.currency,
                 TransactionModel.date >= history_start_date,
+                or_(
+                    TransactionModel.currency == row.currency,
+                    FxExecutionContextModel.original_currency == row.currency,
+                ),
             )
         )
-        for tx_date, description, amount, external_ref, entry_kind in result.all():
+        for (
+            tx_date,
+            description,
+            amount,
+            currency,
+            external_ref,
+            entry_kind,
+            original_amount,
+            original_currency,
+        ) in result.all():
             parsed = self._paid_date_from_external_ref(subscription_id, external_ref)
             if parsed is not None:
                 paid_dates.add(parsed)
@@ -470,7 +491,14 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 row=row,
                 description=str(description or ""),
                 amount=Decimal(str(amount)),
+                currency=str(currency or ""),
                 entry_kind=str(entry_kind or ""),
+                original_amount=(
+                    Decimal(str(original_amount))
+                    if original_amount is not None
+                    else None
+                ),
+                original_currency=str(original_currency or ""),
             ):
                 continue
             paid_dates.add(tx_date)
@@ -498,7 +526,10 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         row: SubscriptionModel,
         description: str,
         amount: Decimal,
+        currency: str,
         entry_kind: str,
+        original_amount: Decimal | None,
+        original_currency: str,
     ) -> bool:
         normalized_description = description.strip().lower()
         expected_name = str(row.name).strip().lower()
@@ -513,7 +544,16 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         if entry_kind == SUBSCRIPTION_CHARGE_ENTRY_KIND:
             return True
 
-        return abs(amount) == row.amount
+        expected_currency = str(row.currency).upper()
+        projected_matches = (
+            currency.upper() == expected_currency and abs(amount) == row.amount
+        )
+        original_matches = (
+            original_amount is not None
+            and original_currency.upper() == expected_currency
+            and abs(original_amount) == row.amount
+        )
+        return projected_matches or original_matches
 
     def _paid_dates_from_external_refs(
         self, subscription_id: str, refs: set[str]

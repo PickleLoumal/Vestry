@@ -306,15 +306,18 @@ class AsyncLLMJsonAdapter:
             ensure_ascii=False,
             sort_keys=True,
         )
-        response = await self._client.chat(
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": content},
-            ],
-            max_tokens=self._max_tokens,
-            temperature=0.0,
-            json_mode=True,
-        )
+        from vestry.infrastructure.ai_usage import ai_usage_scope
+
+        with ai_usage_scope(scenario="csv_import"):
+            response = await self._client.chat(
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": content},
+                ],
+                max_tokens=self._max_tokens,
+                temperature=0.0,
+                json_mode=True,
+            )
         try:
             parsed = json.loads(response)
         except json.JSONDecodeError as error:

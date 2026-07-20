@@ -11,7 +11,6 @@ export type CsvImportRowResponseDecision =
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const CsvImportRowResponseDecision = {
-  pending: 'pending',
   include: 'include',
   exclude: 'exclude',
 } as const

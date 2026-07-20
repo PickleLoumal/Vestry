@@ -9,24 +9,7 @@ from vestry.orchestrator.tool_pool import ToolRegistry
 
 TOOL_SEARCH_DESCRIPTION_BUDGET_CHARS = 1200
 
-DEFERRED_TOOL_CANDIDATE_NAMES = frozenset(
-    {
-        "quant_get_accounts",
-        "quant_eval_formula",
-        "cashflow_simulate_life_event",
-        "cashflow_bankruptcy_prob",
-        "risk_portfolio_analysis",
-        "risk_optimize_allocation",
-        "risk_stress_test",
-        "risk_analyze_drawdown",
-        "valuation_debt_score",
-        "valuation_prepay_vs_invest",
-        "market_fx_rates",
-        "market_macro_indicators",
-        "market_historical_returns",
-        "scoring_anomaly_detection",
-    }
-)
+DEFERRED_TOOL_CANDIDATE_NAMES: frozenset[str] = frozenset()
 
 
 def apply_deferred_tool_semantics(

@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import { formatCurrencyAmountForWire } from '@/shared/currencyMoney'
-import type { Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 import { CurrencyPicker } from './CurrencyPicker'
 
@@ -16,10 +16,13 @@ export interface CurrencyAmountInputProps {
   amountAriaLabel?: string
   amountAriaInvalid?: boolean
   amountPlaceholder?: string
+  amountInputStep?: string
+  amountLeadingContent?: ReactNode
   amountInputClassName?: string
   currencyLabelClassName?: string
   disabled?: boolean
   currencyDisabled?: boolean
+  currencyReadOnly?: boolean
   required?: boolean
   className?: string
 }
@@ -41,10 +44,13 @@ export function CurrencyAmountInput({
   amountAriaLabel = 'Amount',
   amountAriaInvalid,
   amountPlaceholder,
+  amountInputStep,
+  amountLeadingContent,
   amountInputClassName,
   currencyLabelClassName,
   disabled = false,
   currencyDisabled = false,
+  currencyReadOnly = false,
   required = false,
   className,
 }: CurrencyAmountInputProps) {
@@ -68,9 +74,15 @@ export function CurrencyAmountInput({
         variant="embedded"
         onValueChange={onCurrencyChange}
         disabled={disabled || currencyDisabled}
+        readOnly={currencyReadOnly}
       />
 
       <div className="ml-3 flex min-w-0 flex-1 items-baseline justify-end gap-1 sm:ml-4">
+        {amountLeadingContent ? (
+          <span data-currency-amount-leading className="mr-2 shrink-0">
+            {amountLeadingContent}
+          </span>
+        ) : null}
         <input
           ref={amountInputRef}
           id={`${id}-amount`}
@@ -81,6 +93,7 @@ export function CurrencyAmountInput({
           value={amount}
           onChange={(event) => onAmountChange(event.target.value)}
           placeholder={amountPlaceholder ?? formatCurrencyAmountForWire(0, normalizedCurrency)}
+          step={amountInputStep}
           required={required}
           disabled={disabled}
           className={cn(

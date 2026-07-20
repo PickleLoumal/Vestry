@@ -5,23 +5,15 @@ import {
   aggregateSavingsGoalKpi,
   savingsGoalKpiUnavailableText,
 } from '@/components/goals/savingsTotals'
+import { useTransactionSummary } from '@/components/transactions/api'
+import { getComparisonSummaryParams } from '@/components/transactions/periodRange'
 import { MetricCard } from '@/components/ui/MetricCard'
-import { CompactTabs } from '@/components/ui/compact-tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
-import type { ExpenseMtdMonthComparison } from '@/shared/api/generated/model/expenseMtdMonthComparison'
-import type { IncomeMtdMonthComparison } from '@/shared/api/generated/model/incomeMtdMonthComparison'
-import type { QuantMetrics } from '@/shared/api/generated/model/quantMetrics'
-import type { CashFlowItem, QuantReport } from '@/shared/api/types'
+import type { QuantReport } from '@/shared/api/types'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-} from '@radix-ui/react-icons'
-import { Undo2 } from 'lucide-react'
+import { ArrowDownIcon, ArrowUpIcon } from '@radix-ui/react-icons'
 import { type ReactNode, useMemo } from 'react'
 
 const KPI_TICKS = 40
@@ -100,7 +92,13 @@ function KpiCurrencyParts({
       amount={normalized}
       currency={currency}
       options={KPI_MONEY_FMT}
-      className="tabular-nums"
+      animated
+      className={cn(
+        'tabular-nums',
+        leadingToneClassName,
+        // NumberFlow ignores integer/minor classNames; fade cents via ::part.
+        fadeFractional && '[&::part(fraction)]:opacity-50 [&::part(decimal)]:opacity-50'
+      )}
       integerClassName={leadingToneClassName}
       currencyClassName={leadingToneClassName}
       minorClassName={
@@ -149,293 +147,11 @@ function momCompare(cur: number, prev: number | undefined, invertTrend = false):
 }
 
 /**
- * KPI window: **calendar** month / quarter / year (not trailing-N).
- * Compare **上周期同期**: month↔prior month, quarter QTD↔prior quarter same span, YTD↔prior-year same months.
+ * Legacy KPI window (calendar month / quarter / year). The Overview KPI row now
+ * uses the Transactions `Period` presets; this type remains for
+ * `SpendingSummaryCard`, which still renders its own window tabs.
  */
 export type IncomeKpiWindow = 'month' | 'quarter' | 'year'
-
-function periodKeyCalendar(y: number, month1to12: number): string {
-  return `${y}-${String(month1to12).padStart(2, '0')}`
-}
-
-function periodKeyFromDate(date: Date): string {
-  return periodKeyCalendar(date.getFullYear(), date.getMonth() + 1)
-}
-
-function isSameCalendarMonth(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()
-}
-
-function buildCashFlowByPeriod(cashFlow: CashFlowItem[] | undefined): Map<string, CashFlowItem> {
-  const m = new Map<string, CashFlowItem>()
-  for (const c of cashFlow ?? []) {
-    if (c.period) m.set(c.period, c)
-  }
-  return m
-}
-
-/** Previous calendar month key from *now* (local). */
-function priorCalendarMonthPeriod(now: Date): string {
-  const d = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-  return periodKeyCalendar(d.getFullYear(), d.getMonth() + 1)
-}
-
-function calendarQuarterFromDate(now: Date): { year: number; quarter: number } {
-  const m = now.getMonth() + 1
-  return { year: now.getFullYear(), quarter: Math.floor((m - 1) / 3) + 1 }
-}
-
-function monthsInCalendarQuarter(year: number, quarter: number): string[] {
-  const start = (quarter - 1) * 3 + 1
-  return [
-    periodKeyCalendar(year, start),
-    periodKeyCalendar(year, start + 1),
-    periodKeyCalendar(year, start + 2),
-  ]
-}
-
-function priorCalendarQuarter(year: number, quarter: number): { year: number; quarter: number } {
-  if (quarter > 1) return { year, quarter: quarter - 1 }
-  return { year: year - 1, quarter: 4 }
-}
-
-/** Months in current calendar quarter from quarter start through current month (QTD). */
-function currentQuarterPeriodsYtd(now: Date): string[] {
-  const { year, quarter } = calendarQuarterFromDate(now)
-  const curM = now.getMonth() + 1
-  const qStartM = (quarter - 1) * 3 + 1
-  const endM = Math.min(curM, qStartM + 2)
-  const out: string[] = []
-  for (let m = qStartM; m <= endM; m++) {
-    out.push(periodKeyCalendar(year, m))
-  }
-  return out
-}
-
-/**
- * Same **length** as `currentQuarterPeriodsYtd`, but in the **prior** calendar quarter (上季度同期).
- * e.g. 本季只过 1 个月 → 只取上季第 1 个月；本季过满两月 → 上季前两月。
- */
-function priorCalendarQuarterAlignedToCurrentYtd(now: Date): string[] {
-  const depth = currentQuarterPeriodsYtd(now).length
-  if (depth <= 0) return []
-  const { year: cy, quarter: cq } = calendarQuarterFromDate(now)
-  const pq = priorCalendarQuarter(cy, cq)
-  return monthsInCalendarQuarter(pq.year, pq.quarter).slice(0, depth)
-}
-
-/** Jan … current month (YTD, local). */
-function yearToDatePeriods(now: Date): string[] {
-  const y = now.getFullYear()
-  const endM = now.getMonth() + 1
-  const out: string[] = []
-  for (let m = 1; m <= endM; m++) out.push(periodKeyCalendar(y, m))
-  return out
-}
-
-function fullYearPeriods(now: Date): string[] {
-  const y = now.getFullYear()
-  const out: string[] = []
-  for (let m = 1; m <= 12; m++) out.push(periodKeyCalendar(y, m))
-  return out
-}
-
-function priorFullYearPeriods(now: Date): string[] {
-  const y = now.getFullYear() - 1
-  const out: string[] = []
-  for (let m = 1; m <= 12; m++) out.push(periodKeyCalendar(y, m))
-  return out
-}
-
-/** Prior calendar year, Jan … same month index as now (去年同期 / 等长 YTD). */
-function priorYearToDatePeriods(now: Date): string[] {
-  const y = now.getFullYear() - 1
-  const endM = now.getMonth() + 1
-  const out: string[] = []
-  for (let m = 1; m <= endM; m++) out.push(periodKeyCalendar(y, m))
-  return out
-}
-
-function sumCashFlowField(
-  byPeriod: Map<string, CashFlowItem>,
-  periods: string[],
-  field: 'income' | 'expense'
-): number {
-  let s = 0
-  for (const p of periods) {
-    const row = byPeriod.get(p)
-    if (!row) continue
-    s += field === 'income' ? (row.income ?? 0) : (row.expense ?? 0)
-  }
-  return s
-}
-
-function incomeKpiCompareSuffix(window: IncomeKpiWindow): string {
-  switch (window) {
-    case 'month':
-      return ' MoM'
-    case 'quarter':
-      return ' QoQ'
-    case 'year':
-      return ' YoY'
-  }
-}
-
-function incomeKpiTitle(window: IncomeKpiWindow): string {
-  switch (window) {
-    case 'month':
-      return 'Monthly income'
-    case 'quarter':
-      return 'Quarterly income'
-    case 'year':
-      return 'Annual income'
-  }
-}
-
-function computeIncomeKpiFromCashFlow(
-  cashFlow: CashFlowItem[] | undefined,
-  window: IncomeKpiWindow,
-  incomeMtd: IncomeMtdMonthComparison | null | undefined,
-  anchorDate: Date
-): {
-  amount: number
-  mom: MomDisplay
-  title: string
-  compareSuffix: string
-} {
-  const now = anchorDate
-  const by = buildCashFlowByPeriod(cashFlow)
-  const title = incomeKpiTitle(window)
-  const compareSuffix = incomeKpiCompareSuffix(window)
-
-  /** Month tab: same MTD vs prior-month same calendar span as toolbar / `LedgerAnalyticsRepository._flow_mtd_vs_prior_calendar_month`. */
-  if (window === 'month' && isSameCalendarMonth(anchorDate, new Date())) {
-    const cur = incomeMtd?.current_mtd_income
-    const pri = incomeMtd?.prior_mtd_income
-    if (
-      typeof cur === 'number' &&
-      typeof pri === 'number' &&
-      Number.isFinite(cur) &&
-      Number.isFinite(pri)
-    ) {
-      return {
-        amount: cur,
-        mom: momCompare(cur, pri, false),
-        title,
-        compareSuffix,
-      }
-    }
-  }
-
-  if (by.size === 0) {
-    return { amount: 0, mom: { mode: 'dash' }, title, compareSuffix }
-  }
-
-  let currentPeriods: string[]
-  let priorPeriods: string[]
-  switch (window) {
-    case 'month':
-      currentPeriods = [periodKeyCalendar(now.getFullYear(), now.getMonth() + 1)]
-      priorPeriods = [priorCalendarMonthPeriod(now)]
-      break
-    case 'quarter':
-      currentPeriods = currentQuarterPeriodsYtd(now)
-      priorPeriods = priorCalendarQuarterAlignedToCurrentYtd(now)
-      break
-    case 'year':
-      currentPeriods = isSameCalendarMonth(anchorDate, new Date())
-        ? yearToDatePeriods(now)
-        : fullYearPeriods(now)
-      priorPeriods = isSameCalendarMonth(anchorDate, new Date())
-        ? priorYearToDatePeriods(now)
-        : priorFullYearPeriods(now)
-      break
-  }
-
-  const amount = sumCashFlowField(by, currentPeriods, 'income')
-  const priorAmount = sumCashFlowField(by, priorPeriods, 'income')
-  const mom = momCompare(amount, priorAmount, false)
-
-  return { amount, mom, title, compareSuffix }
-}
-
-function expenseKpiTitle(window: IncomeKpiWindow): string {
-  switch (window) {
-    case 'month':
-      return 'Monthly expenses'
-    case 'quarter':
-      return 'Quarterly expenses'
-    case 'year':
-      return 'Annual expenses'
-  }
-}
-
-/** Calendar-aligned expense sums from `cash_flow` (same windows as income); compare sentiment inverted. */
-function computeExpenseKpiFromCashFlow(
-  cashFlow: CashFlowItem[] | undefined,
-  window: IncomeKpiWindow,
-  expenseMtd: ExpenseMtdMonthComparison | null | undefined,
-  anchorDate: Date
-): {
-  amount: number
-  mom: MomDisplay
-  title: string
-  compareSuffix: string
-} {
-  const now = anchorDate
-  const by = buildCashFlowByPeriod(cashFlow)
-  const title = expenseKpiTitle(window)
-  const compareSuffix = incomeKpiCompareSuffix(window)
-
-  if (window === 'month' && isSameCalendarMonth(anchorDate, new Date())) {
-    const cur = expenseMtd?.current_mtd_expense
-    const pri = expenseMtd?.prior_mtd_expense
-    if (
-      typeof cur === 'number' &&
-      typeof pri === 'number' &&
-      Number.isFinite(cur) &&
-      Number.isFinite(pri)
-    ) {
-      return {
-        amount: cur,
-        mom: momCompare(cur, pri, true),
-        title,
-        compareSuffix,
-      }
-    }
-  }
-
-  if (by.size === 0) {
-    return { amount: 0, mom: { mode: 'dash' }, title, compareSuffix }
-  }
-
-  let currentPeriods: string[]
-  let priorPeriods: string[]
-  switch (window) {
-    case 'month':
-      currentPeriods = [periodKeyCalendar(now.getFullYear(), now.getMonth() + 1)]
-      priorPeriods = [priorCalendarMonthPeriod(now)]
-      break
-    case 'quarter':
-      currentPeriods = currentQuarterPeriodsYtd(now)
-      priorPeriods = priorCalendarQuarterAlignedToCurrentYtd(now)
-      break
-    case 'year':
-      currentPeriods = isSameCalendarMonth(anchorDate, new Date())
-        ? yearToDatePeriods(now)
-        : fullYearPeriods(now)
-      priorPeriods = isSameCalendarMonth(anchorDate, new Date())
-        ? priorYearToDatePeriods(now)
-        : priorFullYearPeriods(now)
-      break
-  }
-
-  const amount = sumCashFlowField(by, currentPeriods, 'expense')
-  const priorAmount = sumCashFlowField(by, priorPeriods, 'expense')
-  const mom = momCompare(amount, priorAmount, true)
-
-  return { amount, mom, title, compareSuffix }
-}
 
 function KpiMomRow({
   mom,
@@ -454,7 +170,15 @@ function KpiMomRow({
   const longSuffix = compareSuffixProp ?? ' MoM'
   const suffix = compact ? ' MoM' : longSuffix
   if (mom.mode === 'dash') {
-    return <span className="text-muted-foreground">{compact ? '— MoM' : `—${longSuffix}`}</span>
+    return (
+      <Skeleton
+        className={cn(
+          'rounded-md bg-zinc-200/80',
+          compact ? 'h-2.5 w-14' : 'h-3 w-16'
+        )}
+        aria-label="Comparison unavailable"
+      />
+    )
   }
   if (mom.mode === 'flat') {
     const flatRatio = Number.parseFloat(mom.pct) / 100
@@ -964,190 +688,12 @@ export function ExpenseKpiToolbarPanel({
   )
 }
 
-function KpiPeriodTabs({
-  value,
-  onValueChange,
-  ariaLabel,
-}: {
-  value: IncomeKpiWindow
-  onValueChange: (v: IncomeKpiWindow) => void
-  ariaLabel: string
-}) {
-  return (
-    <CompactTabs
-      value={value}
-      onValueChange={(v) => {
-        if (v === 'month' || v === 'quarter' || v === 'year') onValueChange(v)
-      }}
-      ariaLabel={ariaLabel}
-      options={[
-        { value: 'month', label: 'Month', ariaLabel: 'Monthly' },
-        { value: 'quarter', label: 'Quarter', ariaLabel: 'Quarterly' },
-        { value: 'year', label: 'Year', ariaLabel: 'Yearly' },
-      ]}
-    />
-  )
-}
-
-function addPeriod(date: Date, window: IncomeKpiWindow, direction: -1 | 1): Date {
-  const next = new Date(date)
-  if (window === 'month') {
-    next.setMonth(next.getMonth() + direction)
-  } else if (window === 'quarter') {
-    next.setMonth(next.getMonth() + direction * 3)
-  } else {
-    next.setFullYear(next.getFullYear() + direction)
-  }
-  return next
-}
-
-function hasPeriodData(
-  date: Date,
-  window: IncomeKpiWindow,
-  availableMonthKeys: Set<string> | undefined
-): boolean {
-  if (availableMonthKeys == null) return true
-  if (availableMonthKeys.size === 0) return false
-  if (window === 'month') return availableMonthKeys.has(periodKeyFromDate(date))
-  if (window === 'quarter') {
-    const { year, quarter } = calendarQuarterFromDate(date)
-    return monthsInCalendarQuarter(year, quarter).some((period) => availableMonthKeys.has(period))
-  }
-  const year = date.getFullYear()
-  return Array.from(availableMonthKeys).some((period) => period.startsWith(`${year}-`))
-}
-
-function isViewingCurrentPeriod(
-  anchor: Date,
-  window: IncomeKpiWindow,
-  now: Date = new Date()
-): boolean {
-  if (window === 'month') {
-    return anchor.getFullYear() === now.getFullYear() && anchor.getMonth() === now.getMonth()
-  }
-  if (window === 'quarter') {
-    return (
-      anchor.getFullYear() === now.getFullYear() &&
-      Math.floor(anchor.getMonth() / 3) === Math.floor(now.getMonth() / 3)
-    )
-  }
-  return anchor.getFullYear() === now.getFullYear()
-}
-
-function periodNavigatorParts(date: Date, window: IncomeKpiWindow): { head: string; year: string } {
-  const year = String(date.getFullYear())
-  if (window === 'month') {
-    return { head: date.toLocaleDateString('en-HK', { month: 'short' }), year }
-  }
-  if (window === 'quarter') {
-    return { head: `Q${Math.floor(date.getMonth() / 3) + 1}`, year }
-  }
-  return { head: '', year }
-}
-
-function KpiPeriodNavigator({
-  value,
-  window,
-  availableMonthKeys,
-  onValueChange,
-}: {
-  value: Date
-  window: IncomeKpiWindow
-  availableMonthKeys?: Set<string>
-  onValueChange: (date: Date) => void
-}) {
-  const showReturnToCurrent = !isViewingCurrentPeriod(value, window)
-  const { head, year } = periodNavigatorParts(value, window)
-  const previousPeriod = addPeriod(value, window, -1)
-  const nextPeriod = addPeriod(value, window, 1)
-  const canGoPrevious = hasPeriodData(previousPeriod, window, availableMonthKeys)
-  const canGoNext = hasPeriodData(nextPeriod, window, availableMonthKeys)
-
-  return (
-    <div className="flex h-8 w-[11.5rem] items-center justify-end gap-0 text-[11px] font-normal text-zinc-700">
-      <div className="size-8 shrink-0">
-        <button
-          type="button"
-          aria-label="Return to current period"
-          className={cn(
-            'group inline-flex size-8 items-center justify-center rounded-full text-zinc-400 transition-[opacity,transform] active:scale-[0.96]',
-            showReturnToCurrent ? 'opacity-100' : 'pointer-events-none opacity-0'
-          )}
-          onClick={() => onValueChange(new Date())}
-          tabIndex={showReturnToCurrent ? undefined : -1}
-        >
-          <span className="inline-flex size-7 items-center justify-center rounded-full transition-[background-color,color] duration-150 ease-[cubic-bezier(0.2,0,0,1)] group-hover:bg-zinc-100 group-hover:text-zinc-900">
-            <Undo2 className="size-3 shrink-0" strokeWidth={1.5} aria-hidden />
-          </span>
-        </button>
-      </div>
-      <button
-        type="button"
-        aria-label="Previous period"
-        disabled={!canGoPrevious}
-        className={cn(
-          'group inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-[transform] active:scale-[0.96]',
-          canGoPrevious ? 'text-zinc-400' : 'cursor-default text-zinc-200'
-        )}
-        onClick={() => {
-          if (canGoPrevious) onValueChange(previousPeriod)
-        }}
-      >
-        <span
-          className={cn(
-            'inline-flex size-7 items-center justify-center rounded-full transition-[background-color,color] duration-150 ease-[cubic-bezier(0.2,0,0,1)]',
-            canGoPrevious && 'group-hover:bg-zinc-100 group-hover:text-zinc-900'
-          )}
-        >
-          <ChevronLeftIcon className="size-3" aria-hidden />
-        </span>
-      </button>
-      <div className="flex h-7 w-[5rem] shrink-0 items-center justify-center px-1 text-[12px]">
-        <div className="flex w-full items-baseline justify-center gap-1.5">
-          {head ? <span className="w-8 shrink-0 text-right text-zinc-700">{head}</span> : null}
-          <span
-            className={cn(
-              'tabular-nums text-zinc-700',
-              head ? 'w-10 text-left' : 'w-full text-center'
-            )}
-          >
-            {year}
-          </span>
-        </div>
-      </div>
-      <button
-        type="button"
-        aria-label="Next period"
-        disabled={!canGoNext}
-        className={cn(
-          'group inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-[transform] active:scale-[0.96]',
-          canGoNext ? 'text-zinc-400' : 'cursor-default text-zinc-200'
-        )}
-        onClick={() => {
-          if (canGoNext) onValueChange(nextPeriod)
-        }}
-      >
-        <span
-          className={cn(
-            'inline-flex size-7 items-center justify-center rounded-full transition-[background-color,color] duration-150 ease-[cubic-bezier(0.2,0,0,1)]',
-            canGoNext && 'group-hover:bg-zinc-100 group-hover:text-zinc-900'
-          )}
-        >
-          <ChevronRightIcon className="size-3" aria-hidden />
-        </span>
-      </button>
-    </div>
-  )
-}
-
 export function OverviewKpiRow({
   report,
   isLoading,
   savingsGoals,
-  kpiWindow,
-  onKpiWindowChange,
-  periodAnchorDate,
-  onPeriodAnchorDateChange,
+  startDate,
+  endDate,
   className,
   cardGridClassName,
 }: {
@@ -1155,32 +701,30 @@ export function OverviewKpiRow({
   isLoading: boolean
   /** Savings goals own the accounts included in the Total savings KPI. */
   savingsGoals?: Goal[] | undefined
-  kpiWindow: IncomeKpiWindow
-  onKpiWindowChange: (window: IncomeKpiWindow) => void
-  periodAnchorDate: Date
-  onPeriodAnchorDateChange: (date: Date) => void
+  /** Resolved YYYY-MM-DD bounds from the page-level PeriodSelector. */
+  startDate?: string
+  endDate?: string
   className?: string
   cardGridClassName?: string
 }) {
-  const availableMonthKeys = useMemo(() => {
-    const metrics = report?.metrics
-    if (!metrics) return undefined
-    const keys = new Set<string>()
-    for (const row of metrics.cash_flow ?? []) {
-      if (row.period) keys.add(row.period)
-    }
-    for (const row of metrics.monthly_snapshots ?? []) {
-      if (row.month) keys.add(row.month)
-    }
-    return keys
-  }, [report])
+  const hasRange = Boolean(startDate && endDate)
+  const { data: summaryData, isPending: summaryPending } = useTransactionSummary({
+    startDate,
+    endDate,
+    enabled: hasRange,
+  })
+  const comparisonParams = useMemo(
+    () => getComparisonSummaryParams(startDate, endDate),
+    [startDate, endDate]
+  )
+  const { data: priorSummaryData } = useTransactionSummary({
+    ...(comparisonParams ?? {}),
+    enabled: comparisonParams !== null,
+  })
 
   const model = useMemo(() => {
     const metrics = report?.metrics
-    /** `schema.ts` QuantMetrics lags OpenAPI — MTD fields come from deepscan JSON. */
-    const m = metrics as QuantMetrics | undefined
     const nw = metrics?.net_worth
-    const cf = metrics?.cash_flow ?? []
     const snaps = [...(metrics?.monthly_snapshots ?? [])].sort(compareMonthlySnapshots)
     const reportingCurrency = nw?.reporting_currency ?? 'HKD'
     const { savingsTotal, savingsTargetTotal, unavailableReason } = aggregateSavingsGoalKpi(
@@ -1190,70 +734,44 @@ export function OverviewKpiRow({
 
     const balance = nw?.net_worth ?? 0
     const prevSnap = snaps[snaps.length - 2]?.net_worth
-
     const momBalance = momCompare(balance, prevSnap, false)
-    const incomeKpi = computeIncomeKpiFromCashFlow(
-      cf,
-      kpiWindow,
-      m?.income_mtd_month,
-      periodAnchorDate
-    )
-    const expenseKpiUi = computeExpenseKpiFromCashFlow(
-      cf,
-      kpiWindow,
-      m?.expense_mtd_month,
-      periodAnchorDate
-    )
+
+    /** Income/Expense follow the selected period via `/transactions/summary` (journal SSOT). */
+    const income = summaryData?.income ?? 0
+    const expense = summaryData?.expense ?? 0
+    const momIncome = momCompare(income, priorSummaryData?.income, false)
+    const momExpense = momCompare(expense, priorSummaryData?.expense, true)
     const momSavings: MomDisplay = { mode: 'dash' }
 
     return {
       currency: reportingCurrency,
       balance,
-      income: incomeKpi.amount,
-      incomeTitle: incomeKpi.title,
-      incomeCompareSuffix: incomeKpi.compareSuffix,
-      expense: expenseKpiUi.amount,
-      expenseTitle: expenseKpiUi.title,
-      expenseCompareSuffix: expenseKpiUi.compareSuffix,
+      income,
+      expense,
       savings: savingsTotal,
       savingsTargetTotal,
       savingsUnavailableText: savingsGoalKpiUnavailableText(unavailableReason),
       momBalance,
-      momIncome: incomeKpi.mom,
-      momExpense: expenseKpiUi.mom,
+      momIncome,
+      momExpense,
       momSavings,
     }
-  }, [report, savingsGoals, kpiWindow, periodAnchorDate])
+  }, [report, savingsGoals, summaryData, priorSummaryData])
 
-  if (isLoading) {
+  if (isLoading || (hasRange && summaryPending && summaryData === undefined)) {
     return (
-      <div className={cn('flex flex-col gap-3', className)}>
-        <div className="flex w-full min-w-0 items-center justify-between gap-2">
-          <KpiPeriodTabs
-            value={kpiWindow}
-            onValueChange={onKpiWindowChange}
-            ariaLabel="KPI comparison period"
-          />
-          <KpiPeriodNavigator
-            value={periodAnchorDate}
-            window={kpiWindow}
-            availableMonthKeys={availableMonthKeys}
-            onValueChange={onPeriodAnchorDateChange}
-          />
-        </div>
-        <div
-          className={cn('grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4', cardGridClassName)}
-        >
-          {KPI_LOADING_CARD_KEYS.map((key) => (
-            <MetricCard
-              key={key}
-              layout="kpi"
-              label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
-            >
-              <Skeleton className="h-12 w-full rounded-lg" />
-            </MetricCard>
-          ))}
-        </div>
+      <div
+        className={cn('grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4', cardGridClassName, className)}
+      >
+        {KPI_LOADING_CARD_KEYS.map((key) => (
+          <MetricCard
+            key={key}
+            layout="kpi"
+            label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
+          >
+            <Skeleton className="h-12 w-full rounded-lg" />
+          </MetricCard>
+        ))}
       </div>
     )
   }
@@ -1280,80 +798,67 @@ export function OverviewKpiRow({
       unavailableText: model.savingsUnavailableText,
     },
     {
-      title: model.incomeTitle,
+      title: 'Income',
       amount: model.income,
       mom: model.momIncome,
-      compareSuffix: model.incomeCompareSuffix,
+      compareSuffix: ' vs prior',
     },
     {
-      title: model.expenseTitle,
+      title: 'Expenses',
       amount: model.expense,
       mom: model.momExpense,
-      compareSuffix: model.expenseCompareSuffix,
+      compareSuffix: ' vs prior',
     },
   ] as const
 
   return (
-    <div className={cn('flex flex-col gap-3', className)}>
-      <div className="flex w-full min-w-0 items-center justify-between gap-2">
-        <KpiPeriodTabs
-          value={kpiWindow}
-          onValueChange={onKpiWindowChange}
-          ariaLabel="KPI comparison period"
-        />
-        <KpiPeriodNavigator
-          value={periodAnchorDate}
-          window={kpiWindow}
-          availableMonthKeys={availableMonthKeys}
-          onValueChange={onPeriodAnchorDateChange}
-        />
-      </div>
-      <div
-        className={cn('grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4', cardGridClassName)}
-      >
-        {cards.map((c) => {
-          const unavailableText = 'unavailableText' in c ? c.unavailableText : null
-          return (
-            <MetricCard key={c.title} layout="kpi" label={c.title} className="relative">
-              <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
-                {c.amount === null ? (
-                  <span aria-label={unavailableText ?? 'Total unavailable'}>—</span>
-                ) : (
-                  <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
-                )}
-              </p>
-              <p className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
-                {unavailableText ? (
-                  <span className="text-muted-foreground">{unavailableText}</span>
-                ) : 'savingsDetail' in c && c.savingsDetail ? (
-                  <>
-                    <span
-                      className={cn(
-                        'tabular-nums',
-                        c.savingsDetail.pct >= 100 ? 'text-emerald-600' : 'text-foreground'
-                      )}
-                    >
-                      {c.savingsDetail.pct.toFixed(1)}%
-                    </span>
-                    <span className="text-muted-foreground">
-                      {c.savingsDetail.pct >= 100 ? ' complete' : ' toward goal'}
-                    </span>
-                  </>
-                ) : (
-                  <KpiMomRow
-                    mom={c.mom}
-                    compareSuffix={
-                      'compareSuffix' in c && typeof c.compareSuffix === 'string'
-                        ? c.compareSuffix
-                        : undefined
-                    }
-                  />
-                )}
-              </p>
-            </MetricCard>
-          )
-        })}
-      </div>
+    <div
+      className={cn('grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4', cardGridClassName, className)}
+    >
+      {cards.map((c) => {
+        const unavailableText = 'unavailableText' in c ? c.unavailableText : null
+        return (
+          <MetricCard key={c.title} layout="kpi" label={c.title} className="relative">
+            {/* NumberFlow reserves digit-roll height (~46px vs 28px text); pull up to keep label gap. */}
+            <p className="-mt-2 text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
+              {c.amount === null ? (
+                <span aria-label={unavailableText ?? 'Total unavailable'}>—</span>
+              ) : (
+                <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
+              )}
+            </p>
+            <p className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
+              {unavailableText ? (
+                <span className="text-muted-foreground">{unavailableText}</span>
+              ) : 'savingsDetail' in c && c.savingsDetail ? (
+                <>
+                  <span
+                    className={cn(
+                      'tabular-nums',
+                      c.savingsDetail.pct >= 100 ? 'text-emerald-600' : 'text-foreground'
+                    )}
+                  >
+                    {c.savingsDetail.pct.toFixed(1)}%
+                  </span>
+                  <span className="text-muted-foreground">
+                    {c.savingsDetail.pct >= 100 ? ' complete' : ' toward goal'}
+                  </span>
+                </>
+              ) : (
+                <KpiMomRow
+                  mom={c.mom}
+                  animatePct
+                  compareSuffix={
+                    'compareSuffix' in c && typeof c.compareSuffix === 'string'
+                      ? c.compareSuffix
+                      : undefined
+                  }
+                />
+              )}
+            </p>
+          </MetricCard>
+        )
+      })}
     </div>
   )
 }

@@ -84,13 +84,16 @@ def _build_registry() -> tuple[Fragment, ...]:
     )
     from vestry.orchestrator.prompts.fragments.goals import render_active_goals_fragment
 
-    # Order contract (date -> identity -> [Task3 permissions] -> [Task4 environment]
+    # Order contract (identity -> date -> [Task3 permissions] -> [Task4 environment]
     #   -> [Task5 user_instructions] -> active goals -> skill -> cfo -> memory -> success -> schema).
+    # Identity leads so the large static block forms a byte-identical, KV-cacheable
+    # prefix; the date header churns daily and would invalidate that cache if it
+    # stayed first. Everything from date onward is per-day / per-session dynamic.
     # permissions renders None when no PermissionSummary is supplied (e.g. golden
     # test) → skipped → byte-identical output preserved.
     return (
-        date_fragment,
         identity_fragment,
+        date_fragment,
         render_permissions_fragment,
         render_session_environment_fragment,
         render_user_instructions_fragment,

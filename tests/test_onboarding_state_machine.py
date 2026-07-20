@@ -141,6 +141,8 @@ async def test_categories_review_seeds_a_complete_cent_exact_budget_draft() -> N
         "has_credit_cards": False,
         "credit_cards": [],
         "installments": [],
+        "has_subscriptions": False,
+        "subscriptions": [],
     }
     state = await service.replace_stage_draft(
         owner, "accounts", accounts, state.stage(OnboardingStep.ACCOUNTS).version

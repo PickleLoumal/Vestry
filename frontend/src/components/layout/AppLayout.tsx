@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/Button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuContent,
   VestrySelectionMenuLabel,
@@ -9,6 +9,7 @@ import {
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useUnreadAutomationRuns } from '@/features/automations/hooks'
 import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import {
   CHAT_SESSION_TAG_FILTERS,
@@ -21,24 +22,26 @@ import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
-  ArrowDown01Icon,
   Calendar03Icon,
-  ChartHistogramIcon,
+  DashboardSpeed01Icon,
   CreditCardChangeIcon,
   Home03Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
-  LeftToRightListBulletIcon,
-  Logout03Icon,
+  LogoutSquare01Icon,
+  TransactionIcon,
   Menu01Icon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
   Settings02Icon,
-  StarsIcon,
   Target02Icon,
+  Agreement03Icon,
   WalletCardsIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow from '@number-flow/react'
 import type {
@@ -316,7 +319,7 @@ function buildSidebarSections({
       title: 'Core Ledger',
       items: [
         { text: 'Overview', href: '/quant', icon: Home03Icon },
-        { text: 'Transactions', href: '/transactions', icon: LeftToRightListBulletIcon },
+        { text: 'Transactions', href: '/transactions', icon: TransactionIcon },
         { text: 'Accounts', href: '/accounts', icon: WalletCardsIcon },
         { text: 'Goals', href: '/goals', icon: Target02Icon },
         { text: 'Subscriptions', href: '/subscriptions', icon: Calendar03Icon },
@@ -373,66 +376,78 @@ function SidebarProfileFooter({
     navigate('/login')
   }
 
+  const accountMenuItemClass =
+    '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors hover:bg-zinc-100/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
+
   const accountMenuBody = (
-    <div className="flex flex-col gap-0 p-1">
-      <div className="flex min-w-0 items-center gap-2.5 px-2 py-1.5">
+    <>
+      <div className={accountMenuItemClass}>
         <span
           className={cn(
             avatarFrameClass,
-            'size-5 outline outline-1 -outline-offset-1 outline-black/10'
+            'size-4 shrink-0 outline outline-1 -outline-offset-1 outline-black/10'
           )}
         >
-          {avatarBody}
+          {avatarUrl && !avatarFailed ? (
+            <img
+              src={avatarUrl}
+              alt=""
+              className="size-full object-cover"
+              onError={() => setAvatarFailed(true)}
+            />
+          ) : (
+            <span className="text-[10px] font-semibold text-zinc-600" aria-hidden>
+              {initial}
+            </span>
+          )}
         </span>
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-[18px] tracking-[-0.015em] text-zinc-900">
-          {primary}
-        </span>
+        <span className="min-w-0 flex-1 truncate font-medium">{primary}</span>
       </div>
-      <div className="mx-2 mb-1 h-px bg-zinc-200/80" aria-hidden />
+      <div className="my-1 h-px bg-zinc-200/80" aria-hidden />
       <Link
         to="/settings/memory/dream"
-        className="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] text-zinc-800 hover:bg-zinc-100"
+        className={accountMenuItemClass}
         onClick={() => {
           setAccountMenuOpen(false)
           onNavigate()
         }}
       >
-        <HugeiconsIcon icon={StarsIcon} size={17} strokeWidth={1.6} aria-hidden />
+        <HugeiconsIcon icon={Agreement03Icon} size={15} strokeWidth={1.6} aria-hidden />
         Dream
       </Link>
       <Link
         to="/settings/budgeting"
-        className="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] text-zinc-800 hover:bg-zinc-100"
+        className={accountMenuItemClass}
         onClick={() => {
           setAccountMenuOpen(false)
           onNavigate()
         }}
       >
-        <HugeiconsIcon icon={ChartHistogramIcon} size={17} strokeWidth={1.6} aria-hidden />
+        <HugeiconsIcon icon={DashboardSpeed01Icon} size={15} strokeWidth={1.6} aria-hidden />
         Budget
       </Link>
       <Link
         to="/settings/profile"
-        className="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] text-zinc-800 hover:bg-zinc-100"
+        className={accountMenuItemClass}
         onClick={() => {
           setAccountMenuOpen(false)
           onNavigate()
         }}
       >
-        <HugeiconsIcon icon={Settings02Icon} size={17} strokeWidth={1.6} aria-hidden />
+        <HugeiconsIcon icon={Settings02Icon} size={15} strokeWidth={1.6} aria-hidden />
         Settings
       </Link>
       <button
         type="button"
-        className="flex items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] text-zinc-800 hover:bg-zinc-100"
+        className={accountMenuItemClass}
         onClick={() => {
           void handleLogout()
         }}
       >
-        <HugeiconsIcon icon={Logout03Icon} size={17} strokeWidth={1.6} aria-hidden />
+        <HugeiconsIcon icon={LogoutSquare01Icon} size={15} strokeWidth={1.6} aria-hidden />
         Log out
       </button>
-    </div>
+    </>
   )
 
   if (collapsed) {
@@ -452,9 +467,14 @@ function SidebarProfileFooter({
                 {avatarBody}
               </button>
             </PopoverTrigger>
-            <PopoverContent className="w-44 p-0" align="center" side="top" sideOffset={10}>
+            <VestrySelectionMenuContent
+              align="center"
+              side="top"
+              sideOffset={10}
+              className="pt-1 pb-1"
+            >
               {accountMenuBody}
-            </PopoverContent>
+            </VestrySelectionMenuContent>
           </Popover>
         </div>
       </div>
@@ -472,19 +492,19 @@ function SidebarProfileFooter({
             className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1 outline-none ring-offset-[#F3F3F4] transition-colors hover:bg-zinc-200/30 focus-visible:ring-2 focus-visible:ring-zinc-400"
           >
             <span className={cn(avatarFrameClass, 'size-5')}>{avatarBody}</span>
-            <span className="min-w-0 flex-1 truncate text-left text-[13px] font-semibold leading-[18px] tracking-[-0.015em] text-zinc-900">
+            <span className="min-w-0 flex-1 truncate text-left text-[13px] font-medium leading-[18px] tracking-[-0.015em] text-zinc-900">
               {primary}
             </span>
           </button>
         </PopoverTrigger>
-        <PopoverContent
-          className="w-[var(--radix-popover-trigger-width)] rounded-[10px] p-0"
+        <VestrySelectionMenuContent
           align="start"
           side="top"
           sideOffset={8}
+          className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
         >
           {accountMenuBody}
-        </PopoverContent>
+        </VestrySelectionMenuContent>
       </Popover>
     </div>
   )
@@ -964,8 +984,12 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const sidebarPeekApiRef = useRef<DesktopSidebarPeekApi | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
-  const currentDateKey = useLocalDateKey()
-  const currentDate = useMemo(() => formatLongLocalDateKey(currentDateKey), [currentDateKey])
+  const profileTimezone = useProfileTimezone()
+  const currentDateKey = useLocalDateKey(profileTimezone)
+  const currentDate = useMemo(
+    () => formatLongLocalDateKey(currentDateKey, profileTimezone),
+    [currentDateKey, profileTimezone]
+  )
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
   const isDesktopShell =

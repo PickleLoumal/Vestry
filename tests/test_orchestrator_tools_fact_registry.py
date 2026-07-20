@@ -25,6 +25,7 @@ from vestry.agents.quant.engine_facts import (
     extract_life_event_facts,
     extract_macro_facts,
     extract_market_facts,
+    extract_market_history_facts,
     extract_no_facts,
     extract_portfolio_risk_facts,
     extract_prepay_vs_invest_facts,
@@ -272,6 +273,19 @@ def test_attach_facts_merges_extractors() -> None:
         ),
         ("market_macro_indicators", {"inflation_rate": 3.2, "risk_free_rate": 4.1, "gdp_growth": 2.0}, 1),
         ("market_fx_rates", {"base_currency": "HKD", "rates": {"HKD_USD": 0.128}}, 1),
+        (
+            "market_quote_history",
+            {
+                "history_summary": {
+                    "BTC-USD": {
+                        "period": "3mo",
+                        "period_return_percent": 12.5,
+                        "currency": "USD",
+                    }
+                }
+            },
+            1,
+        ),
         ("scoring_burn_stats", {"mean": 100.0, "median": 90.0, "std": 10.0}, 1),
         ("scoring_anomaly_detection", {"anomalies": [{"label": "Jan", "value": 999.0, "zscore": 3.0}]}, 1),
         ("quant_eval_formula", {"results": [{"ok": True, "formula": "1+1", "label": "t", "computed": 2.0}]}, 1),
@@ -298,6 +312,13 @@ def test_direct_extractor_functions_smoke() -> None:
     assert extract_allocation_facts({"recommended_allocation": {"SPY": 1.0}, "optimization_method": "x"})
     assert extract_stress_test_facts({"scenario": "s", "portfolio_return": -0.1})
     assert extract_drawdown_facts({"scenario_id": "s", "peak_to_trough_loss_pct": -0.2})
+    assert extract_market_history_facts(
+        {
+            "history_summary": {
+                "BTC-USD": {"period": "3mo", "period_return_percent": 10.0}
+            }
+        }
+    )
     assert extract_debt_score_facts({"quality_score": 50.0})
     assert extract_prepay_vs_invest_facts({"prepay_npv": 1.0, "invest_npv": 2.0})
     assert extract_macro_facts({"inflation_rate": 2.0})

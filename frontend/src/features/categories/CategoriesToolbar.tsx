@@ -1,6 +1,11 @@
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
-import { ArrowDown01Icon, Search01Icon } from '@hugeicons/core-free-icons'
+import {
+  Search01Icon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { CategoryType } from './types'
 

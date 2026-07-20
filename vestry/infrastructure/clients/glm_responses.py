@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 import uuid
 from collections.abc import AsyncGenerator, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
+from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_openai_chat,
 )
@@ -34,6 +36,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseToolCall,
 )
 from vestry.logging import get_logger
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 logger = get_logger(__name__)
 _GLM_MAX_TOKENS = 100_000
@@ -48,6 +51,44 @@ _GLM_REASONING_EFFORTS = {
     "minimal",
     "none",
 }
+
+
+def _supports_reasoning_effort(model: str) -> bool:
+    """Z.AI docs: ``reasoning_effort`` is only supported by GLM-5.2 and above."""
+    return model.strip().lower().startswith("glm-5.2")
+
+
+def _reasoning_effort(extra_body: Mapping[str, Any] | None) -> str | None:
+    """Effort sent on the wire; only meaningful when thinking is enabled."""
+    options = _provider_options(extra_body)
+    if options.get("thinking") is not True:
+        return None
+    raw = options.get("reasoning_effort")
+    if isinstance(raw, str):
+        normalized = raw.strip().lower()
+        if normalized in _GLM_REASONING_EFFORTS:
+            return normalized
+    # ``high`` is the interactive default.  Callers can still opt into
+    # ``max`` explicitly for unusually hard analysis, while routine agent
+    # tool turns avoid paying the maximum reasoning latency by accident.
+    return "high"
+
+
+def _usage_reasoning_effort(
+    model: str,
+    extra_body: Mapping[str, Any] | None,
+) -> str | None:
+    """Effort label persisted on usage rows (``none`` / ladder values)."""
+    options = _provider_options(extra_body)
+    if not options:
+        return None
+    if options.get("thinking") is False:
+        return "none"
+    if options.get("thinking") is not True:
+        return None
+    if _supports_reasoning_effort(model):
+        return _reasoning_effort(extra_body)
+    return None
 
 
 @dataclass
@@ -156,17 +197,7 @@ class _ToolBuffers:
 
 
 def _coerce_usage(raw: object | None) -> dict[str, int]:
-    if not isinstance(raw, Mapping):
-        return {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
-    completion_details = raw.get("completion_tokens_details")
-    reasoning_tokens = 0
-    if isinstance(completion_details, Mapping):
-        reasoning_tokens = int(completion_details.get("reasoning_tokens", 0) or 0)
-    return {
-        "input_tokens": int(raw.get("prompt_tokens", 0) or 0),
-        "output_tokens": int(raw.get("completion_tokens", 0) or 0),
-        "reasoning_tokens": reasoning_tokens,
-    }
+    return normalized_usage_dict(raw)
 
 
 def _normalize_base_url(base_url: str) -> str:
@@ -309,7 +340,7 @@ class GLMResponsesClient:
         base_url: str | None = None,
         timeout: int = 300,
     ) -> None:
-        self._api_key = api_key or settings.glm_api_key
+        self._explicit_api_key = api_key
         self._base_url = _normalize_base_url(base_url or settings.glm_base_url)
         self._timeout = timeout
         self._http: httpx.AsyncClient | None = None
@@ -317,7 +348,14 @@ class GLMResponsesClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._api_key)
+        return bool(self._api_key())
+
+    def _api_key(self) -> str | None:
+        return resolve_provider_api_key(
+            "glm",
+            explicit=self._explicit_api_key,
+            deployment_fallback=settings.glm_api_key,
+        )
 
     def _require_enabled(self) -> None:
         if not self.enabled:
@@ -338,7 +376,7 @@ class GLMResponsesClient:
 
     def _headers(self) -> dict[str, str]:
         return {
-            "Authorization": f"Bearer {self._api_key or ''}",
+            "Authorization": f"Bearer {self._api_key() or ''}",
             "Content-Type": "application/json",
         }
 
@@ -422,21 +460,6 @@ class GLMResponsesClient:
         return thinking
 
     @staticmethod
-    def _reasoning_effort(extra_body: Mapping[str, Any] | None) -> str | None:
-        options = _provider_options(extra_body)
-        if options.get("thinking") is not True:
-            return None
-        raw = options.get("reasoning_effort")
-        if isinstance(raw, str):
-            normalized = raw.strip().lower()
-            if normalized in _GLM_REASONING_EFFORTS:
-                return normalized
-        # ``high`` is the interactive default.  Callers can still opt into
-        # ``max`` explicitly for unusually hard analysis, while routine agent
-        # tool turns avoid paying the maximum reasoning latency by accident.
-        return "high"
-
-    @staticmethod
     def _provider_float_option(
         extra_body: Mapping[str, Any] | None,
         key: str,
@@ -500,10 +523,11 @@ class GLMResponsesClient:
         continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
-        _ = (include, reasoning, instructions, metadata)
+        _ = (include, reasoning, instructions)
         raw_tools = list(tools) if tools is not None else None
+        started_at = time.perf_counter()
         if not stream:
-            return await self._create_non_stream(
+            response = await self._create_non_stream(
                 model=model,
                 input_payload=input,
                 tools=raw_tools,
@@ -515,6 +539,15 @@ class GLMResponsesClient:
                 parallel_tool_calls=parallel_tool_calls,
                 extra_body=extra_body,
             )
+            await record_ai_usage(
+                provider="glm",
+                model=model,
+                usage=response.get("usage_metadata") or response.get("usage"),
+                metadata=metadata,
+                duration_ms=int((time.perf_counter() - started_at) * 1000),
+                reasoning_effort=_usage_reasoning_effort(model, extra_body),
+            )
+            return response
         return self._stream_turn(
             model=model,
             input_payload=input,
@@ -527,6 +560,8 @@ class GLMResponsesClient:
             max_tool_calls=max_tool_calls,
             extra_body=extra_body,
             continuation_state=continuation_state,
+            metadata=metadata,
+            started_at=started_at,
         )
 
     def _request_body(
@@ -551,9 +586,10 @@ class GLMResponsesClient:
             "thinking": self._thinking_config(extra_body),
         }
         _ = max_output_tokens
-        reasoning_effort = self._reasoning_effort(extra_body)
-        if reasoning_effort is not None:
-            body["reasoning_effort"] = reasoning_effort
+        if _supports_reasoning_effort(model):
+            reasoning_effort = _reasoning_effort(extra_body)
+            if reasoning_effort is not None:
+                body["reasoning_effort"] = reasoning_effort
         if openai_tools:
             body["tools"] = openai_tools
             if stream:
@@ -676,6 +712,8 @@ class GLMResponsesClient:
         max_tool_calls: int | None,
         extra_body: Mapping[str, Any] | None,
         continuation_state: dict[str, Any] | None,
+        metadata: dict[str, str] | None,
+        started_at: float,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         state = self._state_for_turn(
             input_payload=input_payload,
@@ -708,7 +746,12 @@ class GLMResponsesClient:
         assistant_reasoning_content = ""
         reasoning_started = False
         tool_buffers = _ToolBuffers()
-        usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+        usage = {
+            "input_tokens": 0,
+            "cached_input_tokens": 0,
+            "output_tokens": 0,
+            "reasoning_tokens": 0,
+        }
         buffered_output_events: list[
             tuple[ResponseStreamEvent, AssistantMessagePhase | None]
         ] = []
@@ -805,6 +848,14 @@ class GLMResponsesClient:
             response_id=response_id,
             tool_calls=len(assistant_tool_calls),
             usage=usage,
+        )
+        await record_ai_usage(
+            provider="glm",
+            model=model,
+            usage=usage,
+            metadata=metadata,
+            duration_ms=int((time.perf_counter() - started_at) * 1000),
+            reasoning_effort=_usage_reasoning_effort(model, extra_body),
         )
         yield ResponseCompleted(
             response_id=response_id,

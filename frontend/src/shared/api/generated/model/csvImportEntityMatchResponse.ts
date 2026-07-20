@@ -10,6 +10,10 @@ import type { CsvImportEntityMatchResponseEntityName } from './csvImportEntityMa
 import type { CsvImportEntityMatchResponsePath } from './csvImportEntityMatchResponsePath'
 import type { CsvImportEntityMatchResponseResolution } from './csvImportEntityMatchResponseResolution'
 import type { CsvImportEntityMatchResponseConfidence } from './csvImportEntityMatchResponseConfidence'
+import type { CsvImportEntityMatchResponseProposalKey } from './csvImportEntityMatchResponseProposalKey'
+import type { CsvImportEntityMatchResponseEntityType } from './csvImportEntityMatchResponseEntityType'
+import type { CsvImportEntityMatchResponseCurrency } from './csvImportEntityMatchResponseCurrency'
+import type { CsvImportEntityMatchResponseTransactionCount } from './csvImportEntityMatchResponseTransactionCount'
 
 export interface CsvImportEntityMatchResponse {
   source_value: string
@@ -18,4 +22,8 @@ export interface CsvImportEntityMatchResponse {
   path?: CsvImportEntityMatchResponsePath
   resolution: CsvImportEntityMatchResponseResolution
   confidence?: CsvImportEntityMatchResponseConfidence
+  proposal_key?: CsvImportEntityMatchResponseProposalKey
+  entity_type?: CsvImportEntityMatchResponseEntityType
+  currency?: CsvImportEntityMatchResponseCurrency
+  transaction_count?: CsvImportEntityMatchResponseTransactionCount
 }

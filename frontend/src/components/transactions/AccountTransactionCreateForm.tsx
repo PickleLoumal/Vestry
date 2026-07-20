@@ -1,24 +1,22 @@
+import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
 import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
-import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
-import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
+import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
+import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { VestryThinkingLogo } from '@/components/brand/VestryThinkingLogo'
-import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
-import { MoneyParts } from '@/components/common/MoneyParts'
+import {
+  ArrowDownLeft01Icon,
+  ArrowLeftRightIcon,
+  ArrowRight01Icon,
+  ArrowUpRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { convertMoneyAmount } from '@/components/subscriptions/currency'
+import { CategoryPicker } from '@/components/transactions/CategoryPicker'
 import { Button } from '@/components/ui/Button'
 import { Calendar } from '@/components/ui/calendar'
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command'
 import {
   Dialog,
   DialogClose,
@@ -27,30 +25,38 @@ import {
   DialogFooter,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Spinner } from '@/components/ui/spinner'
+import {
+  VestrySelectionMenuContent,
+  VestrySelectionMenuOption,
+} from '@/components/ui/vestry-selection-menu'
 import type { CategoryRecord } from '@/features/categories/types'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import type { MarketQuote } from '@/shared/api/generated/model'
-import { ledgerBusinessTagCoveredByOptions, longBusinessTagLabel } from '@/shared/businessTags'
+import {
+  ledgerBusinessTagCoveredByOptions,
+  longBusinessTagLabel,
+  shortBusinessTagLabel,
+} from '@/shared/businessTags'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
-  ArrowDownLeft01Icon,
-  ArrowLeftRightIcon,
-  ArrowRight01Icon,
-  ArrowUpRight01Icon,
+  Alert02Icon,
   Calendar03Icon,
   Cancel01Icon,
-  InvoiceIcon,
-  Layers02Icon,
-  Tag01Icon,
+  TransactionIcon,
+  Layers01Icon,
+  HashtagIcon,
   Tick02Icon,
-  Wallet01Icon,
+  WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import type { ButtonHTMLAttributes, ComponentProps, FormEvent, ReactNode } from 'react'
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import {
@@ -70,6 +76,14 @@ import {
 
 const CURRENCIES = currencyCodes as string[]
 type HugeiconDefinition = ComponentProps<typeof HugeiconsIcon>['icon']
+
+/** Matches Chat empty-state suggestion pill layout timing. */
+const CHIP_LAYOUT_EASE = [0.23, 1, 0.32, 1] as const
+const CHIP_LAYOUT_TRANSITION = {
+  layout: { duration: 0.2, ease: CHIP_LAYOUT_EASE },
+  opacity: { duration: 0.15, ease: CHIP_LAYOUT_EASE },
+  scale: { duration: 0.15, ease: CHIP_LAYOUT_EASE },
+} as const
 
 const TYPE_META: Record<
   TransactionType,
@@ -158,8 +172,8 @@ function updateDecimalInput(value: string, update: (next: string) => void) {
   if (normalized === '' || /^\d*\.?\d*$/.test(normalized)) update(normalized)
 }
 
-function formatDateChipLabel(value: string): string {
-  if (value === getLocalDateKey()) return 'Today'
+function formatDateChipLabel(value: string, timeZone?: string): string {
+  if (value === getLocalDateKey(new Date(), timeZone)) return 'Today'
   const [year, month, day] = value.split('-').map(Number)
   if (!year || !month || !day) return 'Date'
   return new Intl.DateTimeFormat('en-US', {
@@ -217,10 +231,10 @@ export function parseTransactionDateInput(value: string): Date | undefined {
   return undefined
 }
 
-function getRelativeLocalDateKey(dayOffset: number): string {
-  const date = new Date()
-  date.setDate(date.getDate() + dayOffset)
-  return getLocalDateKey(date)
+function getRelativeLocalDateKey(dayOffset: number, timeZone?: string): string {
+  const today = dateFromLocalDateKey(getLocalDateKey(new Date(), timeZone))
+  today.setDate(today.getDate() + dayOffset)
+  return getLocalDateKey(today)
 }
 
 function formatDateMenuLabel(value: string): string {
@@ -260,11 +274,13 @@ const AttributeChip = forwardRef<HTMLButtonElement, AttributeChipProps>(
       {...buttonProps}
       disabled={disabled}
       className={cn(
-        "relative inline-flex h-[26px] max-w-[16rem] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 text-[12px] text-zinc-500 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)] after:absolute after:-inset-y-[7px] after:inset-x-0 after:content-['']",
-        'transition-[color,background-color,box-shadow,transform] duration-150 ease-out hover:bg-zinc-50/70 hover:text-zinc-900 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_rgba(0,0,0,0.04)] active:scale-[0.96]',
+        "relative inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 text-[12px] text-zinc-500 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)] after:absolute after:-inset-y-[7px] after:inset-x-0 after:content-['']",
+        'transition-[color,background-color,box-shadow,transform,max-width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-zinc-50/70 hover:text-zinc-900 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_rgba(0,0,0,0.04)] active:scale-[0.96] motion-reduce:transition-none',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 focus-visible:ring-offset-1',
-        open &&
-          'bg-zinc-50/80 text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.1),0_2px_5px_rgba(0,0,0,0.05)]',
+        // Closed: share the row (chat shuffle pill). Open/editing: expand to full label.
+        open
+          ? 'min-w-max max-w-none shrink-0 bg-zinc-50/80 text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.1),0_2px_5px_rgba(0,0,0,0.05)]'
+          : 'min-w-0 max-w-[min(10.5rem,100%)]',
         disabled && 'cursor-not-allowed opacity-50',
         className
       )}
@@ -272,7 +288,12 @@ const AttributeChip = forwardRef<HTMLButtonElement, AttributeChipProps>(
       {children ?? (
         <>
           <HugeiconsIcon icon={icon} size={14} strokeWidth={1.7} className="shrink-0" aria-hidden />
-          <span className={cn('truncate', value && 'font-medium text-zinc-800')}>
+          <span
+            className={cn(
+              value && 'font-medium text-zinc-800',
+              open ? 'whitespace-nowrap' : 'min-w-0 truncate'
+            )}
+          >
             {value || label}
           </span>
         </>
@@ -282,30 +303,45 @@ const AttributeChip = forwardRef<HTMLButtonElement, AttributeChipProps>(
 )
 AttributeChip.displayName = 'AttributeChip'
 
-const POPOVER_CLASS =
-  'z-[60] w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-[16px] border border-zinc-100 bg-white p-0 shadow-[0_24px_65px_-34px_rgba(24,24,27,0.48)]'
-
-type TransactionPickerPopoverContentProps = ComponentProps<typeof PopoverContent>
-
-function TransactionPickerPopoverContent({
+function DetailsChipSlot({
+  shrink = false,
+  withPresence = false,
   className,
-  onTouchMoveCapture,
-  onWheelCapture,
-  ...props
-}: TransactionPickerPopoverContentProps) {
+  children,
+  prefersReducedMotion,
+}: {
+  shrink?: boolean
+  /** Enter/exit scale+fade — use for chips that mount/unmount with type changes. */
+  withPresence?: boolean
+  className?: string
+  children: ReactNode
+  prefersReducedMotion: boolean | null
+}) {
   return (
-    <PopoverContent
-      {...props}
-      className={cn(POPOVER_CLASS, className)}
-      onWheelCapture={(event) => {
-        event.stopPropagation()
-        onWheelCapture?.(event)
+    <motion.div
+      // Position-only: size morph on open (max-width expand) looked like a stretch.
+      // Width easing stays on AttributeChip CSS; layout only slides siblings.
+      layout={prefersReducedMotion ? false : 'position'}
+      initial={withPresence && !prefersReducedMotion ? { opacity: 0, scale: 0.96 } : false}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={withPresence && !prefersReducedMotion ? { opacity: 0, scale: 0.96 } : undefined}
+      transition={{
+        ...CHIP_LAYOUT_TRANSITION,
+        layout: {
+          duration: prefersReducedMotion ? 0 : CHIP_LAYOUT_TRANSITION.layout.duration,
+          ease: CHIP_LAYOUT_EASE,
+        },
       }}
-      onTouchMoveCapture={(event) => {
-        event.stopPropagation()
-        onTouchMoveCapture?.(event)
-      }}
-    />
+      className={cn(
+        // Radix PopoverTrigger sets data-state=open on the chip — lift the width cap while editing.
+        shrink
+          ? 'min-w-0 max-w-[10.5rem] shrink has-[[data-state=open]]:max-w-none has-[[data-state=open]]:shrink-0'
+          : 'shrink-0',
+        className
+      )}
+    >
+      {children}
+    </motion.div>
   )
 }
 
@@ -334,6 +370,121 @@ function SuggestionCandidate({
   )
 }
 
+function TitleSuggestionPill({
+  title,
+  disabled,
+  onAccept,
+  onDismiss,
+}: {
+  title: string
+  disabled?: boolean
+  onAccept: () => void
+  onDismiss: () => void
+}) {
+  return (
+    <span
+      data-testid="transaction-title-suggestion"
+      className="inline-flex h-[26px] min-w-0 max-w-[16rem] items-center gap-1 rounded-full border border-dashed border-zinc-300 bg-white pl-2.5 pr-1 text-[12px] font-medium text-zinc-700"
+    >
+      <span className="min-w-0 truncate">{title}</span>
+      <span className="ml-0.5 flex shrink-0 items-center">
+        <button
+          type="button"
+          aria-label={`Use suggested title: ${title}`}
+          title={`Use suggested title: ${title}`}
+          disabled={disabled}
+          onClick={onAccept}
+          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40"
+        >
+          <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label="Dismiss suggested title"
+          title="Dismiss suggested title"
+          disabled={disabled}
+          onClick={onDismiss}
+          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40"
+        >
+          <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} aria-hidden />
+        </button>
+      </span>
+    </span>
+  )
+}
+
+export type TransactionActionPickerOption<T extends string> = {
+  value: T
+  label: string
+  description: string
+  icon: HugeiconDefinition
+}
+
+export function TransactionActionPicker<T extends string>({
+  label,
+  menuAriaLabel,
+  value,
+  options,
+  onValueChange,
+  disabled,
+}: {
+  label: string
+  menuAriaLabel?: string
+  value: T
+  options: TransactionActionPickerOption<T>[]
+  onValueChange: (value: T) => void
+  disabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const selected = options.find((option) => option.value === value) ?? options[0]
+
+  if (!selected) return null
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <AttributeChip
+          icon={selected.icon}
+          label={label}
+          value={selected.label}
+          open={open}
+          disabled={disabled}
+        />
+      </PopoverTrigger>
+      <VestrySelectionMenuContent
+        align="start"
+        side="bottom"
+        sideOffset={8}
+        aria-label={menuAriaLabel ?? `Choose ${label.toLowerCase()}`}
+        className="z-[60] w-[220px] overflow-hidden pt-1 pb-1"
+        onWheelCapture={(event) => event.stopPropagation()}
+        onTouchMoveCapture={(event) => event.stopPropagation()}
+      >
+        {options.map((option) => (
+          <VestrySelectionMenuOption
+            key={option.value}
+            icon={
+              <HugeiconsIcon
+                icon={option.icon}
+                size={15}
+                strokeWidth={1.7}
+                className="text-zinc-500"
+                aria-hidden
+              />
+            }
+            label={option.label}
+            selected={option.value === value}
+            onSelect={() => {
+              onValueChange(option.value)
+              setOpen(false)
+            }}
+          />
+        ))}
+      </VestrySelectionMenuContent>
+    </Popover>
+  )
+}
+
 function TypePicker({
   value,
   onValueChange,
@@ -343,104 +494,24 @@ function TypePicker({
   onValueChange: (value: TransactionType) => void
   disabled?: boolean
 }) {
-  const [open, setOpen] = useState(false)
-  const selected = TYPE_META[value]
+  const options = (Object.keys(TYPE_META) as TransactionType[]).map((type) => ({
+    value: type,
+    ...TYPE_META[type],
+  }))
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <AttributeChip
-          icon={selected.icon}
-          label="Type"
-          value={selected.label}
-          open={open}
-          disabled={disabled}
-        />
-      </PopoverTrigger>
-      <TransactionPickerPopoverContent align="start" sideOffset={8}>
-        <Command loop tabIndex={0} aria-label="Choose transaction type">
-          <CommandList className="max-h-none p-1.5">
-            <CommandGroup className="p-0">
-              {(Object.keys(TYPE_META) as TransactionType[]).map((type) => {
-                const option = TYPE_META[type]
-                return (
-                  <CommandItem
-                    key={type}
-                    value={`${option.label} ${option.description}`}
-                    onSelect={() => {
-                      onValueChange(type)
-                      setOpen(false)
-                    }}
-                    className="min-h-11 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
-                  >
-                    <HugeiconsIcon
-                      icon={option.icon}
-                      size={15}
-                      strokeWidth={1.7}
-                      className="shrink-0 text-zinc-500"
-                      aria-hidden
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-[13px] font-medium text-zinc-900">
-                        {option.label}
-                      </span>
-                      <span className="block truncate text-[11px] text-zinc-400">
-                        {option.description}
-                      </span>
-                    </span>
-                    {type === value ? (
-                      <HugeiconsIcon
-                        icon={Tick02Icon}
-                        size={14}
-                        strokeWidth={2}
-                        className="ml-auto text-zinc-700"
-                        aria-label="Selected"
-                      />
-                    ) : null}
-                  </CommandItem>
-                )
-              })}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </TransactionPickerPopoverContent>
-    </Popover>
-  )
-}
-
-function AccountPickerNetworkMark({
-  account,
-  compact = false,
-}: {
-  account: AccountOption
-  compact?: boolean
-}) {
-  const network = resolveCardNetwork(account.card_network, account.name)
-  const markClassName = compact ? 'size-3.5' : 'size-4'
-
-  if (network === 'generic') {
-    return (
-      <HugeiconsIcon
-        icon={Wallet01Icon}
-        size={compact ? 13 : 16}
-        strokeWidth={1.7}
-        className="shrink-0 text-zinc-400"
-        data-account-picker-fallback-icon
-        aria-hidden
-      />
-    )
-  }
-
-  return (
-    <CardNetworkLogo
-      network={network}
-      tone="brand"
-      className={cn('shrink-0 object-contain', markClassName)}
+    <TransactionActionPicker
+      label="Type"
+      menuAriaLabel="Choose transaction type"
+      value={value}
+      options={options}
+      onValueChange={onValueChange}
+      disabled={disabled}
     />
   )
 }
 
-function AccountPicker({
+export function AccountPicker({
   label,
   value,
   accounts,
@@ -449,6 +520,7 @@ function AccountPicker({
   disabled,
   loading,
   placeholder = label,
+  readOnly = false,
 }: {
   label: string
   value: string
@@ -458,26 +530,43 @@ function AccountPicker({
   disabled?: boolean
   loading?: boolean
   placeholder?: string
+  readOnly?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const selected = accounts.find((account) => account.id === value)
   const selectedMaskedLast4 = formatMaskedCardLast4(selected?.card_last4)
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={readOnly ? false : open}
+      onOpenChange={(nextOpen) => {
+        if (!readOnly) setOpen(nextOpen)
+      }}
+    >
       <PopoverTrigger asChild>
         <AttributeChip
-          icon={Wallet01Icon}
+          icon={WalletCardsIcon}
           label={loading ? 'Loading accounts…' : placeholder}
           value={selected?.name}
           open={open}
-          disabled={disabled || loading}
+          disabled={disabled || loading || readOnly}
+          className={readOnly ? 'pointer-events-none cursor-default opacity-100' : undefined}
           aria-label={`${label}: ${selected?.name || `Choose ${label.toLowerCase()}`}`}
         >
           {selected ? (
-            <span className="flex min-w-0 max-w-[18rem] items-center gap-1.5 text-left">
-              <AccountPickerNetworkMark account={selected} compact />
-              <span className="min-w-0 max-w-[11rem] truncate text-left font-medium text-zinc-800">
+            <span
+              className={cn(
+                'flex items-center gap-1.5 text-left',
+                open ? 'max-w-none' : 'min-w-0 max-w-full'
+              )}
+            >
+              <AccountNetworkMark account={selected} />
+              <span
+                className={cn(
+                  'text-left font-medium text-zinc-800',
+                  open ? 'whitespace-nowrap' : 'min-w-0 truncate'
+                )}
+              >
                 {selected.name}
               </span>
               {selectedMaskedLast4 ? (
@@ -487,67 +576,106 @@ function AccountPicker({
           ) : null}
         </AttributeChip>
       </PopoverTrigger>
-      <TransactionPickerPopoverContent align="start" sideOffset={8}>
-        <Command>
-          <CommandInput
-            placeholder={`Search ${label.toLowerCase()}…`}
-            className="h-11 text-[13px]"
-          />
-          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1.5">
-            <CommandEmpty className="py-8 text-[12px] text-zinc-400">
-              No accounts found.
-            </CommandEmpty>
-            <CommandGroup className="p-0">
-              {accounts.map((account) => {
+      <VestrySelectionMenuContent
+        align="start"
+        side="bottom"
+        sideOffset={8}
+        className="z-[60] w-[210px] overflow-hidden pt-1 pb-1"
+        onWheelCapture={(event) => event.stopPropagation()}
+        onTouchMoveCapture={(event) => event.stopPropagation()}
+      >
+        {/*
+          Same scrollport pattern as CategoryPicker: bleed to shell edges (-mx-3)
+          then re-pad (px-1). Options use mx-0 w-full so overflow-y does not clip
+          the row hover wash against the rounded card sides.
+        */}
+        <div className="relative flex max-h-72 flex-col">
+          <div
+            data-testid="account-picker-list"
+            className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide"
+          >
+            {accounts.length === 0 ? (
+              <p className="px-0.5 py-3 text-[12px] text-zinc-400">No accounts found.</p>
+            ) : (
+              accounts.map((account) => {
                 const accountDisabled = account.id === disabledAccountId
-                const maskedLast4 = formatMaskedCardLast4(account.card_last4)
                 return (
-                  <CommandItem
+                  <AccountVestrySelectionOption
                     key={account.id}
-                    value={`${account.name} ${account.currency_code} ${account.card_last4 ?? ''}`}
+                    account={account}
+                    className="mx-0 w-full"
                     disabled={accountDisabled}
+                    title={accountDisabled ? 'Already selected as source' : undefined}
+                    selected={account.id === value}
                     onSelect={() => {
                       onValueChange(account.id)
                       setOpen(false)
                     }}
-                    title={accountDisabled ? 'Already selected as source' : undefined}
-                    className="min-h-11 rounded-xl px-3 py-2 text-left data-[selected='true']:bg-zinc-50"
-                  >
-                    <AccountPickerNetworkMark account={account} />
-                    <span
-                      data-account-picker-identity
-                      className="flex min-w-0 flex-1 items-baseline justify-start gap-1.5 text-left"
-                    >
-                      <span className="truncate text-left text-[13px] font-medium text-zinc-900">
-                        {account.name}
-                      </span>
-                      {maskedLast4 ? (
-                        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">
-                          {maskedLast4}
-                        </span>
-                      ) : null}
-                    </span>
-                    <MoneyParts
-                      amount={account.current_balance}
-                      currency={account.currency_code}
-                      options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                      className="ml-auto shrink-0 text-[12px] text-zinc-500"
-                      integerClassName="font-medium text-zinc-700"
-                      minorClassName="text-zinc-400"
-                      currencyClassName="text-zinc-400"
-                    />
-                  </CommandItem>
+                  />
                 )
-              })}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </TransactionPickerPopoverContent>
+              })
+            )}
+          </div>
+        </div>
+      </VestrySelectionMenuContent>
     </Popover>
   )
 }
 
-function TransferMoneyPanel({
+function TransferAccountPicker({
+  variant,
+  label,
+  value,
+  accounts,
+  onValueChange,
+  disabledAccountId,
+  disabled,
+  loading,
+  placeholder,
+}: {
+  variant: 'transaction' | 'assignment'
+  label: string
+  value: string
+  accounts: AccountOption[]
+  onValueChange: (value: string) => void
+  disabledAccountId?: string
+  disabled?: boolean
+  loading?: boolean
+  placeholder: string
+}) {
+  const selected = accounts.find((account) => account.id === value)
+
+  if (variant === 'assignment') {
+    return (
+      <AccountAssignmentPicker
+        label={selected?.name ?? placeholder}
+        ariaLabel={`${label}: ${selected?.name || `Choose ${label.toLowerCase()}`}`}
+        filled={Boolean(selected)}
+        leading={selected ? <AccountNetworkMark account={selected} /> : undefined}
+        meta={formatMaskedCardLast4(selected?.card_last4)}
+        accounts={loading ? null : accounts}
+        disabledAccountId={disabledAccountId}
+        disabled={disabled || loading}
+        onSelect={(option) => onValueChange(option.id)}
+      />
+    )
+  }
+
+  return (
+    <AccountPicker
+      label={label}
+      value={value}
+      accounts={accounts}
+      onValueChange={onValueChange}
+      disabledAccountId={disabledAccountId}
+      disabled={disabled}
+      loading={loading}
+      placeholder={placeholder}
+    />
+  )
+}
+
+export function TransferMoneyPanel({
   amount,
   amountInputRef,
   amountInvalid,
@@ -571,6 +699,10 @@ function TransferMoneyPanel({
   onDestinationAccountChange,
   onSwap,
   canSwap,
+  amountReadOnly = false,
+  receivedAmountReadOnly = false,
+  destinationAccountLocked = false,
+  accountPickerVariant = 'transaction',
 }: {
   amount: string
   amountInputRef: ComponentProps<'input'>['ref']
@@ -595,6 +727,10 @@ function TransferMoneyPanel({
   onDestinationAccountChange: (value: string) => void
   onSwap: () => void
   canSwap: boolean
+  amountReadOnly?: boolean
+  receivedAmountReadOnly?: boolean
+  destinationAccountLocked?: boolean
+  accountPickerVariant?: 'transaction' | 'assignment'
 }) {
   const destinationAmount = crossCurrency ? receivedAmount : amount
   const exchangeRateLabel = crossCurrency
@@ -615,7 +751,8 @@ function TransferMoneyPanel({
       <section className="min-h-[112px] px-4 py-3.5">
         <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-zinc-500">
           <span className="shrink-0">From</span>
-          <AccountPicker
+          <TransferAccountPicker
+            variant={accountPickerVariant}
             label="From account"
             value={sourceAccountId}
             accounts={sourceAccounts}
@@ -640,6 +777,7 @@ function TransferMoneyPanel({
               placeholder="0.00"
               required
               disabled={disabled}
+              readOnly={amountReadOnly}
               className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[30px] font-light leading-none tabular-nums tracking-[-0.045em] text-zinc-950 outline-none placeholder:text-zinc-300 [font-family:var(--font-family-sans)]"
             />
             <span className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-normal text-zinc-400">
@@ -675,14 +813,15 @@ function TransferMoneyPanel({
       <section className="min-h-[120px] px-4 pt-3.5 pb-8">
         <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-zinc-500">
           <span className="shrink-0">To</span>
-          <AccountPicker
+          <TransferAccountPicker
+            variant={accountPickerVariant}
             label="To account"
             value={destinationAccountId}
             accounts={destinationAccounts}
             onValueChange={onDestinationAccountChange}
             disabledAccountId={sourceAccountId || undefined}
             loading={accountsLoading}
-            disabled={disabled || !sourceAccountId}
+            disabled={disabled || !sourceAccountId || destinationAccountLocked}
             placeholder="Account"
           />
         </div>
@@ -702,7 +841,8 @@ function TransferMoneyPanel({
               }
               placeholder="0.00"
               disabled={disabled || !destinationAccount}
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[30px] font-light leading-none tabular-nums tracking-[-0.045em] text-zinc-950 outline-none placeholder:text-zinc-300 disabled:text-zinc-400 [font-family:var(--font-family-sans)]"
+              readOnly={receivedAmountReadOnly}
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[30px] font-light leading-none tabular-nums tracking-[-0.045em] text-zinc-950 outline-none placeholder:text-zinc-300 read-only:text-zinc-400 disabled:text-zinc-400 [font-family:var(--font-family-sans)]"
             />
             <span className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-normal text-zinc-400">
               {destinationCurrency ? (
@@ -714,302 +854,6 @@ function TransferMoneyPanel({
         </div>
       </section>
     </div>
-  )
-}
-
-type CategoryCascadeGroup = { parent: CategoryRecord; items: CategoryRecord[] }
-
-type CategoryPickerModel = {
-  groups: CategoryCascadeGroup[]
-  rootLeaves: CategoryRecord[]
-  leaves: CategoryRecord[]
-}
-
-function compareCategories(a: CategoryRecord, b: CategoryRecord): number {
-  const sortOrder =
-    (a.sort_order ?? Number.MAX_SAFE_INTEGER) - (b.sort_order ?? Number.MAX_SAFE_INTEGER)
-  if (sortOrder !== 0) return sortOrder
-  return (a.full_path || a.name).localeCompare(b.full_path || b.name, 'zh-Hans')
-}
-
-function buildCategoryPickerModel(categories: CategoryRecord[]): CategoryPickerModel {
-  const categoryById = new Map(categories.map((category) => [category.id, category]))
-  const groups = new Map<string, CategoryCascadeGroup>()
-  const rootLeaves: CategoryRecord[] = []
-  const leaves: CategoryRecord[] = []
-
-  for (const category of categories) {
-    if (!category.is_leaf) continue
-    leaves.push(category)
-    const parent = category.parent_id ? categoryById.get(category.parent_id) : null
-    if (!parent) {
-      rootLeaves.push(category)
-      continue
-    }
-    const group = groups.get(parent.id) ?? { parent, items: [] }
-    group.items.push(category)
-    groups.set(parent.id, group)
-  }
-
-  return {
-    groups: Array.from(groups.values())
-      .map((group) => ({
-        ...group,
-        items: group.items.sort(compareCategories),
-      }))
-      .sort((a, b) => compareCategories(a.parent, b.parent)),
-    rootLeaves: rootLeaves.sort(compareCategories),
-    leaves: leaves.sort(compareCategories),
-  }
-}
-
-function CategoryLeafPickerItem({
-  category,
-  selectedId,
-  showFullPath,
-  onSelect,
-}: {
-  category: CategoryRecord
-  selectedId: string
-  showFullPath: boolean
-  onSelect: (categoryId: string) => void
-}) {
-  const path = category.full_path || category.name
-
-  return (
-    <CommandItem
-      value={`${path} ${category.name}`}
-      aria-label={path}
-      onSelect={() => onSelect(category.id)}
-      className="min-h-10 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
-    >
-      <CategoryTreeMarker color={category.color || '#A1A1AA'} group={false} />
-      <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-800">
-        {showFullPath ? path : category.name}
-      </span>
-      {category.id === selectedId ? (
-        <HugeiconsIcon
-          icon={Tick02Icon}
-          size={14}
-          strokeWidth={2}
-          className="shrink-0 text-zinc-700"
-          aria-label="Selected"
-        />
-      ) : null}
-    </CommandItem>
-  )
-}
-
-function CategoryCascadeItem({
-  group,
-  selectedId,
-  open,
-  onOpenChange,
-  onSelect,
-}: {
-  group: CategoryCascadeGroup
-  selectedId: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onSelect: (categoryId: string) => void
-}) {
-  const submenuRef = useRef<HTMLDivElement>(null)
-  const parentLabel = group.parent.full_path || group.parent.name
-
-  const openAndFocusSubmenu = () => {
-    onOpenChange(true)
-    window.setTimeout(() => submenuRef.current?.focus(), 0)
-  }
-
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverAnchor asChild>
-        <CommandItem
-          value={`${parentLabel} ${group.parent.name}`}
-          aria-label={group.parent.name}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          onFocus={() => onOpenChange(true)}
-          onMouseEnter={() => onOpenChange(true)}
-          onSelect={openAndFocusSubmenu}
-          className="min-h-10 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
-        >
-          <CategoryTreeMarker color={group.parent.color || '#A1A1AA'} group />
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-zinc-800">
-            {group.parent.name}
-          </span>
-          <HugeiconsIcon
-            icon={ArrowRight01Icon}
-            size={13}
-            strokeWidth={1.8}
-            className="shrink-0 text-zinc-400"
-            aria-hidden
-          />
-        </CommandItem>
-      </PopoverAnchor>
-      <TransactionPickerPopoverContent
-        align="start"
-        side="right"
-        sideOffset={8}
-        collisionPadding={16}
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        className="w-[min(20rem,calc(100vw-2rem))]"
-      >
-        <Command
-          ref={submenuRef}
-          loop
-          tabIndex={0}
-          aria-label={`Choose ${group.parent.name} subcategory`}
-        >
-          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1.5">
-            <CommandGroup className="p-0">
-              {group.items.map((category) => (
-                <CategoryLeafPickerItem
-                  key={category.id}
-                  category={category}
-                  selectedId={selectedId}
-                  showFullPath={false}
-                  onSelect={onSelect}
-                />
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </TransactionPickerPopoverContent>
-    </Popover>
-  )
-}
-
-function CategoryPicker({
-  value,
-  categories,
-  onValueChange,
-  disabled,
-}: {
-  value: string
-  categories: CategoryRecord[]
-  onValueChange: (value: string) => void
-  disabled?: boolean
-}) {
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
-  const [activeGroupId, setActiveGroupId] = useState<string | null>(null)
-  const selected = categories.find((category) => category.is_leaf && category.id === value)
-  const model = useMemo(() => buildCategoryPickerModel(categories), [categories])
-  const normalizedSearch = search.trim().toLocaleLowerCase()
-  const searchResults = normalizedSearch
-    ? model.leaves.filter((category) =>
-        `${category.full_path || category.name} ${category.name}`
-          .toLocaleLowerCase()
-          .includes(normalizedSearch)
-      )
-    : []
-
-  const closePicker = () => {
-    setOpen(false)
-    setSearch('')
-    setActiveGroupId(null)
-  }
-
-  const selectLeaf = (categoryId: string) => {
-    onValueChange(categoryId)
-    closePicker()
-  }
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen)
-    if (!nextOpen) {
-      setSearch('')
-      setActiveGroupId(null)
-    }
-  }
-
-  return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
-        <AttributeChip
-          icon={Layers02Icon}
-          label="Category"
-          value={selected?.full_path || selected?.name}
-          open={open}
-          disabled={disabled}
-        />
-      </PopoverTrigger>
-      <TransactionPickerPopoverContent align="start" sideOffset={8}>
-        <Command shouldFilter={false}>
-          <CommandInput
-            value={search}
-            onValueChange={(nextSearch) => {
-              setSearch(nextSearch)
-              setActiveGroupId(null)
-            }}
-            placeholder="Search categories…"
-            className="h-11 text-[13px]"
-          />
-          <CommandList className="max-h-80 touch-pan-y overscroll-contain p-1.5">
-            <CommandEmpty className="py-8 text-[12px] text-zinc-400">
-              No leaf categories found.
-            </CommandEmpty>
-            {normalizedSearch ? (
-              <CommandGroup className="p-0">
-                {searchResults.map((category) => (
-                  <CategoryLeafPickerItem
-                    key={category.id}
-                    category={category}
-                    selectedId={value}
-                    showFullPath
-                    onSelect={selectLeaf}
-                  />
-                ))}
-              </CommandGroup>
-            ) : (
-              <CommandGroup className="p-0">
-                <CommandItem
-                  value="No category"
-                  onSelect={() => {
-                    onValueChange('')
-                    closePicker()
-                  }}
-                  className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-50"
-                >
-                  <span className="size-2 shrink-0 rounded-full border border-zinc-300" />
-                  <span className="text-[13px] text-zinc-600">No category</span>
-                  {!value ? (
-                    <HugeiconsIcon
-                      icon={Tick02Icon}
-                      size={14}
-                      strokeWidth={2}
-                      className="ml-auto text-zinc-700"
-                      aria-label="Selected"
-                    />
-                  ) : null}
-                </CommandItem>
-                {model.rootLeaves.map((category) => (
-                  <CategoryLeafPickerItem
-                    key={category.id}
-                    category={category}
-                    selectedId={value}
-                    showFullPath
-                    onSelect={selectLeaf}
-                  />
-                ))}
-                {model.groups.map((group) => (
-                  <CategoryCascadeItem
-                    key={group.parent.id}
-                    group={group}
-                    selectedId={value}
-                    open={activeGroupId === group.parent.id}
-                    onOpenChange={(nextOpen) => setActiveGroupId(nextOpen ? group.parent.id : null)}
-                    onSelect={selectLeaf}
-                  />
-                ))}
-              </CommandGroup>
-            )}
-          </CommandList>
-        </Command>
-      </TransactionPickerPopoverContent>
-    </Popover>
   )
 }
 
@@ -1025,61 +869,84 @@ function TagPicker({
   disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const displayValue = value ? shortBusinessTagLabel(value) : value
+  const normalizedSearch = search.trim().toLowerCase()
+  const tagChoices = useMemo(() => ['', ...options], [options])
+  const filteredTags = useMemo(() => {
+    if (!normalizedSearch) return tagChoices
+    return tagChoices.filter((tag) => {
+      const optionLabel = tag ? shortBusinessTagLabel(tag) : 'No tag'
+      return `${tag} ${optionLabel}`.toLowerCase().includes(normalizedSearch)
+    })
+  }, [normalizedSearch, tagChoices])
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        if (!nextOpen) setSearch('')
+      }}
+    >
       <PopoverTrigger asChild>
         <AttributeChip
-          icon={Tag01Icon}
+          icon={HashtagIcon}
           label="Ledger tag"
-          value={value}
+          value={displayValue}
           open={open}
           disabled={disabled}
         />
       </PopoverTrigger>
-      <TransactionPickerPopoverContent align="start" sideOffset={8}>
-        <Command>
-          <CommandInput placeholder="Search ledger tags…" className="h-11 text-[13px]" />
-          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1.5">
-            <CommandEmpty className="py-8 text-[12px] text-zinc-400">No tags found.</CommandEmpty>
-            <CommandGroup className="p-0">
-              {['', ...options].map((tag) => (
-                <CommandItem
-                  key={tag || '__none__'}
-                  value={tag || 'No tag'}
-                  onSelect={() => {
-                    onValueChange(tag)
-                    setOpen(false)
-                  }}
-                  className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-50"
-                >
+      <VestrySelectionMenuContent
+        align="start"
+        side="bottom"
+        sideOffset={8}
+        className="z-[60] w-[200px] overflow-hidden pt-1 pb-1"
+        onWheelCapture={(event) => event.stopPropagation()}
+        onTouchMoveCapture={(event) => event.stopPropagation()}
+      >
+        <input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search ledger tags…"
+          aria-label="Search ledger tags"
+          className="h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-zinc-900 outline-none placeholder:text-zinc-400 focus-visible:outline-none"
+        />
+        <div className="mb-1 h-px shrink-0 bg-zinc-200/80" aria-hidden />
+        {filteredTags.length === 0 ? (
+          <p className="px-0.5 py-3 text-[12px] text-zinc-400">No tags found.</p>
+        ) : (
+          filteredTags.map((tag) => {
+            const optionLabel = tag ? shortBusinessTagLabel(tag) : 'No tag'
+            return (
+              <VestrySelectionMenuOption
+                key={tag || '__none__'}
+                icon={
                   <span
                     className={cn(
-                      'size-2 shrink-0 rounded-full',
+                      'size-2 rounded-full',
                       tag ? 'bg-zinc-400' : 'border border-zinc-300'
                     )}
+                    aria-hidden
                   />
-                  <span className="text-[13px] text-zinc-700">{tag || 'No tag'}</span>
-                  {tag === value ? (
-                    <HugeiconsIcon
-                      icon={Tick02Icon}
-                      size={14}
-                      strokeWidth={2}
-                      className="ml-auto text-zinc-700"
-                      aria-label="Selected"
-                    />
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </TransactionPickerPopoverContent>
+                }
+                label={optionLabel}
+                selected={tag === value}
+                onSelect={() => {
+                  onValueChange(tag)
+                  setOpen(false)
+                }}
+              />
+            )
+          })
+        )}
+      </VestrySelectionMenuContent>
     </Popover>
   )
 }
 
-function DatePickerChip({
+export function DatePickerChip({
   value,
   onValueChange,
   disabled,
@@ -1088,17 +955,18 @@ function DatePickerChip({
   onValueChange: (value: string) => void
   disabled?: boolean
 }) {
+  const timezone = useProfileTimezone()
   const [open, setOpen] = useState(false)
   const [customOpen, setCustomOpen] = useState(false)
   const [draftInput, setDraftInput] = useState(value)
   const [calendarMonth, setCalendarMonth] = useState(getPreviousMonthStart)
   const parsedDraftDate = parseTransactionDateInput(draftInput)
   const draftIsInvalid = draftInput.trim().length > 0 && !parsedDraftDate
-  const todayKey = getRelativeLocalDateKey(0)
+  const todayKey = getRelativeLocalDateKey(0, timezone)
   const dateShortcuts = [
     { label: 'Today', value: todayKey },
-    { label: 'Yesterday', value: getRelativeLocalDateKey(-1) },
-    { label: 'Tomorrow', value: getRelativeLocalDateKey(1) },
+    { label: 'Yesterday', value: getRelativeLocalDateKey(-1, timezone) },
+    { label: 'Tomorrow', value: getRelativeLocalDateKey(1, timezone) },
   ]
 
   const openCustomPicker = () => {
@@ -1138,69 +1006,53 @@ function DatePickerChip({
           <AttributeChip
             icon={Calendar03Icon}
             label="Date"
-            value={formatDateChipLabel(value)}
+            value={formatDateChipLabel(value, timezone)}
             open={open}
             disabled={disabled}
           />
         </PopoverTrigger>
-        <TransactionPickerPopoverContent align="start" sideOffset={8} className="w-72">
-          <Command>
-            <CommandInput
-              placeholder="Try: today, yesterday, Jul 16"
-              className="h-11 text-[13px]"
+        <VestrySelectionMenuContent
+          align="start"
+          side="bottom"
+          sideOffset={8}
+          className="z-[60] w-[220px] overflow-hidden pt-1 pb-1"
+          onWheelCapture={(event) => event.stopPropagation()}
+          onTouchMoveCapture={(event) => event.stopPropagation()}
+        >
+          <VestrySelectionMenuOption
+            icon={
+              <HugeiconsIcon
+                icon={Calendar03Icon}
+                size={15}
+                strokeWidth={1.8}
+                className="text-zinc-800"
+                aria-hidden
+              />
+            }
+            label={<span className="font-medium text-zinc-900">Custom…</span>}
+            selected={false}
+            showCheck={false}
+            onSelect={openCustomPicker}
+          />
+          {dateShortcuts.map((shortcut) => (
+            <VestrySelectionMenuOption
+              key={shortcut.label}
+              icon={
+                <HugeiconsIcon
+                  icon={Calendar03Icon}
+                  size={15}
+                  strokeWidth={1.7}
+                  className="text-zinc-500"
+                  aria-hidden
+                />
+              }
+              label={shortcut.label}
+              value={formatDateMenuLabel(shortcut.value)}
+              selected={shortcut.value === value}
+              onSelect={() => selectShortcut(shortcut.value)}
             />
-            <CommandList className="max-h-none p-1.5">
-              <CommandEmpty className="py-8 text-[12px] text-zinc-400">
-                No date option found.
-              </CommandEmpty>
-              <CommandGroup className="p-0">
-                <CommandItem
-                  value="Custom date calendar"
-                  onSelect={openCustomPicker}
-                  className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-100"
-                >
-                  <HugeiconsIcon
-                    icon={Calendar03Icon}
-                    size={16}
-                    strokeWidth={1.8}
-                    className="shrink-0 text-zinc-800"
-                    aria-hidden
-                  />
-                  <span className="text-[13px] font-medium text-zinc-900">Custom…</span>
-                </CommandItem>
-                {dateShortcuts.map((shortcut) => (
-                  <CommandItem
-                    key={shortcut.label}
-                    value={`${shortcut.label} ${formatDateMenuLabel(shortcut.value)}`}
-                    onSelect={() => selectShortcut(shortcut.value)}
-                    className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-100"
-                  >
-                    <HugeiconsIcon
-                      icon={Calendar03Icon}
-                      size={16}
-                      strokeWidth={1.7}
-                      className="shrink-0 text-zinc-500"
-                      aria-hidden
-                    />
-                    <span className="text-[13px] text-zinc-800">{shortcut.label}</span>
-                    <span className="ml-auto text-[12px] tabular-nums text-zinc-400">
-                      {formatDateMenuLabel(shortcut.value)}
-                    </span>
-                    {shortcut.value === value ? (
-                      <HugeiconsIcon
-                        icon={Tick02Icon}
-                        size={14}
-                        strokeWidth={2}
-                        className="shrink-0 text-zinc-700"
-                        aria-label="Selected"
-                      />
-                    ) : null}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </TransactionPickerPopoverContent>
+          ))}
+        </VestrySelectionMenuContent>
       </Popover>
 
       <Dialog open={customOpen} onOpenChange={setCustomOpen}>
@@ -1295,7 +1147,7 @@ function DatePickerChip({
                 type="button"
                 onClick={saveCustomDate}
                 disabled={!parsedDraftDate}
-                className="rounded-full bg-[#504B04] px-4 text-white hover:bg-[#504B04]/90"
+                className="rounded-full bg-zinc-900 px-4 text-white hover:bg-zinc-800"
               >
                 Save date
               </Button>
@@ -1317,6 +1169,11 @@ export interface AccountTransactionCreateFormProps {
   onCancel: () => void
   onCreated: () => void
   onSubmittingChange?: (isSubmitting: boolean) => void
+  /**
+   * `dialog` — modal chrome with close control (Transactions page).
+   * `panel` — persistent sidebar (Account detail / CSV-style split); no in-panel close.
+   */
+  presentation?: 'dialog' | 'panel'
 }
 
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the form owns the conditional expense, income, transfer, and FX draft states.
@@ -1330,8 +1187,12 @@ export function AccountTransactionCreateForm({
   onCancel,
   onCreated,
   onSubmittingChange,
+  presentation = 'dialog',
 }: AccountTransactionCreateFormProps) {
+  const timezone = useProfileTimezone()
+  const isPanel = presentation === 'panel'
   const isEdit = transaction != null
+  const prefersReducedMotion = useReducedMotion()
   const transactionType =
     transaction?.type === 'expense' ||
     transaction?.type === 'income' ||
@@ -1362,7 +1223,7 @@ export function AccountTransactionCreateForm({
   )
   const [currencyTouched, setCurrencyTouched] = useState(isEdit)
   const [description, setDescription] = useState(() => transaction?.description ?? '')
-  const [date, setDate] = useState(() => transaction?.date ?? getLocalDateKey())
+  const [date, setDate] = useState(() => transaction?.date ?? getLocalDateKey(new Date(), timezone))
   const [sourceAccountId, setSourceAccountId] = useState(() => transaction?.source_account_id ?? '')
   const [destinationAccountId, setDestinationAccountId] = useState(
     () => transaction?.destination_account_id ?? ''
@@ -1384,9 +1245,12 @@ export function AccountTransactionCreateForm({
   const [sourceTouched, setSourceTouched] = useState(isEdit)
   const [categoryTouched, setCategoryTouched] = useState(initialCategoryIsValid)
   const [tagTouched, setTagTouched] = useState(Boolean(initialFormTag))
+  const [titleSuggestionDismissedKey, setTitleSuggestionDismissedKey] = useState('')
 
   const suggestionAmount = isPositiveAmount(amount) ? Number(amount) : null
   const trimmedDescription = description.trim()
+  const headerTitle =
+    trimmedDescription || (isEdit ? 'Edit transaction' : 'New transaction')
   const suggestionInputKey =
     type !== 'transfer' && suggestionAmount != null && trimmedDescription.length >= 2
       ? JSON.stringify([type, suggestionAmount, trimmedDescription])
@@ -1517,6 +1381,28 @@ export function AccountTransactionCreateForm({
   const destinationInvalid =
     type === 'transfer' && (!destinationAccountId || destinationAccountId === sourceAccountId)
   const hasNoAccounts = !accountsLoading && !accountsError && sourceAccounts.length === 0
+  const formStatus = submitError
+    ? {
+        role: 'alert' as const,
+        message: submitError,
+        showRetry: false,
+        showAccountsLink: false,
+      }
+    : accountsError
+      ? {
+          role: 'alert' as const,
+          message: 'Accounts could not be loaded.',
+          showRetry: true,
+          showAccountsLink: false,
+        }
+      : hasNoAccounts
+        ? {
+            role: 'status' as const,
+            message: 'Add an account before creating a transaction.',
+            showRetry: false,
+            showAccountsLink: true,
+          }
+        : null
   const suggestion =
     suggestionsReady && !suggestionsQuery.isError ? suggestionsQuery.data : undefined
   const suggestedAccount =
@@ -1538,6 +1424,16 @@ export function AccountTransactionCreateForm({
       ? (suggestion.suggested_tags
           .map((tag) => longBusinessTagLabel(tag.trim()))
           .find((tag) => tagOptions.includes(tag)) ?? '')
+      : ''
+  const rawSuggestedTitle = suggestion?.suggested_title?.trim() ?? ''
+  const suggestedTitle =
+    !isPanel &&
+    suggestion &&
+    titleSuggestionDismissedKey !== suggestionInputKey &&
+    rawSuggestedTitle.length >= 2 &&
+    rawSuggestedTitle.toLocaleLowerCase() !== trimmedDescription.toLocaleLowerCase() &&
+    isActionableConfidence(suggestion.title_confidence ?? 'none')
+      ? rawSuggestedTitle
       : ''
 
   function selectType(nextType: TransactionType) {
@@ -1726,92 +1622,230 @@ export function AccountTransactionCreateForm({
   }
 
   const chipRow: ReactNode = (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-3" aria-label="Transaction details">
-      <TypePicker value={type} onValueChange={selectType} disabled={transactionPending} />
-      {type !== 'transfer' ? (
-        <AccountPicker
-          label="Account"
-          value={sourceAccountId}
-          accounts={sourceAccounts}
-          onValueChange={selectSourceAccount}
-          loading={accountsLoading}
-          disabled={transactionPending}
-        />
-      ) : null}
-      {type !== 'transfer' ? (
-        <CategoryPicker
-          value={categoryId}
-          categories={categoryRows}
-          onValueChange={(value) => {
-            setCategoryTouched(true)
-            setCategoryId(value)
-            setSubmitError(null)
-          }}
-          disabled={transactionPending}
-        />
-      ) : null}
-      <DatePickerChip
-        value={date}
-        onValueChange={(value) => {
-          setDate(value)
-          setSubmitError(null)
-        }}
-        disabled={transactionPending}
-      />
-      {type !== 'transfer' ? (
-        <TagPicker
-          value={formTag}
-          options={tagOptions}
-          onValueChange={(value) => {
-            setTagTouched(true)
-            setFormTag(value)
-          }}
-          disabled={transactionPending}
-        />
-      ) : null}
-    </div>
+    <LayoutGroup id="transaction-details-chips">
+      <div
+        className="flex w-full flex-nowrap items-center gap-2"
+        aria-label="Transaction details"
+      >
+        <DetailsChipSlot prefersReducedMotion={prefersReducedMotion}>
+          <TypePicker value={type} onValueChange={selectType} disabled={transactionPending} />
+        </DetailsChipSlot>
+        <AnimatePresence initial={false} mode="popLayout">
+          {type !== 'transfer' ? (
+            <DetailsChipSlot
+              key="account"
+              shrink
+              withPresence
+              prefersReducedMotion={prefersReducedMotion}
+            >
+              <AccountPicker
+                label="Account"
+                value={sourceAccountId}
+                accounts={sourceAccounts}
+                onValueChange={selectSourceAccount}
+                loading={accountsLoading}
+                disabled={transactionPending}
+              />
+            </DetailsChipSlot>
+          ) : null}
+          {type !== 'transfer' ? (
+            <DetailsChipSlot
+              key="category"
+              shrink
+              withPresence
+              prefersReducedMotion={prefersReducedMotion}
+            >
+              <CategoryPicker
+                value={categoryId}
+                categories={categoryRows}
+                onValueChange={(value) => {
+                  setCategoryTouched(true)
+                  setCategoryId(value)
+                  setSubmitError(null)
+                }}
+                disabled={transactionPending}
+              />
+            </DetailsChipSlot>
+          ) : null}
+          <DetailsChipSlot key="date" prefersReducedMotion={prefersReducedMotion}>
+            <DatePickerChip
+              value={date}
+              onValueChange={(value) => {
+                setDate(value)
+                setSubmitError(null)
+              }}
+              disabled={transactionPending}
+            />
+          </DetailsChipSlot>
+          {type !== 'transfer' ? (
+            <DetailsChipSlot
+              key="tag"
+              shrink
+              withPresence
+              prefersReducedMotion={prefersReducedMotion}
+            >
+              <TagPicker
+                value={formTag}
+                options={tagOptions}
+                onValueChange={(value) => {
+                  setTagTouched(true)
+                  setFormTag(value)
+                }}
+                disabled={transactionPending}
+              />
+            </DetailsChipSlot>
+          ) : null}
+        </AnimatePresence>
+        <DetailsChipSlot className="ml-auto" prefersReducedMotion={prefersReducedMotion}>
+          <Button
+            type="submit"
+            size="sm"
+            className="h-7 shrink-0 rounded-full px-3 text-[12px]"
+            disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
+            aria-busy={transactionPending}
+          >
+            {transactionPending ? (
+              <>
+                <Spinner data-icon="inline-start" />
+                {isEdit ? 'Saving…' : 'Adding…'}
+              </>
+            ) : isEdit ? (
+              'Save changes'
+            ) : (
+              'Add transaction'
+            )}
+          </Button>
+        </DetailsChipSlot>
+      </div>
+    </LayoutGroup>
   )
 
+  const statusPill = formStatus ? (
+    <output
+      role={formStatus.role}
+      data-testid="transaction-form-status"
+      className={cn(
+        'flex min-w-0 items-center gap-2 rounded-full bg-zinc-100/95 px-3.5 py-2.5 text-[12px] leading-snug text-zinc-600 shadow-[0_8px_24px_-18px_rgba(0,0,0,0.45)] backdrop-blur-[2px]',
+        // Dialog: absolutely positioned against DialogContent (fixed), below the card.
+        // Stays inside the Radix content subtree so the modal focus trap and
+        // body pointer-events lock do not swallow clicks.
+        isPanel ? 'mt-3 w-full' : 'absolute inset-x-0 top-full mt-3'
+      )}
+    >
+      <HugeiconsIcon
+        icon={Alert02Icon}
+        size={14}
+        strokeWidth={1.8}
+        className="shrink-0 text-zinc-500"
+        aria-hidden
+      />
+      <span className="min-w-0 flex-1 truncate">{formStatus.message}</span>
+      {formStatus.showRetry ? (
+        <button
+          type="button"
+          onClick={() => void accountsQuery.refetch()}
+          className="shrink-0 font-medium text-zinc-800 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35"
+        >
+          Retry
+        </button>
+      ) : null}
+      {formStatus.showAccountsLink ? (
+        <Link
+          to="/accounts"
+          aria-label="Go to accounts"
+          onClick={onCancel}
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35"
+        >
+          <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} aria-hidden />
+        </Link>
+      ) : null}
+    </output>
+  ) : null
+
   return (
+    <>
     <form
       onSubmit={(event) => void handleSubmit(event)}
       noValidate
-      className="flex min-h-0 flex-1 flex-col text-[16px] font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
+      className={cn(
+        'flex min-h-0 flex-1 flex-col text-[16px] font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]',
+        // Dialog host is overflow-visible (so the status pill can sit below the
+        // card); the form itself re-clips content to the card radius.
+        !isPanel && 'overflow-hidden rounded-[18px]'
+      )}
       data-testid={isEdit ? 'transaction-edit-form' : 'transaction-create-form'}
       data-mode={isEdit ? 'edit' : 'create'}
       data-transaction-type={type}
     >
-      <header className="flex h-14 shrink-0 items-center justify-between px-5">
+      <header
+        className={cn(
+          'flex h-14 shrink-0 items-center px-5',
+          isPanel ? 'justify-start border-b border-zinc-100' : 'justify-between'
+        )}
+      >
         <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
-          <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]">
-            <HugeiconsIcon icon={InvoiceIcon} size={14} strokeWidth={1.7} aria-hidden />
-            Transactions
-          </span>
-          <HugeiconsIcon
-            icon={ArrowRight01Icon}
-            size={12}
-            strokeWidth={1.8}
-            className="shrink-0 text-zinc-300"
-            aria-hidden
-          />
-          <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
-            {isEdit ? 'Edit transaction' : 'New transaction'}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            {isEdit
-              ? 'Update this expense, income entry, or transfer.'
-              : 'Add an expense, income entry, or transfer to the ledger.'}
-          </DialogDescription>
+          {isPanel ? (
+            <>
+              <h2 className="truncate text-[15px] font-medium leading-none tracking-[-0.015em] text-zinc-900">
+                {headerTitle}
+              </h2>
+              <p className="sr-only">
+                {isEdit
+                  ? 'Update this expense, income entry, or transfer.'
+                  : 'Add an expense, income entry, or transfer to the ledger.'}
+              </p>
+            </>
+          ) : (
+            <>
+              <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]">
+                <HugeiconsIcon icon={TransactionIcon} size={14} strokeWidth={1.7} aria-hidden />
+                Transactions
+              </span>
+              <HugeiconsIcon
+                icon={ArrowRight01Icon}
+                size={12}
+                strokeWidth={1.8}
+                className="shrink-0 text-zinc-300"
+                aria-hidden
+              />
+              {suggestedTitle ? (
+                <>
+                  <DialogTitle className="sr-only">{headerTitle}</DialogTitle>
+                  <TitleSuggestionPill
+                    title={suggestedTitle}
+                    disabled={transactionPending}
+                    onAccept={() => {
+                      setDescription(suggestedTitle)
+                      setTitleSuggestionDismissedKey(suggestionInputKey)
+                      setSubmitError(null)
+                    }}
+                    onDismiss={() => setTitleSuggestionDismissedKey(suggestionInputKey)}
+                  />
+                </>
+              ) : (
+                <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
+                  {headerTitle}
+                </DialogTitle>
+              )}
+              <DialogDescription className="sr-only">
+                {isEdit
+                  ? 'Update this expense, income entry, or transfer.'
+                  : 'Add an expense, income entry, or transfer to the ledger.'}
+              </DialogDescription>
+            </>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onCancel}
-          aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
-          disabled={transactionPending}
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
-        </button>
+        {isPanel ? null : (
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
+            disabled={transactionPending}
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
+          </button>
+        )}
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-3 sm:pb-4">
@@ -1858,8 +1892,8 @@ export function AccountTransactionCreateForm({
               amount={amount}
               amountInputRef={amountRef}
               amountAriaInvalid={submitAttempted && amountInvalid}
-              amountInputClassName="font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
-              currencyLabelClassName="font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
+              amountInputClassName="text-[22px] font-light tracking-[-0.02em] [font-family:var(--font-family-sans)] sm:text-[24px]"
+              currencyLabelClassName="text-[15px] font-light tracking-[-0.01em] [font-family:var(--font-family-sans)] sm:text-[16px]"
               onCurrencyChange={(value) => {
                 setCurrency(value)
                 setCurrencyTouched(true)
@@ -1872,7 +1906,7 @@ export function AccountTransactionCreateForm({
               disabled={transactionPending}
               required
               className={cn(
-                'h-[4.5rem] rounded-[20px] border-zinc-100 shadow-[0_20px_55px_-38px_rgba(24,24,27,0.5)]',
+                'h-14 shrink-0 rounded-full border-zinc-100 py-0 pl-2 pr-4 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]',
                 submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
               )}
             />
@@ -1889,7 +1923,12 @@ export function AccountTransactionCreateForm({
             maxLength={500}
             disabled={transactionPending}
             className={cn(
-              'min-h-24 w-full flex-1 resize-none border-0 bg-transparent p-0 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-300 disabled:opacity-50',
+              'w-full min-h-16 flex-1 resize-none rounded-[16px] border-0 bg-gradient-to-b from-zinc-50/80 to-white px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-400',
+              'transition-[opacity] disabled:opacity-50',
+              'focus:from-zinc-50/90 focus:to-white',
+              submitAttempted &&
+                descriptionInvalid &&
+                'from-red-50/60 to-white focus:from-red-50/70 focus:to-white',
               type === 'transfer' ? 'mt-4' : 'mt-6'
             )}
           />
@@ -1956,7 +1995,7 @@ export function AccountTransactionCreateForm({
                 }}
                 disabled={transactionPending}
               >
-                <HugeiconsIcon icon={Layers02Icon} size={14} strokeWidth={1.7} aria-hidden />
+                <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} aria-hidden />
                 <span className="truncate">
                   {suggestedCategory.full_path || suggestedCategory.name}
                 </span>
@@ -1964,63 +2003,23 @@ export function AccountTransactionCreateForm({
             ) : null}
             {suggestedTag ? (
               <SuggestionCandidate
-                label={`Use suggested ledger tag: ${suggestedTag}`}
+                label={`Use suggested ledger tag: ${shortBusinessTagLabel(suggestedTag)}`}
                 onSelect={() => {
                   setTagTouched(true)
                   setFormTag(suggestedTag)
                 }}
                 disabled={transactionPending}
               >
-                <HugeiconsIcon icon={Tag01Icon} size={14} strokeWidth={1.7} aria-hidden />
-                <span className="truncate">{suggestedTag}</span>
+                <HugeiconsIcon icon={HashtagIcon} size={14} strokeWidth={1.7} aria-hidden />
+                <span className="truncate">{shortBusinessTagLabel(suggestedTag)}</span>
               </SuggestionCandidate>
             ) : null}
           </div>
           {chipRow}
-          {accountsError ? (
-            <div className="mt-3 flex items-center gap-2 text-[12px] text-red-600" role="alert">
-              <span>Accounts could not be loaded.</span>
-              <button
-                type="button"
-                onClick={() => void accountsQuery.refetch()}
-                className="font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
-              >
-                Retry
-              </button>
-            </div>
-          ) : hasNoAccounts ? (
-            <output className="mt-3 block text-[12px] text-zinc-500">
-              Add an account before creating a transaction.
-            </output>
-          ) : null}
         </div>
       </div>
-
-      <footer className="flex min-h-16 shrink-0 flex-wrap items-center justify-end gap-3 bg-white px-5 py-3">
-        {submitError ? (
-          <p role="alert" className="mr-auto min-w-0 truncate text-[12px] text-red-600">
-            {submitError}
-          </p>
-        ) : null}
-        <Button
-          type="submit"
-          size="sm"
-          className="h-8 shrink-0 px-3.5"
-          disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
-          aria-busy={transactionPending}
-        >
-          {transactionPending ? (
-            <>
-              <Spinner data-icon="inline-start" />
-              {isEdit ? 'Saving…' : 'Adding…'}
-            </>
-          ) : isEdit ? (
-            'Save changes'
-          ) : (
-            'Add transaction'
-          )}
-        </Button>
-      </footer>
     </form>
+    {statusPill}
+    </>
   )
 }

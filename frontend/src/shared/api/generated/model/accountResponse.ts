@@ -48,7 +48,7 @@ export interface AccountResponse {
   system_purpose?: AccountResponseSystemPurpose
   /** Account notes */
   notes?: AccountResponseNotes
-  /** Payment card brand for UI (visa, mastercard, unionpay, generic) */
+  /** Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic) */
   card_network: AccountResponseCardNetwork
   /** Safe display-only last four digits of the payment card */
   card_last4?: AccountResponseCardLast4

@@ -1,22 +1,39 @@
+import { useCategories } from '@/features/categories/hooks'
+import type { CategoryRecord } from '@/features/categories/types'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import type { AccountResponse } from '@/shared/api/generated/model'
-import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import { FilterMailIcon, PlusSignIcon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { cn } from '../../lib/utils'
 import { MoneyParts } from '../common/MoneyParts'
 import { StatementTimeline } from '../timeline/StatementTimeline'
 import { Popover, PopoverTrigger } from '../ui/popover'
 import {
+  VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
   VestrySelectionMenuLabel,
+  VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
 } from '../ui/vestry-selection-menu'
+import { FilteredTransactionsEmpty } from './FilteredTransactionsEmpty'
 import { type Period, PeriodSelector } from './PeriodSelector'
 import { TransactionCard } from './TransactionCard'
 import { TransactionDateRangeDialog } from './TransactionDateRangeDialog'
-import { useTransactionSummary, useTransactionsList } from './api'
+import {
+  type TransactionFilterOperator,
+  useTransactionSummary,
+  useTransactionsList,
+} from './api'
+import {
+  daySpanInclusive,
+  formatLocalDate,
+  getComparisonSummaryParams,
+  getPeriodDates,
+  parseLocalYmd,
+} from './periodRange'
 import type { TransactionResponse } from './types'
 import { resolveBusinessTagOptions, useTransactionBusinessTags } from './useTransactionBusinessTags'
 
@@ -24,10 +41,78 @@ type MetricKind = 'expense' | 'income' | 'balance'
 
 interface TransactionListProps {
   onEdit?: (transaction: TransactionResponse) => void
-  activeTag?: string
-  onTagChange?: (tag: string) => void
-  categoryId?: string | null
+  onAddTransaction?: () => void
+  activeTags?: string[]
+  onTagsChange?: (tags: string[]) => void
+  tagOperator?: TransactionFilterOperator
+  /** Active category leaf ids from the page (repeatable URL filters). */
+  categoryIds?: string[]
+  onCategoryIdsChange?: (categoryIds: string[]) => void
+  categoryOperator?: TransactionFilterOperator
   className?: string
+}
+
+type FilterCascade = 'tag' | 'category' | null
+
+type CategoryFilterGroup = { parent: CategoryRecord; items: CategoryRecord[] }
+
+type CategoryFilterModel = {
+  groups: CategoryFilterGroup[]
+  rootLeaves: CategoryRecord[]
+}
+
+/** Label row + All option above grouped parents in the Category cascade. */
+const CATEGORY_CASCADE_HEADER_OFFSET_PX = 48
+const CATEGORY_CASCADE_ROW_HEIGHT_PX = 32
+
+function compareCategoryLabels(a: CategoryRecord, b: CategoryRecord): number {
+  const sortOrder =
+    (a.sort_order ?? Number.MAX_SAFE_INTEGER) - (b.sort_order ?? Number.MAX_SAFE_INTEGER)
+  if (sortOrder !== 0) return sortOrder
+  return (a.full_path || a.name).localeCompare(b.full_path || b.name, 'zh-Hans')
+}
+
+function categoryFilterLabel(category: CategoryRecord | null | undefined): string {
+  if (!category) return 'Unknown category'
+  return category.name || category.full_path || 'Unknown category'
+}
+
+function selectionSummary(labels: string[]): string {
+  if (labels.length === 0) return 'All'
+  if (labels.length === 1) return labels[0]
+  return `${labels.length} selected`
+}
+
+function toggleSelection(values: string[], value: string): string[] {
+  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value]
+}
+
+function buildCategoryFilterModel(categories: CategoryRecord[]): CategoryFilterModel {
+  const categoryById = new Map(categories.map((category) => [category.id, category]))
+  const groups = new Map<string, CategoryFilterGroup>()
+  const rootLeaves: CategoryRecord[] = []
+
+  for (const category of categories) {
+    if (!category.is_leaf) continue
+    const parent = category.parent_id ? categoryById.get(category.parent_id) : null
+    if (!parent) {
+      rootLeaves.push(category)
+      continue
+    }
+    const group = groups.get(parent.id) ?? { parent, items: [] }
+    group.items.push(category)
+    groups.set(parent.id, group)
+  }
+
+  return {
+    groups: Array.from(groups.values())
+      .map((group) => ({
+        ...group,
+        items: group.items.sort(compareCategoryLabels),
+      }))
+      .sort((a, b) => compareCategoryLabels(a.parent, b.parent)),
+    rootLeaves: rootLeaves.sort(compareCategoryLabels),
+  }
 }
 
 interface GroupedTransactions {
@@ -40,59 +125,6 @@ interface GroupedTransactions {
   transactions: TransactionResponse[]
   totalExpense: number
   totalIncome: number
-}
-
-/**
- * Format a Date object to YYYY-MM-DD string in LOCAL timezone.
- * Avoids UTC conversion issues with toISOString().
- */
-function formatLocalDate(date: Date): string {
-  const year = date.getFullYear()
-  const month = (date.getMonth() + 1).toString().padStart(2, '0')
-  const day = date.getDate().toString().padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-function subtractCalendarMonths(date: Date, months: number): Date {
-  const target = new Date(date.getFullYear(), date.getMonth() - months, 1)
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
-  target.setDate(Math.min(date.getDate(), lastDay))
-  return target
-}
-
-function subtractCalendarYears(date: Date, years: number): Date {
-  const target = new Date(date.getFullYear() - years, date.getMonth(), 1)
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
-  target.setDate(Math.min(date.getDate(), lastDay))
-  return target
-}
-
-function getPeriodDates(period: Period): { start: string; end: string } | null {
-  const now = new Date()
-  const end = formatLocalDate(now)
-
-  switch (period) {
-    case '1d':
-      return { start: end, end }
-    case '5d':
-      return { start: formatLocalDate(addCalendarDays(now, -4)), end }
-    case '1m':
-      return { start: formatLocalDate(subtractCalendarMonths(now, 1)), end }
-    case '6m':
-      return { start: formatLocalDate(subtractCalendarMonths(now, 6)), end }
-    case 'ytd':
-      return { start: formatLocalDate(new Date(now.getFullYear(), 0, 1)), end }
-    case '1y':
-      return { start: formatLocalDate(subtractCalendarYears(now, 1)), end }
-    case '5y':
-      return { start: formatLocalDate(subtractCalendarYears(now, 5)), end }
-    case 'max':
-      return null
-    case 'custom':
-      return null // Handled by state
-    default:
-      return null
-  }
 }
 
 const DELTA_PCT_FORMAT: Format = {
@@ -112,36 +144,6 @@ const DELTA_TONE = {
   down: 'text-rose-600',
   neutral: 'text-zinc-400',
 } as const
-
-function parseLocalYmd(ymd: string): Date {
-  const [y, m, d] = ymd.split('-').map((x) => Number.parseInt(x, 10))
-  return new Date(y, m - 1, d)
-}
-
-function addCalendarDays(d: Date, days: number): Date {
-  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-  x.setDate(x.getDate() + days)
-  return x
-}
-
-/** Prior window for period-over-period / range-over-range comparison. */
-function getComparisonSummaryParams(
-  period: Period,
-  startDate: string | undefined,
-  endDate: string | undefined
-): { startDate: string; endDate: string } | null {
-  if (period === 'max' || !startDate || !endDate) return null
-  const start = parseLocalYmd(startDate)
-  const end = parseLocalYmd(endDate)
-  const msPerDay = 24 * 60 * 60 * 1000
-  const daySpan = Math.round((end.getTime() - start.getTime()) / msPerDay) + 1
-  const previousEnd = addCalendarDays(start, -1)
-  const previousStart = addCalendarDays(previousEnd, -(daySpan - 1))
-  return {
-    startDate: formatLocalDate(previousStart),
-    endDate: formatLocalDate(previousEnd),
-  }
-}
 
 function relChangeRatio(current: number, prior: number): number | null {
   if (prior === 0) {
@@ -201,63 +203,56 @@ function SummaryRowWithDelta({
 }) {
   const delta = showDelta ? metricDeltaUi(kind, current, prior) : null
 
-  const main = (
-    <div
-      className={cn(
-        'text-2xl font-light leading-none tracking-tight',
-        mainClassName,
-        summarySkeleton && 'animate-pulse text-zinc-300'
-      )}
-    >
-      <MoneyParts
-        amount={current}
-        currency={currency}
-        options={TRANSACTION_MONEY_OPTIONS}
-        sign={kind === 'balance' ? (current < 0 ? '−' : '+') : ''}
-      />
-    </div>
-  )
-
   return (
     <div className="flex flex-col gap-1.5">
       <div className="text-[11px] font-medium text-zinc-400">{label}</div>
-      {showDelta ? (
-        <NumberFlowGroup>
-          <div className="flex flex-col items-start gap-1">
-            {main}
-            {showComparison && delta != null && (
-              <div className="flex items-baseline gap-0.5 text-[11px]">
-                {priorLoading ? (
-                  <span className="tabular-nums text-zinc-400">{'\u2026'}</span>
-                ) : delta.mode === 'dash' ? (
-                  <span
-                    aria-label="No comparison"
-                    className="inline-block h-px w-2 self-center bg-zinc-300"
-                  />
-                ) : (
-                  <>
-                    {delta.sign != null && (
-                      <span className={cn('tabular-nums', DELTA_TONE[delta.tone])}>
-                        {delta.sign}
-                      </span>
-                    )}
-                    <NumberFlow
-                      value={delta.absRatio}
-                      locales="en-HK"
-                      format={DELTA_PCT_FORMAT}
-                      animated={!summarySkeleton}
-                      className={cn('tabular-nums', DELTA_TONE[delta.tone])}
-                    />
-                    <span className="ml-1 text-zinc-400">vs prior</span>
-                  </>
-                )}
-              </div>
+      <NumberFlowGroup>
+        <div className="flex flex-col items-start gap-1">
+          <div
+            className={cn(
+              'text-2xl font-light leading-none tracking-tight',
+              mainClassName,
+              summarySkeleton && 'animate-pulse text-zinc-300'
             )}
+          >
+            <MoneyParts
+              amount={current}
+              currency={currency}
+              options={TRANSACTION_MONEY_OPTIONS}
+              sign={kind === 'balance' ? (current < 0 ? '−' : '+') : ''}
+              animated={!summarySkeleton}
+            />
           </div>
-        </NumberFlowGroup>
-      ) : (
-        main
-      )}
+          {showDelta && showComparison && delta != null && (
+            <div className="flex items-baseline gap-0.5 text-[11px]">
+              {priorLoading ? (
+                <span className="tabular-nums text-zinc-400">{'\u2026'}</span>
+              ) : delta.mode === 'dash' ? (
+                <span
+                  aria-label="No comparison"
+                  className="inline-block h-px w-2 self-center bg-zinc-300"
+                />
+              ) : (
+                <>
+                  {delta.sign != null && (
+                    <span className={cn('tabular-nums', DELTA_TONE[delta.tone])}>
+                      {delta.sign}
+                    </span>
+                  )}
+                  <NumberFlow
+                    value={delta.absRatio}
+                    locales="en-HK"
+                    format={DELTA_PCT_FORMAT}
+                    animated={!summarySkeleton}
+                    className={cn('tabular-nums', DELTA_TONE[delta.tone])}
+                  />
+                  <span className="ml-1 text-zinc-400">vs prior</span>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </NumberFlowGroup>
     </div>
   )
 }
@@ -282,47 +277,99 @@ function extractAccounts(payload: unknown): AccountResponse[] {
   return Array.isArray(data) ? (data as AccountResponse[]) : []
 }
 
-export function TransactionList({
+/**
+ * Memoized: the page-level create/edit dialog toggles page state, and without
+ * memo every open/close re-reconciles the whole journal (up to 500 rows) in
+ * the same frame the dialog mounts. Handlers passed in must be stable.
+ */
+export const TransactionList = memo(function TransactionList({
   onEdit,
-  activeTag,
-  onTagChange,
-  categoryId = null,
+  onAddTransaction,
+  activeTags,
+  onTagsChange,
+  tagOperator = 'any',
+  categoryIds,
+  onCategoryIdsChange,
+  categoryOperator = 'any',
   className,
 }: TransactionListProps) {
-  const [internalTag, setInternalTag] = useState<string>('all')
-  const [period, setPeriod] = useState<Period>('1m')
+  const [internalTags, setInternalTags] = useState<string[]>([])
+  const [internalCategoryIds, setInternalCategoryIds] = useState<string[]>([])
+  const [period, setPeriod] = useState<Period>('mtd')
   const [page, setPage] = useState(1)
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
   const [customPickerOpen, setCustomPickerOpen] = useState(false)
-  const [tagPickerOpen, setTagPickerOpen] = useState(false)
+  const [filterPickerOpen, setFilterPickerOpen] = useState(false)
+  const [filterCascade, setFilterCascade] = useState<FilterCascade>(null)
+  const [categoryGroupId, setCategoryGroupId] = useState<string | null>(null)
+  const profileTimezone = useProfileTimezone()
 
-  const isControlled = activeTag !== undefined && onTagChange !== undefined
-  const selectedTag = isControlled ? activeTag : internalTag
-  const setSelectedTag = isControlled ? onTagChange : setInternalTag
+  const selectedTags = activeTags ?? internalTags
+  const selectedCategoryIds = categoryIds ?? internalCategoryIds
+  const setSelectedTags = onTagsChange ?? setInternalTags
+  const setSelectedCategoryIds = onCategoryIdsChange ?? setInternalCategoryIds
 
   const { data: businessTagsData } = useTransactionBusinessTags()
+  const { data: categoriesData } = useCategories()
   const { data: accountsResponse } = useListAccountsAccountsGet()
   const tagViewOptions = useMemo(
     () => buildTagViewOptions(resolveBusinessTagOptions(businessTagsData)),
     [businessTagsData]
   )
-  const selectedTagLabel =
-    tagViewOptions.find((option) => option.value === selectedTag)?.label ?? 'All'
+  const selectedTagLabels = selectedTags.map(
+    (tag) => tagViewOptions.find((option) => option.value === tag)?.label ?? tag
+  )
+  const selectedTagLabel = selectionSummary(selectedTagLabels)
+  const categoryFilterModel = useMemo(
+    () => buildCategoryFilterModel(categoriesData?.items ?? []),
+    [categoriesData?.items]
+  )
+  const selectedCategoryLabels = selectedCategoryIds.map((categoryId) =>
+    categoryFilterLabel(
+      (categoriesData?.items ?? []).find((category) => category.id === categoryId)
+    )
+  )
+  const selectedCategoryLabel = selectionSummary(selectedCategoryLabels)
+  const filtersActive = selectedTags.length > 0 || selectedCategoryIds.length > 0
+  const activeCategoryGroup =
+    categoryFilterModel.groups.find((group) => group.parent.id === categoryGroupId) ?? null
   const accountsById = useMemo(
     () => new Map(extractAccounts(accountsResponse).map((account) => [account.id, account])),
     [accountsResponse]
   )
 
+  const handleFilterOpenChange = (next: boolean) => {
+    setFilterPickerOpen(next)
+    if (!next) {
+      setFilterCascade(null)
+      setCategoryGroupId(null)
+    }
+  }
+
+  const openFilterCascade = (next: FilterCascade) => {
+    setFilterCascade((current) => {
+      const resolved = current === next ? null : next
+      if (resolved !== 'category') setCategoryGroupId(null)
+      return resolved
+    })
+  }
+
   // Calculate dates based on period
-  const periodDates = useMemo(() => getPeriodDates(period), [period])
+  const periodDates = useMemo(
+    () => getPeriodDates(period, profileTimezone),
+    [period, profileTimezone]
+  )
 
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
 
-  // Monthly periods don't need pagination - fetch all (up to 500)
-  // Longer periods use smaller limit with pagination
-  const isShortPeriod = period === '1d' || period === '5d' || period === '1m'
+  // Preset windows fit in one page; wide custom ranges paginate.
+  const isShortPeriod =
+    period !== 'custom' ||
+    !startDate ||
+    !endDate ||
+    daySpanInclusive(startDate, endDate) <= 62
   const limit = isShortPeriod ? 500 : 100
 
   // Fetch transaction list for display
@@ -331,31 +378,37 @@ export function TransactionList({
     limit,
     startDate: startDate || undefined,
     endDate: endDate || undefined,
-    tag: selectedTag,
-    categoryId: categoryId || undefined,
+    tag: selectedTags,
+    categoryId: selectedCategoryIds,
+    tagOperator,
+    categoryOperator,
   })
   const showListSkeleton = isPending && data === undefined
 
   const summaryParams = {
     startDate: startDate || undefined,
     endDate: endDate || undefined,
-    tag: selectedTag,
-    categoryId: categoryId || undefined,
+    tag: selectedTags,
+    categoryId: selectedCategoryIds,
+    tagOperator,
+    categoryOperator,
   }
 
   const { data: summaryData, isPending: summaryPending } = useTransactionSummary(summaryParams)
   const summarySkeleton = summaryPending && summaryData === undefined
 
   const comparisonSummaryParams = useMemo(
-    () => getComparisonSummaryParams(period, startDate, endDate),
-    [period, startDate, endDate]
+    () => getComparisonSummaryParams(startDate, endDate),
+    [startDate, endDate]
   )
   const showComparison = comparisonSummaryParams !== null
 
   const { data: priorSummaryData, isPending: priorSummaryPending } = useTransactionSummary({
     ...(comparisonSummaryParams ?? {}),
-    tag: selectedTag,
-    categoryId: categoryId || undefined,
+    tag: selectedTags,
+    categoryId: selectedCategoryIds,
+    tagOperator,
+    categoryOperator,
     enabled: showComparison,
   })
   const priorLoading = showComparison && priorSummaryPending && priorSummaryData === undefined
@@ -366,7 +419,7 @@ export function TransactionList({
   // Reset page when period / tag / category changes
   useEffect(() => {
     setPage(1)
-  }, [period, selectedTag, categoryId])
+  }, [period, selectedTags, selectedCategoryIds])
 
   const summary = summaryData ?? { income: 0, expense: 0, balance: 0, entries: 0 }
   const summaryCurrency =
@@ -421,54 +474,223 @@ export function TransactionList({
   const hasMore = page < totalPages
 
   return (
-    <div className={cn('relative flex h-full flex-col font-sans', className)}>
+    <div className={cn('relative flex min-h-0 flex-1 flex-col font-sans', className)}>
       {/* Header — tag views, period control, KPI strip */}
-      <div className="mb-10 flex flex-col gap-8">
+      <div className="mb-10 flex shrink-0 flex-col gap-8">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <PeriodSelector
             value={period}
             onChange={setPeriod}
-            onCustomRequest={() => setCustomPickerOpen(true)}
+            startDate={startDate}
+            endDate={endDate}
+            onCustomRequest={() => {
+              // Open without rewriting custom dates — dialog seeds from
+              // `customStartDate || startDate`, avoiding an extra journal
+              // list re-render before the picker paints.
+              setCustomPickerOpen(true)
+            }}
           />
-          <Popover open={tagPickerOpen} onOpenChange={setTagPickerOpen}>
-            <PopoverTrigger asChild>
+          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+            <Popover open={filterPickerOpen} onOpenChange={handleFilterOpenChange}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`Filter${
+                    filtersActive
+                      ? ` by tag ${selectedTagLabel}${
+                          selectedCategoryIds.length > 0
+                            ? `, category ${selectedCategoryLabel}`
+                            : ''
+                        }`
+                      : ''
+                  }`}
+                  title={
+                    filtersActive
+                      ? `Filter: ${selectedTagLabel}${
+                          selectedCategoryIds.length > 0 ? ` · ${selectedCategoryLabel}` : ''
+                        }`
+                      : 'Filter'
+                  }
+                  className={cn(
+                    'inline-flex h-7 w-7 items-center justify-center rounded-full border bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+                    filtersActive
+                      ? 'border-zinc-300 text-zinc-900'
+                      : 'border-zinc-200 text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700'
+                  )}
+                >
+                  <HugeiconsIcon
+                    icon={FilterMailIcon}
+                    size={14}
+                    strokeWidth={1.8}
+                    className="shrink-0"
+                    aria-hidden
+                  />
+                </button>
+              </PopoverTrigger>
+              <VestrySelectionMenuContent
+                align="end"
+                sideOffset={8}
+                className="w-[200px] overflow-visible pt-1 pb-1"
+              >
+                <div className="relative flex flex-col">
+                  <VestrySelectionMenuNavRow
+                    label="Tag"
+                    value={selectedTagLabel}
+                    active={filterCascade === 'tag'}
+                    onSelect={() => openFilterCascade('tag')}
+                  />
+                  <VestrySelectionMenuNavRow
+                    label="Category"
+                    value={selectedCategoryLabel}
+                    active={filterCascade === 'category'}
+                    onSelect={() => openFilterCascade('category')}
+                  />
+
+                  {filterCascade === 'tag' ? (
+                    <VestrySelectionMenuCascade side="right" style={{ top: 0 }}>
+                      <VestrySelectionMenuLabel>Tag</VestrySelectionMenuLabel>
+                      {tagViewOptions.map((option) => (
+                        <VestrySelectionMenuOption
+                          key={option.value}
+                          label={option.label}
+                          selected={
+                            option.value === 'all'
+                              ? selectedTags.length === 0
+                              : selectedTags.includes(option.value)
+                          }
+                          onSelect={() =>
+                            setSelectedTags(
+                              option.value === 'all'
+                                ? []
+                                : toggleSelection(selectedTags, option.value)
+                            )
+                          }
+                        />
+                      ))}
+                    </VestrySelectionMenuCascade>
+                  ) : null}
+
+                  {filterCascade === 'category' ? (
+                    <VestrySelectionMenuCascade
+                      side="right"
+                      style={{ top: 32 }}
+                      reserveColumns={activeCategoryGroup ? 2 : 1}
+                    >
+                      <VestrySelectionMenuLabel>Category</VestrySelectionMenuLabel>
+                      <VestrySelectionMenuOption
+                        label="All"
+                        selected={selectedCategoryIds.length === 0}
+                        onSelect={() => {
+                          setCategoryGroupId(null)
+                          setSelectedCategoryIds([])
+                        }}
+                      />
+                      {categoryFilterModel.groups.map((group) => {
+                        const selectedChildren = group.items.filter((item) =>
+                          selectedCategoryIds.includes(item.id)
+                        )
+                        const groupValue =
+                          selectedChildren.length === 0
+                            ? ''
+                            : selectionSummary(selectedChildren.map(categoryFilterLabel))
+                        return (
+                          <VestrySelectionMenuNavRow
+                            key={group.parent.id}
+                            label={group.parent.name || group.parent.full_path}
+                            value={groupValue}
+                            active={categoryGroupId === group.parent.id}
+                            onSelect={() =>
+                              setCategoryGroupId((current) =>
+                                current === group.parent.id ? null : group.parent.id
+                              )
+                            }
+                          />
+                        )
+                      })}
+                      {categoryFilterModel.rootLeaves.map((category) => (
+                        <VestrySelectionMenuOption
+                          key={category.id}
+                          label={category.name || category.full_path}
+                          selected={selectedCategoryIds.includes(category.id)}
+                          onSelect={() => {
+                            setCategoryGroupId(null)
+                            setSelectedCategoryIds(
+                              toggleSelection(selectedCategoryIds, category.id)
+                            )
+                          }}
+                        />
+                      ))}
+                    </VestrySelectionMenuCascade>
+                  ) : null}
+
+                  {/*
+                    Third level must be a sibling of the Category panel — nesting
+                    inside VestrySelectionMenuCascade is clipped by overflow-y-auto.
+                    stackIndex=1 keeps the same column gap as L1→L2 and flips with L2.
+                  */}
+                  {filterCascade === 'category' && activeCategoryGroup ? (
+                    <VestrySelectionMenuCascade
+                      side="right"
+                      stackIndex={1}
+                      reserveColumns={2}
+                      style={{
+                        top:
+                          32 +
+                          CATEGORY_CASCADE_HEADER_OFFSET_PX +
+                          Math.max(
+                            0,
+                            categoryFilterModel.groups.findIndex(
+                              (group) => group.parent.id === activeCategoryGroup.parent.id
+                            )
+                          ) *
+                            CATEGORY_CASCADE_ROW_HEIGHT_PX,
+                      }}
+                      >
+                        <VestrySelectionMenuLabel>
+                          {activeCategoryGroup.parent.name || activeCategoryGroup.parent.full_path}
+                        </VestrySelectionMenuLabel>
+                      {activeCategoryGroup.items.map((category) => (
+                        <VestrySelectionMenuOption
+                          key={category.id}
+                          label={category.name || category.full_path}
+                          selected={selectedCategoryIds.includes(category.id)}
+                          onSelect={() =>
+                            setSelectedCategoryIds(
+                              toggleSelection(selectedCategoryIds, category.id)
+                            )
+                          }
+                        />
+                      ))}
+                    </VestrySelectionMenuCascade>
+                  ) : null}
+                </div>
+              </VestrySelectionMenuContent>
+            </Popover>
+            {onAddTransaction ? (
               <button
                 type="button"
-                aria-label={`Filter by business tag: ${selectedTagLabel}`}
-                className="inline-flex h-8 w-full items-center justify-between gap-2 rounded-[8px] px-2 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-100/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 xl:w-auto xl:min-w-40"
+                aria-label="Add transaction"
+                onClick={onAddTransaction}
+                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
               >
-                <span className="truncate">{selectedTagLabel}</span>
                 <HugeiconsIcon
-                  icon={ArrowDown01Icon}
-                  size={13}
-                  strokeWidth={1.7}
-                  className="shrink-0 text-zinc-400"
+                  icon={PlusSignIcon}
+                  size={14}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-500"
                   aria-hidden
                 />
+                Add transaction
               </button>
-            </PopoverTrigger>
-            <VestrySelectionMenuContent align="end" className="w-[210px]">
-              <VestrySelectionMenuLabel>Business tag</VestrySelectionMenuLabel>
-              {tagViewOptions.map((option) => (
-                <VestrySelectionMenuOption
-                  key={option.value}
-                  label={option.label}
-                  selected={selectedTag === option.value}
-                  onSelect={() => {
-                    setSelectedTag(option.value)
-                    setTagPickerOpen(false)
-                  }}
-                />
-              ))}
-            </VestrySelectionMenuContent>
-          </Popover>
+            ) : null}
+          </div>
         </div>
 
         <TransactionDateRangeDialog
           open={customPickerOpen}
           onOpenChange={setCustomPickerOpen}
-          startDate={customStartDate}
-          endDate={customEndDate}
+          startDate={customStartDate || startDate || ''}
+          endDate={customEndDate || endDate || ''}
           onApply={(nextStartDate, nextEndDate) => {
             setCustomStartDate(nextStartDate)
             setCustomEndDate(nextEndDate)
@@ -535,18 +757,18 @@ export function TransactionList({
         </div>
       </div>
 
-      {/* Content Area */}
-      <div className="relative flex-1">
+      {/* Content Area — fills remaining column so empty states can sit mid-pane */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Loading */}
         {showListSkeleton && (
-          <div className="py-20 text-center text-[13px] text-zinc-400">
+          <div className="flex flex-1 flex-col items-center justify-center text-[13px] text-zinc-400">
             <span className="animate-pulse">Loading journal{'\u2026'}</span>
           </div>
         )}
 
         {/* Error */}
         {isError && (
-          <div className="flex flex-col items-center gap-3 py-20 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
             <p className="text-[13px] text-zinc-500">
               {error?.message || 'Unable to load transactions'}
             </p>
@@ -562,9 +784,37 @@ export function TransactionList({
 
         {/* Empty */}
         {!showListSkeleton && !isError && groupedTransactions.length === 0 && (
-          <div className="py-20 text-center text-[13px] text-zinc-400">
-            No activity in this period.
-          </div>
+          filtersActive ? (
+            <FilteredTransactionsEmpty />
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
+              <HugeiconsIcon
+                icon={TransactionIcon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
+              />
+              <p className="text-[13px] text-zinc-500">No activity in this period.</p>
+              {onAddTransaction ? (
+                <button
+                  type="button"
+                  aria-label="Add transaction"
+                  onClick={onAddTransaction}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                >
+                  <HugeiconsIcon
+                    icon={PlusSignIcon}
+                    size={14}
+                    strokeWidth={1.8}
+                    className="shrink-0 text-zinc-500"
+                    aria-hidden
+                  />
+                  Add transaction
+                </button>
+              ) : null}
+            </div>
+          )
         )}
 
         {/* List — statement-style day timeline: node, hairline rail, day header, rows */}
@@ -643,4 +893,4 @@ export function TransactionList({
       </div>
     </div>
   )
-}
+})

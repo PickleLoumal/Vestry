@@ -18,6 +18,7 @@ from vestry.cli._runner import (
     run,
 )
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.business_date import ledger_business_date
 
 app = typer.Typer(help="Manage transactions.")
 
@@ -119,7 +120,7 @@ def create_transaction(
                 transaction_type=mapped_type,
                 amount=amount_decimal,
                 description=description,
-                tx_date=transaction_date or date.today(),
+                tx_date=transaction_date or ledger_business_date(),
                 source_id=source_account_id,
                 destination_id=destination_account_id,
                 category_name=category_name,
