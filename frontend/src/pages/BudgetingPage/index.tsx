@@ -1,9 +1,6 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
-import {
-  MonthlyPaceCard,
-  setMonthlyBudgetChatHref,
-} from '@/components/budgeting/MonthlyPaceCard'
+import { MonthlyPaceCard, setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -18,6 +15,9 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { getLocalMonthKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import {
   type BudgetPlanCategoryItem,
   type BudgetPlanSaveScope,
@@ -32,7 +32,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
-const DEFAULT_CURRENCY = 'HKD'
 const BUDGET_NUMERIC_PATTERN = /^-?(?:(?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.\d+)?$|^-?\.\d+$/
 
 type CategoryDrafts = Record<string, string>
@@ -40,10 +39,6 @@ type TagDrafts = Record<string, string>
 
 function padNumber(value: number): string {
   return String(value).padStart(2, '0')
-}
-
-function formatMonthValue(date: Date): string {
-  return `${date.getFullYear()}-${padNumber(date.getMonth() + 1)}`
 }
 
 function monthValueToDate(monthValue: string): Date {
@@ -100,12 +95,15 @@ function BudgetPlanSkeleton() {
 }
 
 export function BudgetingPage() {
+  const timezone = useProfileTimezone()
   const queryClient = useQueryClient()
-  const [selectedMonth, setSelectedMonth] = useState(() => formatMonthValue(new Date()))
+  const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
+    useReportingCurrency()
+  const [selectedMonth, setSelectedMonth] = useState(() => getLocalMonthKey(new Date(), timezone))
   const planQuery = useBudgetPlan(selectedMonth)
   const savePlan = useSaveBudgetPlan()
   const plan = planQuery.data ?? null
-  const currency = plan?.currency ?? DEFAULT_CURRENCY
+  const currency = reportingCurrency ?? ''
 
   const [totalDraft, setTotalDraft] = useState('')
   const [categoryDrafts, setCategoryDrafts] = useState<CategoryDrafts>({})
@@ -316,7 +314,7 @@ export function BudgetingPage() {
               </div>
             </div>
 
-            {planQuery.isLoading ? (
+            {planQuery.isLoading || reportingCurrencyLoading || !reportingCurrency ? (
               <BudgetPlanSkeleton />
             ) : planQuery.isError ? (
               <Alert variant="destructive">

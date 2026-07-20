@@ -88,10 +88,9 @@ async function saveModelPreferences(slots: DraftSlot[]): Promise<ModelPreference
 }
 
 function toDraft(slots: ModelSlotApi[]): DraftSlot[] {
-  // Chat turns and the admin-only AI critic are not user settings. Keep the
-  // client fail-closed if it is temporarily paired with an older API build.
+  // Chat turns are selected in the chat composer, not on this settings page.
   return slots
-    .filter((slot) => slot.slot !== 'chat_default' && slot.slot !== 'ai_critic')
+    .filter((slot) => slot.slot !== 'chat_default')
     .map((slot) => {
       const modeId = modeIdForSlot(slot)
       const selection = getModelById(modeId)

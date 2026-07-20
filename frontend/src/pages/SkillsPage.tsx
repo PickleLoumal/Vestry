@@ -2,6 +2,7 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
+import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { SOFT_CARD_SURFACE_CLASS } from '@/components/ui/cardSurface'
 import {
   Dialog,
@@ -788,28 +789,20 @@ export function SkillsPage() {
           ) : null}
 
           <section className="mt-6" aria-label="Skill filters">
-            <div className="flex flex-wrap gap-2">
+            <fieldset className="m-0 flex flex-wrap gap-2 border-0 p-0" aria-label="Skill domains">
               {domainOptions.map((domain) => {
                 const selected = activeDomain === domain.id
                 return (
-                  <Button
+                  <VestryFilterPill
                     key={domain.id}
-                    type="button"
-                    variant={selected ? 'secondary' : 'outline'}
-                    size="sm"
-                    aria-pressed={selected}
+                    label={domain.label}
+                    count={domain.count}
+                    selected={selected}
                     onClick={() => setActiveDomain(domain.id)}
-                    className={cn(
-                      'gap-2 rounded-full px-3',
-                      selected ? 'border-zinc-300 bg-zinc-100 text-zinc-950' : 'bg-white'
-                    )}
-                  >
-                    <span>{domain.label}</span>
-                    <span className="text-xs text-zinc-500">{domain.count}</span>
-                  </Button>
+                  />
                 )
               })}
-            </div>
+            </fieldset>
           </section>
 
           <section className="mt-8 space-y-8">

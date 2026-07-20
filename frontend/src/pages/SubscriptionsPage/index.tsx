@@ -18,27 +18,19 @@ import {
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { useListLedgersLedgersGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
-import type {
-  AccountOption,
-  LedgerResponse,
-  SubscriptionResponse,
-} from '@/shared/api/generated/model'
-import {
-  Calendar03Icon,
-  FlashIcon,
-  Loading03Icon,
-  PlusSignIcon,
-} from '@hugeicons/core-free-icons'
+import type { AccountOption, SubscriptionResponse } from '@/shared/api/generated/model'
+import { Calendar03Icon, FlashIcon, Loading03Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 
 function todayISO(timeZone: string): string {
   return getLocalDateKey(new Date(), timeZone)
@@ -76,7 +68,6 @@ function StatusNote({
   )
 }
 
-
 interface GroupedSubscriptions {
   frequency: (typeof FREQUENCY_ORDER)[number] | 'paused'
   label: string
@@ -96,26 +87,12 @@ function extractArray<T>(payload: unknown): T[] {
   return []
 }
 
-function getLedgerCreatedAtMs(createdAt: string | Date | null | undefined): number {
-  if (!createdAt) return Number.MAX_SAFE_INTEGER
-  const value = new Date(createdAt).getTime()
-  return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER
-}
-
-function getCanonicalLedger(ledgers: LedgerResponse[]): LedgerResponse | null {
-  return ledgers.reduce<LedgerResponse | null>((canonical, ledger) => {
-    if (canonical === null) return ledger
-    return getLedgerCreatedAtMs(ledger.created_at) < getLedgerCreatedAtMs(canonical.created_at)
-      ? ledger
-      : canonical
-  }, null)
-}
-
 function groupSubscriptions(
   subscriptions: SubscriptionResponse[],
-  filter: FilterMode
+  filter: FilterMode,
+  todayDate: Date
 ): GroupedSubscriptions[] {
-  const today = new Date().setHours(0, 0, 0, 0)
+  const today = todayDate.getTime()
 
   const filtered = subscriptions.filter((sub) => {
     if (filter === 'active') return sub.active
@@ -131,7 +108,7 @@ function groupSubscriptions(
   })
 
   const sortByDue = (a: SubscriptionResponse, b: SubscriptionResponse) => {
-    return daysUntil(a.next_due_date) - daysUntil(b.next_due_date)
+    return daysUntil(a.next_due_date, todayDate) - daysUntil(b.next_due_date, todayDate)
   }
 
   const buckets = new Map<string, SubscriptionResponse[]>()
@@ -178,6 +155,10 @@ function groupSubscriptions(
 
 export function SubscriptionsPage() {
   const timezone = useProfileTimezone()
+  const today = useMemo(
+    () => dateFromLocalDateKey(getLocalDateKey(new Date(), timezone)),
+    [timezone]
+  )
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editing, setEditing] = useState<SubscriptionResponse | null>(null)
   const [filter, setFilter] = useState<FilterMode>('active')
@@ -186,13 +167,13 @@ export function SubscriptionsPage() {
 
   const { data, isLoading, isError } = useSubscriptions(false)
   const { data: accountsData } = useAccountsForType('expense')
-  const { data: ledgersRes } = useListLedgersLedgersGet()
+  const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
+    useReportingCurrency()
+  const pageLoading = isLoading || reportingCurrencyLoading || !reportingCurrency
   const runAutoPost = useRunAutoPost()
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
 
   const subscriptions = useMemo(() => data?.items ?? [], [data])
-  const ledgers = useMemo(() => extractArray<LedgerResponse>(ledgersRes), [ledgersRes])
-  const reportingCurrency = getCanonicalLedger(ledgers)?.reporting_currency ?? 'HKD'
   const fxRates = layoutContext?.marketData?.fx_rates
 
   const accountsById = useMemo(() => {
@@ -203,16 +184,19 @@ export function SubscriptionsPage() {
     return map
   }, [accountsData])
 
-  const groups = useMemo(() => groupSubscriptions(subscriptions, filter), [subscriptions, filter])
+  const groups = useMemo(
+    () => groupSubscriptions(subscriptions, filter, today),
+    [subscriptions, filter, today]
+  )
 
   const overdueCount = useMemo(() => {
     return subscriptions.filter(
-      (sub) => sub.active && classifyDue(daysUntil(sub.next_due_date)) === 'overdue'
+      (sub) => sub.active && classifyDue(daysUntil(sub.next_due_date, today)) === 'overdue'
     ).length
-  }, [subscriptions])
+  }, [subscriptions, today])
 
   const filterCounts = useMemo(() => {
-    const today = new Date().setHours(0, 0, 0, 0)
+    const todayMs = today.getTime()
     let active = 0
     let dueSoon = 0
     let paused = 0
@@ -223,7 +207,8 @@ export function SubscriptionsPage() {
       }
       active += 1
       const days = Math.round(
-        (new Date(`${sub.next_due_date}T00:00:00`).setHours(0, 0, 0, 0) - today) / 86_400_000
+        (new Date(`${sub.next_due_date}T00:00:00`).setHours(0, 0, 0, 0) - todayMs) /
+          86_400_000
       )
       if (days <= 7) dueSoon += 1
     }
@@ -233,7 +218,7 @@ export function SubscriptionsPage() {
       paused,
       all: subscriptions.length,
     } satisfies Record<FilterMode, number>
-  }, [subscriptions])
+  }, [subscriptions, today])
 
   const totalShown = groups.reduce((sum, group) => sum + group.items.length, 0)
   const isEmpty = subscriptions.length === 0
@@ -298,11 +283,18 @@ export function SubscriptionsPage() {
       </Button>
       <Button
         type="button"
+        variant="outline"
         size="sm"
         onClick={openCreate}
-        className="h-8 px-2.5 text-[13px] font-medium shadow-none"
+        className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
       >
-        <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+        <HugeiconsIcon
+          icon={PlusSignIcon}
+          size={14}
+          strokeWidth={1.8}
+          className="shrink-0 text-zinc-500"
+          aria-hidden
+        />
         New subscription
       </Button>
     </>
@@ -314,7 +306,7 @@ export function SubscriptionsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Subscriptions"
         >
           {(actionError || isError || successMessage || (!isError && overdueCount > 0)) && (
@@ -341,7 +333,7 @@ export function SubscriptionsPage() {
           )}
 
           {/* KPI band */}
-          {isLoading ? (
+          {pageLoading ? (
             <section className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {[0, 1, 2, 3].map((index) => (
                 <MetricCard
@@ -365,7 +357,7 @@ export function SubscriptionsPage() {
           <Separator className="bg-zinc-200/70" decorative />
 
           {/* True empty: fill the pane below KPIs (skip calendar + roster chrome). */}
-          {!isLoading && isEmpty ? (
+          {!pageLoading && isEmpty ? (
             <div
               className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
               role="status"
@@ -378,17 +370,17 @@ export function SubscriptionsPage() {
                 aria-hidden
               />
               <div className="flex max-w-sm flex-col gap-1.5">
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
-                  No subscriptions yet
-                </p>
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No subscriptions yet</p>
                 <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
                   Add your first recurring expense to start tracking standing charges.
                 </p>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={openCreate}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
               >
                 <HugeiconsIcon
                   icon={PlusSignIcon}
@@ -398,12 +390,12 @@ export function SubscriptionsPage() {
                   aria-hidden
                 />
                 Add subscription
-              </button>
+              </Button>
             </div>
           ) : (
             <>
               {/* Billing calendar */}
-              {isLoading ? (
+              {pageLoading ? (
                 <section>
                   <div className="flex items-baseline justify-between border-b border-zinc-100 pb-3">
                     <Skeleton className="h-3.5 w-28 rounded bg-zinc-100" />
@@ -424,44 +416,30 @@ export function SubscriptionsPage() {
               {/* Roster */}
               <section className="flex min-h-0 flex-1 flex-col gap-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div
-                    className="flex flex-wrap gap-2"
-                    role="group"
+                  <fieldset
+                    className="m-0 flex flex-wrap gap-2 border-0 p-0"
                     aria-label="Filter subscriptions"
                   >
                     {FILTERS.map((option) => {
                       const selected = filter === option.value
                       const count = filterCounts[option.value]
                       return (
-                        <Button
+                        <VestryFilterPill
                           key={option.value}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-pressed={selected}
-                          aria-label={`${option.label} ${count.toLocaleString()}`}
+                          label={option.label}
+                          count={count}
+                          selected={selected}
                           onClick={() => setFilter(option.value)}
-                          className={cn(
-                            'h-7 gap-1.5 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
-                            selected
-                              ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
-                              : 'bg-white text-zinc-700 hover:bg-zinc-50'
-                          )}
-                        >
-                          <span>{option.label}</span>
-                          <span className="text-[11px] text-zinc-500">
-                            {count.toLocaleString()}
-                          </span>
-                        </Button>
+                        />
                       )
                     })}
-                  </div>
+                  </fieldset>
                   <span className="text-[11px] tabular-nums text-zinc-400">
                     {totalShown} of {subscriptions.length} shown
                   </span>
                 </div>
 
-                {isLoading ? (
+                {pageLoading ? (
                   <div className="flex flex-col">
                     {[1, 2, 3, 4, 5, 6].map((index) => (
                       <div

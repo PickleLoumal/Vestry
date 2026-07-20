@@ -1,17 +1,19 @@
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { MetricCard } from '@/components/ui/MetricCard'
 import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import type { ReactNode } from 'react'
 import { type ConvertedMoneySummary, summarizeConvertedSubscriptionPeriod } from './currency'
-import { collectUpcomingBills, formatMoney } from './utils'
+import { collectUpcomingBills } from './utils'
 
 interface SubscriptionStatRailProps {
   subscriptions: SubscriptionResponse[]
-  baseCurrency?: string
+  baseCurrency: string
   fxRates?: MarketQuote[]
 }
 
-function Kpi({ label, value }: { label: string; value: string }) {
+function Kpi({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <MetricCard layout="kpi" label={label}>
+    <MetricCard layout="compact-kpi" label={label}>
       <div className="truncate text-[28px] font-light leading-none tracking-tight tabular-nums text-zinc-900">
         {value}
       </div>
@@ -19,16 +21,26 @@ function Kpi({ label, value }: { label: string; value: string }) {
   )
 }
 
-function formatSummaryAmount(summary: ConvertedMoneySummary, currency: string): string {
-  if (summary.totalCount > 0 && summary.convertedCount === 0) return 'FX pending'
-  const suffix = summary.convertedCount === summary.totalCount ? '' : '+'
-  return `${formatMoney(summary.amount, currency)}${suffix}`
+function SummaryMoney({ summary, currency }: { summary: ConvertedMoneySummary; currency: string }) {
+  if (summary.totalCount > 0 && summary.convertedCount === 0) return <>FX pending</>
+
+  const isPartial = summary.convertedCount !== summary.totalCount
+  return (
+    <span className="inline-flex items-baseline gap-1">
+      <MoneyParts
+        amount={summary.amount}
+        currency={currency}
+        options={{ minimumFractionDigits: 0, maximumFractionDigits: 0 }}
+      />
+      {isPartial ? <span aria-label="Partial FX conversion">+</span> : null}
+    </span>
+  )
 }
 
 /** Flat statement-style KPI band: 11px labels, light tabular figures, no cards. */
 export function SubscriptionStatRail({
   subscriptions,
-  baseCurrency = 'HKD',
+  baseCurrency,
   fxRates,
 }: SubscriptionStatRailProps) {
   const active = subscriptions.filter((sub) => sub.active)
@@ -47,8 +59,14 @@ export function SubscriptionStatRail({
       aria-label="Subscription overview"
       className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4"
     >
-      <Kpi label="Monthly burn" value={formatSummaryAmount(monthlyBurn, baseCurrency)} />
-      <Kpi label="Annualized" value={formatSummaryAmount(yearlyCommitment, baseCurrency)} />
+      <Kpi
+        label="Monthly burn"
+        value={<SummaryMoney summary={monthlyBurn} currency={baseCurrency} />}
+      />
+      <Kpi
+        label="Annualized"
+        value={<SummaryMoney summary={yearlyCommitment} currency={baseCurrency} />}
+      />
       <Kpi label="Active" value={String(active.length)} />
       <Kpi label="Due in 7 days" value={String(upcoming7d.length)} />
     </section>

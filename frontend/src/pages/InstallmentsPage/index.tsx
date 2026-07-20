@@ -23,24 +23,25 @@ import { summarizeConvertedMoney } from '@/components/subscriptions'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { CompactTabs } from '@/components/ui/compact-tabs'
 import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { useListCategoriesCategoriesGet } from '@/shared/api/generated/endpoints/categories/categories'
-import { useListLedgersLedgersGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import type {
   AccountResponse,
   CategoryResponse,
   InstallmentResponse,
   InstallmentUpdateRequest,
-  LedgerResponse,
 } from '@/shared/api/generated/model'
 import { CreditCardIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Loader2, Plus, Zap } from 'lucide-react'
+import { Loader2, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
@@ -64,21 +65,6 @@ function extractArray<T>(payload: unknown): T[] {
   return []
 }
 
-function getLedgerCreatedAtMs(createdAt: string | Date | null | undefined): number {
-  if (!createdAt) return Number.MAX_SAFE_INTEGER
-  const value = new Date(createdAt).getTime()
-  return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER
-}
-
-function getCanonicalLedger(ledgers: LedgerResponse[]): LedgerResponse | null {
-  return ledgers.reduce<LedgerResponse | null>((canonical, ledger) => {
-    if (canonical === null) return ledger
-    return getLedgerCreatedAtMs(ledger.created_at) < getLedgerCreatedAtMs(canonical.created_at)
-      ? ledger
-      : canonical
-  }, null)
-}
-
 interface InstallmentGroup {
   frequency: (typeof FREQUENCY_ORDER)[number] | 'closed'
   label: string
@@ -86,8 +72,12 @@ interface InstallmentGroup {
   isClosed: boolean
 }
 
-function groupInstallments(plans: InstallmentResponse[], filter: FilterMode): InstallmentGroup[] {
-  const today = new Date().setHours(0, 0, 0, 0)
+function groupInstallments(
+  plans: InstallmentResponse[],
+  filter: FilterMode,
+  todayDate: Date
+): InstallmentGroup[] {
+  const today = todayDate.getTime()
 
   const filtered = plans.filter((plan) => {
     const status = plan.status ?? 'active'
@@ -104,7 +94,7 @@ function groupInstallments(plans: InstallmentResponse[], filter: FilterMode): In
   })
 
   const sortByDue = (a: InstallmentResponse, b: InstallmentResponse) => {
-    return daysUntil(a.next_due_date) - daysUntil(b.next_due_date)
+    return daysUntil(a.next_due_date, todayDate) - daysUntil(b.next_due_date, todayDate)
   }
 
   const buckets = new Map<string, InstallmentResponse[]>()
@@ -148,6 +138,11 @@ function groupInstallments(plans: InstallmentResponse[], filter: FilterMode): In
 }
 
 export function InstallmentsPage() {
+  const timezone = useProfileTimezone()
+  const today = useMemo(
+    () => dateFromLocalDateKey(getLocalDateKey(new Date(), timezone)),
+    [timezone]
+  )
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [isSheetOpen, setIsSheetOpen] = useState(false)
   const [filter, setFilter] = useState<FilterMode>('active')
@@ -159,7 +154,9 @@ export function InstallmentsPage() {
   const { data, isLoading, isError } = useInstallments(false)
   const { data: accountsRes } = useListAccountsAccountsGet()
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
-  const { data: ledgersRes } = useListLedgersLedgersGet()
+  const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
+    useReportingCurrency()
+  const pageLoading = isLoading || reportingCurrencyLoading || !reportingCurrency
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const previewInstallment = usePreviewInstallmentSettle()
   const settleInstallment = useSettleInstallment()
@@ -168,8 +165,6 @@ export function InstallmentsPage() {
 
   const accounts = useMemo(() => extractArray<AccountResponse>(accountsRes), [accountsRes])
   const categories = useMemo(() => extractArray<CategoryResponse>(categoriesRes), [categoriesRes])
-  const ledgers = useMemo(() => extractArray<LedgerResponse>(ledgersRes), [ledgersRes])
-  const reportingCurrency = getCanonicalLedger(ledgers)?.reporting_currency ?? 'HKD'
   const fxRates = layoutContext?.marketData?.fx_rates
 
   const accountsById = useMemo(
@@ -197,8 +192,23 @@ export function InstallmentsPage() {
     })
   }, [data])
 
-  const groups = useMemo(() => groupInstallments(installments, filter), [installments, filter])
-  const totalShown = groups.reduce((sum, g) => sum + g.items.length, 0)
+  const groups = useMemo(
+    () => groupInstallments(installments, filter, today),
+    [installments, filter, today]
+  )
+  const filterCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        FILTERS.map((option) => [
+          option.value,
+          groupInstallments(installments, option.value, today).reduce(
+            (total, group) => total + group.items.length,
+            0
+          ),
+        ])
+      ) as Record<FilterMode, number>,
+    [installments, today]
+  )
 
   const isEmpty = installments.length === 0
 
@@ -296,11 +306,18 @@ export function InstallmentsPage() {
       </Button>
       <Button
         type="button"
+        variant="outline"
         size="sm"
         onClick={openCreate}
-        className="h-8 px-2.5 text-[13px] font-medium shadow-none"
+        className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
       >
-        <Plus data-icon="inline-start" className="size-3.5" />
+        <HugeiconsIcon
+          icon={PlusSignIcon}
+          size={14}
+          strokeWidth={1.8}
+          className="shrink-0 text-zinc-500"
+          aria-hidden
+        />
         Settle installment
       </Button>
     </>
@@ -312,7 +329,7 @@ export function InstallmentsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex min-h-full w-full flex-col gap-8 p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Installments"
         >
           {/* ───────────── Banners ───────────── */}
@@ -326,7 +343,7 @@ export function InstallmentsPage() {
           )}
 
           {/* ───────────── KPI rail ───────────── */}
-          {isLoading ? (
+          {pageLoading ? (
             <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {[0, 1, 2, 3].map((index) => (
                 <MetricCard
@@ -347,20 +364,26 @@ export function InstallmentsPage() {
 
           {/* ───────────── Standing plans (Cards list) ───────────── */}
           <div className="flex min-h-0 flex-1 flex-col gap-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <CompactTabs
-                value={filter}
-                onValueChange={(value) => setFilter(value as FilterMode)}
-                options={FILTERS}
-                ariaLabel="Filter installments"
-                animated={false}
-              />
-              <span className="text-sm tabular-nums text-muted-foreground">
-                {totalShown} of {installments.length} shown
-              </span>
-            </div>
+            <fieldset
+              className="m-0 flex flex-wrap gap-2 border-0 p-0"
+              aria-label="Filter installments"
+            >
+              {FILTERS.map((option) => {
+                const selected = filter === option.value
+                const count = filterCounts[option.value]
+                return (
+                  <VestryFilterPill
+                    key={option.value}
+                    label={option.label}
+                    count={count}
+                    selected={selected}
+                    onClick={() => setFilter(option.value)}
+                  />
+                )
+              })}
+            </fieldset>
 
-            {isLoading ? (
+            {pageLoading ? (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                 {[1, 2, 3, 4, 5, 6].map((index) => (
                   <Card key={index} className="flex flex-col gap-4 p-6 shadow-none">
@@ -395,10 +418,12 @@ export function InstallmentsPage() {
                     Convert a card statement into a staged payment plan.
                   </p>
                 </div>
-                <button
+                <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={openCreate}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                  className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
                 >
                   <HugeiconsIcon
                     icon={PlusSignIcon}
@@ -408,7 +433,7 @@ export function InstallmentsPage() {
                     aria-hidden
                   />
                   Settle installment
-                </button>
+                </Button>
               </div>
             ) : groups.length === 0 ? (
               <div

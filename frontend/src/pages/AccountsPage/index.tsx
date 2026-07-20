@@ -36,19 +36,15 @@ import {
   workspaceFormLabelClassName,
 } from '@/components/ui/workspace-form-dialog'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import {
   useCreateAccountAccountsPost,
   useCreateLedgerLedgersPost,
   useListAccountsAccountsGet,
-  useListLedgersLedgersGet,
   useUpdateAccountAccountsAccountIdPut,
 } from '@/shared/api'
-import type {
-  AccountCreateRequest,
-  AccountResponse,
-  AccountUpdateRequest,
-  LedgerResponse,
-} from '@/shared/api'
+import type { AccountCreateRequest, AccountResponse, AccountUpdateRequest } from '@/shared/api'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
   currencyAmountInputToWire,
@@ -60,7 +56,7 @@ import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { Database01Icon, PlusSignIcon, WalletCardsIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 
 import { normalizeOpeningBalanceForAccountType } from './accountSemantics'
 
@@ -133,20 +129,6 @@ type AccountUpdatePayload = AccountUpdateRequest & {
   credit_card?: CreditCardProfilePayload | null
 }
 
-function getLedgerCreatedAtMs(createdAt: string | null | undefined): number {
-  const timestamp = Date.parse(createdAt ?? '')
-  return Number.isNaN(timestamp) ? Number.POSITIVE_INFINITY : timestamp
-}
-
-function getCanonicalLedger(ledgers: LedgerResponse[]): LedgerResponse | null {
-  return ledgers.reduce<LedgerResponse | null>((canonical, ledger) => {
-    if (canonical === null) return ledger
-    return getLedgerCreatedAtMs(ledger.created_at) < getLedgerCreatedAtMs(canonical.created_at)
-      ? ledger
-      : canonical
-  }, null)
-}
-
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message
   return 'Request failed, please try again'
@@ -185,10 +167,11 @@ export function AccountsPage() {
   const [accountModal, setAccountModal] = useState<'create' | AccountResponse | null>(null)
   const [selectedCell, setSelectedCell] = useState<SelectedMatrixCell | null>(null)
 
-  const { data: ledgersRes } = useListLedgersLedgersGet()
-  const ledgers: LedgerResponse[] =
-    ledgersRes && 'items' in ledgersRes && Array.isArray(ledgersRes.items) ? ledgersRes.items : []
-  const canonicalLedger = getCanonicalLedger(ledgers)
+  const {
+    currency: reportingCurrency,
+    ledger: canonicalLedger,
+    isLoading: reportingCurrencyLoading,
+  } = useReportingCurrency()
 
   const { data: accountsRes } = useListAccountsAccountsGet()
   const accounts: AccountResponse[] =
@@ -211,7 +194,7 @@ export function AccountsPage() {
   const handleInitializeSystem = async () => {
     try {
       await createLedger.mutateAsync({
-        data: { name: 'My Ledger', reporting_currency: 'HKD' },
+        data: { name: 'My Ledger' },
       })
       queryClient.invalidateQueries({ queryKey: ['/ledgers'] })
     } catch (error) {
@@ -223,10 +206,7 @@ export function AccountsPage() {
 
   /** Hero band model — derived from accounts + Quant deepscan totals. */
   const heroModel = useMemo(() => {
-    const reportingCurrency =
-      quantReport?.metrics?.net_worth?.reporting_currency ??
-      canonicalLedger?.reporting_currency ??
-      'HKD'
+    if (!reportingCurrency) return null
     const moneyAccounts = accounts.filter((a) => a.type === 'asset' || a.type === 'liability')
     const mixedCurrency = moneyAccounts.some((a) => a.currency_code !== reportingCurrency)
     const includedMoneyAccounts = moneyAccounts.filter((a) => a.include_net_worth).length
@@ -235,7 +215,7 @@ export function AccountsPage() {
       mixedCurrency,
       includedMoneyAccounts,
     }
-  }, [accounts, canonicalLedger, quantReport])
+  }, [accounts, reportingCurrency])
 
   const netWorth = quantReport?.metrics?.net_worth
   const liquidAssets = netWorth?.financial_structure?.liquid_assets ?? null
@@ -251,7 +231,7 @@ export function AccountsPage() {
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Accounts' }]}
         actions={
-          !canonicalLedger ? (
+          !reportingCurrencyLoading && !canonicalLedger ? (
             <Button type="button" size="sm" onClick={handleInitializeSystem}>
               <HugeiconsIcon icon={Database01Icon} size={14} strokeWidth={1.7} aria-hidden />
               Initialize system
@@ -267,12 +247,19 @@ export function AccountsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex min-h-full w-full max-w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Accounts workspace"
         >
           <h1 className="sr-only">Accounts</h1>
 
-          {!canonicalLedger ? (
+          {reportingCurrencyLoading || (canonicalLedger && !reportingCurrency) ? (
+            <div
+              className="flex flex-1 items-center justify-center text-sm text-zinc-400"
+              role="status"
+            >
+              Loading financial settings…
+            </div>
+          ) : !canonicalLedger ? (
             <div
               className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
               role="status"
@@ -364,6 +351,7 @@ export function AccountsPage() {
               <section aria-label="Cash flow matrix" className="min-w-0">
                 <CategoryMatrixTable
                   data={matrixReport}
+                  reportingCurrency={reportingCurrency}
                   isLoading={matrixLoading}
                   isError={matrixError}
                   selectedCell={
@@ -377,6 +365,7 @@ export function AccountsPage() {
 
               <CategoryMatrixDrilldown
                 selected={selectedCell}
+                reportingCurrency={reportingCurrency}
                 onClose={() => setSelectedCell(null)}
               />
             </>
@@ -510,6 +499,8 @@ export function AccountForm({
   }) => void
   onCancel: () => void
 }) {
+  const { currency: reportingCurrency } = useReportingCurrency()
+  const timezone = useProfileTimezone()
   const [name, setName] = useState(account?.name ?? '')
   const [accountType, setAccountType] = useState(account?.type ?? 'asset')
   const [subtype, setSubtype] = useState<AccountSubtype | 'none'>(
@@ -519,12 +510,14 @@ export function AccountForm({
     account?.card_network ?? 'generic'
   )
   const [cardLast4, setCardLast4] = useState(account?.card_last4 ?? '')
-  const [currencyCode, setCurrencyCode] = useState(account?.currency_code ?? 'HKD')
+  const [currencyCode, setCurrencyCode] = useState(
+    account?.currency_code ?? reportingCurrency ?? ''
+  )
   const [openingBalance, setOpeningBalance] = useState(
     account ? String(account.current_balance) : '0'
   )
   const [openingBalanceAsOf, setOpeningBalanceAsOf] = useState(
-    account?.opening_balance_as_of ?? getLocalDateKey()
+    account?.opening_balance_as_of ?? getLocalDateKey(new Date(), timezone)
   )
   const [includeNetWorth, setIncludeNetWorth] = useState(account?.include_net_worth ?? true)
   const [notes, setNotes] = useState(account?.notes ?? '')
@@ -580,6 +573,10 @@ export function AccountForm({
   const normalizedCardLast4 = cardLast4.trim() || null
   const moneyStep = currencyInputStep(currencyCode)
   const moneyPlaceholder = formatCurrencyAmountForWire(0, currencyCode)
+
+  useEffect(() => {
+    if (!account && !currencyCode && reportingCurrency) setCurrencyCode(reportingCurrency)
+  }, [account, currencyCode, reportingCurrency])
 
   const handleMoneyInvalid = (field: string, value: string) => {
     if (value.trim() && currencyAmountInputToWire(value, currencyCode) === null) {
@@ -1094,7 +1091,7 @@ export function AccountForm({
                 id={openingBalanceAsOfInputId}
                 type="date"
                 value={openingBalanceAsOf}
-                max={getLocalDateKey()}
+                max={getLocalDateKey(new Date(), timezone)}
                 onChange={(event) => setOpeningBalanceAsOf(event.target.value)}
                 required
               />

@@ -987,8 +987,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const profileTimezone = useProfileTimezone()
   const currentDateKey = useLocalDateKey(profileTimezone)
   const currentDate = useMemo(
-    () => formatLongLocalDateKey(currentDateKey, profileTimezone),
-    [currentDateKey, profileTimezone]
+    () => formatLongLocalDateKey(currentDateKey),
+    [currentDateKey]
   )
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)

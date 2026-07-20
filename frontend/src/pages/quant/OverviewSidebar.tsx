@@ -12,6 +12,8 @@ import { useSubscriptions } from '@/components/subscriptions/api'
 import { useAccountsForType } from '@/components/transactions/api'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import type { AccountOption, SubscriptionResponse } from '@/shared/api/generated/model'
 import { RepeatIcon } from '@hugeicons/core-free-icons'
@@ -66,7 +68,11 @@ function UpcomingPaymentsCalendar({
   selectedDateKey,
   onSelectDate,
 }: UpcomingPaymentsCalendarProps) {
-  const today = useMemo(() => new Date(), [])
+  const timezone = useProfileTimezone()
+  const today = useMemo(
+    () => dateFromLocalDateKey(getLocalDateKey(new Date(), timezone)),
+    [timezone]
+  )
   const monthDate = useMemo(() => new Date(today.getFullYear(), today.getMonth(), 1), [today])
   const dueDateMap = useMemo(
     () => buildSubscriptionDueDateMap(items, monthDate),
@@ -113,10 +119,10 @@ function EmptyPaymentPlaceholders() {
 
 export interface OverviewSidebarProps {
   className?: string
-  baseCurrency?: string
+  baseCurrency: string
 }
 
-export function OverviewSidebar({ className, baseCurrency = 'HKD' }: OverviewSidebarProps) {
+export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProps) {
   const { data: subData, isLoading: subLoading } = useSubscriptions(true)
   const { data: accountsData } = useAccountsForType('expense')
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()

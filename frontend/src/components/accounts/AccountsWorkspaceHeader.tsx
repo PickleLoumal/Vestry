@@ -2,9 +2,10 @@ import {
   Activity03Icon,
   Bookmark02Icon,
   Calendar03Icon,
-  ChartHistogramIcon,
   CreditCardChangeIcon,
+  DashboardSpeed01Icon,
   File02Icon,
+  FileImportIcon,
   Home03Icon,
   Layers01Icon,
   PencilEdit02Icon,
@@ -40,8 +41,9 @@ interface AccountsWorkspaceHeaderProps {
 const WORKSPACE_HEADER_ICONS: Array<{ label: string; icon: HeaderIcon }> = [
   { label: 'Agent Reports', icon: Task01Icon },
   { label: 'Accounts', icon: WalletCardsIcon },
-  { label: 'Budgeting', icon: ChartHistogramIcon },
+  { label: 'Budgeting', icon: DashboardSpeed01Icon },
   { label: 'Categories', icon: Layers01Icon },
+  { label: 'CSV imports', icon: FileImportIcon },
   { label: 'Goals', icon: Target02Icon },
   { label: 'Installments', icon: CreditCardChangeIcon },
   { label: 'Memory', icon: Bookmark02Icon },
@@ -105,7 +107,7 @@ export function AccountsWorkspaceHeader({
   return (
     <div
       className={cn(
-        'electron-drag-region z-10 flex h-[45px] shrink-0 select-none items-center justify-between border-b-[0.5px] border-border bg-white/95 px-4 py-0 backdrop-blur supports-[backdrop-filter]:bg-white/60',
+        'electron-drag-region z-10 flex h-[45px] shrink-0 select-none items-center justify-between bg-white/95 py-0 pr-4 pl-3 backdrop-blur supports-[backdrop-filter]:bg-white/60',
         className
       )}
       data-electron-drag-region

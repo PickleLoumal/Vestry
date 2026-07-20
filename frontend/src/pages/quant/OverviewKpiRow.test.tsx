@@ -69,7 +69,7 @@ const BUDGET_PLAN: BudgetPlanResponse = {
 
 describe('buildExpenseKpiBlock', () => {
   it('uses the backend dynamic daily budget instead of static month pacing', () => {
-    const block = buildExpenseKpiBlock(null, BUDGET_PLAN)
+    const block = buildExpenseKpiBlock(null, BUDGET_PLAN, 'HKD')
 
     expect(block.expenseBudgetLine).toMatchObject({
       budget: 3000,
@@ -80,8 +80,15 @@ describe('buildExpenseKpiBlock', () => {
     })
   })
 
+  it('uses Settings currency when a stale budget response disagrees', () => {
+    const block = buildExpenseKpiBlock(null, BUDGET_PLAN, 'USD')
+
+    expect(block.currency).toBe('USD')
+    expect(block.expenseBudgetLine?.currency).toBe('USD')
+  })
+
   it('shows today spend against the backend daily budget in the toolbar', () => {
-    const block = buildExpenseKpiBlock(null, BUDGET_PLAN)
+    const block = buildExpenseKpiBlock(null, BUDGET_PLAN, 'HKD')
 
     render(<ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />)
 
@@ -118,7 +125,7 @@ describe('buildExpenseKpiBlock', () => {
         historical_risk_band: 'high',
       },
     }
-    const block = buildExpenseKpiBlock(null, deficitPlan)
+    const block = buildExpenseKpiBlock(null, deficitPlan, 'HKD')
 
     const { container } = render(
       <ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />
@@ -270,6 +277,7 @@ describe('aggregateSavingsGoalKpi', () => {
           } as never
         }
         isLoading={false}
+        reportingCurrency="HKD"
         savingsGoals={[hkdGoal, usdGoal]}
         startDate="2026-07-01"
         endDate="2026-07-16"
@@ -312,6 +320,14 @@ describe('aggregateSavingsGoalKpi', () => {
       savingsTotal: null,
       savingsTargetTotal: null,
       unavailableReason: 'reporting-conversion-required',
+    })
+  })
+
+  it('does not throw while the nullable reporting-currency setting is loading', () => {
+    expect(aggregateSavingsGoalKpi([], null)).toEqual({
+      savingsTotal: 0,
+      savingsTargetTotal: 0,
+      unavailableReason: null,
     })
   })
 })
