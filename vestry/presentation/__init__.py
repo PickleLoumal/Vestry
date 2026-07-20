@@ -19,7 +19,7 @@ Submodules:
     schemas/:
         Pydantic V2 models for request/response validation.
         All schemas use `strict=True` for type safety.
-        Includes streaming chunk types with `@agent_event` decorator.
+        Includes strict request/response models for HTTP endpoints.
 
     dependencies/:
         FastAPI dependency injection functions.

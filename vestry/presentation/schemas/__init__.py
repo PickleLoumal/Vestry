@@ -19,18 +19,6 @@ Schema Categories:
     contracts:
         Response type enums for output tool selection.
 
-    streaming:
-        Agent event chunks for NDJSON streaming.
-        - `LogChunk`: Agent activity updates (Anti-Dopamine UX)
-        - `ProgressChunk`: Multi-step operation progress
-        - `ResultChunk`: Final markdown payload with source URLs
-        - `ErrorChunk`: Graceful error with recovery hints
-
-    registry:
-        Schema registration utilities.
-        - `@agent_event`: Decorator to inject schemas into OpenAPI
-        - `inject_schemas_to_openapi()`: App startup hook
-
 Frontend Integration:
     Run `npm run codegen` to generate TypeScript types and Zod schemas
     from these Pydantic models via Orval + OpenAPI.
@@ -121,21 +109,6 @@ from vestry.presentation.schemas.quant import (
     ShockCase,
     SurvivalRunway,
 )
-
-# Registry (for app.py injection)
-from vestry.presentation.schemas.registry import (
-    agent_event,
-    inject_schemas_to_openapi,
-)
-
-# Streaming (Agent Events - auto-registered to OpenAPI)
-from vestry.presentation.schemas.streaming import (
-    ErrorChunk,
-    LogChunk,
-    ProgressChunk,
-    ResultChunk,
-    StreamChunk,
-)
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionAutoPostItem,
     SubscriptionAutoPostResponse,
@@ -168,10 +141,10 @@ __all__ = [
     "AccountCreateRequest",
     "AccountCreateResponse",
     "AccountDeleteResponse",
-    "AccountPreviewResponse",
-    "AccountPreviewTransaction",
     # Transactions (Daily Bookkeeping)
     "AccountOption",
+    "AccountPreviewResponse",
+    "AccountPreviewTransaction",
     # Accounts
     "AccountResponse",
     "AccountUpdateRequest",
@@ -203,8 +176,6 @@ __all__ = [
     "ChatStreamRequest",
     "ChatStreamResponseV3",
     "DuplicateTransaction",
-    # Streaming (Agent Events)
-    "ErrorChunk",
     "ExecutionMetadata",
     "ExpenseSpike",
     "FinancialStructure",
@@ -237,11 +208,9 @@ __all__ = [
     "LedgerListResponse",
     "LedgerResponse",
     "LedgerUpdateRequest",
-    "LogChunk",
     "MonteCarloPath",
     "MonteCarloResult",
     "NetWorth",
-    "ProgressChunk",
     "QuantData",
     "QuantMeta",
     "QuantMetrics",
@@ -249,9 +218,7 @@ __all__ = [
     "RebalancingTarget",
     # Contracts
     "ResponseType",
-    "ResultChunk",
     "ShockCase",
-    "StreamChunk",
     # Subscriptions
     "SubscriptionAutoPostItem",
     "SubscriptionAutoPostResponse",
@@ -270,7 +237,4 @@ __all__ = [
     "TransactionParseResponse",
     "TransactionResponse",
     "TransactionUpdateRequest",
-    # Registry
-    "agent_event",
-    "inject_schemas_to_openapi",
 ]
