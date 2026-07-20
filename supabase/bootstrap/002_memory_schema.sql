@@ -51,9 +51,7 @@ create table if not exists rag_conversations (
     response_summary text not null,
     tools_used text[] default '{}',
     output_schema text,
-    markdown text,
-    markdown_compat text,
-    source_urls text[],
+    answer_plain_text text,
     thinking_steps jsonb,
     thinking_start_ms bigint,
     reasoning_text text,
@@ -61,17 +59,28 @@ create table if not exists rag_conversations (
     interaction_metadata jsonb,
     approvals jsonb,
     tool_permissions jsonb,
-    "references" jsonb,
-    formulas jsonb,
-    parts jsonb,
     document jsonb,
-    facts jsonb,
-    verified_claims jsonb,
-    formula_fact_ids jsonb,
-    stream_version text,
+    attribution jsonb,
     embedding vector(:embedding_dim),
     success boolean default true,
-    created_at timestamptz default now()
+    created_at timestamptz default now(),
+    constraint rag_conversations_attribution_pair check (
+        (document is null) = (attribution is null)
+        and (
+            document is null
+            or (
+                document @> '{"schema_version": 1}'::jsonb
+                and attribution @> '{"schema_version": 1}'::jsonb
+                and document->>'document_id' = attribution->>'document_id'
+                and document->>'revision' = attribution->>'revision'
+            )
+        )
+    ),
+    constraint rag_conversations_successful_answer check (
+        success is not true
+        or coalesce(interaction_kind, 'chat_turn') <> 'chat_turn'
+        or (document is not null and attribution is not null)
+    )
 );
 
 create table if not exists rag_session_meta (
@@ -168,7 +177,7 @@ create table if not exists automation_runs (
     instruction_snapshot text not null,
     config_snapshot jsonb not null default '{}'::jsonb,
     grants_snapshot jsonb not null default '[]'::jsonb,
-    trigger_facts_snapshot jsonb not null default '[]'::jsonb,
+    trigger_evidence_snapshot jsonb not null default '[]'::jsonb,
     contributing_event_ids jsonb not null default '[]'::jsonb,
     definition_version integer not null default 1 check (definition_version > 0),
     attempt_count integer not null default 0 check (attempt_count >= 0),
@@ -184,7 +193,7 @@ create table if not exists automation_runs (
     unique (automation_id, occurrence_key),
     check (jsonb_typeof(config_snapshot) = 'object'),
     check (jsonb_typeof(grants_snapshot) = 'array'),
-    check (jsonb_typeof(trigger_facts_snapshot) = 'array'),
+    check (jsonb_typeof(trigger_evidence_snapshot) = 'array'),
     check (jsonb_typeof(contributing_event_ids) = 'array')
 );
 
@@ -278,9 +287,7 @@ create table if not exists rag_memory_short (
     response_summary text not null,
     tools_used text[] default '{}',
     output_schema text,
-    markdown text,
-    markdown_compat text,
-    source_urls text[],
+    answer_plain_text text,
     thinking_steps jsonb,
     thinking_start_ms bigint,
     reasoning_text text,
@@ -288,19 +295,30 @@ create table if not exists rag_memory_short (
     interaction_metadata jsonb,
     approvals jsonb,
     tool_permissions jsonb,
-    "references" jsonb,
-    formulas jsonb,
-    parts jsonb,
     document jsonb,
-    facts jsonb,
-    verified_claims jsonb,
-    formula_fact_ids jsonb,
-    stream_version text,
+    attribution jsonb,
     embedding vector(:embedding_dim),
     success boolean default true,
     importance_weight real default 1.0,
     created_at timestamptz default now(),
-    expires_at timestamptz default (now() + interval '7 days')
+    expires_at timestamptz default (now() + interval '7 days'),
+    constraint rag_memory_short_attribution_pair check (
+        (document is null) = (attribution is null)
+        and (
+            document is null
+            or (
+                document @> '{"schema_version": 1}'::jsonb
+                and attribution @> '{"schema_version": 1}'::jsonb
+                and document->>'document_id' = attribution->>'document_id'
+                and document->>'revision' = attribution->>'revision'
+            )
+        )
+    ),
+    constraint rag_memory_short_successful_answer check (
+        success is not true
+        or coalesce(interaction_kind, 'chat_turn') <> 'chat_turn'
+        or (document is not null and attribution is not null)
+    )
 );
 
 create table if not exists rag_memory_long (
@@ -598,3 +616,40 @@ drop policy if exists rag_memory_entity_owner_all on rag_memory_entity;
 create policy rag_memory_entity_owner_all on rag_memory_entity
 for all using (current_user_owns_memory_session(source_session_id))
 with check (current_user_owns_memory_session(source_session_id));
+
+create table if not exists rag_attribution_evaluations (
+    result_id text primary key,
+    graph_id text not null,
+    graph_hash text not null,
+    run_id text not null,
+    session_id text not null,
+    document_id text not null,
+    document_revision integer not null check (document_revision >= 1),
+    evaluator_version text not null,
+    checker_version text,
+    payload jsonb not null,
+    created_at timestamptz not null default now(),
+    constraint rag_attribution_evaluations_payload_shape check (
+        payload @> '{"schema_version": 1}'::jsonb
+        and payload->>'result_id' = result_id
+        and payload->>'graph_id' = graph_id
+        and payload->>'graph_hash' = graph_hash
+        and payload->>'run_id' = run_id
+        and payload->>'session_id' = session_id
+        and payload->>'document_id' = document_id
+    )
+);
+
+create index if not exists idx_attribution_evaluations_run
+on rag_attribution_evaluations (run_id, created_at desc);
+
+create index if not exists idx_attribution_evaluations_graph
+on rag_attribution_evaluations (graph_hash, created_at desc);
+
+alter table rag_attribution_evaluations enable row level security;
+drop policy if exists rag_attribution_evaluations_owner_all
+on rag_attribution_evaluations;
+create policy rag_attribution_evaluations_owner_all
+on rag_attribution_evaluations
+for all using (current_user_owns_memory_session(session_id))
+with check (current_user_owns_memory_session(session_id));
