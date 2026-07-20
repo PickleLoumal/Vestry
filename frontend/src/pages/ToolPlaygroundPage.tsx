@@ -1,4 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { ArrowDown01Icon, ArrowReloadHorizontalIcon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { cn } from '@/lib/utils'
@@ -12,15 +13,16 @@ import {
   PlayIcon,
   Search01Icon,
 } from '@hugeicons/core-free-icons'
-import {
-  ArrowDown01Icon,
-  ArrowReloadHorizontalIcon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { type KeyboardEvent, useEffect, useMemo, useState } from 'react'
 
 type JsonObject = Record<string, unknown>
+
+type MaterializedToolEvidence = {
+  handle: JsonObject
+  item: JsonObject
+}
 
 type JsonSchema = {
   type?: string | string[]
@@ -42,8 +44,8 @@ type ToolResultMetadata = {
   neverPersist: boolean
   referenceKind: 'json_ref' | 'text_ref'
   fetchToolName: string | null
-  extractsFacts: boolean
-  factSourceOverride: string | null
+  emitsEvidence: boolean
+  evidenceSourceOverride: 'quant' | 'calc' | 'scout' | 'ledger' | 'web' | 'user' | null
   defaultSummary: string
 }
 
@@ -54,14 +56,22 @@ type ToolCatalogItem = {
   inputSchema: JsonSchema
   group: string
   userFacingName: string
-  collapseKind: string
-  resultKind: string
+  capabilityKind: 'skill' | 'read' | 'search' | 'command' | 'analysis' | 'action'
+  interactionKind: 'none' | 'question' | 'permission' | 'proposal'
+  activitySurface: 'work' | 'interaction' | 'answer_body'
+  resultSurface: 'work' | 'interaction' | 'answer_body'
+  collapseKind: 'default' | 'search' | 'read' | 'list' | 'skill'
+  resultKind: 'text' | 'metric' | 'table' | 'document' | 'artifact_ref' | 'approval'
   isNative: boolean
   isReadOnly: boolean
   isDestructive: boolean
   requiresUserInteraction: boolean
-  shouldDefer: boolean
-  alwaysLoad: boolean
+  toolRef: string
+  namespace: string
+  contractVersion: string
+  schemaDigest: string
+  exposure: 'direct' | 'searchable' | 'internal'
+  readiness: 'ready' | 'partial' | 'unavailable'
   isExecutable: boolean
   disabledReason: string | null
   resultMetadata: ToolResultMetadata
@@ -73,49 +83,61 @@ type ToolCatalogResponse = {
 
 type ToolExecuteResponse = {
   toolName: string
+  runId: string
+  callId: string
   status: 'success' | 'error'
   durationMs: number
   summary: string
   output: unknown
   display: JsonObject | null
-  facts: JsonObject[]
+  evidence: MaterializedToolEvidence[]
 }
 
-type StatusFilter = 'all' | 'read_only' | 'native' | 'deferred' | 'proposal'
+type StatusFilter = 'all' | 'read_only' | 'native' | 'searchable' | 'proposal'
 type InspectorTab = 'payload' | 'schema' | 'contract'
 
 const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
   { id: 'all', label: 'All states' },
   { id: 'read_only', label: 'Read-only' },
   { id: 'native', label: 'Native' },
-  { id: 'deferred', label: 'Deferred' },
+  { id: 'searchable', label: 'Searchable' },
   { id: 'proposal', label: 'Proposal' },
 ]
 
 const WIRE = {
-  alwaysLoad: 'always_load',
+  activitySurface: 'activity_surface',
+  callId: 'call_id',
+  capabilityKind: 'capability_kind',
   collapseKind: 'collapse_kind',
+  contractVersion: 'contract_version',
   defaultSummary: 'default_summary',
   disabledReason: 'disabled_reason',
   durationMs: 'duration_ms',
-  extractsFacts: 'extracts_facts',
-  factSourceOverride: 'fact_source_override',
+  emitsEvidence: 'emits_evidence',
+  evidenceSourceOverride: 'evidence_source_override',
+  exposure: 'exposure',
   fetchToolName: 'fetch_tool_name',
   inputSchema: 'input_schema',
+  interactionKind: 'interaction_kind',
   isDestructive: 'is_destructive',
   isExecutable: 'is_executable',
   isNative: 'is_native',
   isReadOnly: 'is_read_only',
   maxResultChars: 'max_result_chars',
+  namespace: 'namespace',
   neverPersist: 'never_persist',
   outputSchema: 'output_schema',
   persistAboveChars: 'persist_above_chars',
+  readiness: 'readiness',
   referenceKind: 'reference_kind',
   requiresUserInteraction: 'requires_user_interaction',
   resultKind: 'result_kind',
   resultMetadata: 'result_metadata',
-  shouldDefer: 'should_defer',
+  resultSurface: 'result_surface',
+  runId: 'run_id',
+  schemaDigest: 'schema_digest',
   toolName: 'tool_name',
+  toolRef: 'tool_ref',
   userFacingName: 'user_facing_name',
 } as const
 
@@ -172,10 +194,18 @@ function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.map((item) => String(item)) : []
 }
 
+function isJsonObject(value: unknown): value is JsonObject {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isMaterializedToolEvidence(value: unknown): value is MaterializedToolEvidence {
+  return isJsonObject(value) && isJsonObject(value.handle) && isJsonObject(value.item)
+}
+
 function mapResultMetadata(raw: Record<string, unknown>): ToolResultMetadata {
   const persistAboveValue = raw[WIRE.persistAboveChars]
   const fetchToolNameValue = raw[WIRE.fetchToolName]
-  const factSourceOverrideValue = raw[WIRE.factSourceOverride]
+  const evidenceSourceOverrideValue = raw[WIRE.evidenceSourceOverride]
   const defaultSummaryValue = raw[WIRE.defaultSummary]
   return {
     outputSchema: (raw[WIRE.outputSchema] as JsonObject | null | undefined) ?? null,
@@ -184,9 +214,11 @@ function mapResultMetadata(raw: Record<string, unknown>): ToolResultMetadata {
     neverPersist: Boolean(raw[WIRE.neverPersist]),
     referenceKind: raw[WIRE.referenceKind] === 'text_ref' ? 'text_ref' : 'json_ref',
     fetchToolName: typeof fetchToolNameValue === 'string' ? fetchToolNameValue : null,
-    extractsFacts: Boolean(raw[WIRE.extractsFacts]),
-    factSourceOverride:
-      typeof factSourceOverrideValue === 'string' ? factSourceOverrideValue : null,
+    emitsEvidence: Boolean(raw[WIRE.emitsEvidence]),
+    evidenceSourceOverride:
+      typeof evidenceSourceOverrideValue === 'string'
+        ? (evidenceSourceOverrideValue as ToolResultMetadata['evidenceSourceOverride'])
+        : null,
     defaultSummary: typeof defaultSummaryValue === 'string' ? defaultSummaryValue : '',
   }
 }
@@ -207,14 +239,22 @@ function mapCatalogItem(raw: Record<string, unknown>): ToolCatalogItem {
         : { type: 'object', properties: {} },
     group: String(raw.group ?? 'custom'),
     userFacingName: String(raw[WIRE.userFacingName] ?? raw.name ?? ''),
-    collapseKind: String(raw[WIRE.collapseKind] ?? 'default'),
-    resultKind: String(raw[WIRE.resultKind] ?? 'text'),
+    capabilityKind: raw[WIRE.capabilityKind] as ToolCatalogItem['capabilityKind'],
+    interactionKind: raw[WIRE.interactionKind] as ToolCatalogItem['interactionKind'],
+    activitySurface: raw[WIRE.activitySurface] as ToolCatalogItem['activitySurface'],
+    resultSurface: raw[WIRE.resultSurface] as ToolCatalogItem['resultSurface'],
+    collapseKind: raw[WIRE.collapseKind] as ToolCatalogItem['collapseKind'],
+    resultKind: raw[WIRE.resultKind] as ToolCatalogItem['resultKind'],
     isNative: Boolean(raw[WIRE.isNative]),
     isReadOnly: Boolean(raw[WIRE.isReadOnly]),
     isDestructive: Boolean(raw[WIRE.isDestructive]),
     requiresUserInteraction: Boolean(raw[WIRE.requiresUserInteraction]),
-    shouldDefer: Boolean(raw[WIRE.shouldDefer]),
-    alwaysLoad: Boolean(raw[WIRE.alwaysLoad]),
+    toolRef: String(raw[WIRE.toolRef]),
+    namespace: String(raw[WIRE.namespace]),
+    contractVersion: String(raw[WIRE.contractVersion]),
+    schemaDigest: String(raw[WIRE.schemaDigest]),
+    exposure: raw[WIRE.exposure] as ToolCatalogItem['exposure'],
+    readiness: raw[WIRE.readiness] as ToolCatalogItem['readiness'],
     isExecutable: Boolean(raw[WIRE.isExecutable]),
     disabledReason: typeof disabledReasonValue === 'string' ? disabledReasonValue : null,
     resultMetadata: mapResultMetadata(metadata),
@@ -224,14 +264,14 @@ function mapCatalogItem(raw: Record<string, unknown>): ToolCatalogItem {
 function mapExecuteResponse(raw: Record<string, unknown>): ToolExecuteResponse {
   return {
     toolName: String(raw[WIRE.toolName] ?? ''),
+    runId: String(raw[WIRE.runId] ?? ''),
+    callId: String(raw[WIRE.callId] ?? ''),
     status: raw.status === 'error' ? 'error' : 'success',
     durationMs: Number(raw[WIRE.durationMs] ?? 0),
     summary: String(raw.summary ?? ''),
     output: raw.output,
     display: raw.display && typeof raw.display === 'object' ? (raw.display as JsonObject) : null,
-    facts: Array.isArray(raw.facts)
-      ? raw.facts.filter((fact): fact is JsonObject => Boolean(fact) && typeof fact === 'object')
-      : [],
+    evidence: Array.isArray(raw.evidence) ? raw.evidence.filter(isMaterializedToolEvidence) : [],
   }
 }
 
@@ -259,8 +299,8 @@ async function executeTool(body: {
 function matchesStatusFilter(tool: ToolCatalogItem, filter: StatusFilter): boolean {
   if (filter === 'read_only') return tool.isReadOnly
   if (filter === 'native') return tool.isNative
-  if (filter === 'deferred') return tool.shouldDefer
-  if (filter === 'proposal') return tool.resultKind === 'approval' || tool.group === 'proposal'
+  if (filter === 'searchable') return tool.exposure === 'searchable'
+  if (filter === 'proposal') return tool.interactionKind === 'proposal'
   return true
 }
 
@@ -834,8 +874,17 @@ export function ToolPlaygroundPage() {
                         {selectedTool.isExecutable ? 'executable' : 'docs only'}
                       </ToolBadge>
                       {selectedTool.isNative ? <ToolBadge>native</ToolBadge> : null}
-                      {selectedTool.shouldDefer ? (
-                        <ToolBadge tone="amber">deferred</ToolBadge>
+                      {selectedTool.exposure !== 'direct' ? (
+                        <ToolBadge tone={selectedTool.exposure === 'searchable' ? 'amber' : 'zinc'}>
+                          {selectedTool.exposure}
+                        </ToolBadge>
+                      ) : null}
+                      {selectedTool.readiness !== 'ready' ? (
+                        <ToolBadge
+                          tone={selectedTool.readiness === 'unavailable' ? 'red' : 'amber'}
+                        >
+                          {selectedTool.readiness}
+                        </ToolBadge>
                       ) : null}
                     </div>
                     <p className="mt-1.5 text-xs font-medium text-zinc-400">
@@ -992,9 +1041,15 @@ export function ToolPlaygroundPage() {
                             </h3>
                           </div>
                           {executeMutation.data ? (
-                            <p className="mt-2 text-sm leading-6 text-zinc-600">
-                              {executeMutation.data.summary}
-                            </p>
+                            <div className="mt-2">
+                              <p className="text-sm leading-6 text-zinc-600">
+                                {executeMutation.data.summary}
+                              </p>
+                              <p className="mt-1 break-all font-mono text-[10px] leading-4 text-zinc-400">
+                                run {executeMutation.data.runId} · call{' '}
+                                {executeMutation.data.callId}
+                              </p>
+                            </div>
                           ) : null}
                         </div>
                         {executeMutation.data ? (
@@ -1028,10 +1083,10 @@ export function ToolPlaygroundPage() {
                             <h4 className="mb-2 text-xs font-medium text-zinc-500">Output</h4>
                             <JsonBlock value={executeMutation.data.output} />
                           </div>
-                          {executeMutation.data.facts.length > 0 ? (
+                          {executeMutation.data.evidence.length > 0 ? (
                             <div>
-                              <h4 className="mb-2 text-xs font-medium text-zinc-500">Facts</h4>
-                              <JsonBlock value={executeMutation.data.facts} />
+                              <h4 className="mb-2 text-xs font-medium text-zinc-500">Evidence</h4>
+                              <JsonBlock value={executeMutation.data.evidence} />
                             </div>
                           ) : null}
                           {executeMutation.data.display ? (
@@ -1149,8 +1204,12 @@ export function ToolPlaygroundPage() {
                               : `${selectedTool.resultMetadata.persistAboveChars} chars`,
                           ],
                           [
-                            'Extracts facts',
-                            selectedTool.resultMetadata.extractsFacts ? 'Yes' : 'No',
+                            'Emits evidence',
+                            selectedTool.resultMetadata.emitsEvidence ? 'Yes' : 'No',
+                          ],
+                          [
+                            'Evidence source',
+                            selectedTool.resultMetadata.evidenceSourceOverride ?? 'Tool-defined',
                           ],
                           [
                             'Never persists',
