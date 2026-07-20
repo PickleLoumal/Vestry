@@ -28,6 +28,7 @@ from vestry.automation.session_identity import (
     automation_attempt_title,
 )
 from vestry.automation.triggers import (
+    apply_schedule_timezone,
     compute_next_schedule_match,
     validate_trigger_expression,
 )
@@ -346,6 +347,44 @@ class AutomationService:
         if automation is None:
             raise AutomationNotFoundError(str(automation_id))
         return automation
+
+    async def rebase_user_timezone(
+        self,
+        *,
+        user_id: str,
+        timezone_name: str,
+    ) -> list[Automation]:
+        """Refresh every persisted schedule projection from the user profile.
+
+        ``triggers[*].schedule.timezone`` and ``next_run_at`` are scheduler
+        projections. The profile remains the only user-editable timezone source.
+        """
+        now = self._clock().astimezone(timezone.utc)
+        updated: list[Automation] = []
+        for automation in await self._store.list_automations(user_id=user_id):
+            triggers = apply_schedule_timezone(
+                automation.triggers,
+                timezone=timezone_name,
+            )
+            if triggers == automation.triggers:
+                continue
+            next_run_at = automation.next_run_at
+            if automation.status == AutomationStatus.ACTIVE:
+                next_run_at = compute_next_schedule_match(triggers, after=now)
+            updated.append(
+                await self._store.update_automation(
+                    replace(
+                        automation,
+                        triggers=triggers,
+                        next_run_at=next_run_at,
+                        event_cursor_at=now,
+                        version=automation.version + 1,
+                        updated_at=now,
+                    ),
+                    cancel_queued=True,
+                )
+            )
+        return updated
 
     async def pause_automation(
         self,

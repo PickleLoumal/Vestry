@@ -184,6 +184,39 @@ async def test_create_automation_defers_chat_session_until_first_attempt() -> No
 
 
 @pytest.mark.asyncio
+async def test_rebase_user_timezone_updates_schedule_projection_and_next_run() -> None:
+    store = InMemoryAutomationStore()
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(
+        store=store,
+        clock=lambda: now,
+        id_factory=lambda: UUID("00000000-0000-0000-0000-000000000129"),
+    )
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Morning brief",
+        instruction="Summarize my financial position.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+    )
+
+    [updated] = await service.rebase_user_timezone(
+        user_id="user-1",
+        timezone_name="America/New_York",
+    )
+
+    assert updated.id == created.id
+    assert updated.triggers["root"]["schedule"]["timezone"] == "America/New_York"
+    assert updated.next_run_at == datetime(2026, 7, 10, 13, 0, tzinfo=timezone.utc)
+    assert updated.version == created.version + 1
+
+
+@pytest.mark.asyncio
 async def test_pause_stops_future_claims_without_deleting_the_schedule() -> None:
     store = InMemoryAutomationStore()
     fixed_id = UUID("00000000-0000-0000-0000-000000000124")

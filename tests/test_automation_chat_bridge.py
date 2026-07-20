@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
+from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.chat_bridge import (
     build_automation_event_listener,
     build_automation_heartbeat,
@@ -190,6 +192,19 @@ async def test_session_manager_translates_dispatch_request_into_background_turn(
                 "scope": {"user_id": "tenant-1"},
             },
         ),
+        trigger_evidence=(
+            EvidenceObservation(
+                source="ledger",
+                kind="metric",
+                label="Apple Store",
+                display_value="HKD 999.00",
+                locator="events[id=test].payload.reporting_amount",
+                numeric_value=Decimal("999.00"),
+                unit="currency",
+                currency="HKD",
+                scope="user_financial",
+            ),
+        ),
         trigger="scheduled",  # type: ignore[arg-type]
         scheduled_for=datetime(2026, 7, 10, 19, 0, tzinfo=UTC),
     )
@@ -203,6 +218,10 @@ async def test_session_manager_translates_dispatch_request_into_background_turn(
     assert op.surface == "automation.scheduled"
     assert op.runtime_metadata["automation_run_id"] == str(automation_run_id)
     assert op.runtime_metadata["automation_grants"] == list(request.grant_snapshot)
+    assert op.runtime_metadata["automation_trigger_evidence"][0][
+        "numeric_value"
+    ] == "999.00"
+    assert "automation_trigger_facts" not in op.runtime_metadata
 
 
 @pytest.mark.asyncio

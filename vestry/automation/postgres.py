@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
+from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.events import (
     AutomationDomainEvent,
     EventTriggerMatch,
@@ -66,6 +67,30 @@ def _json_string_array(value: Any) -> tuple[str, ...]:
     return tuple(str(item) for item in parsed if isinstance(item, str) and item.strip())
 
 
+def _evidence_observation_array(value: Any) -> tuple[EvidenceObservation, ...]:
+    from vestry.infrastructure.rag.memory import MemoryService
+
+    parsed = MemoryService._parse_jsonb(value)
+    if not isinstance(parsed, list):
+        raise ValueError("trigger_evidence_snapshot must be a JSON array")
+    return tuple(
+        EvidenceObservation.model_validate_json(
+            json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+        )
+        for item in parsed
+    )
+
+
+def _serialize_evidence_observations(
+    observations: tuple[EvidenceObservation, ...],
+) -> str:
+    return json.dumps(
+        [item.model_dump(mode="json") for item in observations],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
 def _automation_from_row(row: Any) -> Automation:
     return Automation(
         id=row["id"],
@@ -99,7 +124,9 @@ def _run_from_row(row: Any) -> AutomationRun:
         instruction_snapshot=str(row["instruction_snapshot"]),
         config_snapshot=_json_object(row["config_snapshot"]),
         grants_snapshot=_json_array(row["grants_snapshot"]),
-        trigger_facts_snapshot=_json_array(row["trigger_facts_snapshot"]),
+        trigger_evidence_snapshot=_evidence_observation_array(
+            row["trigger_evidence_snapshot"]
+        ),
         contributing_event_ids=_json_string_array(row["contributing_event_ids"]),
         definition_version=int(row["definition_version"]),
         attempt_count=int(row["attempt_count"]),
@@ -420,7 +447,7 @@ class PostgresAutomationStore:
                         instruction_snapshot=automation.instruction,
                         config_snapshot=dict(automation.execution_config),
                         grants_snapshot=automation.grants,
-                        trigger_facts_snapshot=matched.facts,
+                        trigger_evidence_snapshot=matched.evidence_observations,
                         contributing_event_ids=matched.event_ids,
                         definition_version=automation.version,
                         created_at=event.occurred_at,
@@ -492,7 +519,7 @@ class PostgresAutomationStore:
                     id, automation_id, user_id, trigger, status,
                     occurrence_key, scheduled_for, available_at,
                     instruction_snapshot, config_snapshot, grants_snapshot,
-                    trigger_facts_snapshot, contributing_event_ids,
+                    trigger_evidence_snapshot, contributing_event_ids,
                     definition_version, attempt_count, coalesced_count,
                     created_at, updated_at
                 ) VALUES (
@@ -516,7 +543,7 @@ class PostgresAutomationStore:
             run.instruction_snapshot,
             json.dumps(run.config_snapshot),
             json.dumps(list(run.grants_snapshot)),
-            json.dumps(list(run.trigger_facts_snapshot)),
+            _serialize_evidence_observations(run.trigger_evidence_snapshot),
             json.dumps(list(run.contributing_event_ids)),
             run.definition_version,
             run.attempt_count,
@@ -553,7 +580,7 @@ class PostgresAutomationStore:
                         instruction_snapshot = $4,
                         config_snapshot = $5::jsonb,
                         grants_snapshot = $6::jsonb,
-                        trigger_facts_snapshot = $7::jsonb,
+                        trigger_evidence_snapshot = $7::jsonb,
                         contributing_event_ids = $8::jsonb,
                         definition_version = $9,
                         updated_at = $10
@@ -566,7 +593,7 @@ class PostgresAutomationStore:
                     run.instruction_snapshot,
                     json.dumps(run.config_snapshot),
                     json.dumps(list(run.grants_snapshot)),
-                    json.dumps(list(run.trigger_facts_snapshot)),
+                    _serialize_evidence_observations(run.trigger_evidence_snapshot),
                     json.dumps(list(run.contributing_event_ids)),
                     run.definition_version,
                     run.updated_at,
@@ -596,7 +623,7 @@ class PostgresAutomationStore:
                     THEN LEAST(available_at, $6)
                     ELSE available_at
                 END,
-                trigger_facts_snapshot = (
+                trigger_evidence_snapshot = (
                     SELECT COALESCE(
                         jsonb_agg(value ORDER BY first_position),
                         '[]'::jsonb
@@ -604,10 +631,10 @@ class PostgresAutomationStore:
                     FROM (
                         SELECT value, MIN(position) AS first_position
                         FROM jsonb_array_elements(
-                            trigger_facts_snapshot || $3::jsonb
-                        ) WITH ORDINALITY AS fact(value, position)
+                            trigger_evidence_snapshot || $3::jsonb
+                        ) WITH ORDINALITY AS observation(value, position)
                         GROUP BY value
-                    ) AS deduplicated_facts
+                    ) AS deduplicated_observations
                 ),
                 contributing_event_ids = (
                     SELECT COALESCE(
@@ -628,7 +655,7 @@ class PostgresAutomationStore:
             """,
             run_id,
             incoming.updated_at,
-            json.dumps(list(incoming.trigger_facts_snapshot)),
+            _serialize_evidence_observations(incoming.trigger_evidence_snapshot),
             json.dumps(list(incoming.contributing_event_ids)),
             str(incoming.trigger),
             incoming.available_at,
@@ -750,7 +777,7 @@ class PostgresAutomationStore:
                     instruction_snapshot=automation.instruction,
                     config_snapshot=dict(automation.execution_config),
                     grants_snapshot=tuple(dict(grant) for grant in automation.grants),
-                    trigger_facts_snapshot=matched.facts,
+                    trigger_evidence_snapshot=matched.evidence_observations,
                     contributing_event_ids=matched.event_ids,
                     definition_version=automation.version,
                     created_at=now,

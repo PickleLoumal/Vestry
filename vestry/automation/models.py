@@ -8,6 +8,8 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
+from vestry.attribution.tool_evidence import EvidenceObservation
+
 
 class AutomationStatus(StrEnum):
     ACTIVE = "active"
@@ -77,7 +79,7 @@ class AutomationRun:
     instruction_snapshot: str
     config_snapshot: dict[str, Any] = field(default_factory=dict)
     grants_snapshot: tuple[dict[str, Any], ...] = ()
-    trigger_facts_snapshot: tuple[dict[str, Any], ...] = ()
+    trigger_evidence_snapshot: tuple[EvidenceObservation, ...] = ()
     contributing_event_ids: tuple[str, ...] = ()
     definition_version: int = 1
     attempt_count: int = 0

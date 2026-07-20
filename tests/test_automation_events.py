@@ -25,7 +25,7 @@ def transaction_event(*, event_id: str, amount: str, occurred_at: datetime):
     )
 
 
-def test_transaction_event_trigger_matches_aggregates_and_emits_fact_rows() -> None:
+def test_transaction_event_trigger_emits_strict_evidence_observations() -> None:
     now = datetime(2026, 7, 10, 12, 0, tzinfo=timezone.utc)
     events = [
         transaction_event(
@@ -72,10 +72,14 @@ def test_transaction_event_trigger_matches_aggregates_and_emits_fact_rows() -> N
     assert matched is not None
     assert matched.reporting_total == Decimal("1050")
     assert matched.event_ids == tuple(str(event.id) for event in events)
-    assert len(matched.facts) == 3
-    assert matched.facts[0]["id"].startswith("evt_")
-    assert matched.facts[0]["fact_scope"] == "user_financial"
-    assert matched.facts[0]["metadata"]["transaction_ref"].startswith("transaction:")
+    assert len(matched.evidence_observations) == 3
+    first = matched.evidence_observations[0]
+    assert first.numeric_value == Decimal("400")
+    assert first.currency == "HKD"
+    assert first.scope == "user_financial"
+    assert first.locator.endswith(".payload.reporting_amount")
+    assert first.metadata is not None
+    assert str(first.metadata["transaction_ref"]).startswith("transaction:")
 
 
 def test_schedule_arrival_can_complete_windowed_schedule_and_event() -> None:

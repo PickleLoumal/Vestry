@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS memory.automation_runs (
     instruction_snapshot TEXT NOT NULL,
     config_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
     grants_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
-    trigger_facts_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
+    trigger_evidence_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
     contributing_event_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     definition_version INTEGER NOT NULL DEFAULT 1 CHECK (definition_version > 0),
     attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS memory.automation_runs (
     UNIQUE (automation_id, occurrence_key),
     CHECK (jsonb_typeof(config_snapshot) = 'object'),
     CHECK (jsonb_typeof(grants_snapshot) = 'array'),
-    CHECK (jsonb_typeof(trigger_facts_snapshot) = 'array'),
+    CHECK (jsonb_typeof(trigger_evidence_snapshot) = 'array'),
     CHECK (jsonb_typeof(contributing_event_ids) = 'array')
 );
 
@@ -73,7 +73,8 @@ ALTER TABLE memory.automation_runs
     ADD CONSTRAINT automation_runs_trigger_check
     CHECK (trigger IN ('scheduled', 'event', 'manual'));
 ALTER TABLE memory.automation_runs
-    ADD COLUMN IF NOT EXISTS trigger_facts_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ADD COLUMN IF NOT EXISTS trigger_evidence_snapshot JSONB
+        NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE memory.automation_runs
     ADD COLUMN IF NOT EXISTS contributing_event_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE memory.automations

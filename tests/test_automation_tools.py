@@ -8,6 +8,7 @@ import pytest
 
 from vestry.automation.models import Automation, AutomationStatus
 from vestry.automation.triggers import schedule_trigger
+from vestry.ledger.business_date import actor_timezone_scope
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_policy import ToolPermissionContext
 from vestry.orchestrator.tool_pool import ToolPoolRequest
@@ -95,11 +96,14 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
     handler = manage.custom_handler
     assert handler is not None
 
-    with set_runtime_identity(
-        user_id="user-1",
-        session_id="chat-1",
-        provider="xai",
-        provider_model="grok-4.3-latest",
+    with (
+        set_runtime_identity(
+            user_id="user-1",
+            session_id="chat-1",
+            provider="xai",
+            provider_model="grok-4.3-latest",
+        ),
+        actor_timezone_scope("Asia/Hong_Kong"),
     ):
         result = await handler(
             {

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -429,7 +430,7 @@ async def test_new_definition_trigger_replaces_a_racing_stale_queued_run(
 
 
 @pytest.mark.asyncio
-async def test_event_trigger_snapshots_fact_rows_and_ignores_events_while_paused(
+async def test_event_trigger_snapshots_evidence_and_ignores_events_while_paused(
     automation_db,
 ) -> None:
     _memory, store, user_id = automation_db
@@ -472,9 +473,10 @@ async def test_event_trigger_snapshots_fact_rows_and_ignores_events_while_paused
         assert len(runs) == 1
         assert runs[0].trigger.value == "event"
         assert runs[0].contributing_event_ids == (str(event.id),)
-        assert runs[0].trigger_facts_snapshot[0]["metadata"]["event_id"] == str(
-            event.id
-        )
+        observation = runs[0].trigger_evidence_snapshot[0]
+        assert observation.metadata is not None
+        assert observation.metadata["event_id"] == str(event.id)
+        assert observation.numeric_value == Decimal("999.00")
 
         await service.pause_automation(user_id=user_id, automation_id=automation.id)
         paused_event = AutomationDomainEvent(

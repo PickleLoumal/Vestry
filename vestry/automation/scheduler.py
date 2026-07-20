@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
+from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.models import AutomationRunTrigger
 from vestry.automation.service import AutomationService
 from vestry.ledger.tenancy import ledger_owner_scope
@@ -36,7 +37,7 @@ class AutomationDispatchRequest:
     grant_snapshot: tuple[dict[str, Any], ...]
     trigger: AutomationRunTrigger
     scheduled_for: datetime | None
-    trigger_facts: tuple[dict[str, Any], ...] = ()
+    trigger_evidence: tuple[EvidenceObservation, ...] = ()
     automation_name: str = "Automation"
     attempt_no: int = 1
     started_at: datetime | None = None
@@ -140,9 +141,7 @@ class AutomationScheduler:
             grant_snapshot=tuple(
                 dict(grant) for grant in claimed.run.grants_snapshot
             ),
-            trigger_facts=tuple(
-                dict(fact) for fact in claimed.run.trigger_facts_snapshot
-            ),
+            trigger_evidence=claimed.run.trigger_evidence_snapshot,
             trigger=claimed.run.trigger,
             scheduled_for=claimed.run.scheduled_for,
         )

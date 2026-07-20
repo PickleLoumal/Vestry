@@ -1,4 +1,4 @@
-"""Generic Automation domain events, matching, and FactRow snapshots."""
+"""Generic automation domain events and trigger matching."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
+from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.schedules import compute_next_run_at
 
 
@@ -24,7 +25,7 @@ class AutomationDomainEvent:
 @dataclass(frozen=True, slots=True)
 class EventTriggerMatch:
     event_ids: tuple[str, ...]
-    facts: tuple[dict[str, Any], ...]
+    evidence_observations: tuple[EvidenceObservation, ...]
     reporting_total: Decimal
 
 
@@ -33,6 +34,16 @@ def _decimal(value: object) -> Decimal:
         return Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
         return Decimal("0")
+
+
+def _optional_decimal(value: object) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        parsed = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return parsed if parsed.is_finite() else None
 
 
 def _compare(actual: object, operator: str, expected: object) -> bool:
@@ -92,37 +103,46 @@ def _condition_matches(
     return False
 
 
-def _fact(event: AutomationDomainEvent, *, order: int) -> dict[str, Any]:
-    amount = _decimal(event.payload.get("reporting_amount"))
-    currency = str(event.payload.get("reporting_currency") or "") or None
+def _evidence_observation(event: AutomationDomainEvent) -> EvidenceObservation:
+    amount = _optional_decimal(event.payload.get("reporting_amount"))
+    currency = (
+        str(event.payload.get("reporting_currency") or "").upper() or None
+        if amount is not None
+        else None
+    )
     description = str(event.payload.get("description") or "Transaction")
-    return {
-        "id": f"evt_{event.id.hex}",
-        "source": "quant",
-        "kind": "metric",
-        "label": description,
-        "numeric_value": float(amount),
-        "display_value": f"{currency + ' ' if currency else ''}{amount:,.2f}",
-        "unit": None,
-        "currency": currency,
-        "query_timestamp": event.occurred_at.isoformat(),
-        "tool_name": None,
-        "api_endpoint": event.event_type,
-        "field_path": "reporting_amount",
-        "raw_fields": ["reporting_amount", "description", "category"],
-        "url": None,
-        "calculation_method": None,
-        "confidence": 1.0,
-        "fact_scope": "user_financial",
-        "group": "Automation trigger",
-        "metadata": {
+    display_value = (
+        f"{currency + ' ' if currency else ''}{amount:,.2f}"
+        if amount is not None
+        else description
+    )
+    locator = (
+        f"events[id={event.id}].payload.reporting_amount"
+        if amount is not None
+        else f"events[id={event.id}].payload"
+    )
+    return EvidenceObservation(
+        source="ledger",
+        kind="metric",
+        label=description,
+        numeric_value=amount,
+        display_value=display_value,
+        unit="currency" if currency is not None else None,
+        currency=currency,
+        captured_at=event.occurred_at.isoformat(),
+        api_endpoint=event.event_type,
+        locator=locator,
+        raw_fields=("reporting_amount", "description", "category"),
+        confidence=1.0,
+        scope="user_financial",
+        group="Automation trigger",
+        metadata={
             "event_id": str(event.id),
             "event_type": event.event_type,
             "transaction_ref": event.source_ref,
             "category": event.payload.get("category"),
         },
-        "display_order": order,
-    }
+    )
 
 
 def match_event_trigger(
@@ -160,9 +180,7 @@ def match_event_trigger(
     )
     return EventTriggerMatch(
         event_ids=tuple(str(event.id) for event in matched),
-        facts=tuple(
-            _fact(event, order=index) for index, event in enumerate(matched, 1)
-        ),
+        evidence_observations=tuple(_evidence_observation(event) for event in matched),
         reporting_total=sum(
             (_decimal(event.payload.get("reporting_amount")) for event in matched),
             Decimal(),
@@ -210,7 +228,11 @@ def match_trigger_expression(
             )
             if candidate is None or candidate > current.occurred_at:
                 return None
-            return EventTriggerMatch(event_ids=(), facts=(), reporting_total=Decimal())
+            return EventTriggerMatch(
+                event_ids=(),
+                evidence_observations=(),
+                reporting_total=Decimal(),
+            )
         op = node.get("op")
         if op not in {"and", "or"}:
             return None
@@ -227,19 +249,22 @@ def match_trigger_expression(
             op == "or" and not selected
         ):
             return None
-        unique_facts: dict[str, dict[str, Any]] = {}
+        unique_observations: dict[str, EvidenceObservation] = {}
         event_ids: list[str] = []
         for match in selected:
             for event_id in match.event_ids:
                 if event_id not in event_ids:
                     event_ids.append(event_id)
-            for fact in match.facts:
-                unique_facts[str(fact["id"])] = fact
+            for observation in match.evidence_observations:
+                unique_observations[_observation_event_id(observation)] = observation
         return EventTriggerMatch(
             event_ids=tuple(event_ids),
-            facts=tuple(unique_facts.values()),
+            evidence_observations=tuple(unique_observations.values()),
             reporting_total=sum(
-                (_decimal(fact.get("numeric_value")) for fact in unique_facts.values()),
+                (
+                    observation.numeric_value or Decimal()
+                    for observation in unique_observations.values()
+                ),
                 Decimal(),
             ),
         )
@@ -266,7 +291,11 @@ def match_schedule_trigger_expression(
             )
             if candidate is None or candidate > scheduled_at:
                 return None
-            return EventTriggerMatch(event_ids=(), facts=(), reporting_total=Decimal())
+            return EventTriggerMatch(
+                event_ids=(),
+                evidence_observations=(),
+                reporting_total=Decimal(),
+            )
         if node.get("kind") == "event":
             if group_window_seconds is None:
                 return None
@@ -311,22 +340,33 @@ def match_schedule_trigger_expression(
 
 
 def _merge_matches(matches: list[EventTriggerMatch]) -> EventTriggerMatch:
-    unique_facts: dict[str, dict[str, Any]] = {}
+    unique_observations: dict[str, EvidenceObservation] = {}
     event_ids: list[str] = []
     for match in matches:
         for event_id in match.event_ids:
             if event_id not in event_ids:
                 event_ids.append(event_id)
-        for fact in match.facts:
-            unique_facts[str(fact["id"])] = fact
+        for observation in match.evidence_observations:
+            unique_observations[_observation_event_id(observation)] = observation
     return EventTriggerMatch(
         event_ids=tuple(event_ids),
-        facts=tuple(unique_facts.values()),
+        evidence_observations=tuple(unique_observations.values()),
         reporting_total=sum(
-            (_decimal(fact.get("numeric_value")) for fact in unique_facts.values()),
+            (
+                observation.numeric_value or Decimal()
+                for observation in unique_observations.values()
+            ),
             Decimal(),
         ),
     )
+
+
+def _observation_event_id(observation: EvidenceObservation) -> str:
+    metadata = observation.metadata or {}
+    event_id = metadata.get("event_id")
+    if not isinstance(event_id, str) or not event_id:
+        raise ValueError("Automation trigger evidence requires metadata.event_id")
+    return event_id
 
 
 def _walk(node: dict[str, Any]):

@@ -13,9 +13,9 @@ from vestry.automation.service import (
     AutomationService,
 )
 from vestry.automation.triggers import (
+    apply_schedule_timezone,
     compile_trigger_description,
     describe_trigger_expression,
-    validate_trigger_expression,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.orchestrator.tool_contract import ToolDef
@@ -57,10 +57,13 @@ async def compile_automation_trigger(
             status_code=422,
             detail="description or triggers is required",
         )
-    compile_timezone = request.timezone or current_user.timezone
+    compile_timezone = current_user.timezone
     try:
         expression = (
-            validate_trigger_expression(request.triggers.model_dump(mode="json"))
+            apply_schedule_timezone(
+                request.triggers.model_dump(mode="json"),
+                timezone=current_user.timezone,
+            )
             if request.triggers is not None
             else compile_trigger_description(
                 request.description or "",
@@ -102,7 +105,10 @@ async def create_automation(
                 user_id=current_user.actor,
                 name=request.name,
                 instruction=request.instruction,
-                triggers=request.triggers.model_dump(mode="json"),
+                triggers=apply_schedule_timezone(
+                    request.triggers.model_dump(mode="json"),
+                    timezone=current_user.timezone,
+                ),
                 execution_config=request.execution_config.model_dump(mode="json"),
                 grants=[grant.model_dump(mode="json") for grant in request.grants],
             )
@@ -288,12 +294,18 @@ async def update_automation(
 ) -> AutomationResponse:
     try:
         with ledger_owner_scope(current_user.actor):
+            changes = request.model_dump(
+                mode="json", exclude_unset=True, exclude_none=True
+            )
+            if "triggers" in changes:
+                changes["triggers"] = apply_schedule_timezone(
+                    changes["triggers"],
+                    timezone=current_user.timezone,
+                )
             automation = await service.update_automation(
                 user_id=current_user.actor,
                 automation_id=automation_id,
-                changes=request.model_dump(
-                    mode="json", exclude_unset=True, exclude_none=True
-                ),
+                changes=changes,
             )
         return AutomationResponse.model_validate(automation)
     except AutomationNotFoundError as exc:
