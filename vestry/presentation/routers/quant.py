@@ -76,6 +76,7 @@ async def quant_deepscan(
                 tag=body.tag,
                 overview_anchor_date=body.overview_anchor_date,
                 overview_range_start=body.overview_range_start,
+                background_historical_drawdown=True,
             )
 
     except MissingFxRatesError as exc:
@@ -86,7 +87,10 @@ async def quant_deepscan(
             error=str(exc),
             error_type=type(exc).__name__,
         )
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to run quant deep scan",
+        ) from exc
 
 
 @router.get(
@@ -117,4 +121,7 @@ async def quant_category_matrix(
             error=str(exc),
             error_type=type(exc).__name__,
         )
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to fetch category matrix",
+        ) from exc

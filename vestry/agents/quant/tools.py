@@ -25,6 +25,9 @@ from vestry.agents.quant.calc import (
 from vestry.agents.quant.engines.cashflow import validate_monte_carlo_controls
 from vestry.agents.quant.reports import build_report
 from vestry.domain.health import DataHealthReport
+from vestry.domain.financial_metrics import SavingsRate
+from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.tenancy import get_ledger_owner_user_id
@@ -159,7 +162,12 @@ async def _resolve_base_financials(agent: "QuantAgent") -> dict[str, float | str
     Returns a dict with keys: liquid_assets, monthly_income, monthly_expense,
     net_worth, total_assets, total_liabilities, reporting_currency.
     """
-    cash_flow = await agent.sql_repo.get_monthly_cashflow(months=6)
+    window = CashFlowWindow.resolve(
+        mode=CashFlowWindowMode.COMPLETE_MONTHS,
+        months=6,
+        as_of=ledger_business_date(),
+    )
+    cash_flow = await agent.sql_repo.get_monthly_cashflow(window=window)
     from vestry.onboarding.baseline_resolver import FinancialBaselineResolver
 
     baseline = await FinancialBaselineResolver().resolve(
@@ -253,8 +261,8 @@ def _model_dump_json_safe(value: Any) -> Any:
 
 def _build_light_report(
     agent: "QuantAgent",
-    expenses: list[tuple[str, str]] | None = None,
-    incomes: list[tuple[str, str]] | None = None,
+    expenses: list[dict[str, Any]] | None = None,
+    incomes: list[dict[str, Any]] | None = None,
     cash_flow: list[dict[str, float]] | None = None,
     net_worth: dict[str, Any] | None = None,
     tx_count: int = 0,
@@ -279,7 +287,8 @@ def _build_light_report(
         cash_flow=cash_flow or [],
         burn_stats=burn_stats,
         runway={
-            "months": 0,
+            "months": None,
+            "state": "unavailable",
             "status": "N/A - Limited Query",
             "recommendation": "",
         },
@@ -295,7 +304,7 @@ def _build_light_report(
             "expense_increase_pct": 0.0,
             "recovery_months": 0,
         },
-        anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+        anomalies={"monthly_expense_spikes": [], "duplicate_review_groups": []},
         tx_count=tx_count,
         net_worth=net_worth,
     )
@@ -350,10 +359,9 @@ def _extract_deep_scan_summary(report_dict: dict[str, Any]) -> dict[str, Any]:
             if k in nw:
                 summary[k] = nw[k]
         fs = nw.get("financial_structure") or {}
-        if isinstance(fs, dict) and "liquidity_coverage_months" in fs:
-            summary["zero_income_emergency_coverage_months"] = fs[
-                "liquidity_coverage_months"
-            ]
+        coverage = fs.get("liquidity_coverage") if isinstance(fs, dict) else None
+        if isinstance(coverage, dict) and coverage.get("state") == "available":
+            summary["zero_income_emergency_coverage_months"] = coverage.get("months")
 
     br = metrics.get("burn_rate") or {}
     if br:
@@ -366,11 +374,14 @@ def _extract_deep_scan_summary(report_dict: dict[str, Any]) -> dict[str, Any]:
     if sr:
         if "months" in sr:
             summary["net_burn_runway_months"] = sr["months"]
+        if "state" in sr:
+            summary["net_burn_runway_state"] = sr["state"]
         if "status" in sr:
             summary["net_burn_runway_status"] = sr["status"]
 
-    if metrics.get("savings_rate") is not None:
-        summary["savings_rate"] = metrics["savings_rate"]
+    savings_rate_percent = metrics.get("savings_rate_percent")
+    if savings_rate_percent is not None:
+        summary["savings_rate_percent"] = savings_rate_percent
 
     sc = metrics.get("shock_case") or {}
     if sc:
@@ -474,7 +485,7 @@ async def quant_get_balance_impl(
     agent: "QuantAgent",
     include_breakdown: bool = False,
 ) -> dict[str, Any]:
-    net_worth = await agent.sql_repo.get_net_worth(avg_monthly_expense=0.0)
+    net_worth = await agent.sql_repo.get_net_worth()
     financial_structure = net_worth.get("financial_structure", {})
     balance_summary: dict[str, Any] = {
         "total_assets": net_worth.get("total_assets", 0.0),
@@ -537,7 +548,15 @@ async def quant_get_expenses_impl(
 
     currency = _required_currency(result.get("currency"), context="expense breakdown")
     expenses = [
-        (item["name"], f"{item['amount']:,.2f} {currency}")
+        {
+            "category_id": item.get("category_id"),
+            "root_category_id": item.get("root_category_id"),
+            "name": str(item["name"]),
+            "path": str(item.get("path") or item["name"]),
+            "amount": float(item["amount"]),
+            "currency": currency,
+            "category_view": str(item.get("category_view") or "full_path"),
+        }
         for item in result.get("categories", [])
     ]
 
@@ -571,6 +590,7 @@ async def quant_get_income_impl(
     period: str = "last_month",
     start_date: str | None = None,
     end_date: str | None = None,
+    compare_to: str | None = None,
     categories: list[str] | None = None,
     exclude_categories: list[str] | None = None,
     min_amount: float | None = None,
@@ -585,6 +605,7 @@ async def quant_get_income_impl(
         period=period,
         start_date=start_date,
         end_date=end_date,
+        compare_to=compare_to,
         categories=categories,
         exclude_categories=exclude_categories,
         min_amount=min_amount,
@@ -597,7 +618,15 @@ async def quant_get_income_impl(
     )
     currency = _required_currency(result.get("currency"), context="income breakdown")
     incomes = [
-        (item["name"], f"{item['amount']:,.2f} {currency}")
+        {
+            "category_id": item.get("category_id"),
+            "root_category_id": item.get("root_category_id"),
+            "name": str(item["name"]),
+            "path": str(item.get("path") or item["name"]),
+            "amount": float(item["amount"]),
+            "currency": currency,
+            "category_view": str(item.get("category_view") or "full_path"),
+        }
         for item in result.get("sources", [])
     ]
     report = _build_light_report(
@@ -622,18 +651,28 @@ async def quant_get_cashflow_impl(
     agent: "QuantAgent",
     months: int = 6,
 ) -> dict[str, Any]:
-    cash_flow = await agent.sql_repo.get_monthly_cashflow(months=months)
+    window = CashFlowWindow.resolve(
+        mode=CashFlowWindowMode.TRAILING_MONTHS,
+        months=months,
+        as_of=ledger_business_date(),
+    )
+    cash_flow = await agent.sql_repo.get_monthly_cashflow(window=window)
     reporting_currency = str(await agent.sql_repo.get_reporting_currency())
     report = _build_light_report(
         agent=agent,
         cash_flow=cash_flow,
         tx_count=-1,
-        meta={"query_type": "cashflow", "months": months},
+        meta={
+            "query_type": "cashflow",
+            "months": months,
+            "cash_flow_window": window.metadata(),
+        },
     )
     return {
         "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "cash_flow": cash_flow,
+        "cash_flow_window": window.metadata(),
         "reporting_currency": reporting_currency,
         "summary_text": _qualitative_summary_text("cashflow"),
     }
@@ -644,17 +683,29 @@ async def quant_get_budget_diagnostics_impl(
     months: int = 3,
 ) -> dict[str, Any]:
     month_count = max(1, int(months or 3))
-    cash_flow = await agent.sql_repo.get_monthly_cashflow(months=month_count)
     diagnostics = await agent.sql_repo.get_budget_category_diagnostics(
         months=month_count
     )
+    diagnostic_months = [
+        str(month).strip()
+        for month in diagnostics.get("months", [])
+        if str(month).strip()
+    ]
+    window = CashFlowWindow.resolve(
+        mode=CashFlowWindowMode.COMPLETE_MONTHS,
+        months=month_count,
+        as_of=ledger_business_date(),
+    )
+    cash_flow = await agent.sql_repo.get_monthly_cashflow(window=window)
+    if diagnostic_months and set(diagnostic_months) != set(window.periods):
+        raise RuntimeError("budget diagnostics and cash-flow windows are misaligned")
     count = len(cash_flow) or 1
     avg_income = sum(float(row.get("income", 0.0)) for row in cash_flow) / count
     avg_expense = sum(float(row.get("expense", 0.0)) for row in cash_flow) / count
     avg_net = sum(float(row.get("net", 0.0)) for row in cash_flow) / count
+    savings_rate = SavingsRate.from_flows(net=avg_net, income=avg_income)
     net_worth = await agent.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
     financial_structure = net_worth.get("financial_structure") or {}
-    liquid_assets = float(financial_structure.get("liquid_assets") or 0.0)
     categories = diagnostics.get("categories") or []
     fixed_candidate_expense = sum(
         float(row.get("average", 0.0))
@@ -664,22 +715,17 @@ async def quant_get_budget_diagnostics_impl(
     enriched = {
         **diagnostics,
         "cash_flow": cash_flow,
+        "cash_flow_window": window.metadata(),
         "cash_flow_summary": {
             "average_income": round(avg_income, 2),
             "average_expense": round(avg_expense, 2),
             "average_net": round(avg_net, 2),
-            "savings_rate": round(
-                (avg_net / avg_income) if avg_income > 0 else 0.0,
-                4,
-            ),
+            **savings_rate.rounded(),
             "fixed_candidate_share": round(
                 (fixed_candidate_expense / avg_income) if avg_income > 0 else 0.0,
                 4,
             ),
-            "liquidity_coverage_months": round(
-                (liquid_assets / avg_expense) if avg_expense > 0 else 0.0,
-                2,
-            ),
+            "liquidity_coverage": financial_structure.get("liquidity_coverage"),
         },
     }
     report = _build_light_report(
@@ -690,12 +736,17 @@ async def quant_get_budget_diagnostics_impl(
             "query_type": "budget_diagnostics",
             "months": month_count,
             "period": enriched.get("period"),
+            "cash_flow_window": window.metadata(),
         },
+    )
+    reporting_currency = _required_currency(
+        enriched.get("currency"), context="budget diagnostics"
     )
     return {
         "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "budget_diagnostics": enriched,
+        "reporting_currency": reporting_currency,
         "summary_text": _qualitative_summary_text("budget"),
     }
 
@@ -1143,7 +1194,12 @@ async def scoring_anomaly_detection_impl(
     months: int = 12,
 ) -> Any:
     if values is None:
-        cash_flow = await agent.sql_repo.get_monthly_cashflow(months=months)
+        window = CashFlowWindow.resolve(
+            mode=CashFlowWindowMode.COMPLETE_MONTHS,
+            months=months,
+            as_of=ledger_business_date(),
+        )
+        cash_flow = await agent.sql_repo.get_monthly_cashflow(window=window)
         values = [float(cf.get("expense", 0.0)) for cf in cash_flow]
         if labels is None:
             labels = [
@@ -1167,7 +1223,12 @@ async def scoring_burn_stats_impl(
     months: int = 12,
 ) -> Any:
     if burn_series is None:
-        cash_flow = await agent.sql_repo.get_monthly_cashflow(months=months)
+        window = CashFlowWindow.resolve(
+            mode=CashFlowWindowMode.COMPLETE_MONTHS,
+            months=months,
+            as_of=ledger_business_date(),
+        )
+        cash_flow = await agent.sql_repo.get_monthly_cashflow(window=window)
         burn_series = [max(-float(cf.get("net", 0.0)), 0.0) for cf in cash_flow]
     result = agent.scoring_engine.calculate_burn_stats(burn_series)
     return await _financial_output(agent, result)
@@ -1181,7 +1242,7 @@ async def quant_eval_formula_impl(
     if extra_context is None:
         extra_context = {}
 
-    net_worth_data = await agent.sql_repo.get_net_worth(avg_monthly_expense=0.0)
+    net_worth_data = await agent.sql_repo.get_net_worth()
     fs = net_worth_data.get("financial_structure", {})
     base_currency = (
         str(net_worth_data.get("reporting_currency") or "").strip().upper()
@@ -1220,19 +1281,19 @@ async def quant_eval_formula_impl(
     add_ledger_input("total_assets", net_worth_data.get("total_assets", 0))
     add_ledger_input("total_liabilities", net_worth_data.get("total_liabilities", 0))
     add_ledger_input("liquid_assets", fs.get("liquid_assets", 0))
-    for key in (
-        "mortgage_debt",
-        "other_debt",
-        "operational_net_worth",
-        "liquidity_coverage_months",
-    ):
+    for key in ("mortgage_debt", "other_debt", "operational_net_worth"):
         val = fs.get(key)
         if val is not None:
             add_ledger_input(
                 key,
                 val,
-                unit="month" if key == "liquidity_coverage_months" else "currency",
+                unit="currency",
             )
+    coverage = fs.get("liquidity_coverage")
+    if isinstance(coverage, dict) and coverage.get("state") == "available":
+        months = coverage.get("months")
+        if months is not None:
+            add_ledger_input("liquidity_coverage_months", months, unit="month")
     for key, value in extra_context.items():
         if not isinstance(value, dict):
             raise ValueError(
@@ -1285,6 +1346,9 @@ async def quant_eval_formula_impl(
             "computed": format(computed, "f"),
             "unit": str(item.get("unit") or "scalar").strip().lower(),
             "currency": str(item.get("currency") or base_currency).strip().upper(),
+            "scope_relation": str(
+                item.get("scope_relation") or "same_scope"
+            ).strip().lower(),
             "inputs": [
                 {
                     "name": name,
@@ -1384,10 +1448,36 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
     @tool
     async def quant_get_income(
         period: str = "last_month",
+        start_date: str | None = None,
+        end_date: str | None = None,
+        compare_to: str | None = None,
+        categories: list[str] | None = None,
+        exclude_categories: list[str] | None = None,
+        min_amount: float | None = None,
+        max_amount: float | None = None,
+        group_by: str = "category",
+        sort_by: str = "amount",
+        include_transactions: bool = False,
         top_n: int = 10,
+        category_match: str = "exact",
     ) -> dict[str, Any]:
-        """Get income breakdown by period and source."""
-        return await quant_get_income_impl(agent=agent, period=period, top_n=top_n)
+        """Get income breakdown with period filters and transaction samples."""
+        return await quant_get_income_impl(
+            agent=agent,
+            period=period,
+            start_date=start_date,
+            end_date=end_date,
+            compare_to=compare_to,
+            categories=categories,
+            exclude_categories=exclude_categories,
+            min_amount=min_amount,
+            max_amount=max_amount,
+            group_by=group_by,
+            sort_by=sort_by,
+            include_transactions=include_transactions,
+            top_n=top_n,
+            category_match=category_match,
+        )
 
     @tool
     async def quant_get_cashflow(months: int = 6) -> dict[str, Any]:

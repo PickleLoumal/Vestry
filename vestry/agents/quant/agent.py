@@ -16,16 +16,14 @@ SDUI v2 Changes:
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import date
+from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Any
 
 from langfuse import observe
-
-from vestry.domain.health import DataHealthReport
-from vestry.logging import get_logger
-from vestry.ledger.business_date import ledger_business_date
 
 # Data query layer (NO calculations - all delegated to engines)
 from vestry.agents.quant.analytics import (
@@ -42,6 +40,7 @@ from vestry.agents.quant.engines import (
     ScoringEngine,
     ValuationEngine,
 )
+from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis, RunwayState
 from vestry.agents.quant.models import (
     AccountActivityDayPoint,
     AccountActivitySeries,
@@ -51,19 +50,31 @@ from vestry.agents.quant.models import (
     SpendingSimulationReport,
 )
 from vestry.agents.quant.reports import build_report
+from vestry.domain.health import DataHealthReport
+from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
+from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 
 # NOTE: simulations.py is DEPRECATED - all functionality moved to engines
 # No imports from simulations.py - all calculations delegated to engines
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.tenancy import get_ledger_owner_user_id
-from vestry.orchestrator.runtime_context import get_runtime_user_id
+from vestry.ledger.transaction_duplicates import (
+    ExistingTransaction,
+    detect_duplicate_review_groups,
+)
+from vestry.logging import get_logger
 from vestry.orchestrator.models import QuantDirectives
+from vestry.orchestrator.runtime_context import get_runtime_user_id
 
 logger = get_logger(__name__)
 
 DEFAULT_SHOCK_INCOME_DROP_PCT = 0.2
 DEFAULT_SHOCK_EXPENSE_INCREASE_PCT = 0.15
+HISTORICAL_DRAWDOWN_TIMEOUT_SECONDS = 3.0
+HISTORICAL_DRAWDOWN_FALLBACK_TTL_SECONDS = 5 * 60.0
+HISTORICAL_DRAWDOWN_RESULT_TTL_SECONDS = 60 * 60.0
 
 
 class CategorySanitizer:
@@ -181,6 +192,10 @@ class QuantAgent:
         self._account_set: set[str] | None = None
         self._default_sql_repo = LedgerAnalyticsRepository()
         self._sql_repo_override: Any | None = None
+        self._historical_drawdown_cache: dict[
+            tuple[Any, ...], tuple[float, HistoricalDrawdownAnalysis]
+        ] = {}
+        self._historical_drawdown_tasks: dict[tuple[Any, ...], asyncio.Task[None]] = {}
 
         # Initialize professional financial engines
         # Note: MarketDataEngine requires Scout's AsyncMarketDataClient
@@ -511,13 +526,17 @@ class QuantAgent:
                     fx_rate_used=fx_rate,
                     expense_reporting_amount=amount * fx_rate,
                     expense_buffered_reporting_amount=amount * fx_rate * 1.05,
-                    expense_base_hkd=amount * fx_rate,
-                    expense_buffered_hkd=amount * fx_rate * 1.05,
                     safety_margin_pct=0.05,
                     liquid_assets_pre=0,
                     liquid_assets_post=0,
-                    runway_pre_months=0,
-                    runway_post_months=0,
+                    emergency_coverage_pre_months=None,
+                    emergency_coverage_post_months=None,
+                    emergency_coverage_pre_state=RunwayState.UNAVAILABLE,
+                    emergency_coverage_post_state=RunwayState.UNAVAILABLE,
+                    net_burn_runway_pre_months=None,
+                    net_burn_runway_post_months=None,
+                    net_burn_runway_pre_state=RunwayState.UNAVAILABLE,
+                    net_burn_runway_post_state=RunwayState.UNAVAILABLE,
                     status="Error",
                 ),
                 metrics={},
@@ -535,8 +554,7 @@ class QuantAgent:
         Balance check with health reporting.
         """
         try:
-            # For balance_check, we don't have cash_flow data, so use 0 for avg_expense
-            net_worth = await self.sql_repo.get_net_worth(avg_monthly_expense=0.0)
+            net_worth = await self.sql_repo.get_net_worth()
             total_assets = net_worth.get("total_assets", 0)
 
             if total_assets == 0:
@@ -549,7 +567,11 @@ class QuantAgent:
                 incomes=[],
                 cash_flow=[],
                 burn_stats={"mean": 0, "median": 0, "std": 0, "volatility": "N/A"},
-                runway={"months": 0, "status": "N/A - Balance Check Only"},
+                runway={
+                    "months": None,
+                    "state": "unavailable",
+                    "status": "N/A - Balance Check Only",
+                },
                 shock_case={
                     "baseline_income": 0.0,
                     "baseline_expense": 0.0,
@@ -561,7 +583,7 @@ class QuantAgent:
                     "income_drop_pct": 0.0,
                     "expense_increase_pct": 0.0,
                 },
-                anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+                anomalies={"monthly_expense_spikes": [], "duplicate_review_groups": []},
                 tx_count=-1,
                 net_worth=net_worth,
                 rebalancing={"targets": [], "total_rebalance_amount": 0},
@@ -592,7 +614,7 @@ class QuantAgent:
             incomes=[],
             cash_flow=[],
             burn_stats={"mean": 0, "median": 0, "std": 0, "volatility": "N/A"},
-            runway={"months": 0, "status": "No Data"},
+            runway={"months": None, "state": "unavailable", "status": "No Data"},
             shock_case={
                 "baseline_income": 0.0,
                 "baseline_expense": 0.0,
@@ -604,14 +626,9 @@ class QuantAgent:
                 "income_drop_pct": 0.0,
                 "expense_increase_pct": 0.0,
             },
-            anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+            anomalies={"monthly_expense_spikes": [], "duplicate_review_groups": []},
             tx_count=0,
-            net_worth={
-                "total_assets": 0,
-                "total_liabilities": 0,
-                "net_worth": 0,
-                "assets_breakdown": [],
-            },
+            net_worth=None,
             rebalancing={"targets": [], "total_rebalance_amount": 0},
             monte_carlo={
                 "iterations": 0,
@@ -670,25 +687,39 @@ class QuantAgent:
             f"QuantAgent specific_query: Querying {len(sanitized_categories)} categories"
         )
 
-        expenses = await self.sql_repo.get_category_breakdown("Expense")
-        incomes = await self.sql_repo.get_category_breakdown("Revenue")
+        window = CashFlowWindow.resolve(
+            mode=CashFlowWindowMode.COMPLETE_MONTHS,
+            months=directives.time_window_months,
+            as_of=ledger_business_date(),
+        )
+        scope = FinancialAnalysisScope.create(
+            window=window,
+            reporting_currency=await self.sql_repo.get_reporting_currency(),
+            category_view=CategoryView.FULL_PATH,
+        )
+        expenses = await self.sql_repo.get_category_breakdown("Expense", scope=scope)
+        incomes = await self.sql_repo.get_category_breakdown("Revenue", scope=scope)
 
         # Filter results to sanitized accounts
         filtered_expenses = [
-            (acct, val)
-            for acct, val in expenses
-            if any(s.lower() in acct.lower() for s in sanitized_categories)
+            row
+            for row in expenses
+            if any(
+                s.lower() in str(row.get("path") or row.get("name") or "").lower()
+                for s in sanitized_categories
+            )
         ]
         filtered_incomes = [
-            (acct, val)
-            for acct, val in incomes
-            if any(s.lower() in acct.lower() for s in sanitized_categories)
+            row
+            for row in incomes
+            if any(
+                s.lower() in str(row.get("path") or row.get("name") or "").lower()
+                for s in sanitized_categories
+            )
         ]
 
         # Build minimal report
-        cash_flow = await self.sql_repo.get_monthly_cashflow(
-            directives.time_window_months
-        )
+        cash_flow = await self.sql_repo.get_monthly_cashflow(window=window)
         # Delegate to ScoringEngine for burn statistics
         burn_stats = self.scoring_engine.calculate_burn_stats(
             [max(-cf["net"], 0.0) for cf in cash_flow]
@@ -705,7 +736,11 @@ class QuantAgent:
             incomes=filtered_incomes if filtered_incomes else incomes[:5],
             cash_flow=cash_flow,
             burn_stats=burn_stats,
-            runway={"months": 0, "status": "N/A - Specific Query"},
+            runway={
+                "months": None,
+                "state": "unavailable",
+                "status": "N/A - Specific Query",
+            },
             shock_case={
                 "baseline_income": 0.0,
                 "baseline_expense": 0.0,
@@ -717,7 +752,7 @@ class QuantAgent:
                 "income_drop_pct": 0.0,
                 "expense_increase_pct": 0.0,
             },
-            anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+            anomalies={"monthly_expense_spikes": [], "duplicate_review_groups": []},
             tx_count=-1,
             net_worth=net_worth,
             rebalancing={"targets": [], "total_rebalance_amount": 0},
@@ -729,6 +764,7 @@ class QuantAgent:
                 "simulated_paths": [],
             },
             historical_drawdown=None,
+            analysis_scope=scope.metadata(),
         )
 
     async def _execute_simulation(
@@ -748,7 +784,13 @@ class QuantAgent:
 
     async def _execute_balance_check(self, _directives: QuantDirectives) -> QuantReport:
         """Execute simple balance check (minimal computation)."""
-        cash_flow = await self.sql_repo.get_monthly_cashflow(months=3)
+        cash_flow = await self.sql_repo.get_monthly_cashflow(
+            window=CashFlowWindow.resolve(
+                mode=CashFlowWindowMode.COMPLETE_MONTHS,
+                months=3,
+                as_of=ledger_business_date(),
+            )
+        )
         avg_expense = (
             sum(cf.get("expense", 0.0) for cf in cash_flow) / len(cash_flow)
             if cash_flow
@@ -762,7 +804,11 @@ class QuantAgent:
             incomes=[],
             cash_flow=[],
             burn_stats={"mean": 0, "median": 0, "std": 0, "volatility": "N/A"},
-            runway={"months": 0, "status": "N/A - Balance Check Only"},
+            runway={
+                "months": None,
+                "state": "unavailable",
+                "status": "N/A - Balance Check Only",
+            },
             shock_case={
                 "baseline_income": 0.0,
                 "baseline_expense": 0.0,
@@ -774,7 +820,7 @@ class QuantAgent:
                 "income_drop_pct": 0.0,
                 "expense_increase_pct": 0.0,
             },
-            anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+            anomalies={"monthly_expense_spikes": [], "duplicate_review_groups": []},
             tx_count=-1,
             net_worth=net_worth,
             rebalancing={"targets": [], "total_rebalance_amount": 0},
@@ -977,6 +1023,161 @@ class QuantAgent:
 
         return {}
 
+    def _historical_drawdown_cache_key(
+        self,
+        portfolio_holdings: dict[str, float],
+        current_net_worth: float,
+        current_liquid_assets: float,
+    ) -> tuple[Any, ...]:
+        owner_user_id = (
+            get_runtime_user_id() or get_ledger_owner_user_id() or "anonymous"
+        )
+        holdings = tuple(
+            sorted(
+                (ticker, round(float(weight), 8))
+                for ticker, weight in portfolio_holdings.items()
+            )
+        )
+        return (
+            owner_user_id,
+            holdings,
+            round(current_net_worth, 2),
+            round(current_liquid_assets, 2),
+            "2020_covid",
+        )
+
+    def _historical_drawdown_fallback(
+        self,
+        portfolio_holdings: dict[str, float],
+        current_net_worth: float,
+        current_liquid_assets: float,
+    ) -> HistoricalDrawdownAnalysis:
+        metadata = {
+            "start_date": "2020-02-19",
+            "end_date": "2020-03-23",
+            "duration_months": 1,
+        }
+        return self.risk_model_engine._estimate_drawdown_fallback(
+            portfolio_holdings,
+            current_net_worth,
+            current_liquid_assets,
+            "2020_covid",
+            metadata,
+        )
+
+    async def _refresh_historical_drawdown(
+        self,
+        cache_key: tuple[Any, ...],
+        portfolio_holdings: dict[str, float],
+        current_net_worth: float,
+        current_liquid_assets: float,
+    ) -> None:
+        try:
+            historical_drawdown = await asyncio.wait_for(
+                self.risk_model_engine.analyze_historical_drawdown(
+                    portfolio_holdings=portfolio_holdings,
+                    current_net_worth=current_net_worth,
+                    current_liquid_assets=current_liquid_assets,
+                    scenario="2020_covid",
+                ),
+                timeout=HISTORICAL_DRAWDOWN_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            logger.warning(
+                "quant_deep_scan_drawdown_timeout",
+                timeout_seconds=HISTORICAL_DRAWDOWN_TIMEOUT_SECONDS,
+            )
+            return
+        except Exception as exc:
+            logger.warning("quant_deep_scan_drawdown_failed", error=str(exc))
+            return
+
+        self._historical_drawdown_cache[cache_key] = (
+            time.monotonic() + HISTORICAL_DRAWDOWN_RESULT_TTL_SECONDS,
+            historical_drawdown,
+        )
+        logger.info(
+            "quant_deep_scan_drawdown_complete",
+            scenario="2020_covid",
+            loss_pct=historical_drawdown.peak_to_trough_loss_pct,
+        )
+
+    def _cached_historical_drawdown_or_schedule(
+        self,
+        portfolio_holdings: dict[str, float],
+        current_net_worth: float,
+        current_liquid_assets: float,
+    ) -> HistoricalDrawdownAnalysis:
+        cache_key = self._historical_drawdown_cache_key(
+            portfolio_holdings,
+            current_net_worth,
+            current_liquid_assets,
+        )
+        cached = self._historical_drawdown_cache.get(cache_key)
+        now = time.monotonic()
+        if cached is not None and cached[0] > now:
+            return cached[1]
+
+        fallback = self._historical_drawdown_fallback(
+            portfolio_holdings,
+            current_net_worth,
+            current_liquid_assets,
+        )
+        self._historical_drawdown_cache[cache_key] = (
+            now + HISTORICAL_DRAWDOWN_FALLBACK_TTL_SECONDS,
+            fallback,
+        )
+
+        if cache_key not in self._historical_drawdown_tasks:
+            task = asyncio.create_task(
+                self._refresh_historical_drawdown(
+                    cache_key,
+                    dict(portfolio_holdings),
+                    current_net_worth,
+                    current_liquid_assets,
+                ),
+                name="quant-historical-drawdown-refresh",
+            )
+            self._historical_drawdown_tasks[cache_key] = task
+            task.add_done_callback(
+                lambda _completed, key=cache_key: self._historical_drawdown_tasks.pop(
+                    key, None
+                )
+            )
+            logger.info("quant_deep_scan_drawdown_scheduled", scenario="2020_covid")
+
+        return fallback
+
+    async def _historical_drawdown_with_timeout(
+        self,
+        portfolio_holdings: dict[str, float],
+        current_net_worth: float,
+        current_liquid_assets: float,
+    ) -> HistoricalDrawdownAnalysis:
+        fallback = self._historical_drawdown_fallback(
+            portfolio_holdings,
+            current_net_worth,
+            current_liquid_assets,
+        )
+        try:
+            return await asyncio.wait_for(
+                self.risk_model_engine.analyze_historical_drawdown(
+                    portfolio_holdings=portfolio_holdings,
+                    current_net_worth=current_net_worth,
+                    current_liquid_assets=current_liquid_assets,
+                    scenario="2020_covid",
+                ),
+                timeout=HISTORICAL_DRAWDOWN_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            logger.warning(
+                "quant_deep_scan_drawdown_timeout",
+                timeout_seconds=HISTORICAL_DRAWDOWN_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:
+            logger.warning("quant_deep_scan_drawdown_failed", error=str(exc))
+        return fallback
+
     async def analyze_historical_drawdown(
         self,
         scenario: str = "2020_covid",
@@ -1001,7 +1202,13 @@ class QuantAgent:
 
         try:
             await self.sql_repo.connect()
-            cash_flow = await self.sql_repo.get_monthly_cashflow(months=3)
+            cash_flow = await self.sql_repo.get_monthly_cashflow(
+                window=CashFlowWindow.resolve(
+                    mode=CashFlowWindowMode.COMPLETE_MONTHS,
+                    months=3,
+                    as_of=ledger_business_date(),
+                )
+            )
             avg_expense = (
                 sum(cf.get("expense", 0) for cf in cash_flow) / len(cash_flow)
                 if cash_flow
@@ -1093,6 +1300,7 @@ class QuantAgent:
         tag: str | None = None,
         overview_anchor_date: str | None = None,
         overview_range_start: str | None = None,
+        background_historical_drawdown: bool = False,
     ) -> QuantReport:
         """
         Execute a full scan with currency normalization.
@@ -1130,6 +1338,16 @@ class QuantAgent:
                     date.fromisoformat(overview_range_start)
                     if overview_range_start
                     else None
+                )
+                cash_flow_window = CashFlowWindow.resolve(
+                    mode=CashFlowWindowMode.COMPLETE_MONTHS,
+                    months=cash_flow_months,
+                    as_of=ledger_business_date(),
+                )
+                analysis_scope = FinancialAnalysisScope.create(
+                    window=cash_flow_window,
+                    reporting_currency=await repo.get_reporting_currency(),
+                    category_view=CategoryView.ROOT,
                 )
 
                 # Per-query timing wrapper. Wraps each repo coroutine so we can see
@@ -1185,19 +1403,27 @@ class QuantAgent:
                     necessary_cash_flow,
                     daily_cash_flow,
                     unexpected_cash_flow,
+                    duplicate_candidate_payload,
                     resilience_floor_inputs,
                 ) = await asyncio.gather(
                     _timed(
                         "monthly_cashflow",
-                        repo.get_monthly_cashflow(cash_flow_months, tag=tag_norm),
+                        repo.get_monthly_cashflow(
+                            window=cash_flow_window,
+                            tag=tag_norm,
+                        ),
                     ),
                     _timed(
                         "category_breakdown_expense",
-                        repo.get_category_breakdown("Expense", tag=tag_norm),
+                        repo.get_category_breakdown(
+                            "Expense", scope=analysis_scope, tag=tag_norm
+                        ),
                     ),
                     _timed(
                         "category_breakdown_revenue",
-                        repo.get_category_breakdown("Revenue", tag=tag_norm),
+                        repo.get_category_breakdown(
+                            "Revenue", scope=analysis_scope, tag=tag_norm
+                        ),
                     ),
                     _timed(
                         "expense_daily_windows_1m",
@@ -1226,22 +1452,30 @@ class QuantAgent:
                     _timed(
                         "necessary_fixed_cashflow",
                         repo.get_monthly_cashflow(
-                            cash_flow_months, tag="Fixed Expenses"
+                            window=cash_flow_window,
+                            tag="Fixed Expenses",
                         ),
                     ),
                     _timed(
                         "daily_cashflow",
                         repo.get_monthly_cashflow(
-                            cash_flow_months,
+                            window=cash_flow_window,
                             tag="Daily Expenses",
                         ),
                     ),
                     _timed(
                         "unexpected_cashflow",
                         repo.get_monthly_cashflow(
-                            cash_flow_months,
+                            window=cash_flow_window,
                             tag="Unexpected Expenses",
                         ),
+                    ),
+                    _optional_timed(
+                        "duplicate_transaction_candidates",
+                        repo.get_transaction_duplicate_candidates(
+                            window=cash_flow_window
+                        ),
+                        {"transactions": [], "scan": {"unavailable": True}},
                     ),
                     _optional_timed(
                         "resilience_floor_inputs",
@@ -1306,6 +1540,8 @@ class QuantAgent:
                 )
                 if not reporting_currency:
                     raise RuntimeError("canonical ledger reporting currency is missing")
+                if reporting_currency != analysis_scope.reporting_currency:
+                    raise RuntimeError("analysis scope reporting currency changed")
 
                 # Calculations
                 if count > 0:
@@ -1417,6 +1653,8 @@ class QuantAgent:
                 )
                 runway = {
                     "months": runway_result.months_until_zero,
+                    "state": runway_result.base_scenario_state.value,
+                    "horizon_months": runway_result.projection_horizon_months,
                     "status": runway_result.status,
                     "recommendation": runway_result.recommendation,
                     "monthly_burn": current_burn,  # Actual burn rate used for runway calc
@@ -1480,9 +1718,83 @@ class QuantAgent:
                     ),  # Yearly percentile paths for chart
                 }
 
+                duplicate_transactions = [
+                    ExistingTransaction(
+                        transaction_id=str(row["transaction_id"]),
+                        account_id=str(row["account_id"]),
+                        booked_on=row["booked_on"],
+                        amount=Decimal(str(row["amount"])),
+                        currency=str(row["currency"]),
+                        description=str(row.get("description") or ""),
+                        external_id=row.get("external_id"),
+                        fingerprint=row.get("fingerprint"),
+                        transaction_type=row.get("transaction_type"),
+                    )
+                    for row in duplicate_candidate_payload.get("transactions", [])
+                ]
+                duplicate_by_id = {
+                    item.transaction_id: item for item in duplicate_transactions
+                }
+                all_duplicate_groups = detect_duplicate_review_groups(
+                    duplicate_transactions
+                )
+                duplicate_groups = []
+                for group in all_duplicate_groups:
+                    current_members = [
+                        duplicate_by_id[transaction_id]
+                        for transaction_id in group.member_transaction_ids
+                        if transaction_id in duplicate_by_id
+                        and cash_flow_window.start_date
+                        <= duplicate_by_id[transaction_id].booked_on
+                        <= cash_flow_window.end_date
+                    ]
+                    if not current_members:
+                        continue
+                    representative = max(
+                        current_members,
+                        key=lambda item: (item.booked_on, item.transaction_id),
+                    )
+                    duplicate_groups.append(
+                        {
+                            "group_id": group.group_id,
+                            "canonical_transaction_id": (
+                                group.canonical_transaction_id
+                            ),
+                            "member_transaction_ids": list(
+                                group.member_transaction_ids
+                            ),
+                            "strongest_match_kind": group.strongest_match_kind,
+                            "confidence_tier": group.confidence_tier,
+                            "confidence": group.confidence,
+                            "disposition": group.disposition,
+                            "representative_date": (
+                                representative.booked_on.isoformat()
+                            ),
+                            "representative_description": (representative.description),
+                            "representative_amount": float(representative.amount),
+                            "currency": representative.currency,
+                            "evidence_codes": [item.code for item in group.evidence],
+                        }
+                    )
+
+                raw_duplicate_scan = dict(duplicate_candidate_payload.get("scan") or {})
+                raw_duplicate_scan.update(
+                    {
+                        "group_count": len(duplicate_groups),
+                        "high_confidence_group_count": sum(
+                            item["confidence_tier"] == "high"
+                            for item in duplicate_groups
+                        ),
+                        "review_only_group_count": sum(
+                            item["confidence_tier"] == "review_only"
+                            for item in duplicate_groups
+                        ),
+                    }
+                )
+
                 anomalies = {
                     "monthly_expense_spikes": detect_monthly_anomalies(cash_flow),
-                    "duplicate_transactions": [],  # Skipped in SQL mode
+                    "duplicate_review_groups": duplicate_groups,
                 }
 
                 # 4. Historical Drawdown Analysis (New professional engine integration)
@@ -1499,19 +1811,22 @@ class QuantAgent:
                     current_total_net_worth = float(net_worth.get("net_worth", 0))
 
                     if portfolio_holdings and current_total_net_worth > 0:
-                        historical_drawdown = (
-                            await self.risk_model_engine.analyze_historical_drawdown(
-                                portfolio_holdings=portfolio_holdings,
-                                current_net_worth=current_total_net_worth,
-                                current_liquid_assets=current_liquid_assets,
-                                scenario="2020_covid",  # Default crisis scenario
+                        if background_historical_drawdown:
+                            historical_drawdown = (
+                                self._cached_historical_drawdown_or_schedule(
+                                    portfolio_holdings=portfolio_holdings,
+                                    current_net_worth=current_total_net_worth,
+                                    current_liquid_assets=current_liquid_assets,
+                                )
                             )
-                        )
-                        logger.info(
-                            "quant_deep_scan_drawdown_complete",
-                            scenario="2020_covid",
-                            loss_pct=historical_drawdown.peak_to_trough_loss_pct,
-                        )
+                        else:
+                            historical_drawdown = (
+                                await self._historical_drawdown_with_timeout(
+                                    portfolio_holdings=portfolio_holdings,
+                                    current_net_worth=current_total_net_worth,
+                                    current_liquid_assets=current_liquid_assets,
+                                )
+                            )
                 except Exception as e:
                     logger.warning("quant_deep_scan_drawdown_failed", error=str(e))
 
@@ -1564,6 +1879,8 @@ class QuantAgent:
                     income_mtd_month=income_mtd_raw,
                     resilience_floor=resilience_floor,
                     baseline_resolution=baseline_resolution,
+                    analysis_scope=analysis_scope.metadata(),
+                    duplicate_scan=raw_duplicate_scan,
                 )
 
             except Exception as e:
@@ -1580,7 +1897,8 @@ class QuantAgent:
                     cash_flow=[],
                     burn_stats={"mean": 0, "median": 0, "std": 0, "volatility": "N/A"},
                     runway={
-                        "months": 0,
+                        "months": None,
+                        "state": "unavailable",
                         "status": "error",
                         "recommendation": f"SQL failed: {e}",
                     },
@@ -1597,15 +1915,10 @@ class QuantAgent:
                     },
                     anomalies={
                         "monthly_expense_spikes": [],
-                        "duplicate_transactions": [],
+                        "duplicate_review_groups": [],
                     },
                     tx_count=-1,
-                    net_worth={
-                        "total_assets": 0,
-                        "total_liabilities": 0,
-                        "net_worth": 0,
-                        "assets_breakdown": [],
-                    },
+                    net_worth=None,
                     rebalancing={"targets": [], "total_rebalance_amount": 0},
                     monte_carlo={
                         "iterations": 0,
@@ -1705,15 +2018,17 @@ class QuantAgent:
                     expense_buffered_reporting_amount=expense_amount
                     * fx_rate
                     * (1 + safety_margin_pct),
-                    expense_base_hkd=expense_amount * fx_rate,
-                    expense_buffered_hkd=expense_amount
-                    * fx_rate
-                    * (1 + safety_margin_pct),
                     safety_margin_pct=safety_margin_pct,
                     liquid_assets_pre=0,
                     liquid_assets_post=0,
-                    runway_pre_months=0,
-                    runway_post_months=0,
+                    emergency_coverage_pre_months=None,
+                    emergency_coverage_post_months=None,
+                    emergency_coverage_pre_state=RunwayState.UNAVAILABLE,
+                    emergency_coverage_post_state=RunwayState.UNAVAILABLE,
+                    net_burn_runway_pre_months=None,
+                    net_burn_runway_post_months=None,
+                    net_burn_runway_pre_state=RunwayState.UNAVAILABLE,
+                    net_burn_runway_post_state=RunwayState.UNAVAILABLE,
                     status="Error",
                 ),
                 metrics={"error": str(e)},
@@ -1741,38 +2056,38 @@ class QuantAgent:
         )
 
         # =====================================================
-        # Phase 3: Build Report (backward compatible)
+        # Phase 3: Build typed report
         # =====================================================
-        # Build SimulationResult for backward compatibility
         sim_result = SimulationResult(
             expense_original=expense_amount,
             expense_currency=expense_currency,
             reporting_currency=snapshot.get("reporting_currency", expense_currency),
             fx_rate_used=fx_rate,
-            expense_reporting_amount=risk_assessment.expense_amount,
+            expense_reporting_amount=expense_amount * fx_rate,
             expense_buffered_reporting_amount=risk_assessment.expense_amount,
-            expense_base_hkd=risk_assessment.expense_amount,
-            expense_buffered_hkd=risk_assessment.expense_amount,
             safety_margin_pct=safety_margin_pct,
             liquid_assets_pre=risk_assessment.liquid_assets_pre,
             liquid_assets_post=risk_assessment.liquid_assets_post,
-            runway_pre_months=risk_assessment.runway_pre_months,
-            runway_post_months=risk_assessment.runway_post_months,
             emergency_coverage_pre_months=(
                 risk_assessment.emergency_coverage_pre_months
             ),
             emergency_coverage_post_months=(
                 risk_assessment.emergency_coverage_post_months
             ),
+            emergency_coverage_pre_state=(risk_assessment.emergency_coverage_pre_state),
+            emergency_coverage_post_state=(
+                risk_assessment.emergency_coverage_post_state
+            ),
             net_burn_runway_pre_months=(risk_assessment.net_burn_runway_pre_months),
             net_burn_runway_post_months=(risk_assessment.net_burn_runway_post_months),
+            net_burn_runway_pre_state=(risk_assessment.net_burn_runway_pre_state),
+            net_burn_runway_post_state=(risk_assessment.net_burn_runway_post_state),
             recovery_months_to_restore_spend=(
                 risk_assessment.recovery_months_to_restore_spend
             ),
             status=risk_assessment.status,
         )
 
-        # Build metrics dict for backward compatibility
         metrics = {
             "liquid_assets_breakdown": {
                 "liquid_assets": snapshot.get("liquid_assets", 0),
@@ -1791,8 +2106,8 @@ class QuantAgent:
             total_ms=int(total_time * 1000),
             status=sim_result.status,
             recommendation=risk_assessment.recommendation,
-            runway_pre_months=sim_result.runway_pre_months,
-            runway_post_months=sim_result.runway_post_months,
+            emergency_coverage_pre_months=(sim_result.emergency_coverage_pre_months),
+            emergency_coverage_post_months=(sim_result.emergency_coverage_post_months),
             concentration_ratio=risk_assessment.concentration_ratio,
             opportunity_cost_10yr=risk_assessment.opportunity_cost_10yr,
             liquidity_coverage_post=risk_assessment.liquidity_coverage_post,

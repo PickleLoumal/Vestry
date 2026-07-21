@@ -7,14 +7,15 @@ from __future__ import annotations
 from typing import Any
 
 from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis
+from vestry.domain.financial_metrics import SavingsRate
 from vestry.agents.quant.models import (
     AccountActivitySeries,
-    Anomaly,
     AnomalyReport,
     AssetBreakdownItem,
     BurnRate,
     CashFlowItem,
     ExpenseChartAverages,
+    ExpenseSpike,
     ExpenseMtdMonthComparison,
     ExpenseOverviewDayCategory,
     ExpenseOverviewDayPoint,
@@ -23,6 +24,7 @@ from vestry.agents.quant.models import (
     IncomeMtdMonthComparison,
     IncomeOverviewDayPoint,
     IncomeOverviewOneMonth,
+    DuplicateReviewGroup,
     MonteCarloResult,
     MonthlySnapshot,
     NetWorth,
@@ -59,8 +61,8 @@ def _expense_chart_averages(
 
 
 def build_report(
-    expenses: list[tuple[str, str]],
-    incomes: list[tuple[str, str]],
+    expenses: list[dict[str, Any]],
+    incomes: list[dict[str, Any]],
     cash_flow: list[dict[str, float]],
     burn_stats: dict[str, Any],
     runway: dict[str, Any],
@@ -78,6 +80,8 @@ def build_report(
     income_mtd_month: dict[str, Any] | None = None,
     resilience_floor: dict[str, Any] | None = None,
     baseline_resolution: dict[str, Any] | None = None,
+    analysis_scope: dict[str, Any] | None = None,
+    duplicate_scan: dict[str, Any] | None = None,
 ) -> QuantReport:
     """Assemble a structured report for Strategist consumption."""
 
@@ -85,8 +89,6 @@ def build_report(
 
     burn_rate_model = BurnRate(**burn_stats)
 
-    # Handle potential "Inf" in runway
-    # Pydantic handles "Inf" string to float conversion
     runway_model = SurvivalRunway(**runway)
 
     cash_flow_models = [CashFlowItem(**item) for item in cash_flow]
@@ -136,10 +138,17 @@ def build_report(
 
     anomaly_report = None
     if anomalies:
-        spikes = [Anomaly(**a) for a in anomalies.get("monthly_expense_spikes", [])]
-        dups = [Anomaly(**a) for a in anomalies.get("duplicate_transactions", [])]
+        spikes = [
+            ExpenseSpike(**item)
+            for item in anomalies.get("monthly_expense_spikes", [])
+        ]
+        groups = [
+            DuplicateReviewGroup(**item)
+            for item in anomalies.get("duplicate_review_groups", [])
+        ]
         anomaly_report = AnomalyReport(
-            monthly_expense_spikes=spikes, duplicate_transactions=dups
+            monthly_expense_spikes=spikes,
+            duplicate_review_groups=groups,
         )
 
     # Calculate averages
@@ -163,9 +172,7 @@ def build_report(
         avg_exp = float(baseline_resolution["monthly_expense"])
         avg_net = avg_inc - avg_exp
 
-    # Calculate savings rate: (avg_net_flow / avg_income) * 100
-    # Only calculate if there's positive income to avoid division by zero
-    savings_rate_val = (avg_net / avg_inc * 100) if avg_inc > 0 else None
+    savings_rate = SavingsRate.from_flows(net=avg_net, income=avg_inc)
 
     # Build monthly snapshots for trend visualization
     # Reconstruct historical net worth from cash flow data (working backwards from current)
@@ -338,7 +345,8 @@ def build_report(
         avg_monthly_expense=avg_exp,
         avg_monthly_net_flow=avg_net,
         resilience_floor=resilience_floor_model,
-        savings_rate=savings_rate_val,
+        savings_rate_ratio=savings_rate.ratio,
+        savings_rate_percent=savings_rate.percent,
         monthly_snapshots=monthly_snapshots,
         account_activity=account_activity,
         expense_overview_1m=expense_overview_model,
@@ -355,4 +363,8 @@ def build_report(
             "complete_month_count": baseline_resolution["complete_month_count"],
             "periods": baseline_resolution["periods"],
         }
+    if analysis_scope is not None:
+        meta["analysis_scope"] = dict(analysis_scope)
+    if duplicate_scan is not None:
+        meta["duplicate_scan"] = dict(duplicate_scan)
     return QuantReport(metrics=metrics, meta=meta)

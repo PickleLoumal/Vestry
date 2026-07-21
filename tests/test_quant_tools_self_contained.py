@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -11,7 +12,9 @@ class _StubSqlRepo:
     def __init__(self) -> None:
         self.cashflow_calls: list[int] = []
 
-    async def get_monthly_cashflow(self, months: int = 6):
+    async def get_monthly_cashflow(self, months: int = 6, *, window=None):
+        if window is not None:
+            months = window.months
         self.cashflow_calls.append(months)
         return [
             {
@@ -28,14 +31,24 @@ class _StubSqlRepo:
             },
         ]
 
-    async def get_net_worth(self, avg_monthly_expense: float = 0.0):
-        _ = avg_monthly_expense
+    async def get_net_worth(self, avg_monthly_expense: float | None = None):
+        coverage = (
+            {
+                "state": "available",
+                "months": round(200_000.0 / avg_monthly_expense, 2),
+            }
+            if avg_monthly_expense is not None and avg_monthly_expense > 0
+            else {"state": "unavailable", "months": None}
+        )
         return {
             "net_worth": 500_000.0,
             "total_assets": 600_000.0,
             "total_liabilities": 100_000.0,
             "reporting_currency": "USD",
-            "financial_structure": {"liquid_assets": 200_000.0},
+            "financial_structure": {
+                "liquid_assets": 200_000.0,
+                "liquidity_coverage": coverage,
+            },
         }
 
     async def get_budget_category_diagnostics(self, months: int = 3):
@@ -213,20 +226,69 @@ async def test_scoring_burn_stats_impl_auto_series_from_ledger() -> None:
 
 
 @pytest.mark.asyncio
-async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics() -> None:
-    from vestry.agents.quant import tools as qt
+async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics(monkeypatch) -> None:
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 
-    agent = SimpleNamespace(sql_repo=_StubSqlRepo())
+    class _BudgetRepo(_StubSqlRepo):
+        async def get_monthly_cashflow(self, months: int = 6, *, window=None):
+            if window is not None:
+                months = window.months
+            self.cashflow_calls.append(months)
+            return [
+                {
+                    "period": "2026-04",
+                    "income": 10_000.0,
+                    "expense": 6_400.0,
+                    "net": 3_600.0,
+                },
+                {
+                    "period": "2026-03",
+                    "income": 0.0,
+                    "expense": 0.0,
+                    "net": 0.0,
+                },
+                {
+                    "period": "2026-02",
+                    "income": 10_000.0,
+                    "expense": 6_400.0,
+                    "net": 3_600.0,
+                },
+            ]
 
-    out = await qt.quant_get_budget_diagnostics_impl(agent, months=3)
+    repo = _BudgetRepo()
+    agent = SimpleNamespace(sql_repo=repo)
+    monkeypatch.setattr(
+        "vestry.agents.quant.tools.ledger_business_date",
+        lambda: date(2026, 5, 15),
+    )
+    handler = build_quant_handlers(agent)["quant_get_budget_diagnostics"]
 
+    out = await handler({"months": 3})
+
+    assert repo.cashflow_calls == [3]
+    assert out["reporting_currency"] == "HKD"
     assert out["budget_diagnostics"]["period"] == "last_3_complete_months"
+    assert [row["period"] for row in out["budget_diagnostics"]["cash_flow"]] == [
+        "2026-04",
+        "2026-03",
+        "2026-02",
+    ]
+    assert out["budget_diagnostics"]["cash_flow"][1] == {
+        "period": "2026-03",
+        "income": 0.0,
+        "expense": 0.0,
+        "net": 0.0,
+    }
     summary = out["budget_diagnostics"]["cash_flow_summary"]
-    assert summary["average_income"] == 10000.0
-    assert summary["average_expense"] == 6400.0
-    assert summary["average_net"] == 3600.0
-    assert summary["savings_rate"] == 0.36
-    assert summary["liquidity_coverage_months"] == 31.25
+    assert summary["average_income"] == 6666.67
+    assert summary["average_expense"] == 4266.67
+    assert summary["average_net"] == 2400.0
+    assert summary["savings_rate_ratio"] == 0.36
+    assert summary["savings_rate_percent"] == 36.0
+    assert summary["liquidity_coverage"] == {
+        "state": "available",
+        "months": 46.88,
+    }
     assert "fixed_candidate_share" in summary
     social = out["budget_diagnostics"]["categories"][0]
     assert social["category"] == "社交"
