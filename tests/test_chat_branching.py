@@ -430,6 +430,53 @@ async def test_conversation_store_infers_active_tip_for_normal_send(
 
 
 @pytest.mark.asyncio
+async def test_detached_history_repair_does_not_advance_active_tip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = _ConversationStoreConn()
+    svc = MemoryService(use_tiered_memory=False, use_voyage_embeddings=False)
+    monkeypatch.setattr(svc, "_connection", lambda: _AsyncContext(conn))
+
+    await svc._store_to_conversations(
+        _interaction(
+            "turn-recovered",
+            query="Recovered historical answer",
+            parent_interaction_id="turn-parent",
+            branch_id="branch-main",
+        ),
+        advance_active_tip=False,
+    )
+
+    assert len(conn.execute_calls) == 1
+    insert_args = conn.execute_calls[0][1]
+    assert insert_args[2] == "turn-parent"
+    assert insert_args[3] == "branch-main"
+
+
+@pytest.mark.asyncio
+async def test_completed_interaction_confirmation_repairs_from_events() -> None:
+    memory = MagicMock()
+    memory.get_interaction = AsyncMock(side_effect=KeyError("turn-missing"))
+    memory.recover_completed_interaction_from_events = AsyncMock(
+        return_value=_interaction("turn-missing", query="Recovered")
+    )
+    svc = LangGraphChatService(runtime_service=MagicMock(), memory_service=memory)
+
+    confirmed = await svc.ensure_completed_interaction_persisted(
+        session_id="session-1",
+        interaction_id="turn-missing",
+        user_id="dev-token",
+    )
+
+    assert confirmed is True
+    memory.recover_completed_interaction_from_events.assert_awaited_once_with(
+        session_id="session-1",
+        interaction_id="turn-missing",
+        user_id="dev-token",
+    )
+
+
+@pytest.mark.asyncio
 async def test_conversation_store_does_not_self_parent_on_retry_upsert(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -496,6 +543,7 @@ async def test_regenerate_stream_reuses_query_and_branches_from_target_parent() 
     async for _event in svc.stream_regenerate(
         session_id="session-1",
         interaction_id="turn-2",
+        query="Original question",
         provider="xai",
         provider_model=None,
         actor="dev-token",
@@ -514,3 +562,14 @@ async def test_regenerate_stream_reuses_query_and_branches_from_target_parent() 
     assert stored[0].branch_origin_id == "turn-2"
     assert stored[0].branch_id
     assert stored[0].branch_id != "branch-main"
+
+    with pytest.raises(ValueError, match="does not match branch target"):
+        async for _event in svc.stream_regenerate(
+            session_id="session-1",
+            interaction_id="turn-2",
+            query="tampered question",
+            provider="xai",
+            provider_model=None,
+            actor="dev-token",
+        ):
+            pass

@@ -30,6 +30,7 @@ from vestry.runtime import (
     RuntimeStreamEvent,
 )
 from vestry.runtime.contracts import RuntimeEventBase
+from vestry.runtime.run_usage import run_usage_registry
 
 _RUNTIME_STREAM_EVENT_ADAPTER = TypeAdapter(RuntimeStreamEvent)
 logger = get_logger(__name__)
@@ -649,11 +650,18 @@ class GraphRuntimeService:
             details=safe_details,
         )
         next_sequence = GraphRuntimeService._next_sequence(safe_events)
+        usage_snapshot = run_usage_registry.get(request.run_id)
         failed_event = RunFailedEvent(
             run_id=request.run_id,
             sequence=next_sequence,
             node=current_phase.value if current_phase is not None else None,
             error=error,
+            usage=usage_snapshot.usage if usage_snapshot is not None else None,
+            provider_model=(
+                usage_snapshot.provider_model
+                if usage_snapshot is not None
+                else (provider.model if provider is not None else None)
+            ),
         )
         return GraphRunResult(
             request=request,

@@ -11,14 +11,60 @@ from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapsho
 from vestry.runtime.chat_run_events import ChatRunEventRecord
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
+    AnswerPreviewDeltaEvent,
+    AnswerPreviewResetEvent,
+    AnswerPreviewRetractEvent,
+    ReasoningDeltaEvent,
     RunCompletedEvent,
+    RunError,
+    RunFailedEvent,
     RunOutput,
     RunStartedEvent,
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
 )
+from vestry.runtime.durable_intent import (
+    DurableIntentClaim,
+    DurableIntentState,
+    IntentFrontierCheckpoint,
+)
 from vestry.runtime.permission_session import DurableToolContinuationState
+from vestry.runtime.run_latency import RunLatencyRegistry
+from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.session_actor import SessionActor, ToolPermissionOp, UserTurnOp
+
+
+@pytest.mark.asyncio
+async def test_aborted_turn_emits_usage_already_acknowledged_by_provider() -> None:
+    run_id = "run-aborted-with-usage"
+    store = _FakeStore()
+    actor = SessionActor(
+        "session-aborted-with-usage",
+        owner_user_id="dev-token",
+        chat_service=object(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    run_usage_registry.record(
+        run_id,
+        {
+            "input_tokens": 120,
+            "cached_input_tokens": 80,
+            "output_tokens": 40,
+            "reasoning_tokens": 10,
+        },
+        provider_model="glm-5.2",
+    )
+
+    try:
+        await actor._emit_aborted(run_id, reason="interrupted")
+        terminal = store.batches[-1][2][-1]
+        assert isinstance(terminal, RunFailedEvent)
+        assert terminal.usage is not None
+        assert terminal.usage.cached_input_tokens == 80
+        assert terminal.provider_model == "glm-5.2"
+    finally:
+        run_usage_registry.discard(run_id)
+        await actor.close()
 
 
 @pytest.fixture(autouse=True)
@@ -184,11 +230,10 @@ class _FakeChatService:
         self.calls.append(kwargs)
         run_id = "run-1"
         query = str(kwargs["query"])
-        provider_input = "provider-visible query" if query == "/regenerate" else query
         yield RunStartedEvent(
             run_id=run_id,
             sequence=0,
-            input=provider_input,
+            input=query,
             thread_id=str(kwargs["session_id"]),
         )
         output = _run_output(
@@ -209,7 +254,8 @@ class _FakeChatService:
         )
 
     async def stream_regenerate(self, **kwargs: Any):
-        async for event in self.stream(query="/regenerate", **kwargs):
+        query = str(kwargs.pop("query"))
+        async for event in self.stream(query=query, **kwargs):
             yield event
 
 
@@ -302,6 +348,233 @@ class _PendingPermissionChatService:
 
 
 @pytest.mark.asyncio
+async def test_busy_session_rejects_the_second_ws_turn_without_leaking_latency_trace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.presentation.routers.agents import _submit_ws_op
+    from vestry.presentation.schemas.ws import UserTurnOpModel
+
+    store = _FakeStore()
+    chat_service = _PendingPermissionChatService()
+    actor = SessionActor(
+        "session-busy",
+        owner_user_id="dev-token",
+        chat_service=chat_service,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    subscriber = actor.attach(actor="dev-token")
+    registry = RunLatencyRegistry(clock_ns=lambda: 1_000_000_000)
+    monkeypatch.setattr(
+        "vestry.runtime.run_latency.run_latency_registry",
+        registry,
+    )
+    monkeypatch.setattr(
+        "vestry.runtime.session_actor.run_latency_registry",
+        registry,
+    )
+    run_ids = iter(("run-active", "run-rejected"))
+    monkeypatch.setattr(
+        "vestry.presentation.routers.agents.uuid.uuid4",
+        lambda: next(run_ids),
+    )
+
+    await actor.ensure_started()
+    _submit_ws_op(
+        actor,
+        UserTurnOpModel(
+            query="Start the active turn",
+            model_profile_id="glm-5.2-effort-high",
+            client_turn_id="client-active",
+        ),
+        actor="dev-token",
+    )
+    await asyncio.wait_for(chat_service.permission_persisted.wait(), timeout=1)
+
+    _submit_ws_op(
+        actor,
+        UserTurnOpModel(
+            query="Reject this overlapping turn",
+            model_profile_id="glm-5.2-effort-high",
+            client_turn_id="client-rejected",
+        ),
+        actor="dev-token",
+    )
+
+    rejected = None
+    for _ in range(10):
+        message = await asyncio.wait_for(subscriber.queue.get(), timeout=1)
+        event = message.get("data") if message.get("type") == "event" else None
+        if isinstance(event, dict) and event.get("run_id") == "run-rejected":
+            rejected = event
+            break
+
+    assert rejected is not None
+    assert rejected["event"] == "run_failed"
+    assert rejected["error"] == {
+        "code": "SESSION_TURN_BUSY",
+        "message": "Another turn is already running for this session.",
+        "retryable": True,
+        "details": {"reason": "active_turn"},
+    }
+    with pytest.raises(KeyError):
+        registry.snapshot("run-rejected")
+
+    await actor.close()
+
+
+@pytest.mark.asyncio
+async def test_turn_setup_failure_emits_a_terminal_and_closes_its_latency_trace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = _FakeStore()
+    actor = SessionActor(
+        "session-setup-failure",
+        owner_user_id="dev-token",
+        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    subscriber = actor.attach(actor="dev-token")
+    registry = RunLatencyRegistry(clock_ns=lambda: 2_000_000_000)
+    monkeypatch.setattr(
+        "vestry.runtime.session_actor.run_latency_registry",
+        registry,
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(side_effect=RuntimeError("timezone unavailable")),
+    )
+
+    await actor.ensure_started()
+    actor.submit(
+        UserTurnOp(
+            kind="user_turn",
+            query="Start a turn",
+            actor="dev-token",
+            user_id="dev-token",
+            provider="glm",
+            provider_model="glm-5.2",
+            run_id="run-setup-failure",
+            received_at_ns=1_900_000_000,
+        )
+    )
+
+    terminal = None
+    for _ in range(5):
+        message = await asyncio.wait_for(subscriber.queue.get(), timeout=1)
+        event = message.get("data") if message.get("type") == "event" else None
+        if isinstance(event, dict) and event.get("event") == "run_failed":
+            terminal = event
+            break
+
+    assert terminal is not None
+    assert terminal["run_id"] == "run-setup-failure"
+    assert terminal["error"]["code"] == "SESSION_TURN_FAILED"
+    assert terminal["error"]["message"] == "timezone unavailable"
+    with pytest.raises(KeyError):
+        registry.snapshot("run-setup-failure")
+
+    await actor.close()
+
+
+@pytest.mark.asyncio
+async def test_graph_failure_retires_the_durable_intent_checkpoint() -> None:
+    run_id = "run-graph-failure"
+    lease_id = "7f0cbf04-fddb-4dd5-a02e-c315369effeb"
+
+    class _FailedChatService:
+        async def stream(self, **_kwargs: Any):
+            yield RunFailedEvent(
+                run_id=run_id,
+                sequence=0,
+                error=RunError(
+                    code="SYNTHESIS_FAILED",
+                    message="contract rejected",
+                    retryable=False,
+                ),
+            )
+
+    class _IntentStore:
+        def __init__(self) -> None:
+            self.abandoned: list[tuple[str, str | None]] = []
+
+        async def renew(self, **_kwargs: Any) -> bool:
+            return True
+
+        async def abandon(
+            self, *, run_id: str, lease_id: str | None, **_kwargs: Any
+        ) -> bool:
+            self.abandoned.append((run_id, lease_id))
+            return True
+
+    intent_store = _IntentStore()
+    actor = SessionActor(
+        "session-graph-failure",
+        owner_user_id="dev-token",
+        chat_service=_FailedChatService(),  # type: ignore[arg-type]
+        event_store=_FakeStore(),  # type: ignore[arg-type]
+        intent_checkpoint_store=intent_store,  # type: ignore[arg-type]
+    )
+
+    await actor._run_turn(
+        UserTurnOp(
+            kind="user_turn",
+            query="分析收支",
+            actor="dev-token",
+            user_id="dev-token",
+            provider="glm",
+            provider_model="glm-5.2",
+            run_id=run_id,
+            runtime_metadata={"intent_lease_id": lease_id},
+        )
+    )
+
+    assert intent_store.abandoned == [(run_id, lease_id)]
+    await actor.close()
+
+
+@pytest.mark.asyncio
+async def test_turn_cleanup_abandons_latency_when_terminal_persistence_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _UnavailableStore(_FakeStore):
+        async def append_batch(self, **_kwargs: Any) -> list[ChatRunEventRecord]:
+            raise RuntimeError("event store unavailable")
+
+    registry = RunLatencyRegistry(clock_ns=lambda: 3_000_000_000)
+    monkeypatch.setattr(
+        "vestry.runtime.session_actor.run_latency_registry",
+        registry,
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(side_effect=RuntimeError("timezone unavailable")),
+    )
+    actor = SessionActor(
+        "session-terminal-failure",
+        owner_user_id="dev-token",
+        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        event_store=_UnavailableStore(),  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(RuntimeError, match="event store unavailable"):
+        await actor._run_turn(
+            UserTurnOp(
+                kind="user_turn",
+                query="Start a turn",
+                actor="dev-token",
+                user_id="dev-token",
+                provider="glm",
+                provider_model="glm-5.2",
+                run_id="run-terminal-failure",
+                received_at_ns=2_900_000_000,
+            )
+        )
+
+    with pytest.raises(KeyError):
+        registry.snapshot("run-terminal-failure")
+
+
+@pytest.mark.asyncio
 async def test_session_actor_persists_response_items_after_successful_turn() -> None:
     store = _FakeStore()
     actor = SessionActor(
@@ -344,6 +617,106 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
         "response_items",
         "events:run_completed",
     ]
+
+
+@pytest.mark.asyncio
+async def test_session_actor_broadcasts_answer_preview_without_persisting_it() -> None:
+    class _PreviewChatService(_FakeChatService):
+        async def stream(self, **kwargs: Any):
+            async for event in super().stream(**kwargs):
+                yield event
+                if isinstance(event, RunStartedEvent):
+                    yield AnswerPreviewDeltaEvent(
+                        run_id=event.run_id,
+                        sequence=1,
+                        node="synthesis",
+                        delta="六月",
+                    )
+                    yield AnswerPreviewRetractEvent(
+                        run_id=event.run_id,
+                        sequence=2,
+                        node="synthesis",
+                        chars=1,
+                    )
+                    yield AnswerPreviewResetEvent(
+                        run_id=event.run_id,
+                        sequence=3,
+                        node="synthesis",
+                    )
+
+    store = _FakeStore()
+    actor = SessionActor(
+        "session-preview",
+        owner_user_id="dev-token",
+        chat_service=_PreviewChatService(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    subscriber = actor.attach(actor="dev-token")
+
+    await actor._run_turn(
+        UserTurnOp(
+            kind="user_turn",
+            query="给我六月预算",
+            actor="dev-token",
+            user_id="dev-token",
+            provider="xai",
+            provider_model="grok-test",
+        )
+    )
+
+    persisted_events = [
+        event.event for _run_id, _session_id, batch in store.batches for event in batch
+    ]
+    messages = []
+    while not subscriber.queue.empty():
+        messages.append(subscriber.queue.get_nowait())
+
+    assert not {
+        "answer_preview_delta",
+        "answer_preview_retract",
+        "answer_preview_reset",
+    }.intersection(persisted_events)
+    assert [
+        message["data"]["event"]
+        for message in messages
+        if message.get("type") == "transient_event"
+    ] == [
+        "answer_preview_delta",
+        "answer_preview_retract",
+        "answer_preview_reset",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_session_actor_reasoning_is_live_before_timed_persistence() -> None:
+    store = _FakeStore()
+    actor = SessionActor(
+        "session-reasoning-live-first",
+        owner_user_id="dev-token",
+        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    subscriber = actor.attach(actor="dev-token")
+    event = ReasoningDeltaEvent(
+        run_id="run-reasoning",
+        sequence=0,
+        window_id="run-reasoning:reasoning:0",
+        provider_turn=0,
+        chunk_seq=0,
+        delta="smooth",
+        elapsed_ms=25,
+    )
+
+    await actor._enqueue_event(event)
+
+    live = subscriber.queue.get_nowait()
+    assert live["type"] == "transient_event"
+    assert live["data"]["delta"] == "smooth"
+    assert store.batches == []
+
+    await asyncio.sleep(0.06)
+    assert [item.event for item in store.batches[0][2]] == ["reasoning_delta"]
+    await actor.close()
 
 
 @pytest.mark.asyncio
@@ -528,7 +901,7 @@ async def test_session_actor_persists_provider_visible_run_started_input() -> No
     await actor._run_turn(
         UserTurnOp(
             kind="user_turn",
-            query="/regenerate",
+            query="Original question",
             actor="dev-token",
             user_id="dev-token",
             provider="xai",
@@ -536,11 +909,15 @@ async def test_session_actor_persists_provider_visible_run_started_input() -> No
             mode="regenerate",
             interaction_id="turn-1",
             mentions=(mention,),
+            run_id="run-1",
+            received_at_ns=123_456_789,
         )
     )
 
-    assert store.response_items[0]["content"] == "provider-visible query"
+    assert store.response_items[0]["content"] == "Original question"
     assert chat_service.calls[0]["mentions"] == [mention]
+    assert chat_service.calls[0]["_preparation_started_at_ns"] == 123_456_789
+    assert chat_service.calls[0]["_actor_timezone"] == "UTC"
 
 
 @pytest.mark.asyncio
@@ -793,6 +1170,141 @@ async def test_reconcile_aborts_run_after_permission_was_resolved() -> None:
         event for _run_id, _session_id, batch in store.batches for event in batch
     ]
     assert persisted_events[-1].event == "run_failed"
+
+
+@pytest.mark.asyncio
+async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
+    run_id = "run-intent-recovery"
+    session_id = "session-intent-recovery"
+    lease_id = "d65d171b-fda6-4146-8cb5-f0f7b19e4dd1"
+    checkpoint = IntentFrontierCheckpoint(
+        run_id=run_id,
+        session_id=session_id,
+        user_id="dev-token",
+        actor="dev-token",
+        query="继续完成本月异常支出分析",
+        provider="glm",
+        provider_model="glm-5.2",
+        runtime_metadata={},
+        frontier_index=1,
+        previous_response_id="resp-before-restart",
+        continuation_state={"conversation_id": "conv-1"},
+        loop_state={"schema_version": 4},
+        next_input=[
+            {
+                "type": "function_call_output",
+                "call_id": "call-ledger",
+                "output": '{"ok":true}',
+            }
+        ],
+        attribution_snapshot={},
+    )
+
+    class _IntentStore:
+        def __init__(self) -> None:
+            self.completed: list[tuple[str, str | None]] = []
+
+        async def list_states(self, **_kwargs: Any):
+            return (
+                DurableIntentState(
+                    run_id=run_id,
+                    status="active",
+                    recoverable=True,
+                    retry_after_seconds=None,
+                ),
+            )
+
+        async def claim(self, **_kwargs: Any):
+            return DurableIntentClaim(checkpoint=checkpoint, lease_id=lease_id)
+
+        async def complete(self, *, run_id: str, lease_id: str | None, **_kwargs: Any):
+            assert chat_service.persisted_after_terminal
+            self.completed.append((run_id, lease_id))
+            return True
+
+        async def renew(self, **_kwargs: Any) -> bool:
+            return True
+
+        async def abandon(self, **_kwargs: Any) -> bool:
+            return True
+
+        async def release(self, **_kwargs: Any) -> bool:
+            return True
+
+        async def exists_active(self, **_kwargs: Any) -> bool:
+            return True
+
+    class _IntentResumeChatService:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+            self.persisted_after_terminal = False
+
+        async def stream(self, **kwargs: Any):
+            self.calls.append(kwargs)
+            yield RunStartedEvent(
+                run_id=run_id,
+                sequence=0,
+                input=str(kwargs["query"]),
+                thread_id=session_id,
+            )
+            output = _run_output(
+                "恢复后完成。",
+                run_id=run_id,
+                session_id=session_id,
+            )
+            yield AnswerDocumentEvent(
+                run_id=run_id,
+                sequence=1,
+                document=output.document,
+                attribution=output.attribution,
+            )
+            yield RunCompletedEvent(run_id=run_id, sequence=2, output=output)
+            self.persisted_after_terminal = True
+
+    store = _FakeStore()
+    store.running_ids = [run_id]
+    await store.append_batch(
+        run_id=run_id,
+        session_id=session_id,
+        user_id="dev-token",
+        events=[
+            RunStartedEvent(
+                run_id=run_id,
+                sequence=0,
+                input=checkpoint.query,
+                thread_id=session_id,
+            )
+        ],
+    )
+    intent_store = _IntentStore()
+    chat_service = _IntentResumeChatService()
+    actor = SessionActor(
+        session_id,
+        owner_user_id="dev-token",
+        chat_service=chat_service,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=intent_store,  # type: ignore[arg-type]
+    )
+
+    await actor._reconcile_running_turns()
+    recovery = actor._active_turn
+    assert recovery is not None
+    await asyncio.wait_for(recovery, timeout=1)
+
+    assert chat_service.calls[0]["_intent_resume"]["prepared_outputs"] == [
+        {
+            "type": "function_call_output",
+            "call_id": "call-ledger",
+            "output": '{"ok":true}',
+        }
+    ]
+    assert intent_store.completed == [(run_id, lease_id)]
+    assert not any(
+        event.event == "run_failed"
+        for _stored_run_id, _session_id, batch in store.batches
+        for event in batch
+    )
+    await actor.close()
 
 
 @pytest.mark.asyncio

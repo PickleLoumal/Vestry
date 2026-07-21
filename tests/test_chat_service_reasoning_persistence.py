@@ -2,8 +2,8 @@
 Tests for reasoning event persistence in LangGraphChatService.
 
 Verifies:
-- chat streams expose only the canonical answer document and terminal event
-- thinking_steps filters ReasoningDeltaEvent and ReasoningEvent entries
+- chat streams expose raw reasoning through the dedicated runtime protocol
+- denormalized interaction thinking_steps filter reasoning lifecycle entries
 - reasoning_text is never populated from raw provider reasoning
 - Zero-token / no-delta runs produce reasoning_text=None
 - Mixed event streams preserve ordering and non-reasoning events
@@ -12,6 +12,7 @@ Verifies:
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from unittest.mock import AsyncMock, MagicMock
 
@@ -23,7 +24,7 @@ from vestry.orchestrator.langgraph.types import GraphRunResult, GraphRunStatus
 from vestry.runtime import (
     AnswerDocumentEvent,
     ReasoningDeltaEvent,
-    ReasoningEvent,
+    ReasoningWindowCompletedEvent,
     RunCompletedEvent,
     RunOutput,
     ToolCallEvent,
@@ -45,6 +46,42 @@ from vestry.runtime.graph_service import GraphStreamUpdate
 
 def _make_run_id() -> str:
     return str(uuid.uuid4())
+
+
+def _reasoning_delta(
+    run_id: str,
+    sequence: int,
+    delta: str,
+    *,
+    provider_turn: int = 0,
+) -> ReasoningDeltaEvent:
+    return ReasoningDeltaEvent(
+        run_id=run_id,
+        sequence=sequence,
+        window_id=f"{run_id}:reasoning:{provider_turn}",
+        provider_turn=provider_turn,
+        chunk_seq=sequence,
+        delta=delta,
+    )
+
+
+def _reasoning_completed(
+    run_id: str,
+    sequence: int,
+    reasoning_tokens: int,
+    *,
+    provider_turn: int = 0,
+) -> ReasoningWindowCompletedEvent:
+    return ReasoningWindowCompletedEvent(
+        run_id=run_id,
+        sequence=sequence,
+        window_id=f"{run_id}:reasoning:{provider_turn}",
+        provider_turn=provider_turn,
+        duration_ms=100,
+        reasoning_tokens=reasoning_tokens,
+        finish_reason="stop",
+        status="completed",
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -116,10 +153,10 @@ def _run_output(text: str, *, run_id: str) -> RunOutput:
 def test_reasoning_text_from_events_aggregates_deltas_in_order() -> None:
     run_id = _make_run_id()
     events = [
-        ReasoningDeltaEvent(run_id=run_id, sequence=0, delta="Hello, "),
-        ReasoningDeltaEvent(run_id=run_id, sequence=1, delta="world"),
-        ReasoningDeltaEvent(run_id=run_id, sequence=2, delta="!"),
-        ReasoningEvent(run_id=run_id, sequence=3, reasoning_tokens=3),
+        _reasoning_delta(run_id, 0, "Hello, "),
+        _reasoning_delta(run_id, 1, "world"),
+        _reasoning_delta(run_id, 2, "!"),
+        _reasoning_completed(run_id, 3, 3),
     ]
     result = _reasoning_text_from_events(events)
     assert result is None
@@ -128,7 +165,7 @@ def test_reasoning_text_from_events_aggregates_deltas_in_order() -> None:
 def test_reasoning_text_from_events_returns_none_when_no_deltas() -> None:
     run_id = _make_run_id()
     events = [
-        ReasoningEvent(run_id=run_id, sequence=0, reasoning_tokens=0),
+        _reasoning_completed(run_id, 0, 0),
         ToolCallEvent(run_id=run_id, sequence=1, call_id="c1", tool_name="search"),
     ]
     result = _reasoning_text_from_events(events)
@@ -143,9 +180,9 @@ def test_reasoning_text_from_events_ignores_non_reasoning_events() -> None:
     run_id = _make_run_id()
     events = [
         ToolCallEvent(run_id=run_id, sequence=0, call_id="c1", tool_name="search"),
-        ReasoningDeltaEvent(run_id=run_id, sequence=1, delta="Think..."),
+        _reasoning_delta(run_id, 1, "Think..."),
         _answer_document_event("Answer text", run_id=run_id, sequence=2),
-        ReasoningDeltaEvent(run_id=run_id, sequence=3, delta=" more"),
+        _reasoning_delta(run_id, 3, " more"),
     ]
     result = _reasoning_text_from_events(events)
     assert result is None
@@ -155,21 +192,21 @@ def test_reasoning_text_from_events_handles_whitespace_preservation() -> None:
     """Reasoning deltas must not be persisted even when whitespace is meaningful."""
     run_id = _make_run_id()
     events = [
-        ReasoningDeltaEvent(run_id=run_id, sequence=0, delta="  leading"),
-        ReasoningDeltaEvent(run_id=run_id, sequence=1, delta=" and trailing  "),
+        _reasoning_delta(run_id, 0, "  leading"),
+        _reasoning_delta(run_id, 1, " and trailing  "),
     ]
     result = _reasoning_text_from_events(events)
     assert result is None
 
 
 def test_reasoning_text_from_events_multi_turn_concatenates_all_deltas() -> None:
-    """Multiple ReasoningEvent turns still do not produce stored reasoning_text."""
+    """Multiple completed windows still do not populate snapshot reasoning_text."""
     run_id = _make_run_id()
     events = [
-        ReasoningDeltaEvent(run_id=run_id, sequence=0, delta="Turn 1 "),
-        ReasoningEvent(run_id=run_id, sequence=1, reasoning_tokens=2),
-        ReasoningDeltaEvent(run_id=run_id, sequence=2, delta="Turn 2"),
-        ReasoningEvent(run_id=run_id, sequence=3, reasoning_tokens=2),
+        _reasoning_delta(run_id, 0, "Turn 1 "),
+        _reasoning_completed(run_id, 1, 2),
+        _reasoning_delta(run_id, 2, "Turn 2"),
+        _reasoning_completed(run_id, 3, 2, provider_turn=1),
     ]
     result = _reasoning_text_from_events(events)
     assert result is None
@@ -284,7 +321,7 @@ def _make_completed_event(run_id: str, sequence: int) -> RunCompletedEvent:
 
 
 @pytest.mark.asyncio
-async def test_stream_filters_reasoning_events_before_yielding() -> None:
+async def test_stream_yields_reasoning_events_for_the_thinking_surface() -> None:
     run_id_holder: dict[str, str] = {}
 
     class RuntimeService:
@@ -297,16 +334,8 @@ async def test_stream_filters_reasoning_events_before_yielding() -> None:
                 status=GraphRunStatus.COMPLETED,
                 phase_history=(),
                 events=(
-                    ReasoningDeltaEvent(
-                        run_id=request.run_id,
-                        sequence=0,
-                        delta="private reasoning",
-                    ),
-                    ReasoningEvent(
-                        run_id=request.run_id,
-                        sequence=1,
-                        reasoning_tokens=12,
-                    ),
+                    _reasoning_delta(request.run_id, 0, "private reasoning"),
+                    _reasoning_completed(request.run_id, 1, 12),
                     _answer_document_event(
                         "The answer.",
                         run_id=request.run_id,
@@ -320,16 +349,8 @@ async def test_stream_filters_reasoning_events_before_yielding() -> None:
             )
             yield GraphStreamUpdate(
                 events=(
-                    ReasoningDeltaEvent(
-                        run_id=request.run_id,
-                        sequence=0,
-                        delta="private reasoning",
-                    ),
-                    ReasoningEvent(
-                        run_id=request.run_id,
-                        sequence=1,
-                        reasoning_tokens=12,
-                    ),
+                    _reasoning_delta(request.run_id, 0, "private reasoning"),
+                    _reasoning_completed(request.run_id, 1, 12),
                     _answer_document_event(
                         "The answer.",
                         run_id=request.run_id,
@@ -352,20 +373,32 @@ async def test_stream_filters_reasoning_events_before_yielding() -> None:
             provider="xai",
             provider_model="grok-test",
             actor="dev-token",
+            _preparation_started_at_ns=time.monotonic_ns() - 50_000_000,
         )
     ]
 
-    assert [event.event for event in events] == ["answer_document", "run_completed"]
+    assert [event.event for event in events] == [
+        "run_started",
+        "work_activity",
+        "reasoning_delta",
+        "reasoning_window_completed",
+        "answer_document",
+        "run_completed",
+    ]
+    assert [event.sequence for event in events] == list(range(len(events)))
+    assert events[1].event == "work_activity"
+    assert events[1].duration_ms is not None
+    assert events[1].duration_ms >= 50
     assert run_id_holder["run_id"]
 
 
 @pytest.mark.asyncio
 async def test_persist_interaction_stores_reasoning_events_in_thinking_steps() -> None:
-    """thinking_steps must exclude serialized ReasoningDeltaEvent and ReasoningEvent."""
+    """thinking_steps must exclude serialized reasoning lifecycle events."""
     run_id = _make_run_id()
     events = (
-        ReasoningDeltaEvent(run_id=run_id, sequence=0, delta="I think..."),
-        ReasoningEvent(run_id=run_id, sequence=1, reasoning_tokens=2),
+        _reasoning_delta(run_id, 0, "I think..."),
+        _reasoning_completed(run_id, 1, 2),
         _answer_document_event("The answer.", run_id=run_id, sequence=2),
         _make_completed_event(run_id, sequence=3),
     )
@@ -412,9 +445,9 @@ async def test_persist_interaction_populates_reasoning_text_from_deltas() -> Non
     """reasoning_text must stay empty even when reasoning deltas are present."""
     run_id = _make_run_id()
     events = (
-        ReasoningDeltaEvent(run_id=run_id, sequence=0, delta="Step one. "),
-        ReasoningDeltaEvent(run_id=run_id, sequence=1, delta="Step two."),
-        ReasoningEvent(run_id=run_id, sequence=2, reasoning_tokens=4),
+        _reasoning_delta(run_id, 0, "Step one. "),
+        _reasoning_delta(run_id, 1, "Step two."),
+        _reasoning_completed(run_id, 2, 4),
         _make_completed_event(run_id, sequence=3),
     )
 
@@ -451,7 +484,7 @@ async def test_persist_interaction_reasoning_text_is_none_when_no_deltas() -> No
     """reasoning_text must be None without reasoning deltas."""
     run_id = _make_run_id()
     events = (
-        ReasoningEvent(run_id=run_id, sequence=0, reasoning_tokens=0),
+        _reasoning_completed(run_id, 0, 0),
         _answer_document_event("Direct answer.", run_id=run_id, sequence=1),
         _make_completed_event(run_id, sequence=2),
     )
@@ -486,7 +519,7 @@ async def test_persist_interaction_thinking_steps_preserves_event_order() -> Non
     """Ordering of non-reasoning events must be preserved."""
     run_id = _make_run_id()
     events = (
-        ReasoningDeltaEvent(run_id=run_id, sequence=0, delta="Pre-tool reasoning. "),
+        _reasoning_delta(run_id, 0, "Pre-tool reasoning. "),
         ToolCallEvent(
             run_id=run_id,
             sequence=1,
@@ -500,8 +533,8 @@ async def test_persist_interaction_thinking_steps_preserves_event_order() -> Non
             tool_name="ledger_query",
             status="success",
         ),
-        ReasoningDeltaEvent(run_id=run_id, sequence=3, delta="Post-tool reasoning."),
-        ReasoningEvent(run_id=run_id, sequence=4, reasoning_tokens=6),
+        _reasoning_delta(run_id, 3, "Post-tool reasoning."),
+        _reasoning_completed(run_id, 4, 6, provider_turn=1),
         _make_completed_event(run_id, sequence=5),
     )
 

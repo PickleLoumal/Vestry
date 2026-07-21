@@ -338,6 +338,32 @@ class WorkUpdateEvent(RuntimeEventBase):
     source: Literal["runtime_policy"] = "runtime_policy"
 
 
+class WorkActivityEvent(RuntimeEventBase):
+    """Replayable, user-facing lifecycle activity for one run.
+
+    Unlike :class:`PhaseEvent`, this contract describes stable product
+    semantics rather than LangGraph implementation phases.  A producer emits
+    the same ``item_id`` with ``started`` and ``completed`` status so clients
+    can update one ordered row without exposing prompts, memory contents, or
+    provider internals.
+    """
+
+    event: Literal["work_activity"] = "work_activity"
+    item_id: str = Field(min_length=1)
+    activity_key: Literal[
+        "preparing",
+        "reviewing_context",
+        "matching_capabilities",
+        "assembling_context",
+        "preparing_verification",
+        "starting_analysis",
+    ]
+    status: Literal["started", "completed"]
+    duration_ms: int | None = Field(default=None, ge=0)
+    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+    source: Literal["orchestrator"] = "orchestrator"
+
+
 class RetrievalEvent(RuntimeEventBase):
     """Context retrieval envelope."""
 
@@ -376,6 +402,7 @@ class ToolDisplayPayload(RuntimeModel):
     label: str | None = Field(default=None)
     tag: str | None = Field(default=None)
     artifact_ref: ToolArtifactRef | None = Field(default=None)
+
 
 class ToolExecutionGroup(RuntimeModel):
     """Scheduler-authored identity for one parallel or sequential tool batch."""
@@ -474,39 +501,44 @@ class VerificationEvent(RuntimeEventBase):
     checked_formula_count: int = Field(ge=0)
 
 
-class ReasoningDeltaEvent(RuntimeEventBase):
-    """Streaming reasoning text delta envelope.
+class ReasoningWindowStartedEvent(RuntimeEventBase):
+    """Explicit start of one provider reasoning window."""
 
-    Emitted for each incremental reasoning token chunk produced by the model
-    before it begins generating the answer.  Consumers that do not render
-    thinking blocks may safely discard these events; they must not be dropped
-    at the transport layer so that future replay tasks can reconstruct the full
-    reasoning trace.
-    """
+    event: Literal["reasoning_window_started"] = "reasoning_window_started"
+    window_id: str = Field(min_length=1)
+    provider_turn: int = Field(ge=0)
+    provider_response_id: str | None = Field(default=None, min_length=1)
+    requested_effort: str | None = Field(default=None, min_length=1)
+    effective_effort: str | None = Field(default=None, min_length=1)
+
+
+class ReasoningDeltaEvent(RuntimeEventBase):
+    """Ordered, whitespace-preserving text from one reasoning window."""
 
     event: Literal["reasoning_delta"] = "reasoning_delta"
+    window_id: str = Field(min_length=1)
+    provider_turn: int = Field(ge=0)
+    provider_response_id: str | None = Field(default=None, min_length=1)
+    chunk_seq: int = Field(ge=0)
     delta: PreservedText
     elapsed_ms: int | None = Field(
         default=None,
         ge=0,
-        description=(
-            "Monotonic wall-ish ms since the current reasoning burst began "
-            "(for history UI)."
-        ),
+        description="Milliseconds since the provider request was sent.",
     )
 
 
-class ReasoningEvent(RuntimeEventBase):
-    """Terminal reasoning summary envelope.
+class ReasoningWindowCompletedEvent(RuntimeEventBase):
+    """Explicit terminal state for one provider reasoning window."""
 
-    Emitted once per model turn after all reasoning deltas for that turn have
-    been flushed.  ``reasoning_tokens`` mirrors the provider usage field;
-    events where ``reasoning_tokens == 0`` represent bootstrap / no-op turns
-    and should be suppressed or coalesced before UI rendering.
-    """
-
-    event: Literal["reasoning"] = "reasoning"
+    event: Literal["reasoning_window_completed"] = "reasoning_window_completed"
+    window_id: str = Field(min_length=1)
+    provider_turn: int = Field(ge=0)
+    provider_response_id: str | None = Field(default=None, min_length=1)
+    duration_ms: int = Field(ge=0)
     reasoning_tokens: int = Field(default=0, ge=0)
+    finish_reason: str | None = Field(default=None, min_length=1)
+    status: Literal["completed", "truncated", "error", "cancelled"]
 
 
 class AssistantMessageStartedEvent(RuntimeEventBase):
@@ -553,6 +585,31 @@ class AssistantMessageEvent(RuntimeEventBase):
         return self
 
 
+class AnswerPreviewDeltaEvent(RuntimeEventBase):
+    """Ephemeral, user-visible text produced before answer validation.
+
+    Preview deltas are a live transport concern only. They must never be
+    persisted or replayed; :class:`AnswerDocumentEvent` remains the sole
+    canonical answer contract.
+    """
+
+    event: Literal["answer_preview_delta"] = "answer_preview_delta"
+    delta: PreservedText = Field(min_length=1)
+
+
+class AnswerPreviewRetractEvent(RuntimeEventBase):
+    """Remove a suffix from the live-only answer preview."""
+
+    event: Literal["answer_preview_retract"] = "answer_preview_retract"
+    chars: int = Field(ge=1)
+
+
+class AnswerPreviewResetEvent(RuntimeEventBase):
+    """Clear a superseded live-only answer preview."""
+
+    event: Literal["answer_preview_reset"] = "answer_preview_reset"
+
+
 class AnswerDocumentEvent(RuntimeEventBase):
     """Atomic publication of a validated answer document and attribution graph."""
 
@@ -597,23 +654,36 @@ class RunFailedEvent(RuntimeEventBase):
 
     event: Literal["run_failed"] = "run_failed"
     error: RunError
+    usage: TokenUsage | None = Field(
+        default=None,
+        description="Token usage accumulated before the run failed or was cancelled.",
+    )
+    provider_model: str | None = Field(
+        default=None,
+        description="Primary synthesis model id for run-level cost attribution.",
+    )
 
 
 RuntimeStreamEvent = Annotated[
     RunStartedEvent
     | PhaseEvent
     | WorkUpdateEvent
+    | WorkActivityEvent
     | RetrievalEvent
     | ToolCallEvent
     | ToolPermissionRequestEvent
     | ToolPermissionResolvedEvent
     | ToolResultEvent
     | VerificationEvent
+    | ReasoningWindowStartedEvent
     | ReasoningDeltaEvent
-    | ReasoningEvent
+    | ReasoningWindowCompletedEvent
     | AssistantMessageStartedEvent
     | AssistantMessageDeltaEvent
     | AssistantMessageEvent
+    | AnswerPreviewDeltaEvent
+    | AnswerPreviewRetractEvent
+    | AnswerPreviewResetEvent
     | AnswerDocumentEvent
     | ArtifactEvent
     | RunCompletedEvent
@@ -624,6 +694,9 @@ RuntimeStreamEvent = Annotated[
 
 __all__ = [
     "AnswerDocumentEvent",
+    "AnswerPreviewDeltaEvent",
+    "AnswerPreviewResetEvent",
+    "AnswerPreviewRetractEvent",
     "ArtifactEvent",
     "ArtifactPayload",
     "AssistantMessageDeltaEvent",
@@ -635,7 +708,8 @@ __all__ = [
     "ProvenanceLocator",
     "ProvenanceRecord",
     "ReasoningDeltaEvent",
-    "ReasoningEvent",
+    "ReasoningWindowCompletedEvent",
+    "ReasoningWindowStartedEvent",
     "RetrievalEvent",
     "RetrievalItem",
     "RunCompletedEvent",
@@ -652,5 +726,6 @@ __all__ = [
     "ToolPermissionResolvedEvent",
     "ToolResultEvent",
     "VerificationEvent",
+    "WorkActivityEvent",
     "WorkUpdateEvent",
 ]

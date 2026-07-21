@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
 from contextlib import suppress
@@ -70,17 +71,23 @@ from vestry.orchestrator.tool_scheduler import (
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
     AnswerDocumentEvent,
+    AnswerPreviewDeltaEvent,
+    AnswerPreviewResetEvent,
+    AnswerPreviewRetractEvent,
     ArtifactEvent,
     ReasoningDeltaEvent,
-    ReasoningEvent,
+    ReasoningWindowCompletedEvent,
+    ReasoningWindowStartedEvent,
     RunError,
     RunFailedEvent,
+    RunStartedEvent,
     RuntimeStreamEvent,
     ToolCallEvent,
     ToolExecutionGroup,
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
     ToolResultEvent,
+    WorkActivityEvent,
 )
 from vestry.runtime.graph_service import GraphRuntimeService
 from vestry.runtime.model_routing import (
@@ -96,6 +103,7 @@ from vestry.runtime.provider_credentials import (
     load_actor_provider_credentials,
     provider_credentials_scope,
 )
+from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.turn_context import RuntimeTurnContext
 
 if TYPE_CHECKING:
@@ -110,6 +118,7 @@ logger = get_logger(__name__)
 # (which would create an import cycle at startup since tools.py also
 # imports it). Must match ``REMEMBER_TOOL_NAME`` over there.
 _REMEMBER_TOOL_NAME = "remember"
+
 
 @dataclass(frozen=True, slots=True)
 class _ResumedToolCallCompleted:
@@ -235,12 +244,14 @@ def _merge_discovery_grants_from_prepared_outputs(
             tool_runtime_state.grant_capability(grant)
 
 
-def _next_sequence(events: Iterable[RuntimeStreamEvent]) -> int:
-    last_sequence = -1
-    for event in events:
-        if event.sequence > last_sequence:
-            last_sequence = event.sequence
-    return last_sequence + 1
+def _failed_run_usage(run_id: str) -> dict[str, object | None]:
+    snapshot = run_usage_registry.get(run_id)
+    if snapshot is None:
+        return {"usage": None, "provider_model": None}
+    return {
+        "usage": snapshot.usage,
+        "provider_model": snapshot.provider_model,
+    }
 
 
 def _has_call_output(
@@ -290,11 +301,7 @@ def _loop_state_with_tool_outputs(
     raw_items = updated.get("response_items")
     if not isinstance(raw_items, list):
         return updated
-    response_items = [
-        dict(item)
-        for item in raw_items
-        if isinstance(item, Mapping)
-    ]
+    response_items = [dict(item) for item in raw_items if isinstance(item, Mapping)]
     calls_by_id = {
         str(item["call_id"]): item
         for item in response_items
@@ -570,19 +577,41 @@ def _proposal_groups_from_events(
 def _reasoning_text_from_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> str | None:
-    """Do not persist provider reasoning text."""
+    """Keep raw reasoning out of denormalized interaction snapshots.
+
+    The append-only ``chat_run_events`` log remains the replay source for the
+    dedicated Thinking UI; duplicating the text into interaction rows would
+    create a second, divergent history contract.
+    """
     del events
     return None
 
 
 def _is_reasoning_runtime_event(event: RuntimeStreamEvent) -> bool:
-    return isinstance(event, ReasoningDeltaEvent | ReasoningEvent)
+    return isinstance(
+        event,
+        ReasoningWindowStartedEvent
+        | ReasoningDeltaEvent
+        | ReasoningWindowCompletedEvent,
+    )
+
+
+def _is_answer_preview_runtime_event(event: RuntimeStreamEvent) -> bool:
+    return isinstance(
+        event,
+        AnswerPreviewDeltaEvent | AnswerPreviewRetractEvent | AnswerPreviewResetEvent,
+    )
 
 
 def _public_runtime_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> tuple[RuntimeStreamEvent, ...]:
-    return tuple(event for event in events if not _is_reasoning_runtime_event(event))
+    return tuple(
+        event
+        for event in events
+        if not _is_reasoning_runtime_event(event)
+        and not _is_answer_preview_runtime_event(event)
+    )
 
 
 def _tool_permission_history_query(tool_name: str, *, approved: bool) -> str:
@@ -659,9 +688,7 @@ class LangGraphChatService:
         )
 
     async def _load_model_preferences(self, actor: str) -> UserModelPreferences:
-        return await load_user_model_preferences(
-            self._memory_service, actor=actor
-        )
+        return await load_user_model_preferences(self._memory_service, actor=actor)
 
     async def stream(
         self,
@@ -681,11 +708,37 @@ class LangGraphChatService:
         _run_id: str | None = None,
         _surface: str = "agents.ws.user_turn",
         _runtime_metadata: Mapping[str, Any] | None = None,
+        _intent_resume: Mapping[str, Any] | None = None,
+        _preparation_started_at_ns: int | None = None,
+        _actor_timezone: str | None = None,
         _parent_interaction_id: str | None = None,
         _branch_id: str | None = None,
         _branch_origin_id: str | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         trace_run_id = _run_id or str(uuid.uuid4())
+        preparation_started_at_ns = (
+            _preparation_started_at_ns
+            if _preparation_started_at_ns is not None
+            else time.monotonic_ns()
+        )
+        start_metadata = dict(_runtime_metadata or {})
+        if mentions:
+            start_metadata["mentions"] = [dict(mention) for mention in mentions]
+        started_event = RunStartedEvent(
+            run_id=trace_run_id,
+            sequence=0,
+            node="session",
+            graph="vestry_langgraph",
+            input=query,
+            thread_id=session_id,
+            metadata=start_metadata,
+        )
+        emitted_events: list[RuntimeStreamEvent] = [started_event]
+        # Public admission is observable before profile/model/session setup.
+        # SessionActor persists this event before delivery, so the first work
+        # row survives reconnects and pre-graph failures.
+        yield started_event
+        public_sequence = 1
         await self._assert_expected_active_tip(
             session_id=session_id,
             expected_active_tip_interaction_id=expected_active_tip_interaction_id,
@@ -726,9 +779,11 @@ class LangGraphChatService:
             session_id,
             user_id=data_user_id,
         )
-        from vestry.application.services.profiles import ProfileService
+        actor_timezone = _actor_timezone
+        if actor_timezone is None:
+            from vestry.application.services.profiles import ProfileService
 
-        actor_timezone = await ProfileService().get_timezone(data_user_id)
+            actor_timezone = await ProfileService().get_timezone(data_user_id)
         turn_context = RuntimeTurnContext.from_chat_stream(
             run_id=trace_run_id,
             query=query,
@@ -750,6 +805,18 @@ class LangGraphChatService:
             tool_runtime_state=restored_tool_runtime_state,
             extra_metadata=_runtime_metadata,
         )
+        if _intent_resume is not None:
+            resume_tool_state = _intent_resume.get("tool_runtime_state")
+            turn_context = RuntimeTurnContext.from_graph_request(
+                turn_context.to_graph_request()
+            ).with_intent_resume(
+                _intent_resume,
+                tool_runtime_state=(
+                    resume_tool_state
+                    if isinstance(resume_tool_state, Mapping)
+                    else restored_tool_runtime_state
+                ),
+            )
         with (
             preferences_scope(model_preferences),
             provider_credentials_scope(provider_credentials),
@@ -777,8 +844,21 @@ class LangGraphChatService:
                     reason="service_unavailable",
                 )
         request = turn_context.to_graph_request()
-
-        emitted_events: list[RuntimeStreamEvent] = []
+        preparation_event = WorkActivityEvent(
+            run_id=trace_run_id,
+            sequence=public_sequence,
+            node="session",
+            item_id=turn_context.work_activity_item_id("preparing"),
+            activity_key="preparing",
+            status="completed",
+            duration_ms=max(
+                0,
+                (time.monotonic_ns() - preparation_started_at_ns) // 1_000_000,
+            ),
+        )
+        emitted_events.append(preparation_event)
+        yield preparation_event
+        public_sequence += 1
         final_result: GraphRunResult | None = None
 
         # actor is the bearer-token auth identity; curated/tiered memory
@@ -795,7 +875,24 @@ class LangGraphChatService:
             try:
                 async for update in self._runtime_service.stream(request):
                     for event in update.events:
-                        if _is_reasoning_runtime_event(event):
+                        # LangGraph retains its own bootstrap RunStartedEvent
+                        # for invoke/result compatibility.  The chat stream
+                        # already published the session-owned admission event
+                        # above, so do not duplicate it in the public rollout.
+                        if isinstance(event, RunStartedEvent):
+                            continue
+                        if int(event.sequence) != public_sequence:
+                            event = event.model_copy(
+                                update={"sequence": public_sequence}
+                            )
+                        if _is_reasoning_runtime_event(
+                            event
+                        ) or _is_answer_preview_runtime_event(event):
+                            # Raw thinking streams live to the client (the
+                            # session actor batches deltas in the event log)
+                            # but stays out of interaction snapshots.
+                            yield event
+                            public_sequence += 1
                             continue
                         emitted_events.append(event)
                         if (
@@ -826,13 +923,15 @@ class LangGraphChatService:
                                 actor=actor,
                             )
                         yield event
+                        public_sequence += 1
                     if update.result is not None:
                         final_result = update.result
             except Exception as exc:
                 logger.exception("langgraph_chat_stream_failed", error=str(exc))
                 failure_event = RunFailedEvent(
                     run_id=request.run_id,
-                    sequence=_next_sequence(emitted_events),
+                    sequence=public_sequence,
+                    **_failed_run_usage(request.run_id),
                     error=RunError(
                         code="CHAT_STREAM_FAILED",
                         message=str(exc).strip() or "LangGraph chat stream failed",
@@ -841,6 +940,7 @@ class LangGraphChatService:
                 )
                 emitted_events.append(failure_event)
                 yield failure_event
+                public_sequence += 1
                 final_result = GraphRunResult(
                     request=request,
                     provider=None,
@@ -859,7 +959,8 @@ class LangGraphChatService:
                 )
                 failure_event = RunFailedEvent(
                     run_id=request.run_id,
-                    sequence=_next_sequence(emitted_events),
+                    sequence=public_sequence,
+                    **_failed_run_usage(request.run_id),
                     error=RunError(
                         code="CHAT_STREAM_INCOMPLETE",
                         message="LangGraph chat stream ended without a terminal result",
@@ -868,6 +969,7 @@ class LangGraphChatService:
                 )
                 emitted_events.append(failure_event)
                 yield failure_event
+                public_sequence += 1
                 final_result = GraphRunResult(
                     request=request,
                     provider=None,
@@ -928,6 +1030,10 @@ class LangGraphChatService:
         enable_web_search: bool = False,
         mentions: list[dict[str, Any]] | None = None,
         expected_active_tip_interaction_id: str | None = None,
+        _run_id: str | None = None,
+        _runtime_metadata: Mapping[str, Any] | None = None,
+        _preparation_started_at_ns: int | None = None,
+        _actor_timezone: str | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         target = await self._get_branch_target(
             session_id=session_id,
@@ -952,6 +1058,10 @@ class LangGraphChatService:
             enable_web_search=enable_web_search,
             mentions=mentions,
             expected_active_tip_interaction_id=None,
+            _run_id=_run_id,
+            _runtime_metadata=_runtime_metadata,
+            _preparation_started_at_ns=_preparation_started_at_ns,
+            _actor_timezone=_actor_timezone,
             _surface="agents.ws.edit",
             _parent_interaction_id=target.parent_interaction_id,
             _branch_id=f"branch-{uuid.uuid4()}",
@@ -964,6 +1074,7 @@ class LangGraphChatService:
         *,
         session_id: str,
         interaction_id: str,
+        query: str | None = None,
         provider: str | None,
         provider_model: str | None,
         actor: str,
@@ -974,6 +1085,10 @@ class LangGraphChatService:
         enable_web_search: bool = False,
         mentions: list[dict[str, Any]] | None = None,
         expected_active_tip_interaction_id: str | None = None,
+        _run_id: str | None = None,
+        _runtime_metadata: Mapping[str, Any] | None = None,
+        _preparation_started_at_ns: int | None = None,
+        _actor_timezone: str | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         target = await self._get_branch_target(
             session_id=session_id,
@@ -985,6 +1100,8 @@ class LangGraphChatService:
             expected_active_tip_interaction_id=expected_active_tip_interaction_id,
             user_id=user_id or actor,
         )
+        if query is not None and query != target.query:
+            raise ValueError("Regenerate query does not match branch target")
         async for event in self.stream(
             query=target.query,
             session_id=session_id,
@@ -998,6 +1115,10 @@ class LangGraphChatService:
             enable_web_search=enable_web_search,
             mentions=mentions,
             expected_active_tip_interaction_id=None,
+            _run_id=_run_id,
+            _runtime_metadata=_runtime_metadata,
+            _preparation_started_at_ns=_preparation_started_at_ns,
+            _actor_timezone=_actor_timezone,
             _surface="agents.ws.regenerate",
             _parent_interaction_id=target.parent_interaction_id,
             _branch_id=f"branch-{uuid.uuid4()}",
@@ -1225,8 +1346,7 @@ class LangGraphChatService:
                     if isinstance(tool_update, _ResumedToolCallCompleted):
                         resumed_batch = tool_update
                         prepared_outputs.extend(
-                            dict(output)
-                            for output in tool_update.pending_tool_outputs
+                            dict(output) for output in tool_update.pending_tool_outputs
                         )
                         continue
                     emitted_events.append(tool_update)
@@ -1394,7 +1514,18 @@ class LangGraphChatService:
                 try:
                     async for update in self._runtime_service.stream(request):
                         for event in update.events:
-                            if _is_reasoning_runtime_event(event):
+                            if _is_reasoning_runtime_event(
+                                event
+                            ) or _is_answer_preview_runtime_event(event):
+                                # Live raw thinking: renumber into the resumed
+                                # sequence space and stream without snapshot
+                                # persistence (matches the primary loop).
+                                if int(event.sequence) != sequence:
+                                    event = event.model_copy(
+                                        update={"sequence": sequence}
+                                    )
+                                yield event
+                                sequence += 1
                                 continue
                             if int(event.sequence) != sequence:
                                 event = event.model_copy(update={"sequence": sequence})
@@ -1409,14 +1540,12 @@ class LangGraphChatService:
                                     branch_id=resumed_context.branch_id,
                                     branch_origin_id=resumed_context.branch_origin_id,
                                 )
-                                await (
-                                    self._permission_session
-                                    .complete_resolved_for_events(
-                                        tuple(emitted_events),
-                                        session_id=session_id,
-                                        actor=actor,
-                                        user_id=data_user_id,
-                                    )
+                                permission_session = self._permission_session
+                                await permission_session.complete_resolved_for_events(
+                                    tuple(emitted_events),
+                                    session_id=session_id,
+                                    actor=actor,
+                                    user_id=data_user_id,
                                 )
                                 self._permission_session.clear_resolved(
                                     tuple(emitted_events),
@@ -1437,6 +1566,7 @@ class LangGraphChatService:
                     failure_event = RunFailedEvent(
                         run_id=run_id,
                         sequence=sequence,
+                        **_failed_run_usage(run_id),
                         error=RunError(
                             code="TOOL_PERMISSION_CONTINUATION_FAILED",
                             message=str(exc).strip()
@@ -1461,6 +1591,7 @@ class LangGraphChatService:
                 failure_event = RunFailedEvent(
                     run_id=run_id,
                     sequence=sequence,
+                    **_failed_run_usage(run_id),
                     error=RunError(
                         code="TOOL_PERMISSION_CONTINUATION_INCOMPLETE",
                         message=(
@@ -1662,9 +1793,7 @@ class LangGraphChatService:
         policy_engine = build_default_tool_policy_engine()
         request_ctx = tool_registry.request_ctx or ToolPoolRequest()
         for deferred in pending.deferred_calls:
-            deferred_handler = runtime_handlers.get(
-                deferred.effective_tool_name
-            )
+            deferred_handler = runtime_handlers.get(deferred.effective_tool_name)
             if deferred_handler is None:
                 raise KeyError(
                     f"No handler registered for tool {deferred.effective_tool_name!r}"
@@ -1982,9 +2111,7 @@ class LangGraphChatService:
             [*tool_markers, *(item for item in (answer_text,) if item)]
         ).strip()
         if assistant_content:
-            messages.append(
-                {"role": "assistant", "content": assistant_content}
-            )
+            messages.append({"role": "assistant", "content": assistant_content})
         return messages
 
     async def _restore_tool_runtime_state(
@@ -2135,7 +2262,7 @@ class LangGraphChatService:
             query=request.query,
             response_summary=_summarize_markdown(response_text),
             tools_used=self._collect_tool_names(events),
-            output_schema="attributed_answer_v1",
+            output_schema="attributed_answer_v2",
             thinking_steps=[
                 event.model_dump(mode="json", exclude_none=True) for event in events
             ],
@@ -2155,6 +2282,57 @@ class LangGraphChatService:
         except Exception as exc:
             logger.warning("langgraph_chat_persist_failed", error=str(exc))
             return
+
+    async def ensure_completed_interaction_persisted(
+        self,
+        *,
+        session_id: str,
+        interaction_id: str,
+        user_id: str | None,
+    ) -> bool:
+        """Confirm a completed transcript has its canonical history row.
+
+        The terminal run event is the durable recovery source.  A transient
+        history write failure is repaired from that immutable event stream
+        before the private intent checkpoint may be retired.
+        """
+
+        memory = self._memory_service
+        if memory is None:
+            return True
+        try:
+            await memory.get_interaction(
+                session_id=session_id,
+                interaction_id=interaction_id,
+                user_id=user_id,
+            )
+            return True
+        except KeyError:
+            pass
+        except Exception as exc:
+            logger.warning(
+                "langgraph_chat_interaction_confirmation_failed",
+                session_id=session_id,
+                interaction_id=interaction_id,
+                error=str(exc),
+            )
+            return False
+
+        try:
+            await memory.recover_completed_interaction_from_events(
+                session_id=session_id,
+                interaction_id=interaction_id,
+                user_id=user_id,
+            )
+            return True
+        except Exception as exc:
+            logger.warning(
+                "langgraph_chat_interaction_recovery_failed",
+                session_id=session_id,
+                interaction_id=interaction_id,
+                error=str(exc),
+            )
+            return False
 
     async def _maybe_schedule_session_title_generation(
         self,

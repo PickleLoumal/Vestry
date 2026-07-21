@@ -23,10 +23,14 @@ from vestry.runtime import (
     RetrievalEvent,
     RetrievalItem,
     RunCompletedEvent,
+    RunError,
+    RunFailedEvent,
     RunOutput,
     RuntimeStreamEvent,
+    TokenUsage,
     ToolResultEvent,
     VerificationEvent,
+    WorkActivityEvent,
 )
 
 
@@ -159,6 +163,36 @@ def test_retrieval_keeps_pre_attribution_provenance() -> None:
     assert event.items[0].provenance.provenance_id == "retrieval-1"
 
 
+def test_work_activity_is_typed_replayable_and_carries_safe_counts() -> None:
+    event = WorkActivityEvent(
+        run_id="run-runtime",
+        sequence=2,
+        item_id="work:run-runtime:reviewing-context",
+        activity_key="reviewing_context",
+        status="completed",
+        duration_ms=84,
+        metadata={"item_count": 12, "source_count": 3},
+    )
+
+    round_trip = TypeAdapter(RuntimeStreamEvent).validate_json(
+        json.dumps(event.model_dump(mode="json")),
+        strict=True,
+    )
+
+    assert isinstance(round_trip, WorkActivityEvent)
+    assert round_trip.item_id == event.item_id
+    assert round_trip.metadata["item_count"] == 12
+
+    with pytest.raises(ValidationError):
+        WorkActivityEvent.model_validate(
+            {
+                **event.model_dump(mode="json"),
+                "activity_key": "loading_secrets",
+            },
+            strict=True,
+        )
+
+
 def test_answer_and_artifact_events_are_typed_and_round_trip() -> None:
     answer = _answer()
     answer_event = AnswerDocumentEvent(
@@ -227,3 +261,28 @@ def test_run_completed_event_carries_the_same_typed_snapshot() -> None:
 
     assert isinstance(round_trip, RunCompletedEvent)
     assert round_trip.output.attribution.graph_hash == answer.attribution.graph_hash
+
+
+def test_run_failed_event_carries_usage_consumed_before_the_terminal_error() -> None:
+    event = RunFailedEvent(
+        run_id="run-failed",
+        sequence=3,
+        error=RunError(code="TURN_ABORTED", message="Stopped", retryable=True),
+        usage=TokenUsage(
+            input_tokens=120,
+            cached_input_tokens=80,
+            output_tokens=40,
+            reasoning_tokens=10,
+        ),
+        provider_model="glm-5.2",
+    )
+
+    round_trip = TypeAdapter(RuntimeStreamEvent).validate_json(
+        json.dumps(event.model_dump(mode="json")),
+        strict=True,
+    )
+
+    assert isinstance(round_trip, RunFailedEvent)
+    assert round_trip.usage is not None
+    assert round_trip.usage.cached_input_tokens == 80
+    assert round_trip.provider_model == "glm-5.2"

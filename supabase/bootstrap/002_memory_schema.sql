@@ -69,8 +69,8 @@ create table if not exists rag_conversations (
         and (
             document is null
             or (
-                document @> '{"schema_version": 1}'::jsonb
-                and attribution @> '{"schema_version": 1}'::jsonb
+                document @> '{"schema_version": 2}'::jsonb
+                and attribution @> '{"schema_version": 2}'::jsonb
                 and document->>'document_id' = attribution->>'document_id'
                 and document->>'revision' = attribution->>'revision'
             )
@@ -124,6 +124,68 @@ create index if not exists idx_tool_continuations_pending
 create unique index if not exists idx_tool_continuations_decision_id
     on rag_tool_continuations (decision_id)
     where decision_id is not null;
+
+-- Private restart points for long-running provider/tool intents. The row is
+-- advanced only after a completed tool frontier, so recovery continues with
+-- the next provider request and never intentionally re-runs committed tools.
+create table if not exists rag_intent_checkpoints (
+    user_id text not null,
+    session_id text not null,
+    run_id text not null,
+    status text not null default 'active'
+        check (status in ('active', 'claimed', 'completed', 'abandoned')),
+    frontier_index bigint not null default 0 check (frontier_index >= 0),
+    checkpoint jsonb not null,
+    checkpoint_hash text not null,
+    version bigint not null default 1 check (version > 0),
+    lease_id uuid,
+    lease_expires_at timestamptz,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, session_id, run_id)
+);
+
+create index if not exists idx_intent_checkpoints_recoverable
+    on rag_intent_checkpoints (
+        user_id, session_id, status, lease_expires_at, updated_at
+    );
+
+create unique index if not exists idx_intent_checkpoints_one_active_session
+    on rag_intent_checkpoints (user_id, session_id)
+    where status in ('active', 'claimed');
+
+-- A tool result is part of the durable frontier. Completed calls are replayed
+-- after recovery; interrupted writes stay uncertain until reconciled instead
+-- of being executed twice.
+create table if not exists rag_intent_tool_executions (
+    user_id text not null,
+    session_id text not null,
+    run_id text not null,
+    call_id text not null,
+    tool_name text not null,
+    provider_turn bigint not null check (provider_turn >= 0),
+    arguments_hash text not null,
+    read_only boolean not null,
+    status text not null default 'executing'
+        check (status in ('executing', 'completed', 'uncertain')),
+    lease_id uuid not null,
+    output jsonb,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, session_id, run_id, call_id),
+    foreign key (user_id, session_id, run_id)
+        references rag_intent_checkpoints (user_id, session_id, run_id)
+        on delete cascade
+);
+
+create index if not exists idx_intent_tool_executions_status
+    on rag_intent_tool_executions (user_id, session_id, run_id, status);
+
+create unique index if not exists idx_intent_write_execution_once
+    on rag_intent_tool_executions (
+        user_id, session_id, run_id, provider_turn, tool_name, arguments_hash
+    )
+    where read_only = false;
 
 create index if not exists idx_session_meta_owner_archive
     on rag_session_meta (user_id, archived_at);
@@ -307,8 +369,8 @@ create table if not exists rag_memory_short (
         and (
             document is null
             or (
-                document @> '{"schema_version": 1}'::jsonb
-                and attribution @> '{"schema_version": 1}'::jsonb
+                document @> '{"schema_version": 2}'::jsonb
+                and attribution @> '{"schema_version": 2}'::jsonb
                 and document->>'document_id' = attribution->>'document_id'
                 and document->>'revision' = attribution->>'revision'
             )
@@ -464,6 +526,8 @@ begin
         'rag_conversations',
         'rag_session_meta',
         'rag_tool_continuations',
+        'rag_intent_checkpoints',
+        'rag_intent_tool_executions',
         'automations',
         'automation_runs',
         'automation_run_attempts',
@@ -498,6 +562,15 @@ for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
 create policy rag_tool_continuations_owner_all on rag_tool_continuations
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy rag_intent_checkpoints_owner_all on rag_intent_checkpoints
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy rag_intent_tool_executions_owner_all
+on rag_intent_tool_executions
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
@@ -653,3 +726,90 @@ create policy rag_attribution_evaluations_owner_all
 on rag_attribution_evaluations
 for all using (current_user_owns_memory_session(session_id))
 with check (current_user_owns_memory_session(session_id));
+
+create table if not exists rag_tool_result_snapshots (
+    snapshot_id text primary key,
+    interaction_id text not null,
+    user_id text not null,
+    session_id text not null,
+    run_id text not null,
+    call_id text not null,
+    tool_name text not null,
+    ledger_id text,
+    arguments_hash text not null,
+    payload_hash text not null,
+    canonicalization_version text not null,
+    extractor_version text not null,
+    payload jsonb not null,
+    captured_at timestamptz not null,
+    constraint rag_tool_result_snapshots_payload_shape check (
+        payload @> '{"schema_version": 1}'::jsonb
+        and payload->>'snapshot_id' = snapshot_id
+        and payload->>'interaction_id' = interaction_id
+        and payload->>'user_id' = user_id
+        and payload->>'session_id' = session_id
+        and payload->>'run_id' = run_id
+        and payload->>'call_id' = call_id
+        and payload->>'tool_name' = tool_name
+        and payload->>'arguments_hash' = arguments_hash
+        and payload->>'payload_hash' = payload_hash
+        and payload->>'canonicalization_version' = canonicalization_version
+        and payload->>'extractor_version' = extractor_version
+    ),
+    constraint rag_tool_result_snapshots_run_binding check (
+        interaction_id = run_id
+    ),
+    constraint rag_tool_result_snapshots_call_unique unique (
+        user_id, run_id, call_id
+    )
+);
+
+create index if not exists idx_tool_result_snapshots_interaction
+on rag_tool_result_snapshots (user_id, session_id, interaction_id, call_id);
+
+alter table rag_tool_result_snapshots enable row level security;
+drop policy if exists rag_tool_result_snapshots_owner_all
+on rag_tool_result_snapshots;
+create policy rag_tool_result_snapshots_owner_all
+on rag_tool_result_snapshots
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create table if not exists rag_posthoc_verifications (
+    verification_id text primary key,
+    interaction_id text not null,
+    user_id text not null,
+    session_id text not null,
+    graph_id text not null,
+    graph_hash text not null,
+    algorithm_version text not null,
+    input_digest text not null,
+    payload jsonb not null,
+    verified_at timestamptz not null default now(),
+    constraint rag_posthoc_verifications_payload_shape check (
+        payload @> '{"schema_version": 2}'::jsonb
+        and payload->>'verification_id' = verification_id
+        and payload->>'interaction_id' = interaction_id
+        and payload->>'session_id' = session_id
+        and payload->>'graph_id' = graph_id
+        and payload->>'graph_hash' = graph_hash
+        and payload->>'algorithm_version' = algorithm_version
+        and payload->>'input_digest' = input_digest
+    )
+);
+
+create unique index if not exists idx_posthoc_verifications_snapshot
+on rag_posthoc_verifications (
+    interaction_id, graph_hash, algorithm_version, input_digest
+);
+
+create index if not exists idx_posthoc_verifications_latest
+on rag_posthoc_verifications (interaction_id, verified_at desc);
+
+alter table rag_posthoc_verifications enable row level security;
+drop policy if exists rag_posthoc_verifications_owner_all
+on rag_posthoc_verifications;
+create policy rag_posthoc_verifications_owner_all
+on rag_posthoc_verifications
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());

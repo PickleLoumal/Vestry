@@ -6,6 +6,9 @@ from .chat_run_events import (
 )
 from .contracts import (
     AnswerDocumentEvent,
+    AnswerPreviewDeltaEvent,
+    AnswerPreviewResetEvent,
+    AnswerPreviewRetractEvent,
     ArtifactEvent,
     ArtifactPayload,
     AssistantMessageDeltaEvent,
@@ -17,7 +20,8 @@ from .contracts import (
     ProvenanceLocator,
     ProvenanceRecord,
     ReasoningDeltaEvent,
-    ReasoningEvent,
+    ReasoningWindowCompletedEvent,
+    ReasoningWindowStartedEvent,
     RetrievalEvent,
     RetrievalItem,
     RunCompletedEvent,
@@ -35,11 +39,15 @@ from .contracts import (
     ToolPermissionResolvedEvent,
     ToolResultEvent,
     VerificationEvent,
+    WorkActivityEvent,
     WorkUpdateEvent,
 )
 
 __all__ = [
     "AnswerDocumentEvent",
+    "AnswerPreviewDeltaEvent",
+    "AnswerPreviewResetEvent",
+    "AnswerPreviewRetractEvent",
     "ArtifactEvent",
     "ArtifactPayload",
     "AssistantMessageDeltaEvent",
@@ -53,7 +61,8 @@ __all__ = [
     "ProvenanceLocator",
     "ProvenanceRecord",
     "ReasoningDeltaEvent",
-    "ReasoningEvent",
+    "ReasoningWindowCompletedEvent",
+    "ReasoningWindowStartedEvent",
     "RetrievalEvent",
     "RetrievalItem",
     "RunCompletedEvent",
@@ -71,5 +80,6 @@ __all__ = [
     "ToolPermissionResolvedEvent",
     "ToolResultEvent",
     "VerificationEvent",
+    "WorkActivityEvent",
     "WorkUpdateEvent",
 ]

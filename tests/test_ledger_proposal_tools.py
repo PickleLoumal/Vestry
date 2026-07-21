@@ -151,7 +151,7 @@ async def test_propose_goal_change_create_returns_approval_group() -> None:
             },
             "guardrails": [
                 {
-                    "metric_id": "savings_rate",
+                    "metric_id": "savings_rate_percent",
                     "operator": "gte",
                     "target_value": 20,
                     "unit": "percent",
@@ -172,7 +172,9 @@ async def test_propose_goal_change_create_returns_approval_group() -> None:
     assert revision["summary"] == "Keep runway above 5 months"
     assert revision["payload"]["primary_metric"]["target_value"] == 5
     assert revision["details"]["primary_metric"] == "survival_runway.months >= 5 months"
-    assert revision["details"]["guardrails"] == ["savings_rate >= 20 percent"]
+    assert revision["details"]["guardrails"] == [
+        "savings_rate_percent >= 20 percent"
+    ]
     assert result["summary"] == "Prepared goal proposal"
     assert result["answer_part"] == {
         "type": "proposal_ref",
@@ -2658,6 +2660,7 @@ async def test_propose_subscription_change_update_details_use_normalized_patch(
                 "currency": "HKD",
                 "frequency": "monthly",
                 "billing_anchor_date": date(2026, 5, 3),
+                "next_due_date": date(2026, 7, 3),
                 "active": True,
             }
 
@@ -2700,6 +2703,7 @@ async def test_propose_subscription_change_update_details_use_normalized_patch(
     }
     assert revision["details"]["after"] == revision["payload"]["patch"]
     assert revision["details"]["current_subscription"]["source_url"] is None
+    assert revision["details"]["current_subscription"]["next_due_date"] == "2026-07-03"
     assert revision["details"]["before"]["source_url"] is None
     assert revision["details"]["after"]["source_url"] is None
     assert type(revision["payload"]["patch"]["amount"]) is float
