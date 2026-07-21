@@ -141,7 +141,7 @@ export function VestrySelectionMenuOption({
   /** Mentions omit the checkmark column. */
   showCheck?: boolean
   onSelect: () => void
-  onMouseEnter?: () => void
+  onMouseEnter?: ComponentProps<'button'>['onMouseEnter']
   className?: string
 } & Omit<ComponentProps<'button'>, 'type' | 'onClick' | 'children' | 'onMouseEnter'>) {
   return (
@@ -314,8 +314,8 @@ export function VestrySearchableSelection({
   )
 }
 
-export function VestrySelectionMenuSeparator() {
-  return <div className="mt-2 mb-2.5 h-px bg-zinc-200/80" />
+export function VestrySelectionMenuSeparator({ className }: { className?: string } = {}) {
+  return <div className={cn('mt-2 mb-2.5 h-px bg-zinc-200/80', className)} />
 }
 
 /** Root-menu cascade row: Label · value › (keeps root visible; submenu flies out) */

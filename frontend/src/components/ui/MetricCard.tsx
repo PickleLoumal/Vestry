@@ -50,7 +50,7 @@ export function MetricCard({
         className={cn(
           'min-w-0 p-4',
           label || trailing ? 'pt-0' : null,
-          layout === 'kpi' && 'flex h-[82px] flex-col justify-between p-3',
+          layout === 'kpi' && 'flex h-[94px] flex-col justify-between p-3',
           layout === 'compact-kpi' && 'flex h-auto flex-col justify-between p-3',
           contentClassName
         )}

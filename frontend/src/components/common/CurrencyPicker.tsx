@@ -39,6 +39,8 @@ export interface CurrencyPickerProps {
   /** Dashed outline for the pill variant (unconfirmed / prefill contexts). */
   dashed?: boolean
   ariaLabel?: string
+  /** Overrides the trigger chrome (e.g. denser form rows next to other selects). */
+  triggerClassName?: string
   onValueChange: (value: string) => void
 }
 
@@ -100,6 +102,7 @@ export function CurrencyPicker({
   variant = 'standalone',
   dashed = false,
   ariaLabel,
+  triggerClassName,
   onValueChange,
 }: CurrencyPickerProps) {
   const [open, setOpen] = useState(false)
@@ -278,29 +281,50 @@ export function CurrencyPicker({
             variant="ghost"
             // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
             role="combobox"
-            aria-label="Reporting currency"
+            aria-label={ariaLabel ?? 'Reporting currency'}
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker
-            className="h-10 min-w-[9.25rem] shrink-0 justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3 text-left shadow-none hover:bg-zinc-50 disabled:opacity-50"
+            className={cn(
+              'h-10 min-w-[9.25rem] shrink-0 justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3 text-left shadow-none hover:bg-zinc-50 disabled:opacity-50',
+              triggerClassName
+            )}
           >
-            <span className="flex min-w-0 items-center gap-2.5">
+            <span
+              className={cn(
+                'flex min-w-0 items-center',
+                triggerClassName ? 'gap-2' : 'gap-2.5'
+              )}
+            >
               <CurrencyFlag
                 key={selected?.code ?? normalizedValue}
                 code={normalizedValue}
-                className="size-5"
+                variant={triggerClassName ? 'small' : 'default'}
+                className={triggerClassName ? 'size-4' : 'size-5'}
               />
               {selected ? (
-                <span className="whitespace-nowrap text-sm font-medium text-zinc-950">
+                <span
+                  className={cn(
+                    'whitespace-nowrap font-medium text-zinc-950',
+                    triggerClassName ? 'text-[13px] leading-none' : 'text-sm'
+                  )}
+                >
                   {selected.code}
                 </span>
               ) : (
-                <span className="truncate text-sm font-medium text-zinc-950">Select currency</span>
+                <span
+                  className={cn(
+                    'truncate font-medium text-zinc-950',
+                    triggerClassName ? 'text-[13px] leading-none' : 'text-sm'
+                  )}
+                >
+                  Select currency
+                </span>
               )}
             </span>
             <HugeiconsIcon
               icon={ArrowDown01Icon}
-              size={14}
+              size={triggerClassName ? 13 : 14}
               strokeWidth={1.7}
               className="shrink-0 text-zinc-500"
               aria-hidden
