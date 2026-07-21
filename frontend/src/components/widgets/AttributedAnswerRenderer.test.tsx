@@ -1,15 +1,56 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { ProtocolViolation } from '@/shared/api/attribution'
+import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
 
 import { AttributedAnswerRenderer } from './AttributedAnswerRenderer'
 
 const HASH = 'a'.repeat(64)
 
+const postHocVerification: PostHocVerificationResult = {
+  schemaVersion: 2,
+  verificationId: 'verification-1',
+  interactionId: 'interaction-1',
+  graphId: 'graph_run-1',
+  graphHash: HASH,
+  runId: 'run-1',
+  sessionId: 'session-1',
+  documentId: 'doc_run-1',
+  documentRevision: 1,
+  algorithmVersion: 'test',
+  inputDigest: HASH,
+  status: 'passed',
+  generatedConfidence: 1,
+  verifiedConfidence: 1,
+  checkedCitationCount: 1,
+  checkedNumericEvidenceCount: 1,
+  citations: [
+    {
+      citationGroupId: 'cg_cash',
+      evidenceIds: ['ev_run-1_cash'],
+      generatedConfidence: 1,
+      verifiedConfidence: 1,
+      status: 'passed',
+      reasonCodes: [],
+    },
+  ],
+  evidence: [
+    {
+      evidenceId: 'ev_run-1_cash',
+      claimIds: ['cl_cash'],
+      generatedConfidence: 1,
+      verifiedConfidence: 1,
+      status: 'passed',
+      reasonCodes: [],
+      checks: [],
+    },
+  ],
+}
+
 const answer = {
   document: {
-    schema_version: 1,
+    schema_version: 2,
     document_id: 'doc_run-1',
     revision: 1,
     visibility: 'user',
@@ -36,12 +77,9 @@ const answer = {
           },
           { type: 'text', node_id: 'n_suffix', text: '.', marks: [] },
           {
-            type: 'citation',
+            type: 'terminal_citation',
             node_id: 'n_citation',
-            mention_id: 'm_citation',
-            evidence_ids: ['ev_run-1_cash', 'ev_run-1_expense'],
-            claim_id: 'cl_cash',
-            edge_id: 'edge_cash',
+            citation_group_id: 'cg_cash',
           },
         ],
       },
@@ -81,7 +119,7 @@ const answer = {
     digest: HASH,
   },
   attribution: {
-    schema_version: 1,
+    schema_version: 2,
     graph_id: 'graph_run-1',
     run_id: 'run-1',
     session_id: 'session-1',
@@ -185,10 +223,53 @@ const answer = {
       {
         span_id: 'as_cash',
         claim_id: 'cl_cash',
-        start: { block_id: 'b_claim', leaf_id: 'n_prefix', utf8_offset: 0, affinity: 'before' },
-        end: { block_id: 'b_claim', leaf_id: 'n_suffix', utf8_offset: 1, affinity: 'after' },
+        start: {
+          block_id: 'b_claim',
+          container_id: 'b_claim',
+          leaf_id: 'n_prefix',
+          utf8_offset: 0,
+          affinity: 'before',
+        },
+        end: {
+          block_id: 'b_claim',
+          container_id: 'b_claim',
+          leaf_id: 'n_suffix',
+          utf8_offset: 1,
+          affinity: 'after',
+        },
         quote: 'Available cash is HKD 40,000.',
         quote_hash: HASH,
+      },
+    ],
+    sentence_spans: [
+      {
+        span_id: 'ss_cash',
+        citation_group_id: 'cg_cash',
+        start: {
+          block_id: 'b_claim',
+          container_id: 'b_claim',
+          leaf_id: 'n_prefix',
+          utf8_offset: 0,
+          affinity: 'before',
+        },
+        end: {
+          block_id: 'b_claim',
+          container_id: 'b_claim',
+          leaf_id: 'n_suffix',
+          utf8_offset: 1,
+          affinity: 'after',
+        },
+        quote: 'Available cash is HKD 40,000.',
+        quote_hash: HASH,
+      },
+    ],
+    citation_groups: [
+      {
+        citation_group_id: 'cg_cash',
+        ordinal: 0,
+        sentence_span_id: 'ss_cash',
+        claim_ids: ['cl_cash'],
+        edge_ids: ['edge_cash'],
       },
     ],
     edges: [
@@ -200,14 +281,14 @@ const answer = {
         bindings: [
           {
             evidence_id: 'ev_run-1_cash',
-            mention_ids: ['m_value', 'm_citation'],
+            value_mention_ids: ['m_value'],
             evidence_span_ids: ['es_cash'],
             role: 'premise',
             necessity: 'necessary',
           },
           {
             evidence_id: 'ev_run-1_expense',
-            mention_ids: ['m_citation'],
+            value_mention_ids: [],
             evidence_span_ids: ['es_expense'],
             role: 'context',
             necessity: 'necessary',
@@ -245,15 +326,274 @@ describe('AttributedAnswerRenderer', () => {
     expect(screen.getByRole('strong')).toHaveTextContent('HKD 40,000')
     expect(screen.getByText('Keep six months liquid.')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Available cash' }))
-    expect(screen.getByRole('dialog', { name: 'Evidence for Available cash' })).toHaveTextContent(
-      'accounts.available_cash'
+    const valueTrigger = screen.getByRole('button', {
+      name: 'Inspect evidence for Available cash',
+    })
+    expect(valueTrigger).toHaveClass('underline', 'decoration-dotted', 'underline-offset-2')
+    expect(valueTrigger.querySelector('[data-evidence-id]')).toHaveTextContent('HKD 40,000')
+    fireEvent.click(valueTrigger)
+    const valueDialog = screen.getByRole('dialog', { name: 'Evidence for Available cash' })
+    expect(valueDialog).toHaveTextContent('Available cash')
+    expect(valueDialog).toHaveTextContent('HKD 40,000')
+    expect(valueDialog).not.toHaveTextContent('accounts.available_cash')
+    expect(valueDialog).not.toHaveTextContent('ledger_accounts_read')
+    expect(within(valueDialog).getByLabelText('40,000.00 HKD')).toBeInTheDocument()
+    expect(within(valueDialog).getByRole('button', { name: /Available cash/ })).not.toHaveAttribute(
+      'title'
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect 2 sources' }))
-    expect(screen.getByRole('dialog', { name: 'Evidence for this claim' })).toHaveTextContent(
+    const sentenceTrigger = screen.getByRole('button', { name: 'Inspect 2 evidence items' })
+    expect(sentenceTrigger).toHaveTextContent('2')
+    expect(sentenceTrigger.querySelector('sup')).toHaveClass('mr-0.5')
+    fireEvent.click(sentenceTrigger)
+    expect(screen.getByRole('dialog', { name: 'Evidence for this sentence' })).toHaveTextContent(
       'Monthly expense'
     )
+  })
+
+  it('shimmers every cited numeric value while post-hoc verification is running', () => {
+    const { container } = render(
+      <AttributedAnswerRenderer answer={answer} postHocVerificationPending />
+    )
+
+    const article = container.querySelector('[data-posthoc-verification="running"]')
+    const value = container.querySelector('[data-evidence-id="ev_run-1_cash"]')
+    expect(article).toHaveAttribute('aria-busy', 'true')
+    expect(value).toHaveAttribute('data-posthoc-verifying', 'true')
+    expect(value?.querySelector('[data-verification-wave="running"]')).toHaveAccessibleName(
+      'HKD 40,000'
+    )
+  })
+
+  it('replaces confidence bars with the verification shield after post-hoc checking', () => {
+    render(<AttributedAnswerRenderer answer={answer} postHocVerification={postHocVerification} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Available cash' }))
+
+    expect(screen.getByLabelText('Verified confidence: 100%')).toHaveAttribute(
+      'data-posthoc-confidence',
+      'checked'
+    )
+  })
+
+  it('opens transaction snapshot properties in a Vestry Selection L2 panel', () => {
+    const transactionAnswer = structuredClone(answer)
+    transactionAnswer.attribution.evidence[0].metadata = {
+      transaction_id: 'tx-1',
+      transaction_description: 'Coffee with Michelle',
+      transaction_type: 'expense',
+      transaction_date: '2026-07-12',
+      account_id: 'acct-1',
+      account_name: 'HSBC One',
+      category: 'Dining',
+    }
+
+    render(<AttributedAnswerRenderer answer={transactionAnswer} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Available cash' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Evidence for Available cash' })
+    expect(within(dialog).queryByText('expense')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Coffee with Michelle'))
+
+    const details = screen.getByLabelText('Transaction details for Coffee with Michelle')
+    expect(details).toHaveClass('pt-1', 'pb-1')
+    expect(details).not.toHaveClass('pt-3', 'pb-2')
+    expect(within(details).queryByRole('heading', { name: 'Coffee with Michelle' })).toBeNull()
+    expect(within(details).queryByText('Properties')).not.toBeInTheDocument()
+    expect(within(details).queryByText('Transaction')).not.toBeInTheDocument()
+    expect(details).toHaveTextContent('Jul 12, 2026')
+    expect(details).toHaveTextContent('HSBC One')
+    expect(details).toHaveTextContent('Expense')
+    expect(details).toHaveTextContent('Dining')
+    expect(within(details).queryByRole('heading', { name: 'Category' })).toBeNull()
+    expect(screen.getByTestId('citation-transaction-category').closest('dl')).not.toBeNull()
+    for (const pill of [
+      screen.getByTestId('account-filled-identity-pill'),
+      screen.getByTestId('citation-transaction-type'),
+      screen.getByTestId('citation-transaction-category'),
+    ]) {
+      expect(pill).toHaveClass('h-5', 'gap-1', 'px-2', 'text-[11px]')
+    }
+  })
+
+  it('opens account snapshot properties in the same compact L2 language', () => {
+    const accountAnswer = structuredClone(answer)
+    accountAnswer.attribution.evidence[0].label = 'Cash Wallet account balance'
+    accountAnswer.attribution.evidence[0].metadata = {
+      entity_type: 'account',
+      source_record_key: 'acct-cash',
+      account_id: 'acct-cash',
+      account_name: 'Cash Wallet',
+      account_type: 'asset',
+      account_subtype: 'cash',
+      currency: 'HKD',
+      last_activity_date: '2026-07-20',
+    }
+
+    render(<AttributedAnswerRenderer answer={accountAnswer} />)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Inspect evidence for Cash Wallet account balance' })
+    )
+    fireEvent.click(screen.getByText('Cash Wallet account balance'))
+
+    const details = screen.getByLabelText('Account details for Cash Wallet account balance')
+    expect(details).toHaveClass('pt-1', 'pb-1')
+    expect(details).toHaveTextContent('Balance')
+    expect(details).toHaveTextContent('AccountCash Wallet')
+    expect(details).toHaveTextContent('TypeCash')
+    expect(details).toHaveTextContent('Last activityJul 20, 2026')
+    expect(details).toHaveTextContent('CurrencyHKD')
+    expect(within(details).queryByText('Properties')).not.toBeInTheDocument()
+  })
+
+  it('shows finalized statement due metadata without relabeling forecasts', () => {
+    const statementAnswer = structuredClone(answer)
+    statementAnswer.attribution.evidence[0].label = 'Amex Platinum card amount due'
+    statementAnswer.attribution.evidence[0].source = 'calc'
+    statementAnswer.attribution.evidence[0].metadata = {
+      entity_type: 'statement',
+      source_record_key: 'stmt-1',
+      statement_id: 'stmt-1',
+      account_id: 'acct-amex',
+      account_name: 'Amex Platinum',
+      amount_kind: 'settlement_remaining_due',
+      due_date: '2026-07-10',
+      status: 'overdue',
+      calculation_method: 'Finalized statement remaining due',
+    }
+
+    render(<AttributedAnswerRenderer answer={statementAnswer} />)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Inspect evidence for Amex Platinum card amount due' })
+    )
+    fireEvent.click(screen.getByText('Amex Platinum card amount due'))
+
+    const details = screen.getByLabelText('Statement details for Amex Platinum card amount due')
+    expect(details).toHaveTextContent('Remaining due')
+    expect(details).toHaveTextContent('Due dateJul 10, 2026')
+    expect(details).toHaveTextContent('AccountAmex Platinum')
+    expect(details).toHaveTextContent('StatusOverdue')
+    expect(details).toHaveTextContent('Finalized statement remaining due')
+    expect(details).not.toHaveTextContent('Projected due')
+  })
+
+  it('labels open-cycle statement charges as new charges rather than remaining due', () => {
+    const statementAnswer = structuredClone(answer)
+    statementAnswer.attribution.evidence[0].label = 'Amex Platinum new charges'
+    statementAnswer.attribution.evidence[0].metadata = {
+      entity_type: 'statement',
+      account_id: 'acct-amex',
+      account_name: 'Amex Platinum',
+      amount_kind: 'open_cycle_new_charges',
+      due_date: '2026-08-10',
+    }
+
+    render(<AttributedAnswerRenderer answer={statementAnswer} />)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Inspect evidence for Amex Platinum new charges' })
+    )
+    fireEvent.click(screen.getByText('Amex Platinum new charges'))
+
+    const details = screen.getByLabelText('Statement details for Amex Platinum new charges')
+    expect(details).toHaveTextContent('New charges')
+    expect(details).toHaveTextContent('Projected dueAug 10, 2026')
+    expect(details).not.toHaveTextContent('Remaining due')
+  })
+
+  it('turns category calculation metadata into human-readable property rows', () => {
+    const categoryAnswer = structuredClone(answer)
+    categoryAnswer.attribution.evidence[0].source = 'quant'
+    categoryAnswer.attribution.evidence[0].label = 'Expense: Dining'
+    categoryAnswer.attribution.evidence[0].metadata = {
+      metric_type: 'expense_category',
+      category: 'Dining',
+      calculation_method:
+        'period=last_6_complete_months; category_type=variable_observed; active_months=6; zero_months=0',
+    }
+
+    render(<AttributedAnswerRenderer answer={categoryAnswer} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Dining' }))
+
+    expect(screen.queryByText('Expense: Dining')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Dining'))
+
+    const details = screen.getByLabelText('Evidence details for Dining')
+    expect(within(details).queryByRole('heading', { name: 'Dining' })).toBeNull()
+    expect(details).not.toHaveTextContent('Expense:')
+    expect(details).not.toHaveTextContent('last_6_complete_months')
+    expect(details).not.toHaveTextContent('variable_observed')
+    expect(details).toHaveTextContent('PeriodLast 6 complete months')
+    expect(details).toHaveTextContent('Category behaviorVariable spending')
+    expect(details).toHaveTextContent('Months with spending6')
+    expect(details).toHaveTextContent('Months with no spending0')
+    expect(within(details).queryByText('Method')).not.toBeInTheDocument()
+    expect(screen.getByTestId('citation-aggregate-category')).toHaveClass(
+      'h-5',
+      'gap-1',
+      'px-2',
+      'text-[11px]'
+    )
+
+    const propertyIcons = Array.from(details.querySelectorAll('[data-evidence-property-icon]'))
+    expect(propertyIcons.map((icon) => icon.getAttribute('data-evidence-property-icon'))).toEqual([
+      'category_type',
+      'active_months',
+      'zero_months',
+    ])
+    for (const icon of propertyIcons) {
+      expect(icon.closest('div')).toHaveClass('items-center')
+      expect(icon.closest('div')).not.toHaveClass('items-start')
+    }
+  })
+
+  it('presents budget averages as category plus a muted period', () => {
+    const budgetAverageAnswer = structuredClone(answer)
+    budgetAverageAnswer.attribution.evidence[0].source = 'quant'
+    budgetAverageAnswer.attribution.evidence[0].label = 'Budget Avg: Software'
+    budgetAverageAnswer.attribution.evidence[0].metadata = {
+      group: 'budget_category',
+      raw_fields: ['Software'],
+      calculation_method:
+        'period=last_6_complete_months; category_type=variable_observed; active_months=6; zero_months=0',
+    }
+
+    render(<AttributedAnswerRenderer answer={budgetAverageAnswer} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Software' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Evidence for Software' })
+    expect(within(dialog).getByText('Software')).toHaveClass('text-zinc-900')
+    expect(within(dialog).getByText('Last 6 complete months')).toHaveClass('text-zinc-400')
+    expect(within(dialog).queryByText('Budget Avg: Software')).toBeNull()
+  })
+
+  it('opens L2 for legacy cash-flow and monthly budget evidence groups', () => {
+    const legacyAggregateAnswer = structuredClone(answer)
+    legacyAggregateAnswer.attribution.evidence[0].label = 'Avg Monthly Income'
+    legacyAggregateAnswer.attribution.evidence[0].source = 'quant'
+    legacyAggregateAnswer.attribution.evidence[0].metadata = { group: 'cashflow' }
+
+    const { unmount } = render(<AttributedAnswerRenderer answer={legacyAggregateAnswer} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Avg Monthly Income' }))
+    fireEvent.click(screen.getByText('Avg Monthly Income'))
+    expect(screen.getByLabelText('Evidence details for Avg Monthly Income')).toHaveTextContent(
+      'Value'
+    )
+    unmount()
+
+    const budgetMonthlyAnswer = structuredClone(answer)
+    budgetMonthlyAnswer.attribution.evidence[0].label = 'Budget Monthly: Groceries 2026-06'
+    budgetMonthlyAnswer.attribution.evidence[0].source = 'quant'
+    budgetMonthlyAnswer.attribution.evidence[0].metadata = {
+      group: 'budget_category_monthly',
+      raw_fields: ['Groceries', '2026-06'],
+    }
+
+    render(<AttributedAnswerRenderer answer={budgetMonthlyAnswer} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Groceries' }))
+    fireEvent.click(screen.getByText('Groceries'))
+    const details = screen.getByLabelText('Evidence details for Groceries')
+    expect(details).toHaveTextContent('Period2026-06')
+    expect(details).toHaveTextContent('CategoryGroceries')
   })
 
   it('fails closed when an inline mention references evidence outside the attribution graph', () => {
@@ -265,6 +605,38 @@ describe('AttributedAnswerRenderer', () => {
     value.evidence_id = 'ev_missing'
 
     expect(() => render(<AttributedAnswerRenderer answer={invalid} />)).toThrow(ProtocolViolation)
+  })
+
+  it('delivers flagged claims with the shared confidence signal instead of hiding the answer', () => {
+    const flagged = structuredClone(answer)
+    flagged.attribution.assessments[0] = {
+      ...flagged.attribution.assessments[0],
+      status: 'unsupported',
+      confidence: 0,
+      reason_codes: ['BARE_QUANTITY'],
+    }
+    flagged.attribution.issues = [
+      {
+        code: 'BARE_QUANTITY',
+        severity: 'warning',
+        message: 'The exact quantity has no bound evidence marker.',
+        claim_id: 'cl_cash',
+        evidence_id: null,
+        mention_id: null,
+        span_id: null,
+      },
+    ]
+
+    render(<AttributedAnswerRenderer answer={flagged} />)
+
+    expect(screen.getByRole('heading', { name: 'Cash runway' })).toBeInTheDocument()
+    expect(screen.queryByText('Some claims may not be fully verified')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Available cash' }))
+    const dialog = screen.getByRole('dialog', { name: 'Evidence for Available cash' })
+    expect(screen.getByLabelText('Confidence: 0%')).toBeInTheDocument()
+    expect(dialog).not.toHaveTextContent('0%')
+    expect(dialog).toHaveTextContent('Available cash is HKD 40,000.')
+    expect(dialog).not.toHaveTextContent('May not be fully verified')
   })
 
   it('renders every structured block and inline family recursively', () => {

@@ -239,9 +239,10 @@ const renderRow = (
 
 describe('StructuredStrategistRow', () => {
   it('renders the typed answer through AttributedAnswerRenderer', () => {
-    renderRow(buildMessage())
+    const { container } = renderRow(buildMessage())
 
     expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Structured answer')
+    expect(container.querySelector('[data-answer-surface="canonical"]')).toBeInTheDocument()
   })
 
   it('keeps live work activity visible while the typed answer is pending', () => {
@@ -263,6 +264,58 @@ describe('StructuredStrategistRow', () => {
     )
 
     expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
+    expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
+  })
+
+  it('keeps pre-model work rows when model reasoning starts', () => {
+    const { container } = renderRow(
+      buildMessage({
+        isLoading: true,
+        sseComplete: false,
+        content: '',
+        document: null,
+        attribution: null,
+        runTimeline: [
+          {
+            kind: 'work_activity',
+            itemId: 'work:run-1:reviewing-context',
+            activityKey: 'reviewing_context',
+            status: 'completed',
+            durationMs: 120,
+            metadata: { item_count: 12 },
+          },
+          {
+            kind: 'thinking',
+            itemId: 'thinking-1',
+            text: 'I should compare recent spending.',
+            status: 'completed',
+            durationMs: 200,
+          },
+        ],
+      })
+    )
+
+    expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toHaveTextContent(
+      'Reviewed 12 relevant items'
+    )
+    expect(container.querySelector('[data-run-timeline-item="thinking"]')).toBeInTheDocument()
+  })
+
+  it('renders the live answer preview in the existing final-answer region', () => {
+    const { container } = renderRow(
+      buildMessage({
+        isLoading: true,
+        sseComplete: false,
+        content: '',
+        answerPreview: '**Live** answer',
+        document: null,
+        attribution: null,
+      })
+    )
+
+    expect(container.querySelector('[data-final-answer-body]')).toHaveTextContent('Live answer')
+    expect(container.querySelector('[data-answer-surface="preview"]')).toBeInTheDocument()
+    expect(container.querySelector('[data-answer-preview]')).toBeInTheDocument()
     expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
   })
 
@@ -424,5 +477,12 @@ describe('StructuredStrategistRow', () => {
 
     expect(onFeedback).toHaveBeenCalledWith(42, 'up')
     expect(onRegenerate).toHaveBeenCalledWith(42)
+  })
+
+  it('omits the empty message actions menu', () => {
+    renderRow(buildMessage())
+
+    expect(screen.queryByRole('button', { name: 'More options' })).not.toBeInTheDocument()
+    expect(screen.queryByText('No extra actions for this message.')).not.toBeInTheDocument()
   })
 })

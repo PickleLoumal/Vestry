@@ -10,7 +10,7 @@ export const attributedAnswerFixture = (
   const sessionId = options.sessionId ?? 'session-typed'
   return {
     document: {
-      schema_version: 1,
+      schema_version: 2,
       document_id: 'doc_run-typed',
       revision: 1,
       visibility: 'user',
@@ -25,7 +25,7 @@ export const attributedAnswerFixture = (
       digest: HASH,
     },
     attribution: {
-      schema_version: 1,
+      schema_version: 2,
       graph_id: 'graph_run-typed',
       run_id: runId,
       session_id: sessionId,
@@ -36,6 +36,8 @@ export const attributedAnswerFixture = (
       evidence_spans: [],
       claims: [],
       answer_spans: [],
+      sentence_spans: [],
+      citation_groups: [],
       edges: [],
       assessments: [],
       formulas: [],

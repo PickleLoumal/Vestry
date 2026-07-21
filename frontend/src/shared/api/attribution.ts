@@ -168,14 +168,11 @@ export const EvidenceValueInlineSchema = z
     edge_id: Id,
   })
   .strict()
-export const CitationInlineSchema = z
+export const TerminalCitationInlineSchema = z
   .object({
-    type: z.literal('citation'),
+    type: z.literal('terminal_citation'),
     ...InlineBase,
-    mention_id: Id,
-    evidence_ids: z.array(Id).min(1),
-    claim_id: Id,
-    edge_id: Id,
+    citation_group_id: Id,
   })
   .strict()
 
@@ -186,7 +183,7 @@ export const InlineNodeSchema = z.discriminatedUnion('type', [
   SoftBreakInlineSchema,
   HardBreakInlineSchema,
   EvidenceValueInlineSchema,
-  CitationInlineSchema,
+  TerminalCitationInlineSchema,
 ])
 
 export type InlineNode = z.infer<typeof InlineNodeSchema>
@@ -277,7 +274,7 @@ export const AnswerBlockSchema: z.ZodType<AnswerBlock> = z.lazy(() =>
 
 export const AnswerDocumentSchema = z
   .object({
-    schema_version: z.literal(1),
+    schema_version: z.literal(2),
     document_id: Id,
     revision: z.number().int().min(1),
     visibility: z.enum(['user', 'transient']),
@@ -290,6 +287,7 @@ export const AnswerDocumentSchema = z
 export const DocPointSchema = z
   .object({
     block_id: Id,
+    container_id: Id,
     leaf_id: Id,
     utf8_offset: z.number().int().nonnegative(),
     affinity: z.enum(['before', 'after']),
@@ -310,6 +308,31 @@ export const AnswerSpanSchema = z
     message: 'Answer span must remain within one block',
     path: ['end', 'block_id'],
   })
+  .refine((span) => span.start.container_id === span.end.container_id, {
+    message: 'Answer span must remain within one inline container',
+    path: ['end', 'container_id'],
+  })
+
+export const SentenceSpanSchema = z
+  .object({
+    span_id: Id,
+    citation_group_id: Id,
+    start: DocPointSchema,
+    end: DocPointSchema,
+    quote: Id,
+    quote_hash: Hash,
+  })
+  .strict()
+
+export const SentenceCitationGroupSchema = z
+  .object({
+    citation_group_id: Id,
+    ordinal: z.number().int().nonnegative(),
+    sentence_span_id: Id,
+    claim_ids: z.array(Id).min(1),
+    edge_ids: z.array(Id).min(1),
+  })
+  .strict()
 
 export const AtomicClaimSchema = z
   .object({
@@ -328,7 +351,7 @@ export const AtomicClaimSchema = z
 export const EvidenceBindingSchema = z
   .object({
     evidence_id: Id,
-    mention_ids: z.array(Id).min(1),
+    value_mention_ids: z.array(Id),
     evidence_span_ids: z.array(Id),
     role: z.enum(['premise', 'context', 'counterevidence']),
     necessity: z.enum(['necessary', 'redundant', 'unknown']),
@@ -380,6 +403,7 @@ export const ClaimAssessmentSchema = z
       'verified_direct',
       'verified_derived',
       'supported_external',
+      'user_supplied',
       'unsupported',
       'contradicted',
       'unverifiable',
@@ -427,7 +451,7 @@ export const AttributionMetricSchema = z
 
 export const AttributionGraphSnapshotSchema = z
   .object({
-    schema_version: z.literal(1),
+    schema_version: z.literal(2),
     graph_id: Id,
     run_id: Id,
     session_id: Id,
@@ -438,6 +462,8 @@ export const AttributionGraphSnapshotSchema = z
     evidence_spans: z.array(EvidenceSpanSchema),
     claims: z.array(AtomicClaimSchema),
     answer_spans: z.array(AnswerSpanSchema),
+    sentence_spans: z.array(SentenceSpanSchema),
+    citation_groups: z.array(SentenceCitationGroupSchema),
     edges: z.array(ClaimEvidenceEdgeSchema),
     assessments: z.array(ClaimAssessmentSchema),
     formulas: z.array(FormulaRecordSchema),
@@ -453,6 +479,7 @@ export type EvidenceItem = z.infer<typeof EvidenceItemSchema>
 export type EvidenceSpan = z.infer<typeof EvidenceSpanSchema>
 export type AnswerDocument = z.infer<typeof AnswerDocumentSchema>
 export type AtomicClaim = z.infer<typeof AtomicClaimSchema>
+export type SentenceCitationGroup = z.infer<typeof SentenceCitationGroupSchema>
 export type ClaimEvidenceEdge = z.infer<typeof ClaimEvidenceEdgeSchema>
 export type ClaimAssessment = z.infer<typeof ClaimAssessmentSchema>
 export type AttributionGraphSnapshot = z.infer<typeof AttributionGraphSnapshotSchema>
@@ -503,7 +530,7 @@ export const createTransientTextAnswer = ({
   sessionId: string
 }): AttributedAnswer => {
   const documentWithoutDigest = {
-    schema_version: 1 as const,
+    schema_version: 2 as const,
     document_id: documentId,
     revision: 1,
     visibility: 'transient' as const,
@@ -528,7 +555,7 @@ export const createTransientTextAnswer = ({
     digest: sha256Hex(JSON.stringify(documentWithoutDigest)),
   }
   const graphWithoutHash = {
-    schema_version: 1 as const,
+    schema_version: 2 as const,
     graph_id: `${documentId}_graph`,
     run_id: runId,
     session_id: sessionId,
@@ -539,6 +566,8 @@ export const createTransientTextAnswer = ({
     evidence_spans: [],
     claims: [],
     answer_spans: [],
+    sentence_spans: [],
+    citation_groups: [],
     edges: [],
     assessments: [],
     formulas: [],
@@ -600,6 +629,21 @@ const blockInlines = (block: AnswerBlock): InlineNode[] => {
   return []
 }
 
+const blockInlineContainers = (
+  block: AnswerBlock
+): Array<{ containerId: string; inlines: InlineNode[] }> => {
+  if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'notice') {
+    return [{ containerId: block.block_id, inlines: block.inlines }]
+  }
+  if (block.type === 'table') {
+    return [...block.header, ...block.rows.flat()].map((cell) => ({
+      containerId: cell.cell_id,
+      inlines: cell.inlines,
+    }))
+  }
+  return []
+}
+
 const inlineText = (inline: InlineNode, evidenceIndex: Map<string, EvidenceItem>): string => {
   if (inline.type === 'text' || inline.type === 'link') return inline.text
   if (inline.type === 'evidence_value')
@@ -651,6 +695,18 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
     'answer span id',
     ctx
   )
+  const sentenceSpanIndex = uniqueIndex(
+    attribution.sentence_spans,
+    (span) => span.span_id,
+    'sentence span id',
+    ctx
+  )
+  const citationGroupIndex = uniqueIndex(
+    attribution.citation_groups,
+    (group) => group.citation_group_id,
+    'citation group id',
+    ctx
+  )
   const edgeIndex = uniqueIndex(attribution.edges, (edge) => edge.edge_id, 'edge id', ctx)
   const formulaIndex = uniqueIndex(
     attribution.formulas,
@@ -674,29 +730,37 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
   }
 
   const blockIds = new Set<string>()
-  const leafToBlock = new Map<string, string>()
-  const blockLeaves = new Map<string, Array<{ leafId: string; text: string }>>()
+  const leafToLocation = new Map<string, { blockId: string; containerId: string }>()
+  const containerLeaves = new Map<string, Array<{ leafId: string; text: string }>>()
   const mentions = new Map<string, { evidenceIds: Set<string>; claimId: string; edgeId: string }>()
+  const terminalCitations = new Map<string, string>()
   walkBlocks(document.blocks, (block) => {
     if (blockIds.has(block.block_id)) issue(ctx, `Duplicate answer block id "${block.block_id}"`)
     blockIds.add(block.block_id)
-    for (const inline of blockInlines(block)) {
-      if (leafToBlock.has(inline.node_id))
-        issue(ctx, `Duplicate answer leaf id "${inline.node_id}"`)
-      leafToBlock.set(inline.node_id, block.block_id)
-      blockLeaves.set(block.block_id, [
-        ...(blockLeaves.get(block.block_id) ?? []),
-        { leafId: inline.node_id, text: inlineText(inline, evidenceIndex) },
-      ])
-      if (inline.type !== 'evidence_value' && inline.type !== 'citation') continue
-      if (mentions.has(inline.mention_id)) issue(ctx, `Duplicate mention id "${inline.mention_id}"`)
-      mentions.set(inline.mention_id, {
-        evidenceIds: new Set(
-          inline.type === 'evidence_value' ? [inline.evidence_id] : inline.evidence_ids
-        ),
-        claimId: inline.claim_id,
-        edgeId: inline.edge_id,
-      })
+    for (const { containerId, inlines } of blockInlineContainers(block)) {
+      for (const inline of inlines) {
+        if (leafToLocation.has(inline.node_id))
+          issue(ctx, `Duplicate answer leaf id "${inline.node_id}"`)
+        leafToLocation.set(inline.node_id, { blockId: block.block_id, containerId })
+        containerLeaves.set(containerId, [
+          ...(containerLeaves.get(containerId) ?? []),
+          { leafId: inline.node_id, text: inlineText(inline, evidenceIndex) },
+        ])
+        if (inline.type === 'terminal_citation') {
+          if (terminalCitations.has(inline.citation_group_id))
+            issue(ctx, `Duplicate terminal citation "${inline.citation_group_id}"`)
+          terminalCitations.set(inline.citation_group_id, inline.node_id)
+          continue
+        }
+        if (inline.type !== 'evidence_value') continue
+        if (mentions.has(inline.mention_id))
+          issue(ctx, `Duplicate mention id "${inline.mention_id}"`)
+        mentions.set(inline.mention_id, {
+          evidenceIds: new Set([inline.evidence_id]),
+          claimId: inline.claim_id,
+          edgeId: inline.edge_id,
+        })
+      }
     }
   })
 
@@ -708,10 +772,11 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
     if (!claimIndex.has(span.claim_id))
       issue(ctx, `Answer span "${span.span_id}" references unknown claim`)
     for (const point of [span.start, span.end]) {
-      if (leafToBlock.get(point.leaf_id) !== point.block_id)
+      const location = leafToLocation.get(point.leaf_id)
+      if (location?.blockId !== point.block_id || location.containerId !== point.container_id)
         issue(ctx, `Answer span "${span.span_id}" points outside its block`)
     }
-    const leaves = blockLeaves.get(span.start.block_id) ?? []
+    const leaves = containerLeaves.get(span.start.container_id) ?? []
     const startIndex = leaves.findIndex((leaf) => leaf.leafId === span.start.leaf_id)
     const endIndex = leaves.findIndex((leaf) => leaf.leafId === span.end.leaf_id)
     if (startIndex < 0 || endIndex < startIndex) {
@@ -743,6 +808,61 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
       issue(ctx, `Claim "${claim.claim_id}" text differs from its answer span`)
   }
 
+  if (
+    terminalCitations.size !== citationGroupIndex.size ||
+    [...terminalCitations.keys()].some((groupId) => !citationGroupIndex.has(groupId))
+  ) {
+    issue(ctx, 'Terminal citation nodes and citation groups differ')
+  }
+  for (const group of attribution.citation_groups) {
+    const sentenceSpan = sentenceSpanIndex.get(group.sentence_span_id)
+    if (!sentenceSpan || sentenceSpan.citation_group_id !== group.citation_group_id) {
+      issue(ctx, `Citation group "${group.citation_group_id}" has no reciprocal sentence span`)
+      continue
+    }
+    for (const point of [sentenceSpan.start, sentenceSpan.end]) {
+      const location = leafToLocation.get(point.leaf_id)
+      if (location?.blockId !== point.block_id || location.containerId !== point.container_id)
+        issue(ctx, `Sentence span "${sentenceSpan.span_id}" points outside its container`)
+    }
+    const leaves = containerLeaves.get(sentenceSpan.start.container_id) ?? []
+    const startIndex = leaves.findIndex((leaf) => leaf.leafId === sentenceSpan.start.leaf_id)
+    const endIndex = leaves.findIndex((leaf) => leaf.leafId === sentenceSpan.end.leaf_id)
+    const rendered: string[] = []
+    if (startIndex < 0 || endIndex < startIndex) {
+      issue(ctx, `Sentence span "${sentenceSpan.span_id}" has invalid leaf ordering`)
+    } else {
+      for (let index = startIndex; index <= endIndex; index += 1) {
+        const leaf = leaves[index]
+        const encodedLength = new TextEncoder().encode(leaf.text).length
+        const start = index === startIndex ? sentenceSpan.start.utf8_offset : 0
+        const end = index === endIndex ? sentenceSpan.end.utf8_offset : encodedLength
+        const sliced = sliceUtf8(leaf.text, start, end)
+        if (sliced === null) {
+          issue(ctx, `Sentence span "${sentenceSpan.span_id}" has invalid UTF-8 offsets`)
+          break
+        }
+        rendered.push(sliced)
+      }
+      if (rendered.join('') !== sentenceSpan.quote)
+        issue(ctx, `Sentence span "${sentenceSpan.span_id}" quote differs from the document`)
+    }
+    for (const claimId of group.claim_ids) {
+      if (!claimIndex.has(claimId))
+        issue(ctx, `Citation group "${group.citation_group_id}" references unknown claim`)
+    }
+    const groupEdges = group.edge_ids.flatMap((edgeId) => {
+      const edge = edgeIndex.get(edgeId)
+      if (!edge) {
+        issue(ctx, `Citation group "${group.citation_group_id}" references unknown edge`)
+        return []
+      }
+      if (!group.claim_ids.includes(edge.claim_id))
+        issue(ctx, `Citation group "${group.citation_group_id}" contains another claim's edge`)
+      return [edge]
+    })
+  }
+
   for (const edge of attribution.edges) {
     if (!claimIndex.has(edge.claim_id))
       issue(ctx, `Edge "${edge.edge_id}" references unknown claim`)
@@ -758,7 +878,7 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
         if (evidence && !evidence.source_span_ids.includes(spanId))
           issue(ctx, `Edge "${edge.edge_id}" localizes outside evidence "${binding.evidence_id}"`)
       }
-      for (const mentionId of binding.mention_ids) {
+      for (const mentionId of binding.value_mention_ids) {
         const mention = mentions.get(mentionId)
         if (!mention) {
           issue(ctx, `Edge "${edge.edge_id}" references unknown mention "${mentionId}"`)
@@ -787,7 +907,7 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
     }
     const boundEvidence = new Set(
       edge.bindings
-        .filter((binding) => binding.mention_ids.includes(mentionId))
+        .filter((binding) => binding.value_mention_ids.includes(mentionId))
         .map((binding) => binding.evidence_id)
     )
     for (const evidenceId of mention.evidenceIds) {

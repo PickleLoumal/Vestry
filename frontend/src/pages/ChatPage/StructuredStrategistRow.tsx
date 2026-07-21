@@ -4,18 +4,25 @@ import {
   ThumbUpFilledWithSlit,
 } from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { AttributedAnswerRenderer, FormulaAccordion } from '@/components/widgets'
+import { postHocVerificationWaveDurationMs } from '@/lib/postHocVerificationAnimation'
+import { ApiError, customFetch } from '@/shared/api/fetcher'
+import type {
+  PostHocVerificationRecord,
+  PostHocVerificationResult,
+} from '@/shared/api/posthocVerification'
+import { parsePostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import {
   CheckmarkCircle01Icon,
   Copy01Icon,
-  MoreHorizontalIcon,
   Refresh01Icon,
+  SecurityCheckIcon,
   ThumbsDownIcon,
   ThumbsUpIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   type ReactElement,
   type ReactNode,
@@ -28,7 +35,9 @@ import {
 import { toast } from 'sonner'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
+import { StreamingAnswerPreview } from './StreamingAnswerPreview'
 import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
+import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import { resolveTimelineToolPermission } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
@@ -188,6 +197,37 @@ const proposalActivityAction = (group: ProposalGroup): string => {
   }
 }
 
+const workActivityCount = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
+
+const workActivityAction = (item: Extract<RunTimelineItem, { kind: 'work_activity' }>): string => {
+  const completed = item.status === 'completed'
+  switch (item.activityKey) {
+    case 'preparing':
+      return completed ? 'Prepared your request' : 'Preparing your request'
+    case 'reviewing_context': {
+      const count = workActivityCount(item.metadata.item_count)
+      if (!completed) return 'Reviewing relevant context'
+      return count !== null && count > 0
+        ? `Reviewed ${count} relevant ${count === 1 ? 'item' : 'items'}`
+        : 'Reviewed relevant context'
+    }
+    case 'matching_capabilities': {
+      const count = workActivityCount(item.metadata.match_count)
+      if (!completed) return 'Matching relevant capabilities'
+      return count !== null && count > 0
+        ? `Matched ${count} ${count === 1 ? 'skill' : 'skills'}`
+        : 'Checked relevant capabilities'
+    }
+    case 'assembling_context':
+      return completed ? 'Assembled analysis context' : 'Assembling analysis context'
+    case 'preparing_verification':
+      return completed ? 'Prepared source verification' : 'Preparing source verification'
+    case 'starting_analysis':
+      return completed ? 'Started model analysis' : 'Starting model analysis'
+  }
+}
+
 const ThinkingSection = ({
   msg,
   thinkingSteps,
@@ -264,19 +304,52 @@ const ThinkingSection = ({
 const NarrativeSection = ({
   msg,
   renderProposalRef,
+  postHocVerification,
+  postHocVerificationPending,
 }: {
   msg: ChatMessage
   renderProposalRef: (groupId: string) => ReactNode
+  postHocVerification?: PostHocVerificationResult | null
+  postHocVerificationPending: boolean
 }) => {
+  const shouldReduceMotion = useReducedMotion()
+
+  const answerSurface = (kind: 'preview' | 'canonical', children: ReactNode, className: string) => (
+    <AnimatePresence initial={false} mode="popLayout">
+      <motion.div
+        key={kind}
+        initial={shouldReduceMotion ? false : { opacity: 0.72, y: 2 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={shouldReduceMotion ? undefined : { opacity: 0, y: -1 }}
+        transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+        className={className}
+        data-final-answer-body
+        data-answer-surface={kind}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  )
+
   if (msg.document && msg.attribution) {
-    return (
-      <div className={msg.isLoading ? 'mt-4 max-w-5xl' : 'max-w-5xl'} data-final-answer-body>
-        <AttributedAnswerRenderer
-          answer={{ document: msg.document, attribution: msg.attribution }}
-          artifacts={msg.artifacts}
-          renderProposalRef={renderProposalRef}
-        />
-      </div>
+    return answerSurface(
+      'canonical',
+      <AttributedAnswerRenderer
+        answer={{ document: msg.document, attribution: msg.attribution }}
+        artifacts={msg.artifacts}
+        renderProposalRef={renderProposalRef}
+        postHocVerification={postHocVerification}
+        postHocVerificationPending={postHocVerificationPending}
+      />,
+      'mt-4 max-w-5xl'
+    )
+  }
+
+  if (msg.answerPreview) {
+    return answerSurface(
+      'preview',
+      <StreamingAnswerPreview markdown={msg.answerPreview} />,
+      'mt-4 max-w-5xl'
     )
   }
 
@@ -511,21 +584,89 @@ function MessageFooterIconTooltip({
   )
 }
 
+const hasCitedNumericEvidence = (attribution: ChatMessage['attribution']): boolean => {
+  if (!attribution) return false
+  const edgeById = new Map(attribution.edges.map((edge) => [edge.edge_id, edge]))
+  const evidenceById = new Map(
+    attribution.evidence.map((evidence) => [evidence.evidence_id, evidence])
+  )
+  return attribution.citation_groups.some((group) =>
+    group.edge_ids.some((edgeId) =>
+      edgeById
+        .get(edgeId)
+        ?.bindings.some((binding) => evidenceById.get(binding.evidence_id)?.quantity != null)
+    )
+  )
+}
+
+const verificationButtonLabel = (
+  verification: PostHocVerificationResult | null | undefined,
+  pending: boolean
+): string => {
+  if (pending) return 'Verifying cited numbers'
+  if (verification?.status === 'passed') {
+    return `Verified ${verification.checkedNumericEvidenceCount} cited numbers`
+  }
+  if (verification?.status === 'failed') return 'Citation verification found issues'
+  if (verification?.status === 'unverifiable') {
+    return 'Some citations lack generation-time proofs'
+  }
+  return 'Verify cited numbers'
+}
+
+const PostHocVerificationButton = ({
+  visible,
+  verification,
+  pending,
+  className,
+  onVerify,
+}: {
+  visible: boolean
+  verification?: PostHocVerificationResult | null
+  pending: boolean
+  className: string
+  onVerify: () => Promise<void>
+}) => {
+  if (!visible) return null
+  return (
+    <MessageFooterIconTooltip label={verificationButtonLabel(verification, pending)}>
+      <button
+        type="button"
+        aria-label="Verify cited numbers"
+        aria-pressed={verification != null}
+        className={className}
+        disabled={pending}
+        onClick={() => {
+          void onVerify()
+        }}
+      >
+        <HugeiconsIcon icon={SecurityCheckIcon} size={15} strokeWidth={1.6} aria-hidden />
+      </button>
+    </MessageFooterIconTooltip>
+  )
+}
+
 const MessageFooterToolbar = ({
   sourceUrls,
   msg,
   onFeedback,
   onRegenerate,
+  postHocVerification,
+  verificationPending,
+  onVerifyCitations,
 }: {
   sourceUrls: string[]
   msg: ChatMessage
   onFeedback?: StructuredStrategistRowProps['onFeedback']
   onRegenerate?: StructuredStrategistRowProps['onRegenerate']
+  postHocVerification?: PostHocVerificationResult | null
+  verificationPending: boolean
+  onVerifyCitations: () => Promise<void>
 }) => {
   const showToolbar = !msg.isLoading && msg.sseComplete !== false
   const showFeedback = showToolbar && !!msg.interactionId && !!onFeedback
   const showRegenerate = showToolbar && !!msg.interactionId && !!onRegenerate
-  const hasSources = sourceUrls.length > 0
+  const canVerify = !!msg.interactionId && hasCitedNumericEvidence(msg.attribution)
 
   const textToCopy = useMemo(() => {
     return msg.document?.plain_text.trim() ?? msg.content.trim()
@@ -560,24 +701,16 @@ const MessageFooterToolbar = ({
     }
   }, [textToCopy])
 
-  const handleCopySourceLinks = useCallback(async () => {
-    if (sourceUrls.length === 0) {
-      return
-    }
-    try {
-      await copyTextToClipboard(sourceUrls.join('\n'))
-      toast.success('Copied', { description: 'Source links are on the clipboard.' })
-    } catch {
-      toast.error('Could not copy', { description: 'Clipboard permission may be blocked.' })
-    }
-  }, [sourceUrls])
-
   const feedback = msg.feedback ?? null
-  const iconButtonClass = (active: boolean): string =>
+  const iconButtonClass = (active: boolean, verified = false): string =>
     [
       'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded p-0 transition-colors',
       'disabled:cursor-not-allowed disabled:opacity-50',
-      active ? 'text-zinc-900' : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700',
+      verified
+        ? 'text-amber-600 hover:bg-amber-50 hover:text-amber-600'
+        : active
+          ? 'text-zinc-900'
+          : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700',
     ].join(' ')
 
   const inactiveIcon = iconButtonClass(false)
@@ -670,32 +803,13 @@ const MessageFooterToolbar = ({
           </MessageFooterIconTooltip>
         ) : null}
 
-        <Popover>
-          <MessageFooterIconTooltip label="More options">
-            <PopoverTrigger asChild>
-              <button type="button" aria-label="More options" className={inactiveIcon}>
-                <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.6} aria-hidden />
-              </button>
-            </PopoverTrigger>
-          </MessageFooterIconTooltip>
-          <PopoverContent align="start" sideOffset={6} className="w-auto p-2">
-            {hasSources ? (
-              <button
-                type="button"
-                className="w-full rounded px-2 py-1.5 text-left text-[12px] text-zinc-700 hover:bg-zinc-100"
-                onClick={() => {
-                  void handleCopySourceLinks()
-                }}
-              >
-                Copy source links
-              </button>
-            ) : (
-              <p className="px-2 py-1 text-[11px] text-zinc-500">
-                No extra actions for this message.
-              </p>
-            )}
-          </PopoverContent>
-        </Popover>
+        <PostHocVerificationButton
+          visible={canVerify}
+          verification={postHocVerification}
+          pending={verificationPending}
+          className={iconButtonClass(false, postHocVerification != null)}
+          onVerify={onVerifyCitations}
+        />
 
         <SourcesGroup sourceUrls={sourceUrls} />
       </div>
@@ -715,6 +829,8 @@ export const StructuredStrategistRow = ({
   onRegenerate,
   showLogo = true,
 }: StructuredStrategistRowProps) => {
+  const [postHocRecord, setPostHocRecord] = useState<PostHocVerificationRecord | null>(null)
+  const [verificationPending, setVerificationPending] = useState(false)
   const thinkingSteps = msg.thinkingSteps ?? []
   const runTimeline = msg.runTimeline ?? []
   const proposalGroups = msg.proposalGroups ?? []
@@ -735,19 +851,100 @@ export const StructuredStrategistRow = ({
     (msg.attribution?.formulas ?? []).map((formula) => [formula.formula_id, formula.expression])
   )
   const hasFormulas = Object.keys(formulaMap).length > 0
+  const verificationWaveCharacterCount = Math.max(
+    1,
+    ...(msg.attribution?.evidence ?? [])
+      .filter((evidence) => evidence.quantity !== null)
+      .map((evidence) => Array.from(evidence.display_value).length)
+  )
   const canActOnProposalGroups = msg.sseComplete !== false
   const timelinePermissionIds = new Set(
     runTimeline.flatMap((item) =>
       item.kind === 'permission' || item.kind === 'ask_question' ? [item.callId] : []
     )
   )
-  const hasTimelineTerminal = runTimeline.some(
-    (item) => item.kind === 'final_answer' || item.kind === 'error'
-  )
+  const hasTimelineError = runTimeline.some((item) => item.kind === 'error')
   const displayedProposalGroups = mergeProposalGroupsForDisplay(runTimeline, proposalGroups)
   const fallbackToolPermissions = visibleToolPermissions.filter(
     (permission) => !timelinePermissionIds.has(permission.callId)
   )
+
+  useEffect(() => {
+    const sessionId = msg.attribution?.session_id
+    const graphHash = msg.attribution?.graph_hash
+    const interactionId = msg.interactionId
+    if (!sessionId || !graphHash || !interactionId) {
+      setPostHocRecord(null)
+      return
+    }
+    setPostHocRecord(null)
+    const controller = new AbortController()
+    void customFetch<unknown>(
+      `/agents/sessions/${encodeURIComponent(sessionId)}/interactions/${encodeURIComponent(
+        interactionId
+      )}/posthoc-verification`,
+      { signal: controller.signal }
+    )
+      .then((value) => {
+        const record = parsePostHocVerificationRecord(value)
+        if (record.result.graphHash === graphHash) setPostHocRecord(record)
+      })
+      .catch((error) => {
+        if (controller.signal.aborted || (error instanceof ApiError && error.status === 404)) return
+      })
+    return () => controller.abort()
+  }, [msg.attribution?.graph_hash, msg.attribution?.session_id, msg.interactionId])
+
+  const handleVerifyCitations = useCallback(async () => {
+    const sessionId = msg.attribution?.session_id
+    const interactionId = msg.interactionId
+    if (!sessionId || !interactionId || verificationPending) return
+    setVerificationPending(true)
+    try {
+      const [value] = await Promise.all([
+        customFetch<unknown>(
+          `/agents/sessions/${encodeURIComponent(sessionId)}/interactions/${encodeURIComponent(
+            interactionId
+          )}/posthoc-verification`,
+          { method: 'POST' }
+        ),
+        new Promise<void>((resolve) =>
+          window.setTimeout(
+            resolve,
+            postHocVerificationWaveDurationMs(verificationWaveCharacterCount)
+          )
+        ),
+      ])
+      const record = parsePostHocVerificationRecord(value)
+      setPostHocRecord(record)
+      if (record.result.status === 'passed') {
+        toast.success('Citations verified', {
+          description: `${record.result.checkedNumericEvidenceCount} cited numbers passed snapshot verification.`,
+        })
+      } else if (record.result.status === 'failed') {
+        toast.error('Citation issues found', {
+          description: 'Open a citation to inspect its verified confidence.',
+        })
+      } else if (record.result.status === 'unverifiable') {
+        toast.warning('Some citations could not be verified', {
+          description: 'Their original confidence is preserved because a source proof is missing.',
+        })
+      } else {
+        toast.info('No cited numbers to verify')
+      }
+    } catch (error) {
+      toast.error('Could not verify citations', {
+        description: error instanceof Error ? error.message : 'Please try again.',
+      })
+    } finally {
+      setVerificationPending(false)
+    }
+  }, [
+    msg.attribution?.session_id,
+    msg.interactionId,
+    verificationPending,
+    verificationWaveCharacterCount,
+  ])
 
   const latestPermission = (item: Extract<RunTimelineItem, { kind: 'permission' }>) =>
     resolveTimelineToolPermission(
@@ -788,6 +985,24 @@ export const StructuredStrategistRow = ({
   ) => {
     const isActive = context?.isActive ?? false
     switch (item.kind) {
+      case 'work_activity':
+        return (
+          <ToolActivityRow
+            step={{
+              type: 'log',
+              agent: 'orchestrator',
+              action: workActivityAction(item),
+              metadata: {
+                ...item.metadata,
+                activity_key: item.activityKey,
+                status: item.status,
+                ...(item.durationMs != null ? { duration_ms: item.durationMs } : {}),
+              },
+            }}
+            isActive={isActive && item.status === 'started'}
+          />
+        )
+
       case 'work_update':
         // Runtime-only progress is not a durable work row.
         return null
@@ -796,6 +1011,9 @@ export const StructuredStrategistRow = ({
       case 'tool':
       case 'verification':
         return <ToolActivityRow step={item.step} isActive={isActive} />
+
+      case 'thinking':
+        return <ThinkingTimelineRow item={item} isActive={isActive} />
 
       case 'ask_question': {
         const permission = latestQuestionPermission(item)
@@ -879,7 +1097,9 @@ export const StructuredStrategistRow = ({
       }
 
       case 'final_answer':
-        return <NarrativeSection msg={msg} renderProposalRef={renderProposalRef} />
+        // Narrative owns one stable answer slot below the work timeline.
+        // The canonical document replaces its live preview in place.
+        return null
 
       case 'error':
         return (
@@ -890,9 +1110,7 @@ export const StructuredStrategistRow = ({
     }
   }
 
-  const terminalTimeline = runTimeline.filter(
-    (item) => item.kind === 'final_answer' || item.kind === 'error'
-  )
+  const terminalTimeline = runTimeline.filter((item) => item.kind === 'error')
 
   return (
     <div className="relative py-1">
@@ -906,8 +1124,13 @@ export const StructuredStrategistRow = ({
         renderItem={renderTimelineItem}
       />
 
-      {!hasTimelineTerminal ? (
-        <NarrativeSection msg={msg} renderProposalRef={renderProposalRef} />
+      {!hasTimelineError ? (
+        <NarrativeSection
+          msg={msg}
+          renderProposalRef={renderProposalRef}
+          postHocVerification={postHocRecord?.result}
+          postHocVerificationPending={verificationPending}
+        />
       ) : null}
 
       <ToolPermissionSection
@@ -928,6 +1151,9 @@ export const StructuredStrategistRow = ({
         msg={msg}
         onFeedback={onFeedback}
         onRegenerate={onRegenerate}
+        postHocVerification={postHocRecord?.result}
+        verificationPending={verificationPending}
+        onVerifyCitations={handleVerifyCitations}
       />
     </div>
   )
