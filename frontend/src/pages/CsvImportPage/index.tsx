@@ -306,7 +306,7 @@ export function CsvImportPage() {
 
             <section
               aria-labelledby="csv-upload-heading"
-              className="divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200"
+              className="overflow-hidden rounded-[16px] border border-zinc-200"
             >
               <div className="p-4 sm:p-5">
                 <h2
@@ -325,7 +325,7 @@ export function CsvImportPage() {
                 />
               </div>
 
-              <div className="flex items-center justify-end p-4 sm:p-5">
+              <div className="flex items-center justify-end px-4 py-3 sm:px-5">
                 <Button type="button" size="sm" disabled={!file || pending} onClick={handleUpload}>
                   {pending ? 'Uploading…' : 'Upload and analyze'}
                 </Button>

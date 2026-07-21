@@ -1,13 +1,22 @@
 import { Button } from '@/components/ui/Button'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import { VestrySelectionPill } from '@/components/ui/VestrySelectionPill'
+import {
+  VestrySelectionMenuContent,
+  VestrySelectionMenuLabel,
+  VestrySelectionMenuOption,
+} from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
-import {
-  Search01Icon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowDown01Icon,
-} from '@/components/common/sharpArrowIcons'
+import { Search01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { useState } from 'react'
 import type { CategoryType } from './types'
+
+const TYPE_FILTER_OPTIONS: Array<{ value: 'all' | CategoryType; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'expense', label: 'Expense' },
+  { value: 'income', label: 'Income' },
+]
 
 type CategoriesToolbarProps = {
   query: string
@@ -30,6 +39,10 @@ export function CategoriesToolbar({
   disableNewLabel = false,
   disabled = false,
 }: CategoriesToolbarProps) {
+  const [typeMenuOpen, setTypeMenuOpen] = useState(false)
+  const typeFilterLabel =
+    TYPE_FILTER_OPTIONS.find((option) => option.value === typeFilter)?.label ?? 'All'
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <label className="relative w-80 max-w-full flex-none">
@@ -49,27 +62,30 @@ export function CategoriesToolbar({
         />
       </label>
 
-      <div className="relative w-28 shrink-0">
-        <select
-          value={typeFilter}
-          onChange={(event) => onTypeFilterChange(event.target.value as 'all' | CategoryType)}
-          disabled={disabled}
-          className="h-8 w-full appearance-none rounded-lg border border-zinc-200 bg-white pr-8 pl-3 text-[13px] text-zinc-700 outline-none focus:border-zinc-400"
-          aria-label="Filter by type"
-        >
-          <option value="all">All</option>
-          <option value="expense">Expense</option>
-          <option value="income">Income</option>
-        </select>
-        <HugeiconsIcon
-          icon={ArrowDown01Icon}
-          size={12}
-          strokeWidth={1.8}
-          className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500"
-          data-category-type-chevron
-          aria-hidden
-        />
-      </div>
+      <Popover open={typeMenuOpen} onOpenChange={setTypeMenuOpen}>
+        <PopoverTrigger asChild>
+          <VestrySelectionPill
+            label={typeFilterLabel}
+            open={typeMenuOpen}
+            disabled={disabled}
+            aria-label="Filter by type"
+          />
+        </PopoverTrigger>
+        <VestrySelectionMenuContent align="start" className="w-[132px]">
+          <VestrySelectionMenuLabel>Type</VestrySelectionMenuLabel>
+          {TYPE_FILTER_OPTIONS.map((option) => (
+            <VestrySelectionMenuOption
+              key={option.value}
+              label={option.label}
+              selected={option.value === typeFilter}
+              onSelect={() => {
+                onTypeFilterChange(option.value)
+                setTypeMenuOpen(false)
+              }}
+            />
+          ))}
+        </VestrySelectionMenuContent>
+      </Popover>
 
       <div className="ml-auto flex items-center gap-2">
         <Button

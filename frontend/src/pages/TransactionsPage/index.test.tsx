@@ -154,9 +154,11 @@ describe('TransactionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open editor' }))
 
     expect(screen.getByRole('dialog')).toHaveClass(
-      'h-[min(480px,calc(100vh-2rem))]',
-      'has-[[data-transaction-type=transfer]]:h-[min(672px,calc(100vh-2rem))]',
-      'sm:max-w-[760px]',
+      'h-[480px]',
+      'min-h-[480px]',
+      'has-[[data-transaction-type=transfer]]:h-[672px]',
+      'has-[[data-transaction-type=transfer]]:min-h-[672px]',
+      'max-w-none',
       'gap-0',
       'p-0'
     )
@@ -181,9 +183,11 @@ describe('TransactionsPage', () => {
 
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveClass(
-      'h-[min(480px,calc(100vh-2rem))]',
-      'has-[[data-transaction-type=transfer]]:h-[min(672px,calc(100vh-2rem))]',
-      'sm:max-w-[760px]',
+      'h-[480px]',
+      'min-h-[480px]',
+      'has-[[data-transaction-type=transfer]]:h-[672px]',
+      'has-[[data-transaction-type=transfer]]:min-h-[672px]',
+      'max-w-none',
       'gap-0',
       'p-0'
     )

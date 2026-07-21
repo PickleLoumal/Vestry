@@ -7,9 +7,10 @@
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Dialog } from '@/components/ui/dialog'
+import { VestryLightDialogContent } from '@/components/ui/VestryLightDialog'
 import { useCategories } from '@/features/categories/hooks'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
 
 import {
@@ -67,6 +68,16 @@ export function TransactionsPage() {
   )
   const tagOperator = readFilterOperator(searchParams, 'tag_operator')
   const categoryOperator = readFilterOperator(searchParams, 'category_operator')
+
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return
+
+    setTransactionSubmitting(false)
+    setTransactionDialog({ mode: 'create' })
+    const next = new URLSearchParams(searchParams)
+    next.delete('new')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
   const categoryLabels = useMemo(() => {
     const categories = categoriesQuery.data?.items ?? []
     return categoryIds.map((categoryId) => {
@@ -181,7 +192,7 @@ export function TransactionsPage() {
           }
         }}
       >
-        <DialogContent
+        <VestryLightDialogContent
           onEscapeKeyDown={(event) => {
             if (transactionSubmitting) event.preventDefault()
           }}
@@ -192,9 +203,7 @@ export function TransactionsPage() {
             event.preventDefault()
             document.getElementById('new-transaction-amount')?.focus()
           }}
-          motion="none"
-          overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
-          className="flex h-[min(480px,calc(100vh-2rem))] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-visible p-0 has-[[data-transaction-type=transfer]]:h-[min(672px,calc(100vh-2rem))] sm:max-w-[760px]"
+          className="flex h-[480px] min-h-[480px] max-h-[calc(100vh-2rem)] flex-col overflow-visible has-[[data-transaction-type=transfer]]:h-[672px] has-[[data-transaction-type=transfer]]:min-h-[672px]"
         >
           {transactionDialog ? (
             <AccountTransactionCreateForm
@@ -215,7 +224,7 @@ export function TransactionsPage() {
               onSubmittingChange={setTransactionSubmitting}
             />
           ) : null}
-        </DialogContent>
+        </VestryLightDialogContent>
       </Dialog>
     </div>
   )

@@ -1,5 +1,5 @@
 import { useCategories } from '@/features/categories/hooks'
-import type { CategoryRecord } from '@/features/categories/types'
+import type { CategoryRecord, CategoryType } from '@/features/categories/types'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
@@ -58,9 +58,14 @@ type CategoryFilterModel = {
   rootLeaves: CategoryRecord[]
 }
 
-/** Label row + All option above grouped parents in the Category cascade. */
+/** Label row + All option above the category-type rows. */
 const CATEGORY_CASCADE_HEADER_OFFSET_PX = 48
+const CATEGORY_CASCADE_LABEL_OFFSET_PX = 20
 const CATEGORY_CASCADE_ROW_HEIGHT_PX = 32
+const CATEGORY_TYPES: Array<{ value: CategoryType; label: string }> = [
+  { value: 'expense', label: 'Expense' },
+  { value: 'income', label: 'Income' },
+]
 
 function compareCategoryLabels(a: CategoryRecord, b: CategoryRecord): number {
   const sortOrder =
@@ -297,6 +302,7 @@ export const TransactionList = memo(function TransactionList({
   const [customPickerOpen, setCustomPickerOpen] = useState(false)
   const [filterPickerOpen, setFilterPickerOpen] = useState(false)
   const [filterCascade, setFilterCascade] = useState<FilterCascade>(null)
+  const [categoryType, setCategoryType] = useState<CategoryType | null>(null)
   const [categoryGroupId, setCategoryGroupId] = useState<string | null>(null)
   const profileTimezone = useProfileTimezone()
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
@@ -329,8 +335,14 @@ export const TransactionList = memo(function TransactionList({
   )
   const selectedCategoryLabel = selectionSummary(selectedCategoryLabels)
   const filtersActive = selectedTags.length > 0 || selectedCategoryIds.length > 0
+  const activeCategoryGroups = categoryType
+    ? categoryFilterModel.groups.filter((group) => group.parent.type === categoryType)
+    : []
+  const activeCategoryRootLeaves = categoryType
+    ? categoryFilterModel.rootLeaves.filter((category) => category.type === categoryType)
+    : []
   const activeCategoryGroup =
-    categoryFilterModel.groups.find((group) => group.parent.id === categoryGroupId) ?? null
+    activeCategoryGroups.find((group) => group.parent.id === categoryGroupId) ?? null
   const accountsById = useMemo(
     () => new Map(extractAccounts(accountsResponse).map((account) => [account.id, account])),
     [accountsResponse]
@@ -340,6 +352,7 @@ export const TransactionList = memo(function TransactionList({
     setFilterPickerOpen(next)
     if (!next) {
       setFilterCascade(null)
+      setCategoryType(null)
       setCategoryGroupId(null)
     }
   }
@@ -347,7 +360,10 @@ export const TransactionList = memo(function TransactionList({
   const openFilterCascade = (next: FilterCascade) => {
     setFilterCascade((current) => {
       const resolved = current === next ? null : next
-      if (resolved !== 'category') setCategoryGroupId(null)
+      if (resolved !== 'category') {
+        setCategoryType(null)
+        setCategoryGroupId(null)
+      }
       return resolved
     })
   }
@@ -566,30 +582,71 @@ export const TransactionList = memo(function TransactionList({
                     <VestrySelectionMenuCascade
                       side="right"
                       style={{ top: 32 }}
-                      reserveColumns={activeCategoryGroup ? 2 : 1}
+                      reserveColumns={activeCategoryGroup ? 3 : categoryType ? 2 : 1}
                     >
                       <VestrySelectionMenuLabel>Category</VestrySelectionMenuLabel>
                       <VestrySelectionMenuOption
                         label="All"
                         selected={selectedCategoryIds.length === 0}
                         onSelect={() => {
+                          setCategoryType(null)
                           setCategoryGroupId(null)
                           setSelectedCategoryIds([])
                         }}
                       />
-                      {categoryFilterModel.groups.map((group) => {
-                        const selectedChildren = group.items.filter((item) =>
-                          selectedCategoryIds.includes(item.id)
+                      {CATEGORY_TYPES.map((option) => {
+                        const selectedCount = (categoriesData?.items ?? []).filter(
+                          (category) =>
+                            category.type === option.value &&
+                            selectedCategoryIds.includes(category.id)
+                        ).length
+                        return (
+                          <VestrySelectionMenuNavRow
+                            key={option.value}
+                            label={option.label}
+                            value={selectedCount > 0 ? `${selectedCount} selected` : ''}
+                            active={categoryType === option.value}
+                            onSelect={() => {
+                              setCategoryType((current) =>
+                                current === option.value ? null : option.value
+                              )
+                              setCategoryGroupId(null)
+                            }}
+                          />
                         )
-                        const groupValue =
-                          selectedChildren.length === 0
-                            ? ''
-                            : selectionSummary(selectedChildren.map(categoryFilterLabel))
+                      })}
+                    </VestrySelectionMenuCascade>
+                  ) : null}
+
+                  {/* L3: parent categories within the selected Expense/Income branch. */}
+                  {filterCascade === 'category' && categoryType ? (
+                    <VestrySelectionMenuCascade
+                      side="right"
+                      stackIndex={1}
+                      reserveColumns={activeCategoryGroup ? 3 : 2}
+                      style={{
+                        top:
+                          32 +
+                          CATEGORY_CASCADE_HEADER_OFFSET_PX +
+                          Math.max(
+                            0,
+                            CATEGORY_TYPES.findIndex((option) => option.value === categoryType)
+                          ) *
+                            CATEGORY_CASCADE_ROW_HEIGHT_PX,
+                      }}
+                    >
+                      <VestrySelectionMenuLabel>
+                        {CATEGORY_TYPES.find((option) => option.value === categoryType)?.label}
+                      </VestrySelectionMenuLabel>
+                      {activeCategoryGroups.map((group) => {
+                        const selectedCount = group.items.filter((item) =>
+                          selectedCategoryIds.includes(item.id)
+                        ).length
                         return (
                           <VestrySelectionMenuNavRow
                             key={group.parent.id}
                             label={group.parent.name || group.parent.full_path}
-                            value={groupValue}
+                            value={selectedCount > 0 ? `${selectedCount} selected` : ''}
                             active={categoryGroupId === group.parent.id}
                             onSelect={() =>
                               setCategoryGroupId((current) =>
@@ -599,7 +656,7 @@ export const TransactionList = memo(function TransactionList({
                           />
                         )
                       })}
-                      {categoryFilterModel.rootLeaves.map((category) => (
+                      {activeCategoryRootLeaves.map((category) => (
                         <VestrySelectionMenuOption
                           key={category.id}
                           label={category.name || category.full_path}
@@ -615,23 +672,25 @@ export const TransactionList = memo(function TransactionList({
                     </VestrySelectionMenuCascade>
                   ) : null}
 
-                  {/*
-                    Third level must be a sibling of the Category panel — nesting
-                    inside VestrySelectionMenuCascade is clipped by overflow-y-auto.
-                    stackIndex=1 keeps the same column gap as L1→L2 and flips with L2.
-                  */}
+                  {/* L4: leaf categories within the selected parent. */}
                   {filterCascade === 'category' && activeCategoryGroup ? (
                     <VestrySelectionMenuCascade
                       side="right"
-                      stackIndex={1}
-                      reserveColumns={2}
+                      stackIndex={2}
+                      reserveColumns={3}
                       style={{
                         top:
                           32 +
                           CATEGORY_CASCADE_HEADER_OFFSET_PX +
                           Math.max(
                             0,
-                            categoryFilterModel.groups.findIndex(
+                            CATEGORY_TYPES.findIndex((option) => option.value === categoryType)
+                          ) *
+                            CATEGORY_CASCADE_ROW_HEIGHT_PX +
+                          CATEGORY_CASCADE_LABEL_OFFSET_PX +
+                          Math.max(
+                            0,
+                            activeCategoryGroups.findIndex(
                               (group) => group.parent.id === activeCategoryGroup.parent.id
                             )
                           ) *
