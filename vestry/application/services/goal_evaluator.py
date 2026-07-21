@@ -14,7 +14,8 @@ _METRIC_ALIASES: dict[str, tuple[str, ...]] = {
         "metrics",
         "net_worth",
         "financial_structure",
-        "liquidity_coverage_months",
+        "liquidity_coverage",
+        "months",
     ),
     "monthly_expense": ("metrics", "avg_monthly_expense"),
     "monthly_income": ("metrics", "avg_monthly_income"),
@@ -59,11 +60,19 @@ class GoalEvaluator:
 
         primary_value = self._evaluate_metric(primary_metric, report)
         blockers: list[dict[str, Any]] = []
-        if primary_value["current_value"] is None:
+        if primary_value["current_value"] is None and primary_value["current_state"] is None:
             blockers.append(
                 {
                     "metric_id": primary_value["metric_id"],
                     "reason": "metric_missing",
+                }
+            )
+        elif primary_value["passed"] is None:
+            blockers.append(
+                {
+                    "metric_id": primary_value["metric_id"],
+                    "reason": "metric_indeterminate",
+                    "current_state": primary_value["current_state"],
                 }
             )
         elif primary_value["passed"] is False:
@@ -78,11 +87,19 @@ class GoalEvaluator:
                 continue
             value = self._evaluate_metric(guardrail, report)
             guardrail_values.append(value)
-            if value["current_value"] is None:
+            if value["current_value"] is None and value["current_state"] is None:
                 blockers.append(
                     {
                         "metric_id": value["metric_id"],
                         "reason": "metric_missing",
+                    }
+                )
+            elif value["passed"] is None:
+                blockers.append(
+                    {
+                        "metric_id": value["metric_id"],
+                        "reason": "metric_indeterminate",
+                        "current_state": value["current_state"],
                     }
                 )
             elif value["passed"] is False:
@@ -108,16 +125,28 @@ class GoalEvaluator:
         operator = str(metric.get("operator") or "gte")
         target_value = _coerce_float(metric.get("target_value"))
         current_value = _resolve_metric_value(report, metric_id)
+        current_state, horizon_months = _resolve_metric_state(report, metric_id)
 
         passed: bool | None = None
         progress_ratio: float | None = None
         if current_value is not None and target_value is not None:
             passed = _compare(current_value, operator, target_value)
             progress_ratio = _progress_ratio(current_value, operator, target_value)
+        elif current_state is not None and target_value is not None:
+            passed = _compare_runway_state(
+                state=current_state,
+                operator=operator,
+                target=target_value,
+                horizon_months=horizon_months,
+            )
+            if passed is True:
+                progress_ratio = 1.0
 
         return {
             "metric_id": metric_id,
             "current_value": current_value,
+            "current_state": current_state,
+            "horizon_months": horizon_months,
             "target_value": target_value,
             "operator": operator,
             "unit": metric.get("unit"),
@@ -155,6 +184,38 @@ def _resolve_metric_value(report: Mapping[str, Any], metric_id: str) -> float | 
         numeric = _coerce_float(value)
         if numeric is not None:
             return numeric
+    return None
+
+
+def _resolve_metric_state(
+    report: Mapping[str, Any], metric_id: str
+) -> tuple[str | None, float | None]:
+    path = tuple(part for part in metric_id.split(".") if part)
+    if path and path[0] != "metrics":
+        path = ("metrics", *path)
+    if len(path) < 2 or path[-2:] != ("survival_runway", "months"):
+        return None, None
+    state = _resolve_path(report, (*path[:-1], "state"))
+    horizon = _coerce_float(
+        _resolve_path(report, (*path[:-1], "horizon_months"))
+    )
+    normalized_state = str(state).strip().lower() if state is not None else None
+    return normalized_state or None, horizon
+
+
+def _compare_runway_state(
+    *,
+    state: str,
+    operator: str,
+    target: float,
+    horizon_months: float | None,
+) -> bool | None:
+    if state == "not_depleting":
+        return operator == "gte"
+    if state == "beyond_horizon" and horizon_months is not None:
+        if target <= horizon_months:
+            return operator == "gte"
+        return None
     return None
 
 
@@ -231,14 +292,14 @@ def _status(
     health_score: float | None,
     guardrails: Sequence[Mapping[str, Any]],
 ) -> str:
-    if primary_value.get("current_value") is None:
+    if primary_value.get("passed") is None:
         return "unknown"
     if primary_value.get("passed") is False:
         if health_score is not None and health_score >= 80:
             return "at_risk"
         return "blocked"
     if any(
-        item.get("passed") is False or item.get("current_value") is None
+        item.get("passed") is not True
         for item in guardrails
     ):
         return "at_risk"

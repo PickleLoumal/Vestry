@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from vestry.domain.financial_metrics import SavingsRate
+
 try:
     from cashflower import Model, ModelPointSet, variable
 except ImportError:
@@ -21,11 +23,14 @@ except ImportError:
 from vestry.agents.quant.engines.models import (
     LifeEventImpact,
     RunwayProjection,
+    RunwayState,
     SpendingRiskAssessment,
 )
 
 MAX_MONTE_CARLO_SIMULATIONS = 50_000
 MAX_MONTE_CARLO_MONTHS = 360
+DEFAULT_RUNWAY_HORIZON_MONTHS = 120
+NO_INCOME_INTERRUPTION_MONTH = DEFAULT_RUNWAY_HORIZON_MONTHS + 1
 
 if TYPE_CHECKING:
     from vestry.agents.quant.engines.market_data import MarketDataEngine
@@ -80,7 +85,7 @@ def _create_liquidity_runway_model():
         - base_monthly_expense: Monthly expense (base, before inflation)
         - inflation_rate: Annual inflation rate (default 0.025)
         - expected_return: Annual expected return (default 0.07)
-        - income_stop_month: Month when income stops (default 9999)
+        - income_stop_month: Month when income stops; horizon + 1 means uninterrupted
 
         Usage:
             model = _LiquidityRunwayModel()
@@ -90,7 +95,7 @@ def _create_liquidity_runway_model():
                 "base_monthly_expense": 40000,
                 "inflation_rate": 0.025,
                 "expected_return": 0.07,
-                "income_stop_month": 9999,
+                "income_stop_month": NO_INCOME_INTERRUPTION_MONTH,
             }])
             results = model.run(model_points, max_t=120)
         """
@@ -140,7 +145,9 @@ def _create_liquidity_runway_model():
 
             Returns 0 after income_stop_month to simulate job loss.
             """
-            income_stop_month = model.get("income_stop_month", 9999)  # type: ignore[name-defined]
+            income_stop_month = model.get(  # type: ignore[name-defined]
+                "income_stop_month", NO_INCOME_INTERRUPTION_MONTH
+            )
             if t >= income_stop_month:
                 return 0.0
             return model.get("base_monthly_income", 0.0)  # type: ignore[name-defined]
@@ -244,7 +251,7 @@ class CashFlowEngine:
             # Note: Macro data lookup would require async, using defaults for now
             # Can be enhanced later with proper async support
 
-            max_months = 120  # 10 years projection horizon
+            max_months = DEFAULT_RUNWAY_HORIZON_MONTHS
 
             # Create model instance
             model = LiquidityRunwayModel()
@@ -258,14 +265,14 @@ class CashFlowEngine:
                         "base_monthly_expense": monthly_expense,
                         "inflation_rate": inflation_rate,
                         "expected_return": expected_return,
-                        "income_stop_month": 9999,  # No interruption
+                        "income_stop_month": NO_INCOME_INTERRUPTION_MONTH,
                     }
                 ]
             )
 
             # Run model and find bankruptcy month
             base_results = model.run(base_model_points, max_t=max_months)
-            base_months = self._find_bankruptcy_month_from_results(
+            base_months, base_state = self._find_bankruptcy_month_from_results(
                 base_results, max_months
             )
 
@@ -278,12 +285,12 @@ class CashFlowEngine:
                         "base_monthly_expense": monthly_expense,
                         "inflation_rate": inflation_rate * 0.8,
                         "expected_return": expected_return * 1.2,
-                        "income_stop_month": 9999,
+                        "income_stop_month": NO_INCOME_INTERRUPTION_MONTH,
                     }
                 ]
             )
             optimistic_results = model.run(optimistic_model_points, max_t=max_months)
-            optimistic_months = self._find_bankruptcy_month_from_results(
+            optimistic_months, optimistic_state = self._find_bankruptcy_month_from_results(
                 optimistic_results, max_months
             )
 
@@ -296,39 +303,43 @@ class CashFlowEngine:
                         "base_monthly_expense": monthly_expense,
                         "inflation_rate": inflation_rate * 1.5,
                         "expected_return": expected_return * 0.5,
-                        "income_stop_month": 9999,
+                        "income_stop_month": NO_INCOME_INTERRUPTION_MONTH,
                     }
                 ]
             )
             pessimistic_results = model.run(pessimistic_model_points, max_t=max_months)
-            pessimistic_months = self._find_bankruptcy_month_from_results(
+            pessimistic_months, pessimistic_state = self._find_bankruptcy_month_from_results(
                 pessimistic_results, max_months
             )
 
             # Calculate bankruptcy probability (simplified: based on scenario weights)
             bankruptcy_prob = 0.0
-            if pessimistic_months < 12:
+            if pessimistic_months is not None and pessimistic_months < 12:
                 bankruptcy_prob = 0.3
-            elif pessimistic_months < 24:
+            elif pessimistic_months is not None and pessimistic_months < 24:
                 bankruptcy_prob = 0.1
 
             # Determine status and recommendation
             status = "SAFE"
             recommendation = "财务状况健康，建议继续投资增值"
-            if base_months < 3:
+            if base_months is not None and base_months < 3:
                 status = "BANKRUPT"
                 recommendation = "紧急：需要立即削减支出或增加收入"
-            elif base_months < 6:
+            elif base_months is not None and base_months < 6:
                 status = "CRITICAL"
                 recommendation = "高风险：建议制定严格的支出削减计划"
-            elif base_months < 12:
+            elif base_months is not None and base_months < 12:
                 status = "WARNING"
                 recommendation = "注意：建议增加应急储备金"
 
             return RunwayProjection(
                 base_scenario_months=base_months,
+                base_scenario_state=base_state,
+                projection_horizon_months=max_months,
                 optimistic_scenario_months=optimistic_months,
+                optimistic_scenario_state=optimistic_state,
                 pessimistic_scenario_months=pessimistic_months,
+                pessimistic_scenario_state=pessimistic_state,
                 bankruptcy_probability=bankruptcy_prob,
                 status=status,
                 recommendation=recommendation,
@@ -342,7 +353,7 @@ class CashFlowEngine:
 
     def _find_bankruptcy_month_from_results(
         self, results, max_months: int = 120
-    ) -> float:
+    ) -> tuple[float | None, RunwayState]:
         """
         Find month when bankruptcy occurs from Cashflower model results.
 
@@ -351,7 +362,7 @@ class CashFlowEngine:
             max_months: Maximum months to project (default 120 = 10 years)
 
         Returns:
-            Month number when bankruptcy occurs, or 999.0 if never
+            Finite depletion month and state, or a typed non-finite state.
         """
         try:
             # Cashflower returns results as a dict or DataFrame
@@ -363,7 +374,7 @@ class CashFlowEngine:
                     results["liquid_assets"] if "liquid_assets" in results else {}
                 )
             else:
-                return 999.0
+                return None, RunwayState.UNAVAILABLE
 
             # Handle different result structures
             if isinstance(liquid_assets, dict):
@@ -379,11 +390,14 @@ class CashFlowEngine:
                         continue
 
                     if assets is not None and assets <= 0:
-                        return float(month)
+                        state = (
+                            RunwayState.DEPLETED if month == 0 else RunwayState.FINITE
+                        )
+                        return float(month), state
 
-            return 999.0  # No bankruptcy in projection period
+            return None, RunwayState.BEYOND_HORIZON
         except Exception:
-            return 999.0
+            return None, RunwayState.UNAVAILABLE
 
     def _project_runway_fallback(
         self,
@@ -399,12 +413,13 @@ class CashFlowEngine:
             # Positive cash flow: under the income-stable assumption, assets do
             # not deplete. Emergency coverage is reported separately by spending
             # simulation and balance facts, not through this runway metric.
-            months = 9999.0
-
             return RunwayProjection(
-                base_scenario_months=months,
-                optimistic_scenario_months=months,
-                pessimistic_scenario_months=months,
+                base_scenario_months=None,
+                base_scenario_state=RunwayState.NOT_DEPLETING,
+                optimistic_scenario_months=None,
+                optimistic_scenario_state=RunwayState.NOT_DEPLETING,
+                pessimistic_scenario_months=None,
+                pessimistic_scenario_state=RunwayState.NOT_DEPLETING,
                 bankruptcy_probability=0.0,
                 status="SAFE",
                 recommendation="当前平均净现金流为正，收入稳定口径下流动资产不耗尽",
@@ -417,7 +432,10 @@ class CashFlowEngine:
                 if monthly_burn is not None and monthly_burn > 0
                 else abs(net_flow)
             )
-            months = liquid_assets / burn_rate if burn_rate > 0 else 999.0
+            months = liquid_assets / burn_rate
+            runway_state = (
+                RunwayState.DEPLETED if months <= 0 else RunwayState.FINITE
+            )
 
             status = "SAFE"
             recommendation = "当前支出超过收入，请关注现金流"
@@ -433,8 +451,11 @@ class CashFlowEngine:
 
             return RunwayProjection(
                 base_scenario_months=months,
+                base_scenario_state=runway_state,
                 optimistic_scenario_months=months * 1.2,
+                optimistic_scenario_state=runway_state,
                 pessimistic_scenario_months=months * 0.8,
+                pessimistic_scenario_state=runway_state,
                 bankruptcy_probability=0.3 if months < 6 else 0.1,
                 status=status,
                 recommendation=recommendation,
@@ -477,23 +498,27 @@ class CashFlowEngine:
         shocked_expense = monthly_expense * (1 + expense_increase_pct)
         shocked_net = shocked_income - shocked_expense
 
-        # Calculate runway before and after
-        if baseline_net >= 0:
-            runway_before = (
-                liquid_assets / monthly_expense if monthly_expense > 0 else 999.0
+        # Income-stable runway only has a finite month value while net burn is positive.
+        if baseline_burn > 0:
+            runway_before = liquid_assets / baseline_burn
+            runway_before_state = (
+                RunwayState.DEPLETED
+                if runway_before <= 0
+                else RunwayState.FINITE
             )
         else:
-            runway_before = (
-                liquid_assets / baseline_burn if baseline_burn > 0 else 999.0
-            )
+            runway_before = None
+            runway_before_state = RunwayState.NOT_DEPLETING
 
-        if shocked_net >= 0:
-            runway_after = (
-                liquid_assets / shocked_expense if shocked_expense > 0 else 999.0
+        shocked_burn = abs(shocked_net) if shocked_net < 0 else 0.0
+        if shocked_burn > 0:
+            runway_after = liquid_assets / shocked_burn
+            runway_after_state = (
+                RunwayState.DEPLETED if runway_after <= 0 else RunwayState.FINITE
             )
         else:
-            shocked_burn = abs(shocked_net)
-            runway_after = liquid_assets / shocked_burn if shocked_burn > 0 else 0.0
+            runway_after = None
+            runway_after_state = RunwayState.NOT_DEPLETING
 
         # Calculate recovery months (when would the user recover to normal)
         if shocked_net < 0:
@@ -504,7 +529,9 @@ class CashFlowEngine:
             recovery_months = 0  # No recovery needed if still positive
 
         # Determine status change
-        def get_status(months: float) -> str:
+        def get_status(months: float | None) -> str:
+            if months is None:
+                return "SAFE"
             if months < 3:
                 return "BANKRUPT"
             elif months < 6:
@@ -523,8 +550,14 @@ class CashFlowEngine:
         return LifeEventImpact(
             event_type=event_type,
             runway_before=runway_before,
+            runway_before_state=runway_before_state,
             runway_after=runway_after,
-            impact_months=runway_after - runway_before,
+            runway_after_state=runway_after_state,
+            impact_months=(
+                runway_after - runway_before
+                if runway_before is not None and runway_after is not None
+                else None
+            ),
             monthly_impact=shocked_net,
             recovery_months=recovery_months,
             status_change=status_change,
@@ -683,7 +716,7 @@ class CashFlowEngine:
         fx_rate: float = 1.0,
         safety_margin_pct: float = 0.05,
         monthly_expense: float = 0.0,
-    ) -> dict[str, float | str]:
+    ) -> dict[str, float | str | None]:
         """
         Simulate a one-off (discrete) expense impact on liquidity and runway.
 
@@ -705,32 +738,43 @@ class CashFlowEngine:
         base_cost = expense_amount * fx_rate
         buffered_cost = base_cost * (1 + safety_margin_pct)
 
-        # 2. Pre-Expense State - use monthly_expense for emergency runway if no burn
-        effective_burn = monthly_burn if monthly_burn > 0 else monthly_expense
-        runway_pre = (
-            current_liquid_assets / effective_burn if effective_burn > 0 else 9999.0
-        )
-        theoretical_runway_pre = 9999.0 if monthly_burn <= 0 else runway_pre
-
-        # 3. Post-Expense State
         liquid_post = current_liquid_assets - buffered_cost
-        runway_post = 9999.0
+
+        def _coverage(
+            assets: float,
+            monthly_depletion: float,
+        ) -> tuple[float | None, RunwayState]:
+            if assets <= 0:
+                return 0.0, RunwayState.DEPLETED
+            if monthly_depletion <= 0:
+                return None, RunwayState.NOT_DEPLETING
+            return assets / monthly_depletion, RunwayState.FINITE
+
+        emergency_pre, emergency_pre_state = _coverage(
+            current_liquid_assets, monthly_expense
+        )
+        emergency_post, emergency_post_state = _coverage(
+            liquid_post, monthly_expense
+        )
+        net_burn_pre, net_burn_pre_state = _coverage(
+            current_liquid_assets, monthly_burn
+        )
+        net_burn_post, net_burn_post_state = _coverage(liquid_post, monthly_burn)
 
         status = "Safe"
 
         if liquid_post <= 0:
-            runway_post = 0.0
             status = "Bankrupt"
-        elif effective_burn > 0:
-            runway_post = liquid_post / effective_burn
-
-            # Status Logic based on 6-month safety line
-            if runway_post < 3:
+        else:
+            risk_months = (
+                emergency_post if emergency_post is not None else net_burn_post
+            )
+            if risk_months is None:
+                status = "Unavailable"
+            elif risk_months < 3:
                 status = "Critical"
-            elif runway_post < 6:
+            elif risk_months < 6:
                 status = "Warning"
-            else:
-                status = "Safe"
 
         return {
             "expense_original": expense_amount,
@@ -739,16 +783,25 @@ class CashFlowEngine:
             "fx_rate_used": fx_rate,
             "expense_reporting_amount": round(base_cost, 2),
             "expense_buffered_reporting_amount": round(buffered_cost, 2),
-            "expense_base_hkd": round(base_cost, 2),
-            "expense_buffered_hkd": round(buffered_cost, 2),
             "safety_margin_pct": safety_margin_pct,
             "liquid_assets_pre": round(current_liquid_assets, 2),
             "liquid_assets_post": round(liquid_post, 2),
-            "runway_pre_months": round(runway_pre, 1) if runway_pre < 9999.0 else "Inf",
-            "runway_post_months": round(runway_post, 1)
-            if runway_post < 9999.0
-            else "Inf",
-            "theoretical_runway": theoretical_runway_pre,
+            "emergency_coverage_pre_months": (
+                round(emergency_pre, 1) if emergency_pre is not None else None
+            ),
+            "emergency_coverage_post_months": (
+                round(emergency_post, 1) if emergency_post is not None else None
+            ),
+            "emergency_coverage_pre_state": emergency_pre_state.value,
+            "emergency_coverage_post_state": emergency_post_state.value,
+            "net_burn_runway_pre_months": (
+                round(net_burn_pre, 1) if net_burn_pre is not None else None
+            ),
+            "net_burn_runway_post_months": (
+                round(net_burn_post, 1) if net_burn_post is not None else None
+            ),
+            "net_burn_runway_pre_state": net_burn_pre_state.value,
+            "net_burn_runway_post_state": net_burn_post_state.value,
             "status": status,
         }
 
@@ -820,10 +873,7 @@ class CashFlowEngine:
         )
 
         # Parse simulation results
-        expense_base = sim_result.get(
-            "expense_buffered_reporting_amount",
-            sim_result.get("expense_buffered_hkd", expense_amount * fx_rate),
-        )
+        expense_base = sim_result["expense_buffered_reporting_amount"]
         liquid_pre = sim_result.get("liquid_assets_pre", liquid_assets)
         liquid_post = sim_result.get("liquid_assets_post", liquid_assets - expense_base)
         status = sim_result.get("status", "Unknown")
@@ -831,20 +881,30 @@ class CashFlowEngine:
         # Separate the two assumptions explicitly:
         # - emergency coverage assumes income stops and monthly expenses continue
         # - net-burn runway assumes income continues at the recent average
-        emergency_coverage_pre = liquid_pre / avg_expense if avg_expense > 0 else 9999.0
-        emergency_coverage_post = (
-            liquid_post / avg_expense if avg_expense > 0 else 9999.0
+        def _runway_value(
+            assets: float, monthly_depletion: float
+        ) -> tuple[float | None, RunwayState]:
+            if assets <= 0:
+                return 0.0, RunwayState.DEPLETED
+            if monthly_depletion <= 0:
+                return None, RunwayState.NOT_DEPLETING
+            return assets / monthly_depletion, RunwayState.FINITE
+
+        emergency_coverage_pre, emergency_coverage_pre_state = _runway_value(
+            liquid_pre, avg_expense
         )
-        net_burn_runway_pre = liquid_pre / actual_burn if actual_burn > 0 else 9999.0
-        net_burn_runway_post = liquid_post / actual_burn if actual_burn > 0 else 9999.0
+        emergency_coverage_post, emergency_coverage_post_state = _runway_value(
+            liquid_post, avg_expense
+        )
+        net_burn_runway_pre, net_burn_runway_pre_state = _runway_value(
+            liquid_pre, actual_burn
+        )
+        net_burn_runway_post, net_burn_runway_post_state = _runway_value(
+            liquid_post, actual_burn
+        )
         recovery_months_to_restore_spend = (
             expense_base / avg_net if avg_net > 0 else None
         )
-
-        # Legacy aliases remain emergency coverage because spending decisions are
-        # gated on liquidity under a zero-income stress assumption.
-        runway_pre = emergency_coverage_pre
-        runway_post = emergency_coverage_post
 
         # === Concentration Risk ===
         if net_worth > 0:
@@ -889,9 +949,9 @@ class CashFlowEngine:
 
         if liquid_post <= 0:
             status = "Bankrupt"
-        elif emergency_coverage_post < 3:
+        elif emergency_coverage_post is not None and emergency_coverage_post < 3:
             status = "Critical"
-        elif emergency_coverage_post < 6:
+        elif emergency_coverage_post is not None and emergency_coverage_post < 6:
             status = "Warning"
         else:
             status = "Safe"
@@ -900,7 +960,7 @@ class CashFlowEngine:
         liquidity_coverage_pre = emergency_coverage_pre
         liquidity_coverage_post = emergency_coverage_post
 
-        if liquidity_coverage_post >= 6:
+        if liquidity_coverage_post is None or liquidity_coverage_post >= 6:
             emergency_fund_status = "Healthy"
         elif liquidity_coverage_post >= 3:
             emergency_fund_status = "Adequate"
@@ -910,7 +970,7 @@ class CashFlowEngine:
             emergency_fund_status = "Critical"
 
         # === Savings Rate ===
-        savings_rate = (avg_net / avg_income) if avg_income > 0 else None
+        savings_rate = SavingsRate.from_flows(net=avg_net, income=avg_income)
 
         # === Monte Carlo (optional, only if meaningful) ===
         success_rate_pre = None
@@ -948,15 +1008,17 @@ class CashFlowEngine:
         bear_factors = []
 
         # Bull factors (reasons to approve)
-        if runway_post > 18:
+        if emergency_coverage_post is None:
+            bull_factors.append("Emergency coverage is not depleting because expenses are zero")
+        elif emergency_coverage_post > 18:
             bull_factors.append(
-                f"Strong emergency coverage: {runway_post:.1f} months remaining"
+                f"Strong emergency coverage: {emergency_coverage_post:.1f} months remaining"
             )
-        if net_burn_runway_post >= 9999.0 and avg_net > 0:
+        if net_burn_runway_post_state is RunwayState.NOT_DEPLETING:
             bull_factors.append(
                 "Income-stable runway is not depleting because average net flow is positive"
             )
-        elif net_burn_runway_post > 12:
+        elif net_burn_runway_post is not None and net_burn_runway_post > 12:
             bull_factors.append(
                 f"Strong income-stable runway: {net_burn_runway_post:.1f} months remaining"
             )
@@ -971,8 +1033,10 @@ class CashFlowEngine:
             bull_factors.append(
                 f"Low concentration: only {concentration_ratio * 100:.1f}% of net worth"
             )
-        if savings_rate and savings_rate > 0.20:
-            bull_factors.append(f"Healthy savings rate: {savings_rate * 100:.1f}%")
+        if savings_rate.ratio is not None and savings_rate.ratio > 0.20:
+            bull_factors.append(
+                f"Healthy savings rate: {savings_rate.percent:.1f}%"
+            )
         if emergency_fund_status == "Healthy":
             bull_factors.append(
                 f"Emergency fund intact: {liquidity_coverage_post:.1f} months"
@@ -981,9 +1045,9 @@ class CashFlowEngine:
             bull_factors.append(f"Healthy debt structure: {debt_quality_score:.0f}/100")
 
         # Bear factors (reasons to reject)
-        if runway_post < 6:
+        if emergency_coverage_post is not None and emergency_coverage_post < 6:
             bear_factors.append(
-                f"Low emergency coverage: only {runway_post:.1f} months remaining"
+                f"Low emergency coverage: only {emergency_coverage_post:.1f} months remaining"
             )
         if concentration_ratio > 0.20:
             bear_factors.append(
@@ -1014,7 +1078,14 @@ class CashFlowEngine:
             recommendation = "Reject"
         elif status == "Critical" or concentration_ratio > 0.50:
             recommendation = "Reject"
-        elif status == "Warning" or concentration_ratio > 0.20 or runway_post < 6:
+        elif (
+            status == "Warning"
+            or concentration_ratio > 0.20
+            or (
+                emergency_coverage_post is not None
+                and emergency_coverage_post < 6
+            )
+        ):
             recommendation = "Caution"
         else:
             recommendation = "Approve"
@@ -1031,14 +1102,16 @@ class CashFlowEngine:
                 f"\\frac{{{expense_currency}\\,{expense_base:,.0f}}}{{{expense_currency}\\,{net_worth:,.0f}}} = "
                 f"{concentration_ratio * 100:.1f}\\%"
             ),
-            "emergency_coverage_post": (
+        }
+        if emergency_coverage_post is not None:
+            formulas["emergency_coverage_post"] = (
                 f"\\text{{Emergency Coverage}}_{{\\text{{post}}}} = "
                 f"\\frac{{\\text{{Liquid Assets}}_{{\\text{{post}}}}}}"
                 f"{{\\text{{Avg Monthly Expense}}}} = "
-                f"\\frac{{{expense_currency}\\,{liquid_post:,.0f}}}{{{expense_currency}\\,{avg_expense:,.0f}}} = "
-                f"{runway_post:.1f}\\text{{ months}}"
-            ),
-        }
+                f"\\frac{{{expense_currency}\\,{liquid_post:,.0f}}}"
+                f"{{{expense_currency}\\,{avg_expense:,.0f}}} = "
+                f"{emergency_coverage_post:.1f}\\text{{ months}}"
+            )
         if recovery_months_to_restore_spend is not None:
             formulas["recovery_months_to_restore_spend"] = (
                 f"\\text{{Recovery Months}} = "
@@ -1052,12 +1125,14 @@ class CashFlowEngine:
             expense_currency=expense_currency,
             liquid_assets_pre=liquid_pre,
             liquid_assets_post=liquid_post,
-            runway_pre_months=runway_pre,
-            runway_post_months=runway_post,
             emergency_coverage_pre_months=emergency_coverage_pre,
             emergency_coverage_post_months=emergency_coverage_post,
+            emergency_coverage_pre_state=emergency_coverage_pre_state,
+            emergency_coverage_post_state=emergency_coverage_post_state,
             net_burn_runway_pre_months=net_burn_runway_pre,
             net_burn_runway_post_months=net_burn_runway_post,
+            net_burn_runway_pre_state=net_burn_runway_pre_state,
+            net_burn_runway_post_state=net_burn_runway_post_state,
             recovery_months_to_restore_spend=recovery_months_to_restore_spend,
             status=status,
             concentration_ratio=concentration_ratio,
@@ -1068,7 +1143,8 @@ class CashFlowEngine:
             liquidity_coverage_post=liquidity_coverage_post,
             emergency_fund_status=emergency_fund_status,
             net_worth=net_worth,
-            savings_rate=savings_rate,
+            savings_rate_ratio=savings_rate.ratio,
+            savings_rate_percent=savings_rate.percent,
             debt_quality_score=debt_quality_score,
             success_rate_pre=success_rate_pre,
             success_rate_post=success_rate_post,

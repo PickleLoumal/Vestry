@@ -700,7 +700,13 @@ class MarketDataEngine:
             return pd.DataFrame()
 
         try:
-            data = yf.download(tickers, start=start, end=end, progress=False)
+            data = yf.download(
+                tickers,
+                start=start,
+                end=end,
+                progress=False,
+                timeout=3,
+            )
 
             if data.empty:
                 return pd.DataFrame()

@@ -15,6 +15,8 @@ from vestry.agents.quant.engines.scoring import (
     liquidity_tier_from_score,
 )
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 
 
 def _generate_diagnosis_tags(
@@ -199,7 +201,7 @@ async def query_net_worth(
     entries,
     options_map,
     rates: dict[str, float] | None = None,
-    avg_monthly_expense: float = 0.0,
+    avg_monthly_expense: float | None = None,
     base_currency: str | None = None,
 ) -> dict[str, Any]:
     _ = entries, options_map, rates, base_currency
@@ -215,7 +217,7 @@ async def query_liquid_assets(
 ) -> dict[str, float]:
     _ = entries, options_map, rates, base_currency
     repo = LedgerAnalyticsRepository()
-    net_worth = await repo.get_net_worth(avg_monthly_expense=0.0)
+    net_worth = await repo.get_net_worth()
     financial_structure = net_worth.get("financial_structure", {})
     liquid_assets = float(financial_structure.get("liquid_assets", 0.0))
     total_assets = float(net_worth.get("total_assets", 0.0))
@@ -233,7 +235,12 @@ async def get_financial_snapshot(
 ) -> dict[str, float | dict | list]:
     _ = rates
     repo = LedgerAnalyticsRepository()
-    cash_flow_list = await repo.get_monthly_cashflow(months=months)
+    window = CashFlowWindow.resolve(
+        mode=CashFlowWindowMode.COMPLETE_MONTHS,
+        months=months,
+        as_of=ledger_business_date(),
+    )
+    cash_flow_list = await repo.get_monthly_cashflow(window=window)
 
     if cash_flow_list:
         avg_expense = sum(cf.get("expense", 0.0) for cf in cash_flow_list) / len(
@@ -267,6 +274,7 @@ async def get_financial_snapshot(
         "avg_net": avg_net,
         "liquid_assets": liquid_assets,
         "reporting_currency": reporting_currency,
+        "cash_flow_window": window.metadata(),
     }
 
 

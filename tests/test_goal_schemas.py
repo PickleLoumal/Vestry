@@ -26,7 +26,7 @@ def test_goal_create_request_accepts_primary_metric_guardrails_and_scope() -> No
             },
             "guardrails": [
                 {
-                    "metric_id": "savings_rate",
+                    "metric_id": "savings_rate_percent",
                     "operator": "gte",
                     "target_value": 20,
                     "unit": "percent",

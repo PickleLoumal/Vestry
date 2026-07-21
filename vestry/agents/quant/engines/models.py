@@ -7,9 +7,20 @@ replacing hardcoded calculations with industry-standard metrics.
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class RunwayState(StrEnum):
+    """Why a runway month value is present or absent."""
+
+    FINITE = "finite"
+    NOT_DEPLETING = "not_depleting"
+    BEYOND_HORIZON = "beyond_horizon"
+    DEPLETED = "depleted"
+    UNAVAILABLE = "unavailable"
 
 
 class DebtProfile(BaseModel):
@@ -58,9 +69,27 @@ class RunwayProjection(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
-    base_scenario_months: float = Field(..., description="Runway in base scenario")
+    base_scenario_months: float | None = Field(
+        ..., description="Finite runway in the base scenario; null otherwise"
+    )
+    base_scenario_state: RunwayState = Field(
+        RunwayState.FINITE,
+        description="Typed depletion state for the base scenario",
+    )
+    projection_horizon_months: int | None = Field(
+        None,
+        description="Maximum simulated months when a state is beyond_horizon",
+    )
     optimistic_scenario_months: float | None = Field(None, description="Runway in optimistic scenario")
+    optimistic_scenario_state: RunwayState = Field(
+        RunwayState.UNAVAILABLE,
+        description="Typed depletion state for the optimistic scenario",
+    )
     pessimistic_scenario_months: float | None = Field(None, description="Runway in pessimistic scenario")
+    pessimistic_scenario_state: RunwayState = Field(
+        RunwayState.UNAVAILABLE,
+        description="Typed depletion state for the pessimistic scenario",
+    )
     bankruptcy_probability: float = Field(..., ge=0, le=1, description="Probability of bankruptcy (0-1)")
     status: str = Field(..., description="Current status: SAFE, WARNING, CRITICAL, BANKRUPT")
     recommendation: str = Field("", description="Actionable recommendation based on status")
@@ -69,7 +98,7 @@ class RunwayProjection(BaseModel):
     )
     
     @property
-    def months_until_zero(self) -> float:
+    def months_until_zero(self) -> float | None:
         """Alias for base_scenario_months for backward compatibility."""
         return self.base_scenario_months
 
@@ -80,9 +109,17 @@ class LifeEventImpact(BaseModel):
     model_config = ConfigDict(strict=True)
 
     event_type: str = Field(..., description="Event type: job_loss, child_birth, retirement, income_shock, etc.")
-    runway_before: float = Field(..., description="Runway before event (months)")
-    runway_after: float = Field(..., description="Runway after event (months)")
-    impact_months: float = Field(..., description="Change in runway (negative = reduction)")
+    runway_before: float | None = Field(..., description="Finite runway before event")
+    runway_before_state: RunwayState = Field(
+        RunwayState.FINITE, description="Pre-event depletion state"
+    )
+    runway_after: float | None = Field(..., description="Finite runway after event")
+    runway_after_state: RunwayState = Field(
+        RunwayState.FINITE, description="Post-event depletion state"
+    )
+    impact_months: float | None = Field(
+        ..., description="Finite runway change; null when either side is non-finite"
+    )
     monthly_impact: float = Field(0.0, description="Monthly cash flow impact (negative = loss)")
     recovery_months: int = Field(0, description="Estimated months to recover")
     status_change: str | None = Field(None, description="Status change (e.g., 'SAFE -> WARNING')")
@@ -134,47 +171,45 @@ class SpendingRiskAssessment(BaseModel):
     expense_currency: str = Field(..., description="Original expense currency")
     liquid_assets_pre: float = Field(..., description="Liquid assets before expense")
     liquid_assets_post: float = Field(..., description="Liquid assets after expense")
-    runway_pre_months: float = Field(
-        ...,
-        description=(
-            "Legacy alias for emergency_coverage_pre_months. Pre-spend means before "
-            "the candidate expense is applied; it does not describe the income assumption."
-        ),
-    )
-    runway_post_months: float = Field(
-        ...,
-        description=(
-            "Legacy alias for emergency_coverage_post_months. Post-spend means after "
-            "the candidate expense is applied; it does not describe the income assumption."
-        ),
-    )
-    emergency_coverage_pre_months: float = Field(
+    emergency_coverage_pre_months: float | None = Field(
         ...,
         description=(
             "Zero-income emergency coverage before the candidate expense: liquid "
             "assets / average monthly expenses."
         ),
     )
-    emergency_coverage_post_months: float = Field(
+    emergency_coverage_post_months: float | None = Field(
         ...,
         description=(
             "Zero-income emergency coverage after the candidate expense: post-spend "
             "liquid assets / average monthly expenses."
         ),
     )
-    net_burn_runway_pre_months: float = Field(
+    emergency_coverage_pre_state: RunwayState = Field(
+        ..., description="Pre-spend zero-income coverage state"
+    )
+    emergency_coverage_post_state: RunwayState = Field(
+        ..., description="Post-spend zero-income coverage state"
+    )
+    net_burn_runway_pre_months: float | None = Field(
         ...,
         description=(
             "Income-stable runway before the candidate expense: liquid assets / "
-            "positive average monthly net burn. Uses 9999.0 when income covers expenses."
+            "positive average monthly net burn. Null when assets do not deplete."
         ),
     )
-    net_burn_runway_post_months: float = Field(
+    net_burn_runway_post_months: float | None = Field(
         ...,
         description=(
             "Income-stable runway after the candidate expense: post-spend liquid "
-            "assets / positive average monthly net burn. Uses 9999.0 when income covers expenses."
+            "assets / positive average monthly net burn. Null when assets do not deplete."
         ),
+    )
+    net_burn_runway_pre_state: RunwayState = Field(
+        ..., description="Pre-spend income-stable depletion state"
+    )
+    net_burn_runway_post_state: RunwayState = Field(
+        ..., description="Post-spend income-stable depletion state"
     )
     recovery_months_to_restore_spend: float | None = Field(
         None,
@@ -208,8 +243,12 @@ class SpendingRiskAssessment(BaseModel):
     )
     
     # === Liquidity Impact ===
-    liquidity_coverage_pre: float = Field(..., description="Months of expenses covered before")
-    liquidity_coverage_post: float = Field(..., description="Months of expenses covered after")
+    liquidity_coverage_pre: float | None = Field(
+        ..., description="Finite months of expenses covered before; null otherwise"
+    )
+    liquidity_coverage_post: float | None = Field(
+        ..., description="Finite months of expenses covered after; null otherwise"
+    )
     emergency_fund_status: str = Field(
         ..., 
         description="Healthy (>6mo), Adequate (3-6mo), Low (<3mo), Critical (<1mo)"
@@ -217,7 +256,14 @@ class SpendingRiskAssessment(BaseModel):
     
     # === Financial Health Context ===
     net_worth: float = Field(..., description="Current net worth")
-    savings_rate: float | None = Field(None, description="Monthly savings rate (avg_net/avg_income)")
+    savings_rate_ratio: float | None = Field(
+        None,
+        description="Monthly savings divided by income as a ratio (0.2 means 20%)",
+    )
+    savings_rate_percent: float | None = Field(
+        None,
+        description="Monthly savings divided by income in percentage points",
+    )
     debt_quality_score: float | None = Field(None, description="Debt quality score (0-100)")
     
     # === Monte Carlo Risk (if available) ===

@@ -98,12 +98,14 @@ def extract_balance_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                 "kind": "metric",
                 "label": "Net Worth",
                 "numeric_value": nw,
-                "display_value": f"{currency} {nw:,.0f}",
+                "display_value": _fmt_currency(nw, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
                 "locator": "balance.net_worth",
                 "api_endpoint": "ledger_sql/get_net_worth",
+                "group": "balance",
+                "metadata": {"metric_type": "net_worth"},
             }
         )
 
@@ -115,12 +117,14 @@ def extract_balance_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                 "kind": "metric",
                 "label": "Total Assets",
                 "numeric_value": ta,
-                "display_value": f"{currency} {ta:,.0f}",
+                "display_value": _fmt_currency(ta, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
                 "locator": "balance.total_assets",
                 "api_endpoint": "ledger_sql/get_net_worth",
+                "group": "balance",
+                "metadata": {"metric_type": "total_assets"},
             }
         )
 
@@ -132,12 +136,14 @@ def extract_balance_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                 "kind": "metric",
                 "label": "Total Liabilities",
                 "numeric_value": tl,
-                "display_value": f"{currency} {tl:,.0f}",
+                "display_value": _fmt_currency(tl, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
                 "locator": "balance.total_liabilities",
                 "api_endpoint": "ledger_sql/get_net_worth",
+                "group": "balance",
+                "metadata": {"metric_type": "total_liabilities"},
             }
         )
 
@@ -149,12 +155,14 @@ def extract_balance_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                 "kind": "metric",
                 "label": "Liquid Assets",
                 "numeric_value": la,
-                "display_value": f"{currency} {la:,.0f}",
+                "display_value": _fmt_currency(la, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
                 "locator": "balance.liquid_assets",
                 "api_endpoint": "ledger_sql/get_net_worth",
+                "group": "balance",
+                "metadata": {"metric_type": "liquid_assets"},
             }
         )
 
@@ -165,9 +173,11 @@ def extract_deep_scan_balance_evidence(
     payload: dict[str, Any],
 ) -> list[EvidenceObservation]:
     metrics = payload.get("metrics")
+    metrics_locator = "metrics"
     if not isinstance(metrics, dict):
         report = payload.get("report")
         metrics = report.get("metrics") if isinstance(report, dict) else None
+        metrics_locator = "report.metrics"
     if not isinstance(metrics, dict):
         return []
 
@@ -183,22 +193,34 @@ def extract_deep_scan_balance_evidence(
     )
 
     specs = [
-        ("Net Worth", nw.get("net_worth"), "metrics.net_worth.net_worth"),
-        ("Total Assets", nw.get("total_assets"), "metrics.net_worth.total_assets"),
+        (
+            "Net Worth",
+            "net_worth",
+            nw.get("net_worth"),
+            f"{metrics_locator}.net_worth.net_worth",
+        ),
+        (
+            "Total Assets",
+            "total_assets",
+            nw.get("total_assets"),
+            f"{metrics_locator}.net_worth.total_assets",
+        ),
         (
             "Total Liabilities",
+            "total_liabilities",
             nw.get("total_liabilities"),
-            "metrics.net_worth.total_liabilities",
+            f"{metrics_locator}.net_worth.total_liabilities",
         ),
         (
             "Liquid Assets",
+            "liquid_assets",
             liquid_assets,
-            "metrics.net_worth.financial_structure.liquid_assets",
+            f"{metrics_locator}.net_worth.financial_structure.liquid_assets",
         ),
     ]
 
     rows: list[dict[str, Any]] = []
-    for label, raw, locator in specs:
+    for label, metric_type, raw, locator in specs:
         value = _coerce_decimal(raw)
         if value is None:
             continue
@@ -208,12 +230,14 @@ def extract_deep_scan_balance_evidence(
                 "kind": "metric",
                 "label": label,
                 "numeric_value": value,
-                "display_value": f"{currency} {value:,.0f}",
+                "display_value": _fmt_currency(value, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
                 "locator": locator,
                 "api_endpoint": "quant_deep_scan",
+                "group": "balance",
+                "metadata": {"metric_type": metric_type},
             }
         )
 
@@ -570,7 +594,7 @@ def extract_life_event_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 "kind": "derived",
                 "label": "Monthly Cash Impact",
                 "numeric_value": monthly,
-                "display_value": f"{currency} {monthly:,.0f}/月".strip(),
+                "display_value": f"{currency} {monthly:,.2f}/月".strip(),
                 "unit": "currency",
                 "currency": currency or None,
                 "scope": "derived",
@@ -1261,7 +1285,7 @@ def extract_burn_stats_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 "kind": "metric",
                 "label": "Mean Burn Rate",
                 "numeric_value": mean,
-                "display_value": f"{currency} {mean:,.0f}/月".strip(),
+                "display_value": f"{currency} {mean:,.2f}/月".strip(),
                 "unit": "currency",
                 "currency": currency or None,
                 "scope": "user_financial",
@@ -1278,7 +1302,7 @@ def extract_burn_stats_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 "kind": "metric",
                 "label": "Median Burn Rate",
                 "numeric_value": median,
-                "display_value": f"{currency} {median:,.0f}/月".strip(),
+                "display_value": f"{currency} {median:,.2f}/月".strip(),
                 "unit": "currency",
                 "currency": currency or None,
                 "scope": "user_financial",
@@ -1294,7 +1318,7 @@ def extract_burn_stats_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 "kind": "ratio",
                 "label": "Burn Volatility (StdDev)",
                 "numeric_value": std,
-                "display_value": f"{currency} {std:,.0f}".strip(),
+                "display_value": f"{currency} {std:,.2f}".strip(),
                 "unit": "currency",
                 "currency": currency or None,
                 "scope": "derived",
@@ -1430,6 +1454,11 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                 "scope": "derived",
                 "locator": f"results.{i}.computed",
                 "calculation_method": expression,
+                "metadata": {
+                    "scope_relation": str(
+                        entry.get("scope_relation") or "same_scope"
+                    ).strip().lower()
+                },
                 **(
                     {
                         "derivation": {

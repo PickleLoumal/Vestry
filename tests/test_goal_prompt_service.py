@@ -26,7 +26,7 @@ async def test_goal_prompt_service_builds_active_goal_summaries() -> None:
                     },
                     "guardrails": [
                         {
-                            "metric_id": "savings_rate",
+                            "metric_id": "savings_rate_percent",
                             "operator": "gte",
                             "target_value": 20,
                             "unit": "percent",
@@ -51,7 +51,7 @@ async def test_goal_prompt_service_builds_active_goal_summaries() -> None:
     assert summary.scope == "ledger"
     assert summary.primary_metric == "survival_runway.months >= 5 months"
     assert summary.current_status == "not_evaluated"
-    assert summary.guardrails == ("savings_rate >= 20 percent",)
+    assert summary.guardrails == ("savings_rate_percent >= 20 percent",)
 
 
 @pytest.mark.asyncio

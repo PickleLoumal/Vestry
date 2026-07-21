@@ -233,7 +233,9 @@ def test_goal_repository_snapshot_to_dict_serializes_evaluation_row() -> None:
             "metric_id": "survival_runway.months",
             "current_value": 5.4,
         },
-        guardrail_values=[{"metric_id": "savings_rate", "current_value": 22.5}],
+        guardrail_values=[
+            {"metric_id": "savings_rate_percent", "current_value": 22.5}
+        ],
         health_score=100,
         status="on_track",
         blockers=[],

@@ -81,8 +81,8 @@ class TestProjectRunway:
             monthly_expense=40000.0,
         )
 
-        # Zero burn but still has runway based on expenses
-        assert result.base_scenario_months > 0
+        assert result.base_scenario_months is None
+        assert result.base_scenario_state == "not_depleting"
 
     def test_scenario_ordering(self, cashflow_engine: CashFlowEngine):
         """Optimistic should be >= base >= pessimistic for runway."""
@@ -167,8 +167,11 @@ class TestSimulateLifeEvent:
         # When positive cash flow becomes negative, runway may stay same (based on expenses)
         # but monthly impact should be negative
         assert result.monthly_impact < 0
-        # Impact months should reflect the change (may be 0 if runway calculation is same)
-        assert result.impact_months <= 0
+        assert result.runway_before is None
+        assert result.runway_before_state == "not_depleting"
+        assert result.runway_after == pytest.approx(2.5)
+        assert result.runway_after_state == "finite"
+        assert result.impact_months is None
 
     def test_expense_increase_impact(self, cashflow_engine: CashFlowEngine):
         """Expense increase should reduce runway."""
@@ -180,7 +183,10 @@ class TestSimulateLifeEvent:
             event_params={"expense_increase_pct": 0.25},  # 25% more expenses
         )
 
-        assert result.runway_after <= result.runway_before
+        assert result.runway_before is None
+        assert result.runway_after is None
+        assert result.runway_before_state == "not_depleting"
+        assert result.runway_after_state == "not_depleting"
 
     def test_status_change_tracked(self, cashflow_engine: CashFlowEngine):
         """Should track status change from before to after."""
@@ -361,7 +367,9 @@ class TestSimulateDiscreteExpense:
         )
 
         # Buffered should be 5% more than base
-        assert result["expense_buffered_hkd"] == pytest.approx(10500.0, abs=1)
+        assert result["expense_buffered_reporting_amount"] == pytest.approx(
+            10500.0, abs=1
+        )
 
     def test_fx_conversion_applied(self, cashflow_engine: CashFlowEngine):
         """FX rate should be applied to expense."""
@@ -375,7 +383,7 @@ class TestSimulateDiscreteExpense:
         )
 
         # 1000 JPY * 0.05 = 50 HKD base
-        assert result["expense_base_hkd"] == 50.0
+        assert result["expense_reporting_amount"] == 50.0
 
     def test_runway_impact_calculated(self, cashflow_engine: CashFlowEngine):
         """Should calculate runway before and after."""
@@ -387,11 +395,12 @@ class TestSimulateDiscreteExpense:
             reporting_currency="HKD",
         )
 
-        assert "runway_pre_months" in result
-        assert "runway_post_months" in result
-        # Post should be less than pre
-        if result["runway_post_months"] != "Inf":
-            assert result["runway_post_months"] < result["runway_pre_months"]
+        assert result["net_burn_runway_pre_state"] == "finite"
+        assert result["net_burn_runway_post_state"] == "finite"
+        assert (
+            result["net_burn_runway_post_months"]
+            < result["net_burn_runway_pre_months"]
+        )
 
     def test_status_classification(self, cashflow_engine: CashFlowEngine):
         """Should classify status based on post-expense runway."""
@@ -429,8 +438,9 @@ class TestSimulateDiscreteExpense:
             monthly_expense=10000.0,
         )
 
-        # Should use monthly_expense for runway calculation
-        assert "runway_post_months" in result
+        assert result["emergency_coverage_post_months"] == pytest.approx(7.9)
+        assert result["net_burn_runway_post_months"] is None
+        assert result["net_burn_runway_post_state"] == "not_depleting"
 
     def test_spending_risk_splits_income_stable_and_zero_income_metrics(
         self, cashflow_engine: CashFlowEngine
@@ -455,18 +465,15 @@ class TestSimulateDiscreteExpense:
 
         assert assessment.emergency_coverage_pre_months == pytest.approx(4.0)
         assert assessment.emergency_coverage_post_months == pytest.approx(3.2)
-        assert assessment.net_burn_runway_pre_months == pytest.approx(9999.0)
-        assert assessment.net_burn_runway_post_months == pytest.approx(9999.0)
+        assert assessment.net_burn_runway_pre_months is None
+        assert assessment.net_burn_runway_post_months is None
+        assert assessment.net_burn_runway_pre_state == "not_depleting"
+        assert assessment.net_burn_runway_post_state == "not_depleting"
         assert assessment.recovery_months_to_restore_spend == pytest.approx(4.0)
         assert assessment.recommendation == "Caution"
         assert any(
             "Income-stable runway is not depleting" in factor
             for factor in assessment.bull_factors
-        )
-        # Legacy aliases stay mapped to the zero-income coverage used for safety gates.
-        assert assessment.runway_pre_months == assessment.emergency_coverage_pre_months
-        assert (
-            assessment.runway_post_months == assessment.emergency_coverage_post_months
         )
 
 
@@ -504,7 +511,8 @@ class TestCashflowerIntegration:
             monthly_burn=0.0,
         )
 
-        assert result.base_scenario_months == pytest.approx(9999.0)
+        assert result.base_scenario_months is None
+        assert result.base_scenario_state == "not_depleting"
         assert result.status == "SAFE"
 
 
@@ -519,7 +527,8 @@ class TestEdgeCases:
             monthly_expense=40000.0,
         )
 
-        assert result.base_scenario_months >= 0
+        assert result.base_scenario_months is None
+        assert result.base_scenario_state == "not_depleting"
 
     def test_zero_income(self, cashflow_engine: CashFlowEngine):
         """Should handle zero income."""
@@ -540,8 +549,8 @@ class TestEdgeCases:
             monthly_expense=0.0,
         )
 
-        # Zero expense = infinite runway (or very high)
-        assert result.base_scenario_months > 100
+        assert result.base_scenario_months is None
+        assert result.base_scenario_state == "not_depleting"
 
     def test_very_large_numbers(self, cashflow_engine: CashFlowEngine):
         """Should handle very large numbers."""
