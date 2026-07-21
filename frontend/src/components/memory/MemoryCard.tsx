@@ -11,8 +11,8 @@
  * is overkill for short memory blurbs.
  */
 
-import { Card, CardContent, CardHeader } from '@/components/ui/Card'
-import { SOFT_CARD_SURFACE_CLASS } from '@/components/ui/cardSurface'
+import { CardContent, CardHeader } from '@/components/ui/Card'
+import { VestryCard } from '@/components/ui/VestryCard'
 import { cn } from '@/lib/utils'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
 import { formatDistanceToNow, parseISO } from 'date-fns'
@@ -26,8 +26,6 @@ export interface MemoryCardProps {
   onOpen?: (memory: CuratedMemoryItem) => void
   className?: string
 }
-
-export const MEMORY_CARD_SURFACE_CLASS = SOFT_CARD_SURFACE_CLASS
 
 function relativeTime(iso: string | null | undefined): string {
   if (!iso) return '—'
@@ -49,9 +47,8 @@ export function MemoryCard({ memory, onOpen, className }: MemoryCardProps) {
   }
 
   return (
-    <Card
+    <VestryCard
       className={cn(
-        MEMORY_CARD_SURFACE_CLASS,
         interactive &&
           'cursor-pointer transition-[background-color,box-shadow,transform] hover:bg-zinc-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.995]',
         className
@@ -75,6 +72,6 @@ export function MemoryCard({ memory, onOpen, className }: MemoryCardProps) {
           {normalizeMemoryMarkdown(memory.body)}
         </ReactMarkdown>
       </CardContent>
-    </Card>
+    </VestryCard>
   )
 }

@@ -35,7 +35,7 @@ import {
   PencilEdit02Icon,
   Settings02Icon,
   Target02Icon,
-  Agreement03Icon,
+  BookOpen02Icon,
   WalletCardsIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
@@ -412,7 +412,7 @@ function SidebarProfileFooter({
           onNavigate()
         }}
       >
-        <HugeiconsIcon icon={Agreement03Icon} size={15} strokeWidth={1.6} aria-hidden />
+        <HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} aria-hidden />
         Dream
       </Link>
       <Link
