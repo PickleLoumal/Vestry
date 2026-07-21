@@ -38,6 +38,7 @@ import type { MonthlySnapshot } from '@/shared/api/generated/model/monthlySnapsh
 import type { ResilienceFloor } from '@/shared/api/generated/model/resilienceFloor'
 import NumberFlow, { type Format } from '@number-flow/react'
 import { type ReactNode, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 const TOP_CATEGORY_COUNT = 5
 
@@ -838,6 +839,7 @@ function WealthTrendCard({
   endDate?: string
   isLoading: boolean
 }) {
+  const navigate = useNavigate()
   const timezone = useProfileTimezone()
   const today = getLocalDateKey(new Date(), timezone)
   const [metric, setMetric] = useState<WealthTrendMetric>('net_worth')
@@ -891,12 +893,20 @@ function WealthTrendCard({
     return filterSnapshotsByDateRange(fullSeries, startDate, endDate)
   }, [useDaily, dailySnapshots, fullSeries, startDate, endDate])
 
+  // Daily series deliberately fill missing dates with zero so the axis remains
+  // continuous. An all-zero visible series is still a true empty state for
+  // every metric, including net worth, rather than a chart of synthetic points.
+  const hasVisibleTrendData = visibleSnapshots.some(
+    (row) => Number.isFinite(row.net_worth) && Math.abs(row.net_worth) > 1e-9
+  )
+  const trendSnapshots = hasVisibleTrendData ? visibleSnapshots : []
+
   const chartIsDaily =
-    visibleSnapshots.length > 0 && ISO_DAY_PATTERN.test(visibleSnapshots[0]?.month ?? '')
+    trendSnapshots.length > 0 && ISO_DAY_PATTERN.test(trendSnapshots[0]?.month ?? '')
 
   const stats = isNetWorth
-    ? computeNetWorthPeriodStats(visibleSnapshots, fullSeries)
-    : computeFlowPeriodStats(visibleSnapshots, fullSeries)
+    ? computeNetWorthPeriodStats(trendSnapshots, fullSeries)
+    : computeFlowPeriodStats(trendSnapshots, fullSeries)
   const safetyFloorValue =
     isNetWorth &&
     typeof resilienceFloor?.value === 'number' &&
@@ -935,7 +945,7 @@ function WealthTrendCard({
             <Skeleton className="h-full w-full rounded-lg bg-zinc-100" />
           ) : (
             <NetWorthTrendChart
-              data={visibleSnapshots}
+              data={trendSnapshots}
               period="all"
               showPeriodSelector={false}
               baseCurrency={baseCurrency}
@@ -948,6 +958,7 @@ function WealthTrendCard({
               // Above-baseline spending reads as risk; income keeps the default polarity.
               upColor={metric === 'expense' ? NET_WORTH_DOWN_COLOR : NET_WORTH_UP_COLOR}
               downColor={metric === 'expense' ? NET_WORTH_UP_COLOR : NET_WORTH_DOWN_COLOR}
+              onAddTransaction={() => navigate('/transactions?new=1')}
             />
           )}
         </div>

@@ -196,6 +196,33 @@ describe('OverviewWealthSpendPanel', () => {
     ])
   })
 
+  it('treats all-zero net worth, expense, and income ranges as empty trends', async () => {
+    const user = userEvent.setup()
+    render(
+      <OverviewWealthTrendPanel
+        monthlySnapshots={[monthlySnapshot("Jun '26", 0)]}
+        cashFlow={[{ period: '2026-06', income: 0, expense: 0, net: 0 }]}
+        expenseOverview1m={{ days: [] }}
+        incomeOverview1m={{ days: [] }}
+        startDate="2026-06-01"
+        endDate="2026-06-30"
+        isLoading={false}
+        baseCurrency="CNY"
+      />
+    )
+
+    expect(chartMock.props?.data).toEqual([])
+    expect(screen.queryByText('P75')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Expenses' }))
+    expect(chartMock.props?.data).toEqual([])
+    expect(screen.queryByText('P75')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Income' }))
+    expect(chartMock.props?.data).toEqual([])
+    expect(screen.queryByText('P75')).not.toBeInTheDocument()
+  })
+
   it('adds percentile rows to the net worth stats table', () => {
     render(
       <OverviewWealthTrendPanel

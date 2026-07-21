@@ -1,6 +1,6 @@
 import {
   Activity03Icon,
-  Bookmark02Icon,
+  Book03Icon,
   Calendar03Icon,
   CreditCardChangeIcon,
   DashboardSpeed01Icon,
@@ -46,7 +46,7 @@ const WORKSPACE_HEADER_ICONS: Array<{ label: string; icon: HeaderIcon }> = [
   { label: 'CSV imports', icon: FileImportIcon },
   { label: 'Goals', icon: Target02Icon },
   { label: 'Installments', icon: CreditCardChangeIcon },
-  { label: 'Memory', icon: Bookmark02Icon },
+  { label: 'Memory', icon: Book03Icon },
   { label: 'Overview', icon: Home03Icon },
   { label: 'Portfolio Analysis', icon: PieChart03Icon },
   { label: 'Risk Metrics', icon: Activity03Icon },

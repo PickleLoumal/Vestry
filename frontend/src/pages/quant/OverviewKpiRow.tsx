@@ -833,8 +833,7 @@ export function OverviewKpiRow({
         const unavailableText = 'unavailableText' in c ? c.unavailableText : null
         return (
           <MetricCard key={c.title} layout="kpi" label={c.title} className="relative">
-            {/* NumberFlow reserves digit-roll height (~46px vs 28px text); pull up to keep label gap. */}
-            <p className="-mt-2 text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
+            <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
               {c.amount === null ? (
                 <span aria-label={unavailableText ?? 'Total unavailable'}>—</span>
               ) : (

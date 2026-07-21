@@ -36,6 +36,7 @@ type ChatPageSummaryInputs = {
   budgetRemaining: number | null
   budgetTotal: number | null
   runwayMonths: number | null
+  runwayState?: string | null
   netWorth: number | null
   liabilities: number | null
   currency: string
@@ -370,6 +371,7 @@ export function buildChatPageSummary({
   budgetRemaining,
   budgetTotal,
   runwayMonths,
+  runwayState,
   netWorth,
   liabilities,
   currency,
@@ -377,7 +379,9 @@ export function buildChatPageSummary({
   if (
     !isFiniteNumber(todaySpent) ||
     !isFiniteNumber(currentMtdExpense) ||
-    !isFiniteNumber(runwayMonths) ||
+    (!isFiniteNumber(runwayMonths) &&
+      runwayState !== 'not_depleting' &&
+      runwayState !== 'beyond_horizon') ||
     !isFiniteNumber(netWorth) ||
     !isFiniteNumber(liabilities)
   ) {
@@ -385,6 +389,12 @@ export function buildChatPageSummary({
   }
 
   const comparison = getMtdComparison(currentMtdExpense, priorMtdExpense)
+  const runwayDisplay =
+    runwayState === 'not_depleting'
+      ? 'not depleting'
+      : runwayState === 'beyond_horizon'
+        ? 'beyond the projection horizon'
+        : formatMonths(runwayMonths as number)
 
   const mtdSentenceParts: React.ReactNode[] = [
     <ProseSpan key="mtd-1">Month to date, spending stands at </ProseSpan>,
@@ -459,7 +469,7 @@ export function buildChatPageSummary({
       <ProseSpan>. </ProseSpan>
       {mtdSentenceParts}
       <ProseSpan>Income-stable runway stands at </ProseSpan>
-      <MetricSpan icon={PlaneTakeoff}>{formatMonths(runwayMonths)}</MetricSpan>
+      <MetricSpan icon={PlaneTakeoff}>{runwayDisplay}</MetricSpan>
       <ProseSpan>; net worth is </ProseSpan>
       <MetricSpan icon={TokensIcon}>{formatMoney(netWorth, currency)}</MetricSpan>
       <ProseSpan>, and liabilities are </ProseSpan>
@@ -505,6 +515,7 @@ export function ChatPageSummary() {
       budgetRemaining: budgetPlan?.remaining ?? null,
       budgetTotal: budgetPlan?.total_amount ?? null,
       runwayMonths: runway?.months ?? null,
+      runwayState: runway?.state ?? null,
       netWorth: netWorth?.net_worth ?? null,
       liabilities: netWorth?.total_liabilities ?? null,
       currency,

@@ -2,7 +2,7 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { useGoals } from '@/components/goals/api'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
-import { useQuantDeepscan } from '@/components/transactions/api'
+import { QUANT_OVERVIEW_CASH_FLOW_MONTHS, useQuantDeepscan } from '@/components/transactions/api'
 import {
   DAILY_TREND_MAX_DAYS,
   daySpanInclusive,
@@ -15,7 +15,6 @@ import { OverviewBudgetPaceCard } from './OverviewBudgetPaceCard'
 import { OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewSidebar } from './OverviewSidebar'
 import { OverviewSpendingPanel, OverviewWealthTrendPanel } from './OverviewWealthSpendPanel'
-import { OVERVIEW_CASHFLOW_MONTHS } from './SpendingSummaryCard'
 
 /**
  * Pin deepscan overview daily series to the page PeriodSelector range when the
@@ -34,7 +33,7 @@ export function QuantPage() {
   const timezone = useProfileTimezone()
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
     useReportingCurrency()
-  const [period, setPeriod] = useState<Period>('last_month')
+  const [period, setPeriod] = useState<Period>('mtd')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
   const [customPickerOpen, setCustomPickerOpen] = useState(false)
@@ -49,7 +48,7 @@ export function QuantPage() {
   )
 
   const { data: quantReport, isLoading: quantLoading } = useQuantDeepscan({
-    cashFlowMonths: OVERVIEW_CASHFLOW_MONTHS,
+    cashFlowMonths: QUANT_OVERVIEW_CASH_FLOW_MONTHS,
     overviewAnchorDate,
     overviewRangeStart,
   })

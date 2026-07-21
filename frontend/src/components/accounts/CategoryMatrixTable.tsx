@@ -4,7 +4,11 @@ import type { CategoryMatrixResponse, CategoryMatrixRow } from '@/components/tra
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { InformationCircleIcon } from '@hugeicons/core-free-icons'
+import {
+  InformationCircleIcon,
+  PlusSignIcon,
+  TransactionIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
@@ -171,6 +175,7 @@ export interface CategoryMatrixTableProps {
   isError: boolean
   selectedCell: { categoryId: string | null; period: string } | null
   onSelectCell: (cell: SelectedMatrixCell | null) => void
+  onAddTransaction?: () => void
 }
 
 export function CategoryMatrixTable({
@@ -180,6 +185,7 @@ export function CategoryMatrixTable({
   isError,
   selectedCell,
   onSelectCell,
+  onAddTransaction,
 }: CategoryMatrixTableProps) {
   const months = data?.months ?? []
   const currency = reportingCurrency
@@ -257,8 +263,8 @@ export function CategoryMatrixTable({
   }
 
   return (
-    <div className="text-left">
-      <div className="flex h-[36px] items-center justify-between gap-3 px-1">
+    <div className="flex h-full min-h-0 flex-1 flex-col text-left">
+      <div className="flex h-[36px] shrink-0 items-center justify-between gap-3 px-1">
         <span className="text-xs font-normal text-muted-foreground">Cash flow by category</span>
         <div className="flex items-center gap-1">
           <button
@@ -282,8 +288,8 @@ export function CategoryMatrixTable({
         </div>
       </div>
 
-      <div className="overflow-x-auto duration-300 animate-in fade-in-0">
-        <div className="p-0">
+      <div className="flex min-h-0 flex-1 overflow-x-auto duration-300 animate-in fade-in-0">
+        <div className="flex min-h-full min-w-full flex-col p-0">
           {isLoading && rows.length === 0 ? (
             <div className="space-y-2 p-4">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -295,8 +301,41 @@ export function CategoryMatrixTable({
               ))}
             </div>
           ) : rows.length === 0 ? (
-            <div className="p-10 text-center text-sm text-zinc-500">
-              No categorized activity in this period yet.
+            <div
+              className="flex min-h-40 flex-1 flex-col items-center justify-center gap-4 px-4 text-center"
+              role="status"
+            >
+              <HugeiconsIcon
+                icon={TransactionIcon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
+              />
+              <div className="flex max-w-sm flex-col gap-1.5">
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                  No categorized activity yet
+                </p>
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                  Add a transaction to start seeing cash flow by category.
+                </p>
+              </div>
+              {onAddTransaction ? (
+                <button
+                  type="button"
+                  onClick={onAddTransaction}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                >
+                  <HugeiconsIcon
+                    icon={PlusSignIcon}
+                    size={14}
+                    strokeWidth={1.8}
+                    className="shrink-0 text-zinc-500"
+                    aria-hidden
+                  />
+                  Add transaction
+                </button>
+              ) : null}
             </div>
           ) : (
             <>

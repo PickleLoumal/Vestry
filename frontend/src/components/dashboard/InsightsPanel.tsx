@@ -8,7 +8,7 @@ export interface InsightsPanelProps {
 
 export function InsightsPanel({ anomalies, rebalancing }: InsightsPanelProps) {
   const spikes = anomalies?.monthly_expense_spikes || []
-  const dupes = anomalies?.duplicate_transactions || []
+  const dupes = anomalies?.duplicate_review_groups || []
   const hasAnomalies = spikes.length > 0 || dupes.length > 0
   const targets = rebalancing?.targets || []
 
@@ -20,7 +20,7 @@ export function InsightsPanel({ anomalies, rebalancing }: InsightsPanelProps) {
         </div>
         {hasAnomalies && (
           <span className="flex items-center gap-1.5 text-[9px] font-mono uppercase tracking-widest text-rose-600">
-            <span className="w-1.5 h-1.5 bg-rose-600 rounded-full animate-pulse"></span>
+            <span className="w-1.5 h-1.5 bg-rose-600 rounded-full animate-pulse" />
             Attention
           </span>
         )}
@@ -52,10 +52,10 @@ export function InsightsPanel({ anomalies, rebalancing }: InsightsPanelProps) {
                 <div className="text-zinc-900 font-medium mb-1">Possible Duplicate</div>
                 <div className="flex justify-between text-zinc-500">
                   <span className="truncate pr-4">
-                    {d.date}: {d.description}
+                    {d.representative_date}: {d.representative_description}
                   </span>
                   <span className="font-mono whitespace-nowrap">
-                    {formatCurrency(d.amount ?? 0)}
+                    {formatCurrency(d.representative_amount)}
                   </span>
                 </div>
               </div>
@@ -63,7 +63,7 @@ export function InsightsPanel({ anomalies, rebalancing }: InsightsPanelProps) {
           </div>
         ) : (
           <div className="flex items-center gap-3 text-xs text-emerald-700/80 bg-emerald-50/30 p-4 border-l-2 border-emerald-500/30">
-            <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>
+            <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
             System Clean. No anomalies detected.
           </div>
         )}

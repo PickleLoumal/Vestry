@@ -78,13 +78,6 @@ function safeDateLabel(value: string): string {
   }
 }
 
-function parseQuantTupleAmount(value: string | number | null | undefined): number {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
-  if (!value) return 0
-  const parsed = Number.parseFloat(String(value).replace(/[^0-9.-]/g, ''))
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
 function sortCashFlow(cashFlow: CashFlowItem[] | undefined): CashFlowItem[] {
   return [...(cashFlow ?? [])].sort((a, b) => a.period.localeCompare(b.period))
 }
@@ -576,9 +569,9 @@ function CashFlowPanel({ metrics }: { metrics: ExtendedQuantMetrics | undefined 
 
 function CategoryPanel({ metrics }: { metrics: ExtendedQuantMetrics | undefined }) {
   const rows = (metrics?.top_expenses ?? [])
-    .map(([label, value]) => ({
-      label,
-      amount: parseQuantTupleAmount(value),
+    .map((item) => ({
+      label: item.path,
+      amount: item.amount,
     }))
     .sort((a, b) => b.amount - a.amount)
     .slice(0, 8)

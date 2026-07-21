@@ -1,16 +1,18 @@
-import { useQuantDeepscan, useTransactionSummary } from '@/components/transactions/api'
+import { MoneyParts } from '@/components/common/MoneyParts'
+import {
+  QUANT_OVERVIEW_CASH_FLOW_MONTHS,
+  useQuantDeepscan,
+  useTransactionSummary,
+} from '@/components/transactions/api'
 import { useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/quant/OverviewKpiRow'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
-import NumberFlow from '@number-flow/react'
 import { useMemo } from 'react'
 
-const MONEY_FORMAT = {
-  style: 'currency',
-  currencyDisplay: 'narrowSymbol',
+const MONEY_OPTIONS = {
   minimumFractionDigits: 0,
   maximumFractionDigits: 0,
 } as const
@@ -28,11 +30,12 @@ function MonthFlowMetric({
     <div className="flex min-w-0 shrink-0 items-center gap-2">
       <span className="shrink-0 text-[11px] leading-none text-muted-foreground">{label}</span>
       {amount != null && Number.isFinite(amount) ? (
-        <NumberFlow
-          value={amount}
-          locales="en-US"
-          format={{ ...MONEY_FORMAT, currency }}
-          className="shrink-0 tabular-nums text-foreground"
+        <MoneyParts
+          amount={amount}
+          currency={currency}
+          options={MONEY_OPTIONS}
+          animated
+          className="shrink-0 text-foreground"
         />
       ) : (
         <span className="shrink-0 text-[11px] text-muted-foreground">—</span>
@@ -46,7 +49,11 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
   const today = useLocalDateKey(useProfileTimezone())
   const month = today.slice(0, 7)
 
-  const quantQuery = useQuantDeepscan({ overviewAnchorDate: today })
+  const quantQuery = useQuantDeepscan({
+    cashFlowMonths: QUANT_OVERVIEW_CASH_FLOW_MONTHS,
+    overviewAnchorDate: today,
+    overviewRangeStart: `${month}-01`,
+  })
   const { data: report } = quantQuery
   const { data: budgetPlan } = useBudgetPlan(month, { asOfDate: today })
   const todaySummaryQuery = useTransactionSummary({

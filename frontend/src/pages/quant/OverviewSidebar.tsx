@@ -11,7 +11,6 @@ import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBr
 import { useSubscriptions } from '@/components/subscriptions/api'
 import { useAccountsForType } from '@/components/transactions/api'
 import { MetricCard } from '@/components/ui/MetricCard'
-import { Skeleton } from '@/components/ui/skeleton'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
@@ -117,6 +116,20 @@ function EmptyPaymentPlaceholders() {
   )
 }
 
+function UpcomingPaymentsLoading() {
+  return (
+    <div
+      className="pointer-events-none select-none opacity-[0.38]"
+      aria-label="Loading upcoming payments"
+    >
+      <UpcomingPaymentsCalendar items={[]} selectedDateKey={null} onSelectDate={() => {}} />
+      <ul className="flex flex-col">
+        <EmptyPaymentPlaceholders />
+      </ul>
+    </div>
+  )
+}
+
 export interface OverviewSidebarProps {
   className?: string
   baseCurrency: string
@@ -170,7 +183,7 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
       >
         <div>
           {subLoading ? (
-            <Skeleton className="h-48 w-full rounded-md" />
+            <UpcomingPaymentsLoading />
           ) : (
             <div
               className={cn(isEmpty && 'pointer-events-none select-none')}

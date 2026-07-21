@@ -4,7 +4,7 @@ import { ChartTooltip } from '@/components/charts/tooltip'
 import { XAxis } from '@/components/charts/x-axis'
 import { moneyDisplayString } from '@/components/common/MoneyParts'
 import type { MonthlySnapshot } from '@/shared/api/generated/model'
-import { Chart03Icon } from '@hugeicons/core-free-icons'
+import { Chart03Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
 
@@ -27,13 +27,55 @@ function EmptyTrendIllustration() {
   return (
     <HugeiconsIcon
       icon={EmptyTrendChartIcon}
-      size={40}
+      size={20}
       strokeWidth={1.6}
       primaryColor="#3F3F46"
       secondaryColor="#D4D4D8"
       disableSecondaryOpacity
       aria-hidden
     />
+  )
+}
+
+function TrendEmptyState({
+  title,
+  onAddTransaction,
+}: {
+  title: string
+  onAddTransaction?: () => void
+}) {
+  return (
+    <div
+      className="flex h-full flex-col items-center justify-center gap-4 text-center"
+      role="status"
+      data-trend-empty
+    >
+      <EmptyTrendIllustration />
+      <div className="flex max-w-sm flex-col gap-1.5">
+        <p className="text-[13px] font-normal tracking-[-0.01em] text-zinc-500">{title}</p>
+        {onAddTransaction ? (
+          <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+            Add a transaction to start building this trend.
+          </p>
+        ) : null}
+      </div>
+      {onAddTransaction ? (
+        <button
+          type="button"
+          onClick={onAddTransaction}
+          className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+        >
+          <HugeiconsIcon
+            icon={PlusSignIcon}
+            size={14}
+            strokeWidth={1.8}
+            className="shrink-0 text-zinc-500"
+            aria-hidden
+          />
+          Add transaction
+        </button>
+      ) : null}
+    </div>
   )
 }
 
@@ -67,6 +109,8 @@ export interface NetWorthTrendChartProps {
   upColor?: string
   /** Fill color when the point sits below the baseline. */
   downColor?: string
+  /** Optional true-empty recovery action, supplied by Overview. */
+  onAddTransaction?: () => void
 }
 
 const PERIOD_LABELS: Record<TrendPeriod, string> = {
@@ -259,6 +303,7 @@ export function NetWorthTrendChart({
   tooltipValueLabel = 'Net worth',
   upColor = NET_WORTH_UP_COLOR,
   downColor = NET_WORTH_DOWN_COLOR,
+  onAddTransaction,
 }: NetWorthTrendChartProps) {
   const [internalPeriod, setInternalPeriod] = useState<TrendPeriod>('6m')
 
@@ -325,17 +370,12 @@ export function NetWorthTrendChart({
       typeof point.delta === 'number' && point.delta < 0 ? downColor : upColor,
     [upColor, downColor]
   )
-  if (!data || data.length === 0) {
-    return (
-      <div
-        className="flex h-full flex-col items-center justify-center gap-5 text-center"
-        role="status"
-        data-trend-empty
-      >
-        <EmptyTrendIllustration />
-        <p className="text-[13px] font-medium tracking-[-0.01em] text-zinc-600">No trend data</p>
-      </div>
-    )
+  const hasTrendData = filteredData.some(
+    (row) => Number.isFinite(row.net_worth) && Math.abs(row.net_worth) > 1e-9
+  )
+
+  if (!data || data.length === 0 || !hasTrendData) {
+    return <TrendEmptyState title="No trend data" onAddTransaction={onAddTransaction} />
   }
 
   return (
@@ -346,16 +386,10 @@ export function NetWorthTrendChart({
 
       <div className="relative min-h-[220px] flex-1">
         {chartData.length === 0 ? (
-          <div
-            className="flex h-full flex-col items-center justify-center gap-5 text-center"
-            role="status"
-            data-trend-empty
-          >
-            <EmptyTrendIllustration />
-            <p className="text-[13px] font-medium tracking-[-0.01em] text-zinc-600">
-              No points in this range
-            </p>
-          </div>
+          <TrendEmptyState
+            title="No points in this range"
+            onAddTransaction={onAddTransaction}
+          />
         ) : (
           <AreaChart
             data={chartData}

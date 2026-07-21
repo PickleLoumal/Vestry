@@ -134,6 +134,9 @@ export const quantKeys = {
     ['quant', 'category-matrix', params.months, params.tag ?? null] as const,
 }
 
+/** Shared Overview horizon so shell and page consumers reuse one deepscan request. */
+export const QUANT_OVERVIEW_CASH_FLOW_MONTHS = 60
+
 /**
  * Fetch transactions with pagination and optional date filtering.
  */
@@ -319,10 +322,7 @@ export type UseQuantDeepscanOptions = {
 function normalizeQuantDeepscanArgs(
   cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions | undefined
 ): Required<Pick<UseQuantDeepscanOptions, 'cashFlowMonths' | 'accountActivityDays' | 'enabled'>> &
-  Pick<
-    UseQuantDeepscanOptions,
-    'accountId' | 'tag' | 'overviewAnchorDate' | 'overviewRangeStart'
-  > {
+  Pick<UseQuantDeepscanOptions, 'accountId' | 'tag' | 'overviewAnchorDate' | 'overviewRangeStart'> {
   if (typeof cashFlowMonthsOrOptions === 'number') {
     return {
       cashFlowMonths: cashFlowMonthsOrOptions,

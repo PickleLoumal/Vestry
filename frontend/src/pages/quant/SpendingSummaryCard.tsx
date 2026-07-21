@@ -30,15 +30,12 @@ import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import type { ExpenseOverviewDayCategory } from '@/shared/api/generated/model/expenseOverviewDayCategory'
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
 import type { IncomeOverviewOneMonth } from '@/shared/api/generated/model/incomeOverviewOneMonth'
-import type { CashFlowItem } from '@/shared/api/types'
+import type { CashFlowItem, CategorySummary } from '@/shared/api/types'
 import { longBusinessTagLabel } from '@/shared/businessTags'
 import type { ChartData, ChartEvent, Chart as ChartJS, ChartOptions } from 'chart.js'
 import { getRelativePosition } from 'chart.js/helpers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Line } from 'react-chartjs-2'
-
-/** Months of cash-flow history for Overview deepscan (API max 60). */
-export const OVERVIEW_CASHFLOW_MONTHS = 60
 
 const TOP_CATEGORY_COUNT = 5
 
@@ -121,15 +118,7 @@ type SpendSummaryTopCategory = {
   key: string
   categoryPath: string
   amount: number
-  /** Set when sourced from `metrics.top_expenses` (pre-formatted fallback). */
-  amountDisplay?: string
   iconKey?: string | null
-}
-
-function parseLedgerFormattedAmount(value: string): number | null {
-  const head = value.replace(/,/g, '').trim().split(/\s+/)[0]
-  const n = Number(head)
-  return Number.isFinite(n) ? n : null
 }
 
 /** Ledger category paths use `" / "` between levels (`_category_path` in analytics). */
@@ -207,29 +196,16 @@ function aggregateCategoriesFromDayRange(
     .slice(0, TOP_CATEGORY_COUNT)
 }
 
-function topCategoriesFromQuantTuples(
-  tuples: [string, string][] | null | undefined
+function topCategoriesFromQuantSummaries(
+  summaries: CategorySummary[] | null | undefined
 ): SpendSummaryTopCategory[] {
-  if (!tuples?.length) return []
-  const map = new Map<string, SpendSummaryTopCategory>()
-  for (const [name, formatted] of tuples) {
-    const parent = expenseTopLevelPathFromLedger(name?.trim() || 'Uncategorized')
-    const key = `rollup:${parent}`
-    const parsed = parseLedgerFormattedAmount(formatted) ?? 0
-    const prev = map.get(key)
-    if (prev) {
-      prev.amount += parsed
-      prev.amountDisplay = undefined
-      continue
-    }
-    map.set(key, {
-      key,
-      categoryPath: parent,
-      amount: parsed,
-      amountDisplay: formatted,
-    })
-  }
-  return [...map.values()]
+  if (!summaries?.length) return []
+  return summaries
+    .map((item) => ({
+      key: item.category_id ?? item.root_category_id ?? `path:${item.path}`,
+      categoryPath: item.path,
+      amount: item.amount,
+    }))
     .filter((row) => row.amount > 1e-9)
     .sort((a, b) => b.amount - a.amount)
     .slice(0, TOP_CATEGORY_COUNT)
@@ -536,8 +512,8 @@ export interface SpendingSummaryCardProps {
   expenseOverview1m?: ExpenseOverviewOneMonth | null
   incomeOverview1m?: IncomeOverviewOneMonth | null
   /** Quant `metrics.top_expenses` — used for 3M+ expense tabs. */
-  topExpenses?: [string, string][] | null
-  incomeSummary?: [string, string][] | null
+  topExpenses?: CategorySummary[] | null
+  incomeSummary?: CategorySummary[] | null
   kpiWindow: IncomeKpiWindow
   periodAnchorDate: Date
   spendTag?: string | undefined
@@ -765,9 +741,9 @@ export function SpendingSummaryCard({
         const dates = new Set(dailyRows.rows.map((r) => r.period))
         return aggregateCategoriesFromDayRange(sortedOverviewDays, dates)
       }
-      return topCategoriesFromQuantTuples(topExpenses)
+      return topCategoriesFromQuantSummaries(topExpenses)
     }
-    return topCategoriesFromQuantTuples(incomeSummary)
+    return topCategoriesFromQuantSummaries(incomeSummary)
   }, [
     flowMode,
     currentWindowCategoryBreakdown,
@@ -1152,10 +1128,11 @@ export function SpendingSummaryCard({
                           iconKey: row.iconKey ?? null,
                           label,
                         })
-                        const money =
-                          row.amountDisplay != null
-                            ? row.amountDisplay
-                            : formatCurrency(row.amount, reportingCurrency, SPEND_SUMMARY_CURRENCY)
+                        const money = formatCurrency(
+                          row.amount,
+                          reportingCurrency,
+                          SPEND_SUMMARY_CURRENCY
+                        )
                         return (
                           <li key={row.key}>
                             <div className="flex items-center gap-2.5">
