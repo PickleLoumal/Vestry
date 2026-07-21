@@ -42,7 +42,7 @@ DEMO_USERNAME = "demo"
 DEMO_PASSWORD = "Demo123456!"
 DEMO_LEDGER_NAME = "Demo Ledger"
 START_DATE = date(2025, 11, 1)
-END_DATE = date(2026, 7, 12)
+END_DATE = date(2026, 7, 21)
 SEED = 20260504
 REF_PREFIX = "demo-daily"
 
@@ -494,6 +494,47 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["exceptional", "demo-daily"],
     },
 )
+
+
+def build_subscription_payment_rows() -> list[dict[str, object]]:
+    """Return every monthly subscription charge due through ``END_DATE``."""
+    rows = [dict(row) for row in SUBSCRIPTION_PAYMENT_ROWS]
+    covered = {
+        (str(row["subscription"]), row["date"])
+        for row in rows
+        if row.get("subscription") and isinstance(row.get("date"), date)
+    }
+
+    for spec in SUBSCRIPTION_SPECS:
+        charge_date = spec.billing_anchor_date
+        while charge_date <= END_DATE:
+            key = (spec.name, charge_date)
+            if key not in covered:
+                day_key = charge_date.strftime("%Y%m%d")
+                slug = "-".join(spec.name.casefold().replace("+", " plus ").split())
+                rows.append(
+                    {
+                        "ref": f"{REF_PREFIX}:subscription:{day_key}:{slug}",
+                        "account": spec.account,
+                        "amount": spec.amount,
+                        "type": "expense",
+                        "date": charge_date,
+                        "category": spec.category,
+                        "description": spec.name,
+                        "subscription": spec.name,
+                        "tags": ["subscription", "auto_post", "demo-daily"],
+                    }
+                )
+                covered.add(key)
+
+            next_month = charge_date.month + 1
+            next_year = charge_date.year
+            if next_month == 13:
+                next_month = 1
+                next_year += 1
+            charge_date = charge_date.replace(year=next_year, month=next_month)
+
+    return rows
 
 
 def money(value: float) -> Decimal:
@@ -1143,7 +1184,7 @@ def build_rows() -> list[dict[str, object]]:
                 tags=["exceptional", "demo-daily"],
             )
 
-    for row in SUBSCRIPTION_PAYMENT_ROWS:
+    for row in build_subscription_payment_rows():
         add_row(rows, **row)
 
     for row in RECENT_TOP_UP_ROWS:
