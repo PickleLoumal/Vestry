@@ -9,6 +9,7 @@ import type { BurnRate } from './burnRate'
 import type { SurvivalRunway } from './survivalRunway'
 import type { CashFlowItem } from './cashFlowItem'
 import type { ShockCase } from './shockCase'
+import type { CategorySummary } from './categorySummary'
 import type { QuantMetricsNetWorth } from './quantMetricsNetWorth'
 import type { QuantMetricsRebalancing } from './quantMetricsRebalancing'
 import type { QuantMetricsMonteCarlo } from './quantMetricsMonteCarlo'
@@ -19,7 +20,8 @@ import type { QuantMetricsAvgMonthlyIncome } from './quantMetricsAvgMonthlyIncom
 import type { QuantMetricsAvgMonthlyExpense } from './quantMetricsAvgMonthlyExpense'
 import type { QuantMetricsAvgMonthlyNetFlow } from './quantMetricsAvgMonthlyNetFlow'
 import type { QuantMetricsResilienceFloor } from './quantMetricsResilienceFloor'
-import type { QuantMetricsSavingsRate } from './quantMetricsSavingsRate'
+import type { QuantMetricsSavingsRateRatio } from './quantMetricsSavingsRateRatio'
+import type { QuantMetricsSavingsRatePercent } from './quantMetricsSavingsRatePercent'
 import type { QuantMetricsMonthlySnapshots } from './quantMetricsMonthlySnapshots'
 import type { QuantMetricsAccountActivity } from './quantMetricsAccountActivity'
 import type { QuantMetricsExpenseOverview1m } from './quantMetricsExpenseOverview1m'
@@ -36,8 +38,8 @@ export interface QuantMetrics {
   survival_runway: SurvivalRunway
   cash_flow: CashFlowItem[]
   shock_case: ShockCase
-  top_expenses: [string, string][]
-  income_summary: [string, string][]
+  top_expenses: CategorySummary[]
+  income_summary: CategorySummary[]
   net_worth?: QuantMetricsNetWorth
   rebalancing?: QuantMetricsRebalancing
   monte_carlo?: QuantMetricsMonteCarlo
@@ -48,7 +50,10 @@ export interface QuantMetrics {
   avg_monthly_expense?: QuantMetricsAvgMonthlyExpense
   avg_monthly_net_flow?: QuantMetricsAvgMonthlyNetFlow
   resilience_floor?: QuantMetricsResilienceFloor
-  savings_rate?: QuantMetricsSavingsRate
+  /** Savings divided by income as a ratio (0.2 means 20%) */
+  savings_rate_ratio?: QuantMetricsSavingsRateRatio
+  /** Savings divided by income in percentage points (20.0 means 20%) */
+  savings_rate_percent?: QuantMetricsSavingsRatePercent
   monthly_snapshots?: QuantMetricsMonthlySnapshots
   account_activity?: QuantMetricsAccountActivity
   expense_overview_1m?: QuantMetricsExpenseOverview1m

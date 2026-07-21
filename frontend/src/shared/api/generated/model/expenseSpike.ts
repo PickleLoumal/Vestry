@@ -6,4 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AnomalyExpense = number | null
+export interface ExpenseSpike {
+  period: string
+  expense: number
+  zscore: number
+}

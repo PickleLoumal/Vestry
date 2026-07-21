@@ -147,6 +147,7 @@ export type {
   ToolSurface,
   VerificationEvent,
   WorkUpdateEvent,
+  WorkActivityEvent,
 } from './streaming'
 
 export {

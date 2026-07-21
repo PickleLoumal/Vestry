@@ -36,6 +36,7 @@ export type AssetBreakdownItem = components['schemas']['AssetBreakdownItem']
 export type BurnRate = components['schemas']['BurnRate']
 export type SurvivalRunway = components['schemas']['SurvivalRunway']
 export type CashFlowItem = components['schemas']['CashFlowItem']
+export type CategorySummary = components['schemas']['CategorySummary']
 export type ShockCase = components['schemas']['ShockCase']
 
 // Monte Carlo & Rebalancing
@@ -45,7 +46,8 @@ export type RebalancingTarget = components['schemas']['RebalancingTarget']
 
 // Anomalies
 export type AnomalyReport = components['schemas']['AnomalyReport']
-export type Anomaly = components['schemas']['Anomaly']
+export type ExpenseSpike = components['schemas']['ExpenseSpike']
+export type DuplicateReviewGroup = components['schemas']['DuplicateReviewGroup']
 
 // Historical Data
 export type MonthlySnapshot = components['schemas']['MonthlySnapshot']
@@ -249,16 +251,17 @@ export interface ScoutData {
 export interface QuantSimulation {
   liquid_assets_pre: number
   liquid_assets_post: number
-  emergency_coverage_pre_months?: number
-  emergency_coverage_post_months?: number
-  net_burn_runway_pre_months?: number | string
-  net_burn_runway_post_months?: number | string
+  expense_reporting_amount: number
+  expense_buffered_reporting_amount: number
+  emergency_coverage_pre_months: number | null
+  emergency_coverage_post_months: number | null
+  emergency_coverage_pre_state: RunwayState
+  emergency_coverage_post_state: RunwayState
+  net_burn_runway_pre_months: number | null
+  net_burn_runway_post_months: number | null
+  net_burn_runway_pre_state: RunwayState
+  net_burn_runway_post_state: RunwayState
   recovery_months_to_restore_spend?: number | null
-  runway_pre_months: number | string
-  runway_post_months: number | string
-  expense_buffered_hkd: number
-  /** Theoretical runway assuming income continues (9999 = infinite) */
-  theoretical_runway?: number
 }
 
 /**

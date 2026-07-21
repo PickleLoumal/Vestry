@@ -6417,6 +6417,27 @@
             }
           },
           {
+            "name": "months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 60,
+              "minimum": 1,
+              "default": 6,
+              "title": "Months"
+            }
+          },
+          {
+            "name": "category_view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CategoryView",
+              "default": "root"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -10630,6 +10651,172 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InteractionFeedbackResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/interactions/{interaction_id}/posthoc-verification": {
+      "get": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Get Interaction Posthoc Verification",
+        "description": "Return the newest deterministic verification for the persisted snapshot.",
+        "operationId": "get_interaction_posthoc_verification_agents_sessions__session_id__interactions__interaction_id__posthoc_verification_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "interaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Interaction Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostHocVerificationRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Verify Interaction Snapshot",
+        "description": "Recalculate every cited number from the immutable generation snapshot.",
+        "operationId": "verify_interaction_snapshot_agents_sessions__session_id__interactions__interaction_id__posthoc_verification_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "interaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Interaction Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostHocVerificationRecord"
                 }
               }
             }
@@ -17077,99 +17264,27 @@
         "title": "AllAccountsResponse",
         "description": "Response with all accounts."
       },
-      "Anomaly": {
-        "properties": {
-          "period": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Period"
-          },
-          "expense": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expense"
-          },
-          "zscore": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Zscore"
-          },
-          "date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Date"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Amount"
-          }
-        },
-        "type": "object",
-        "title": "Anomaly"
-      },
       "AnomalyReport": {
         "properties": {
           "monthly_expense_spikes": {
             "items": {
-              "$ref": "#/components/schemas/Anomaly"
+              "$ref": "#/components/schemas/ExpenseSpike"
             },
             "type": "array",
             "title": "Monthly Expense Spikes"
           },
-          "duplicate_transactions": {
+          "duplicate_review_groups": {
             "items": {
-              "$ref": "#/components/schemas/Anomaly"
+              "$ref": "#/components/schemas/DuplicateReviewGroup"
             },
             "type": "array",
-            "title": "Duplicate Transactions"
+            "title": "Duplicate Review Groups"
           }
         },
         "type": "object",
         "required": [
           "monthly_expense_spikes",
-          "duplicate_transactions"
+          "duplicate_review_groups"
         ],
         "title": "AnomalyReport"
       },
@@ -19553,6 +19668,12 @@
             "type": "number",
             "title": "Net",
             "description": "Net cash flow (income - expense)"
+          },
+          "is_partial": {
+            "type": "boolean",
+            "title": "Is Partial",
+            "description": "True when the calendar month is incomplete at the analysis as-of date",
+            "default": false
           }
         },
         "type": "object",
@@ -20135,6 +20256,67 @@
         "title": "CategoryResponse",
         "description": "Category response payload."
       },
+      "CategorySummary": {
+        "properties": {
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "root_category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Category Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "category_view": {
+            "type": "string",
+            "enum": [
+              "root",
+              "leaf",
+              "full_path"
+            ],
+            "title": "Category View"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "path",
+          "amount",
+          "currency",
+          "category_view"
+        ],
+        "title": "CategorySummary",
+        "description": "One explicitly scoped category aggregation row."
+      },
       "CategoryUpdateRequest": {
         "properties": {
           "name": {
@@ -20227,6 +20409,16 @@
         "type": "object",
         "title": "CategoryUpdateRequest",
         "description": "Request payload for updating a category."
+      },
+      "CategoryView": {
+        "type": "string",
+        "enum": [
+          "root",
+          "leaf",
+          "full_path"
+        ],
+        "title": "CategoryView",
+        "description": "Supported category aggregation grains."
       },
       "ClaimEvaluation": {
         "properties": {
@@ -22639,8 +22831,8 @@
               {
                 "type": "string",
                 "enum": [
-                  "expense",
-                  "income"
+                  "income",
+                  "expense"
                 ]
               },
               {
@@ -24285,6 +24477,95 @@
         "title": "DreamProfileWriteRequest",
         "description": "Replace the current-user Dream profile Markdown document."
       },
+      "DuplicateReviewGroup": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "canonical_transaction_id": {
+            "type": "string",
+            "title": "Canonical Transaction Id"
+          },
+          "member_transaction_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Member Transaction Ids"
+          },
+          "strongest_match_kind": {
+            "type": "string",
+            "enum": [
+              "exact_external_id",
+              "exact_fingerprint",
+              "fuzzy"
+            ],
+            "title": "Strongest Match Kind"
+          },
+          "confidence_tier": {
+            "type": "string",
+            "enum": [
+              "high",
+              "review_only"
+            ],
+            "title": "Confidence Tier"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence"
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "manual_review",
+              "suppressed_recurring_pattern"
+            ],
+            "title": "Disposition"
+          },
+          "representative_date": {
+            "type": "string",
+            "title": "Representative Date"
+          },
+          "representative_description": {
+            "type": "string",
+            "title": "Representative Description"
+          },
+          "representative_amount": {
+            "type": "number",
+            "title": "Representative Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "evidence_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Codes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_id",
+          "canonical_transaction_id",
+          "member_transaction_ids",
+          "strongest_match_kind",
+          "confidence_tier",
+          "confidence",
+          "disposition",
+          "representative_date",
+          "representative_description",
+          "representative_amount",
+          "currency",
+          "evidence_codes"
+        ],
+        "title": "DuplicateReviewGroup"
+      },
       "EditCuratedRequest": {
         "properties": {
           "new_title": {
@@ -25119,15 +25400,37 @@
         "title": "ExpenseOverviewOneMonth",
         "description": "Daily expense series for the overview 1M tab; computed in LedgerAnalyticsRepository."
       },
+      "ExpenseSpike": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "title": "Period"
+          },
+          "expense": {
+            "type": "number",
+            "title": "Expense"
+          },
+          "zscore": {
+            "type": "number",
+            "title": "Zscore"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period",
+          "expense",
+          "zscore"
+        ],
+        "title": "ExpenseSpike"
+      },
       "FinancialStructure": {
         "properties": {
           "operational_net_worth": {
             "type": "number",
             "title": "Operational Net Worth"
           },
-          "liquidity_coverage_months": {
-            "type": "number",
-            "title": "Liquidity Coverage Months"
+          "liquidity_coverage": {
+            "$ref": "#/components/schemas/LiquidityCoverageMetric"
           },
           "debt_quality_score": {
             "type": "number",
@@ -25156,7 +25459,7 @@
         "type": "object",
         "required": [
           "operational_net_worth",
-          "liquidity_coverage_months",
+          "liquidity_coverage",
           "debt_quality_score",
           "mortgage_debt",
           "other_debt",
@@ -29595,6 +29898,59 @@
         "title": "LedgerUpdateRequest",
         "description": "Request payload for ledger updates."
       },
+      "LiquidityCoverageMetric": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/MetricAvailability"
+          },
+          "months": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Months"
+          },
+          "liquid_assets": {
+            "type": "number",
+            "title": "Liquid Assets"
+          },
+          "average_monthly_expense": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Monthly Expense"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "months",
+          "liquid_assets",
+          "average_monthly_expense"
+        ],
+        "title": "LiquidityCoverageMetric",
+        "description": "Availability-aware zero-income expense coverage."
+      },
       "LoginRequest": {
         "properties": {
           "token": {
@@ -29724,6 +30080,14 @@
         ],
         "title": "MaterializedToolEvidence",
         "description": "One model-visible handle paired with its canonical evidence record."
+      },
+      "MetricAvailability": {
+        "type": "string",
+        "enum": [
+          "available",
+          "unavailable"
+        ],
+        "title": "MetricAvailability"
       },
       "ModelOptionSchema": {
         "properties": {
@@ -30539,6 +30903,346 @@
         ],
         "title": "OnboardingWelcomeRequest"
       },
+      "PostHocCitationVerification": {
+        "properties": {
+          "citation_group_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Citation Group Id"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Ids"
+          },
+          "generated_confidence": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated Confidence"
+          },
+          "verified_confidence": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Confidence"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "unverifiable",
+              "not_applicable"
+            ],
+            "title": "Status"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reason Codes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "citation_group_id",
+          "evidence_ids",
+          "status",
+          "reason_codes"
+        ],
+        "title": "PostHocCitationVerification"
+      },
+      "PostHocEvidenceVerification": {
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Evidence Id"
+          },
+          "claim_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Claim Ids"
+          },
+          "generated_confidence": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated Confidence"
+          },
+          "verified_confidence": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  0.0,
+                  1.0
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Confidence"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "unverifiable"
+            ],
+            "title": "Status"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reason Codes"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/PostHocVerificationCheck"
+            },
+            "type": "array",
+            "title": "Checks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "claim_ids",
+          "verified_confidence",
+          "status",
+          "reason_codes",
+          "checks"
+        ],
+        "title": "PostHocEvidenceVerification"
+      },
+      "PostHocVerificationCheck": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Code"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "unverifiable",
+              "not_applicable"
+            ],
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "status",
+          "message"
+        ],
+        "title": "PostHocVerificationCheck"
+      },
+      "PostHocVerificationRecord": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/PostHocVerificationResult"
+          },
+          "verified_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Verified At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "result",
+          "verified_at"
+        ],
+        "title": "PostHocVerificationRecord"
+      },
+      "PostHocVerificationResult": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 2,
+            "title": "Schema Version",
+            "default": 2
+          },
+          "verification_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Verification Id"
+          },
+          "interaction_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Interaction Id"
+          },
+          "graph_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Graph Id"
+          },
+          "graph_hash": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Graph Hash"
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Run Id"
+          },
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Session Id"
+          },
+          "document_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Document Id"
+          },
+          "document_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Document Revision"
+          },
+          "algorithm_version": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Algorithm Version"
+          },
+          "input_digest": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Input Digest"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "unverifiable",
+              "not_applicable"
+            ],
+            "title": "Status"
+          },
+          "generated_confidence": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated Confidence"
+          },
+          "verified_confidence": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Confidence"
+          },
+          "checked_citation_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Checked Citation Count"
+          },
+          "checked_numeric_evidence_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Checked Numeric Evidence Count"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/PostHocCitationVerification"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/PostHocEvidenceVerification"
+            },
+            "type": "array",
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "verification_id",
+          "interaction_id",
+          "graph_id",
+          "graph_hash",
+          "run_id",
+          "session_id",
+          "document_id",
+          "document_revision",
+          "algorithm_version",
+          "input_digest",
+          "status",
+          "checked_citation_count",
+          "checked_numeric_evidence_count",
+          "citations",
+          "evidence"
+        ],
+        "title": "PostHocVerificationResult",
+        "description": "Persisted result plane; the generation attribution remains immutable."
+      },
       "ProposalApproveAllRequest": {
         "properties": {
           "expected_version": {
@@ -30830,34 +31534,14 @@
           },
           "top_expenses": {
             "items": {
-              "prefixItems": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "string"
-                }
-              ],
-              "type": "array",
-              "maxItems": 2,
-              "minItems": 2
+              "$ref": "#/components/schemas/CategorySummary"
             },
             "type": "array",
             "title": "Top Expenses"
           },
           "income_summary": {
             "items": {
-              "prefixItems": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "string"
-                }
-              ],
-              "type": "array",
-              "maxItems": 2,
-              "minItems": 2
+              "$ref": "#/components/schemas/CategorySummary"
             },
             "type": "array",
             "title": "Income Summary"
@@ -30967,7 +31651,7 @@
               }
             ]
           },
-          "savings_rate": {
+          "savings_rate_ratio": {
             "anyOf": [
               {
                 "type": "number"
@@ -30976,7 +31660,20 @@
                 "type": "null"
               }
             ],
-            "title": "Savings Rate"
+            "title": "Savings Rate Ratio",
+            "description": "Savings divided by income as a ratio (0.2 means 20%)"
+          },
+          "savings_rate_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Savings Rate Percent",
+            "description": "Savings divided by income in percentage points (20.0 means 20%)"
           },
           "monthly_snapshots": {
             "anyOf": [
@@ -31544,6 +32241,18 @@
         ],
         "title": "ResilienceFloor",
         "description": "Liquidity stress floor derived from necessary expenses and known near-term obligations."
+      },
+      "RunwayState": {
+        "type": "string",
+        "enum": [
+          "finite",
+          "not_depleting",
+          "beyond_horizon",
+          "depleted",
+          "unavailable"
+        ],
+        "title": "RunwayState",
+        "description": "Why a runway month value is present or absent."
       },
       "SemanticCheckResult": {
         "properties": {
@@ -32915,9 +33624,33 @@
       "SurvivalRunway": {
         "properties": {
           "months": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Months",
-            "description": "Months until liquid assets deplete assuming income continues at the recent average. Uses 9999.0 when average net flow is non-negative."
+            "description": "Months until liquid assets deplete assuming income continues at the recent average. Null when the typed state is non-finite."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunwayState",
+            "description": "Typed reason the runway is finite, non-depleting, or unavailable",
+            "default": "finite"
+          },
+          "horizon_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Months",
+            "description": "Proven lower bound when state is beyond_horizon"
           },
           "status": {
             "type": "string",
@@ -33211,6 +33944,28 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Arguments"
+          },
+          "projection": {
+            "type": "string",
+            "enum": [
+              "analysis",
+              "evidence_only",
+              "full"
+            ],
+            "title": "Projection",
+            "default": "analysis"
+          },
+          "attribution_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Token",
+            "description": "Signed token returned by the previous playground call when several tools must share one verifiable formula chain."
           }
         },
         "additionalProperties": false,
@@ -33275,6 +34030,11 @@
             },
             "type": "array",
             "title": "Evidence"
+          },
+          "attribution_token": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Attribution Token"
           }
         },
         "type": "object",
@@ -33284,7 +34044,8 @@
           "call_id",
           "status",
           "duration_ms",
-          "summary"
+          "summary",
+          "attribution_token"
         ],
         "title": "ToolExecuteResponse",
         "description": "Read-only tool playground execution response."

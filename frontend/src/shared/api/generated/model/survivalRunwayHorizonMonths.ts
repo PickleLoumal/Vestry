@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AnomalyZscore = number | null
+/**
+ * Proven lower bound when state is beyond_horizon
+ */
+export type SurvivalRunwayHorizonMonths = number | null

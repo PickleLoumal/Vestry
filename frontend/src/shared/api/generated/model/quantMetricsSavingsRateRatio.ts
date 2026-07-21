@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AnomalyPeriod = string | null
+/**
+ * Savings divided by income as a ratio (0.2 means 20%)
+ */
+export type QuantMetricsSavingsRateRatio = number | null

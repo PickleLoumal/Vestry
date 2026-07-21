@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type QuantMetricsSavingsRate = number | null
+export type PostHocVerificationResultVerifiedConfidence = number | null

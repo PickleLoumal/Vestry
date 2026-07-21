@@ -25,4 +25,6 @@ export interface ToolExecuteResponse {
   output?: unknown
   display?: ToolExecuteResponseDisplay
   evidence?: MaterializedToolEvidence[]
+  /** @minLength 1 */
+  attribution_token: string
 }

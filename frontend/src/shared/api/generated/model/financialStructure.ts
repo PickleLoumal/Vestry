@@ -5,13 +5,14 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { LiquidityCoverageMetric } from './liquidityCoverageMetric'
 
 /**
  * Financial structure analysis from ledger-derived metrics.
  */
 export interface FinancialStructure {
   operational_net_worth: number
-  liquidity_coverage_months: number
+  liquidity_coverage: LiquidityCoverageMetric
   debt_quality_score: number
   mortgage_debt: number
   other_debt: number

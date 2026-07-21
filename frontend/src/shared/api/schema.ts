@@ -2000,6 +2000,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/sessions/{session_id}/interactions/{interaction_id}/posthoc-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Interaction Posthoc Verification
+         * @description Return the newest deterministic verification for the persisted snapshot.
+         */
+        get: operations["get_interaction_posthoc_verification_agents_sessions__session_id__interactions__interaction_id__posthoc_verification_get"];
+        put?: never;
+        /**
+         * Verify Interaction Snapshot
+         * @description Recalculate every cited number from the immutable generation snapshot.
+         */
+        post: operations["verify_interaction_snapshot_agents_sessions__session_id__interactions__interaction_id__posthoc_verification_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/skills/catalog": {
         parameters: {
             query?: never;
@@ -3605,27 +3629,12 @@ export interface components {
             /** Accounts */
             accounts: components["schemas"]["AccountOption"][];
         };
-        /** Anomaly */
-        Anomaly: {
-            /** Period */
-            period?: string | null;
-            /** Expense */
-            expense?: number | null;
-            /** Zscore */
-            zscore?: number | null;
-            /** Date */
-            date?: string | null;
-            /** Description */
-            description?: string | null;
-            /** Amount */
-            amount?: number | null;
-        };
         /** AnomalyReport */
         AnomalyReport: {
             /** Monthly Expense Spikes */
-            monthly_expense_spikes: components["schemas"]["Anomaly"][];
-            /** Duplicate Transactions */
-            duplicate_transactions: components["schemas"]["Anomaly"][];
+            monthly_expense_spikes: components["schemas"]["ExpenseSpike"][];
+            /** Duplicate Review Groups */
+            duplicate_review_groups: components["schemas"]["DuplicateReviewGroup"][];
         };
         /** AssetBreakdownItem */
         AssetBreakdownItem: {
@@ -4581,6 +4590,12 @@ export interface components {
              * @description Net cash flow (income - expense)
              */
             net: number;
+            /**
+             * Is Partial
+             * @description True when the calendar month is incomplete at the analysis as-of date
+             * @default false
+             */
+            is_partial: boolean;
         };
         /**
          * CategoryBulkDeleteRequest
@@ -4843,6 +4858,29 @@ export interface components {
             last_applied_at?: string | null;
         };
         /**
+         * CategorySummary
+         * @description One explicitly scoped category aggregation row.
+         */
+        CategorySummary: {
+            /** Category Id */
+            category_id?: string | null;
+            /** Root Category Id */
+            root_category_id?: string | null;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /**
+             * Category View
+             * @enum {string}
+             */
+            category_view: "root" | "leaf" | "full_path";
+        };
+        /**
          * CategoryUpdateRequest
          * @description Request payload for updating a category.
          */
@@ -4862,6 +4900,12 @@ export interface components {
             /** Sort Order */
             sort_order?: number | null;
         };
+        /**
+         * CategoryView
+         * @description Supported category aggregation grains.
+         * @enum {string}
+         */
+        CategoryView: "root" | "leaf" | "full_path";
         /** ClaimEvaluation */
         ClaimEvaluation: {
             /** Claim Id */
@@ -5629,7 +5673,7 @@ export interface components {
             /** Path */
             path?: string[] | null;
             /** Type */
-            type?: ("expense" | "income") | null;
+            type?: ("income" | "expense") | null;
         };
         /**
          * CsvImportRowIssueResponse
@@ -6180,6 +6224,42 @@ export interface components {
             /** Content Markdown */
             content_markdown: string;
         };
+        /** DuplicateReviewGroup */
+        DuplicateReviewGroup: {
+            /** Group Id */
+            group_id: string;
+            /** Canonical Transaction Id */
+            canonical_transaction_id: string;
+            /** Member Transaction Ids */
+            member_transaction_ids: string[];
+            /**
+             * Strongest Match Kind
+             * @enum {string}
+             */
+            strongest_match_kind: "exact_external_id" | "exact_fingerprint" | "fuzzy";
+            /**
+             * Confidence Tier
+             * @enum {string}
+             */
+            confidence_tier: "high" | "review_only";
+            /** Confidence */
+            confidence: number;
+            /**
+             * Disposition
+             * @enum {string}
+             */
+            disposition: "manual_review" | "suppressed_recurring_pattern";
+            /** Representative Date */
+            representative_date: string;
+            /** Representative Description */
+            representative_description: string;
+            /** Representative Amount */
+            representative_amount: number;
+            /** Currency */
+            currency: string;
+            /** Evidence Codes */
+            evidence_codes: string[];
+        };
         /**
          * EditCuratedRequest
          * @description Body for ``PATCH /admin/memory/curated/{memory_id}``.
@@ -6510,6 +6590,15 @@ export interface components {
              */
             prior_window_total_expense: number;
         };
+        /** ExpenseSpike */
+        ExpenseSpike: {
+            /** Period */
+            period: string;
+            /** Expense */
+            expense: number;
+            /** Zscore */
+            zscore: number;
+        };
         /**
          * FinancialStructure
          * @description Financial structure analysis from ledger-derived metrics.
@@ -6517,8 +6606,7 @@ export interface components {
         FinancialStructure: {
             /** Operational Net Worth */
             operational_net_worth: number;
-            /** Liquidity Coverage Months */
-            liquidity_coverage_months: number;
+            liquidity_coverage: components["schemas"]["LiquidityCoverageMetric"];
             /** Debt Quality Score */
             debt_quality_score: number;
             /** Mortgage Debt */
@@ -8212,6 +8300,21 @@ export interface components {
             reporting_currency?: string | null;
         };
         /**
+         * LiquidityCoverageMetric
+         * @description Availability-aware zero-income expense coverage.
+         */
+        LiquidityCoverageMetric: {
+            state: components["schemas"]["MetricAvailability"];
+            /** Months */
+            months: number | null;
+            /** Liquid Assets */
+            liquid_assets: number;
+            /** Average Monthly Expense */
+            average_monthly_expense: number | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
          * LoginRequest
          * @description Body for ``POST /admin/auth/login``.
          */
@@ -8265,6 +8368,11 @@ export interface components {
             handle: components["schemas"]["EvidenceHandle"];
             item: components["schemas"]["EvidenceItem"];
         };
+        /**
+         * MetricAvailability
+         * @enum {string}
+         */
+        MetricAvailability: "available" | "unavailable";
         /** ModelOptionSchema */
         ModelOptionSchema: {
             /**
@@ -8559,6 +8667,114 @@ export interface components {
              */
             locale: "en" | "zh-Hans" | "zh-Hant" | "es" | "fr" | "de" | "pt" | "ja" | "ko";
         };
+        /** PostHocCitationVerification */
+        PostHocCitationVerification: {
+            /** Citation Group Id */
+            citation_group_id: string;
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** Generated Confidence */
+            generated_confidence?: number | null;
+            /** Verified Confidence */
+            verified_confidence?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed" | "unverifiable" | "not_applicable";
+            /** Reason Codes */
+            reason_codes: string[];
+        };
+        /** PostHocEvidenceVerification */
+        PostHocEvidenceVerification: {
+            /** Evidence Id */
+            evidence_id: string;
+            /** Claim Ids */
+            claim_ids: string[];
+            /** Generated Confidence */
+            generated_confidence?: number | null;
+            /** Verified Confidence */
+            verified_confidence: (0 | 1) | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed" | "unverifiable";
+            /** Reason Codes */
+            reason_codes: string[];
+            /** Checks */
+            checks: components["schemas"]["PostHocVerificationCheck"][];
+        };
+        /** PostHocVerificationCheck */
+        PostHocVerificationCheck: {
+            /** Code */
+            code: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed" | "unverifiable" | "not_applicable";
+            /** Message */
+            message: string;
+        };
+        /** PostHocVerificationRecord */
+        PostHocVerificationRecord: {
+            result: components["schemas"]["PostHocVerificationResult"];
+            /**
+             * Verified At
+             * Format: date-time
+             */
+            verified_at: string;
+        };
+        /**
+         * PostHocVerificationResult
+         * @description Persisted result plane; the generation attribution remains immutable.
+         */
+        PostHocVerificationResult: {
+            /**
+             * Schema Version
+             * @default 2
+             * @constant
+             */
+            schema_version: 2;
+            /** Verification Id */
+            verification_id: string;
+            /** Interaction Id */
+            interaction_id: string;
+            /** Graph Id */
+            graph_id: string;
+            /** Graph Hash */
+            graph_hash: string;
+            /** Run Id */
+            run_id: string;
+            /** Session Id */
+            session_id: string;
+            /** Document Id */
+            document_id: string;
+            /** Document Revision */
+            document_revision: number;
+            /** Algorithm Version */
+            algorithm_version: string;
+            /** Input Digest */
+            input_digest: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed" | "unverifiable" | "not_applicable";
+            /** Generated Confidence */
+            generated_confidence?: number | null;
+            /** Verified Confidence */
+            verified_confidence?: number | null;
+            /** Checked Citation Count */
+            checked_citation_count: number;
+            /** Checked Numeric Evidence Count */
+            checked_numeric_evidence_count: number;
+            /** Citations */
+            citations: components["schemas"]["PostHocCitationVerification"][];
+            /** Evidence */
+            evidence: components["schemas"]["PostHocEvidenceVerification"][];
+        };
         /**
          * ProposalApproveAllRequest
          * @description Request body for batch-approving all pending rows in a proposal group.
@@ -8723,15 +8939,9 @@ export interface components {
             cash_flow: components["schemas"]["CashFlowItem"][];
             shock_case: components["schemas"]["ShockCase"];
             /** Top Expenses */
-            top_expenses: [
-                string,
-                string
-            ][];
+            top_expenses: components["schemas"]["CategorySummary"][];
             /** Income Summary */
-            income_summary: [
-                string,
-                string
-            ][];
+            income_summary: components["schemas"]["CategorySummary"][];
             net_worth?: components["schemas"]["NetWorth"] | null;
             rebalancing?: components["schemas"]["RebalancingResult"] | null;
             monte_carlo?: components["schemas"]["MonteCarloResult"] | null;
@@ -8748,8 +8958,16 @@ export interface components {
             /** Avg Monthly Net Flow */
             avg_monthly_net_flow?: number | null;
             resilience_floor?: components["schemas"]["ResilienceFloor"] | null;
-            /** Savings Rate */
-            savings_rate?: number | null;
+            /**
+             * Savings Rate Ratio
+             * @description Savings divided by income as a ratio (0.2 means 20%)
+             */
+            savings_rate_ratio?: number | null;
+            /**
+             * Savings Rate Percent
+             * @description Savings divided by income in percentage points (20.0 means 20%)
+             */
+            savings_rate_percent?: number | null;
             /** Monthly Snapshots */
             monthly_snapshots?: components["schemas"]["MonthlySnapshot"][] | null;
             account_activity?: components["schemas"]["AccountActivitySeries"] | null;
@@ -8975,6 +9193,12 @@ export interface components {
              */
             method: string;
         };
+        /**
+         * RunwayState
+         * @description Why a runway month value is present or absent.
+         * @enum {string}
+         */
+        RunwayState: "finite" | "not_depleting" | "beyond_horizon" | "depleted" | "unavailable";
         /** SemanticCheckResult */
         SemanticCheckResult: {
             /** Check Id */
@@ -9523,9 +9747,19 @@ export interface components {
         SurvivalRunway: {
             /**
              * Months
-             * @description Months until liquid assets deplete assuming income continues at the recent average. Uses 9999.0 when average net flow is non-negative.
+             * @description Months until liquid assets deplete assuming income continues at the recent average. Null when the typed state is non-finite.
              */
-            months: number;
+            months: number | null;
+            /**
+             * @description Typed reason the runway is finite, non-depleting, or unavailable
+             * @default finite
+             */
+            state: components["schemas"]["RunwayState"];
+            /**
+             * Horizon Months
+             * @description Proven lower bound when state is beyond_horizon
+             */
+            horizon_months?: number | null;
             /**
              * Status
              * @description Status: Safe, Warning, Critical
@@ -9666,6 +9900,17 @@ export interface components {
             arguments?: {
                 [key: string]: unknown;
             };
+            /**
+             * Projection
+             * @default analysis
+             * @enum {string}
+             */
+            projection: "analysis" | "evidence_only" | "full";
+            /**
+             * Attribution Token
+             * @description Signed token returned by the previous playground call when several tools must share one verifiable formula chain.
+             */
+            attribution_token?: string | null;
         };
         /**
          * ToolExecuteResponse
@@ -9695,6 +9940,8 @@ export interface components {
             } | null;
             /** Evidence */
             evidence?: components["schemas"]["MaterializedToolEvidence"][];
+            /** Attribution Token */
+            attribution_token: string;
         };
         /**
          * ToolResultMetadata
@@ -13056,6 +13303,8 @@ export interface operations {
         parameters: {
             query?: {
                 account_type?: string;
+                months?: number;
+                category_view?: components["schemas"]["CategoryView"];
             };
             header?: {
                 authorization?: string | null;
@@ -14997,6 +15246,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InteractionFeedbackResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_interaction_posthoc_verification_agents_sessions__session_id__interactions__interaction_id__posthoc_verification_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                interaction_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostHocVerificationRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_interaction_snapshot_agents_sessions__session_id__interactions__interaction_id__posthoc_verification_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                interaction_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostHocVerificationRecord"];
                 };
             };
             /** @description Validation Error */

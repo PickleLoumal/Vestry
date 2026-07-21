@@ -18,4 +18,6 @@ export interface CashFlowItem {
   expense: number
   /** Net cash flow (income - expense) */
   net: number
+  /** True when the calendar month is incomplete at the analysis as-of date */
+  is_partial?: boolean
 }

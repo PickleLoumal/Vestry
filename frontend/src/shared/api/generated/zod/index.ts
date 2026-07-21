@@ -5576,6 +5576,8 @@ export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdown
 
 export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetQueryAccountTypeDefault =
   'Expense'
+export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetQueryMonthsDefault = 6
+export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetQueryMonthsMax = 60
 
 export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetQueryParams =
   zod.object({
@@ -5584,6 +5586,14 @@ export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdown
       .default(
         getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetQueryAccountTypeDefault
       ),
+    months: zod
+      .number()
+      .min(1)
+      .max(getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetQueryMonthsMax)
+      .default(
+        getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetQueryMonthsDefault
+      ),
+    category_view: zod.enum(['root', 'leaf', 'full_path']).optional(),
   })
 
 export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetHeader =
@@ -8759,7 +8769,11 @@ export const quantDeepscanQuantDeepscanPostResponseFocusDefault = 'Financial Hea
 export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateMadDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateVolatilityDefault = 'Unknown'
 export const quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayRecommendationDefault = ''
+export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemIsPartialDefault = false
 export const quantDeepscanQuantDeepscanPostResponseMetricsShockCaseRecoveryMonthsDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsAnomaliesDuplicateReviewGroupsItemConfidenceMin = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsAnomaliesDuplicateReviewGroupsItemConfidenceMax = 1
+
 export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownRecoveredDefault = false
 export const quantDeepscanQuantDeepscanPostResponseMetricsResilienceFloorHorizonDaysDefault = 30
 export const quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityDaysItemTransactionCountMin = 0
@@ -8803,10 +8817,18 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
         survival_runway: zod
           .object({
             months: zod
-              .number()
+              .union([zod.number(), zod.null()])
               .describe(
-                'Months until liquid assets deplete assuming income continues at the recent average. Uses 9999.0 when average net flow is non-negative.'
+                'Months until liquid assets deplete assuming income continues at the recent average. Null when the typed state is non-finite.'
               ),
+            state: zod
+              .enum(['finite', 'not_depleting', 'beyond_horizon', 'depleted', 'unavailable'])
+              .optional()
+              .describe('Why a runway month value is present or absent.'),
+            horizon_months: zod
+              .union([zod.number(), zod.null()])
+              .optional()
+              .describe('Proven lower bound when state is beyond_horizon'),
             status: zod.string().describe('Status: Safe, Warning, Critical'),
             recommendation: zod
               .string()
@@ -8821,6 +8843,10 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
               income: zod.number().describe('Total income for the period'),
               expense: zod.number().describe('Total expenses for the period'),
               net: zod.number().describe('Net cash flow (income - expense)'),
+              is_partial: zod
+                .boolean()
+                .optional()
+                .describe('True when the calendar month is incomplete at the analysis as-of date'),
             })
             .describe('Single month cash flow entry.')
         ),
@@ -8838,8 +8864,32 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
             recovery_months: zod.number().optional(),
           })
           .describe('Stress test simulation results.'),
-        top_expenses: zod.array(zod.tuple([zod.string(), zod.string()])),
-        income_summary: zod.array(zod.tuple([zod.string(), zod.string()])),
+        top_expenses: zod.array(
+          zod
+            .object({
+              category_id: zod.union([zod.string(), zod.null()]).optional(),
+              root_category_id: zod.union([zod.string(), zod.null()]).optional(),
+              name: zod.string(),
+              path: zod.string(),
+              amount: zod.number(),
+              currency: zod.string(),
+              category_view: zod.enum(['root', 'leaf', 'full_path']),
+            })
+            .describe('One explicitly scoped category aggregation row.')
+        ),
+        income_summary: zod.array(
+          zod
+            .object({
+              category_id: zod.union([zod.string(), zod.null()]).optional(),
+              root_category_id: zod.union([zod.string(), zod.null()]).optional(),
+              name: zod.string(),
+              path: zod.string(),
+              amount: zod.number(),
+              currency: zod.string(),
+              category_view: zod.enum(['root', 'leaf', 'full_path']),
+            })
+            .describe('One explicitly scoped category aggregation row.')
+        ),
         net_worth: zod
           .union([
             zod.object({
@@ -8860,7 +8910,15 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                   zod
                     .object({
                       operational_net_worth: zod.number(),
-                      liquidity_coverage_months: zod.number(),
+                      liquidity_coverage: zod
+                        .object({
+                          state: zod.enum(['available', 'unavailable']),
+                          months: zod.union([zod.number(), zod.null()]),
+                          liquid_assets: zod.number(),
+                          average_monthly_expense: zod.union([zod.number(), zod.null()]),
+                          reason: zod.union([zod.string(), zod.null()]).optional(),
+                        })
+                        .describe('Availability-aware zero-income expense coverage.'),
                       debt_quality_score: zod.number(),
                       mortgage_debt: zod.number(),
                       other_debt: zod.number(),
@@ -8912,22 +8970,36 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
             zod.object({
               monthly_expense_spikes: zod.array(
                 zod.object({
-                  period: zod.union([zod.string(), zod.null()]).optional(),
-                  expense: zod.union([zod.number(), zod.null()]).optional(),
-                  zscore: zod.union([zod.number(), zod.null()]).optional(),
-                  date: zod.union([zod.string(), zod.null()]).optional(),
-                  description: zod.union([zod.string(), zod.null()]).optional(),
-                  amount: zod.union([zod.number(), zod.null()]).optional(),
+                  period: zod.string(),
+                  expense: zod.number(),
+                  zscore: zod.number(),
                 })
               ),
-              duplicate_transactions: zod.array(
+              duplicate_review_groups: zod.array(
                 zod.object({
-                  period: zod.union([zod.string(), zod.null()]).optional(),
-                  expense: zod.union([zod.number(), zod.null()]).optional(),
-                  zscore: zod.union([zod.number(), zod.null()]).optional(),
-                  date: zod.union([zod.string(), zod.null()]).optional(),
-                  description: zod.union([zod.string(), zod.null()]).optional(),
-                  amount: zod.union([zod.number(), zod.null()]).optional(),
+                  group_id: zod.string(),
+                  canonical_transaction_id: zod.string(),
+                  member_transaction_ids: zod.array(zod.string()),
+                  strongest_match_kind: zod.enum([
+                    'exact_external_id',
+                    'exact_fingerprint',
+                    'fuzzy',
+                  ]),
+                  confidence_tier: zod.enum(['high', 'review_only']),
+                  confidence: zod
+                    .number()
+                    .min(
+                      quantDeepscanQuantDeepscanPostResponseMetricsAnomaliesDuplicateReviewGroupsItemConfidenceMin
+                    )
+                    .max(
+                      quantDeepscanQuantDeepscanPostResponseMetricsAnomaliesDuplicateReviewGroupsItemConfidenceMax
+                    ),
+                  disposition: zod.enum(['manual_review', 'suppressed_recurring_pattern']),
+                  representative_date: zod.string(),
+                  representative_description: zod.string(),
+                  representative_amount: zod.number(),
+                  currency: zod.string(),
+                  evidence_codes: zod.array(zod.string()),
                 })
               ),
             }),
@@ -9039,7 +9111,14 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
             zod.null(),
           ])
           .optional(),
-        savings_rate: zod.union([zod.number(), zod.null()]).optional(),
+        savings_rate_ratio: zod
+          .union([zod.number(), zod.null()])
+          .optional()
+          .describe('Savings divided by income as a ratio (0.2 means 20%)'),
+        savings_rate_percent: zod
+          .union([zod.number(), zod.null()])
+          .optional()
+          .describe('Savings divided by income in percentage points (20.0 means 20%)'),
         monthly_snapshots: zod
           .union([
             zod.array(
@@ -9750,10 +9829,21 @@ export const executeToolPlaygroundAgentsToolsExecutePostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const executeToolPlaygroundAgentsToolsExecutePostBodyProjectionDefault = 'analysis'
+
 export const executeToolPlaygroundAgentsToolsExecutePostBody = zod
   .object({
     tool_name: zod.string().min(1),
     arguments: zod.record(zod.string(), zod.unknown()).optional(),
+    projection: zod
+      .enum(['analysis', 'evidence_only', 'full'])
+      .default(executeToolPlaygroundAgentsToolsExecutePostBodyProjectionDefault),
+    attribution_token: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        'Signed token returned by the previous playground call when several tools must share one verifiable formula chain.'
+      ),
   })
   .describe('Request schema for POST /agents/tools/execute.')
 
@@ -9880,6 +9970,7 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
           .describe('One model-visible handle paired with its canonical evidence record.')
       )
       .optional(),
+    attribution_token: zod.string().min(1),
   })
   .describe('Read-only tool playground execution response.')
 
@@ -10162,6 +10253,372 @@ export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractio
       feedback_vote: zod.union([zod.union([zod.literal(1), zod.literal(-1)]), zod.null()]),
     })
     .describe('Persisted feedback state for one interaction.')
+
+/**
+ * Return the newest deterministic verification for the persisted snapshot.
+ * @summary Get Interaction Posthoc Verification
+ */
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetParams =
+  zod.object({
+    session_id: zod.string(),
+    interaction_id: zod.string(),
+  })
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultSchemaVersionDefault = 2
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultGraphHashMin = 64
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultGraphHashMax = 64
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultInputDigestMin = 64
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultInputDigestMax = 64
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultGeneratedConfidenceMinOne = 0
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultGeneratedConfidenceMaxOne = 1
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultVerifiedConfidenceMinOne = 0
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultVerifiedConfidenceMaxOne = 1
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCheckedCitationCountMin = 0
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCheckedNumericEvidenceCountMin = 0
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCitationsItemGeneratedConfidenceMinOne = 0
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCitationsItemGeneratedConfidenceMaxOne = 1
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCitationsItemVerifiedConfidenceMinOne = 0
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCitationsItemVerifiedConfidenceMaxOne = 1
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultEvidenceItemGeneratedConfidenceMinOne = 0
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultEvidenceItemGeneratedConfidenceMaxOne = 1
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse =
+  zod.object({
+    result: zod
+      .object({
+        schema_version: zod
+          .number()
+          .default(
+            getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultSchemaVersionDefault
+          ),
+        verification_id: zod.string().min(1),
+        interaction_id: zod.string().min(1),
+        graph_id: zod.string().min(1),
+        graph_hash: zod
+          .string()
+          .min(
+            getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultGraphHashMin
+          )
+          .max(
+            getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultGraphHashMax
+          ),
+        run_id: zod.string().min(1),
+        session_id: zod.string().min(1),
+        document_id: zod.string().min(1),
+        document_revision: zod.number().min(1),
+        algorithm_version: zod.string().min(1),
+        input_digest: zod
+          .string()
+          .min(
+            getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultInputDigestMin
+          )
+          .max(
+            getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultInputDigestMax
+          ),
+        status: zod.enum(['passed', 'failed', 'unverifiable', 'not_applicable']),
+        generated_confidence: zod
+          .union([
+            zod
+              .number()
+              .min(
+                getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultGeneratedConfidenceMinOne
+              )
+              .max(
+                getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultGeneratedConfidenceMaxOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        verified_confidence: zod
+          .union([
+            zod
+              .number()
+              .min(
+                getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultVerifiedConfidenceMinOne
+              )
+              .max(
+                getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultVerifiedConfidenceMaxOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        checked_citation_count: zod
+          .number()
+          .min(
+            getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCheckedCitationCountMin
+          ),
+        checked_numeric_evidence_count: zod
+          .number()
+          .min(
+            getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCheckedNumericEvidenceCountMin
+          ),
+        citations: zod.array(
+          zod.object({
+            citation_group_id: zod.string().min(1),
+            evidence_ids: zod.array(zod.string()),
+            generated_confidence: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCitationsItemGeneratedConfidenceMinOne
+                  )
+                  .max(
+                    getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCitationsItemGeneratedConfidenceMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            verified_confidence: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCitationsItemVerifiedConfidenceMinOne
+                  )
+                  .max(
+                    getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultCitationsItemVerifiedConfidenceMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            status: zod.enum(['passed', 'failed', 'unverifiable', 'not_applicable']),
+            reason_codes: zod.array(zod.string()),
+          })
+        ),
+        evidence: zod.array(
+          zod.object({
+            evidence_id: zod.string().min(1),
+            claim_ids: zod.array(zod.string()),
+            generated_confidence: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultEvidenceItemGeneratedConfidenceMinOne
+                  )
+                  .max(
+                    getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseResultEvidenceItemGeneratedConfidenceMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            verified_confidence: zod.union([
+              zod.union([zod.literal(0), zod.literal(1)]),
+              zod.null(),
+            ]),
+            status: zod.enum(['passed', 'failed', 'unverifiable']),
+            reason_codes: zod.array(zod.string()),
+            checks: zod.array(
+              zod.object({
+                code: zod.string().min(1),
+                status: zod.enum(['passed', 'failed', 'unverifiable', 'not_applicable']),
+                message: zod.string().min(1),
+              })
+            ),
+          })
+        ),
+      })
+      .describe('Persisted result plane; the generation attribution remains immutable.'),
+    verified_at: zod.string().datetime({}),
+  })
+
+/**
+ * Recalculate every cited number from the immutable generation snapshot.
+ * @summary Verify Interaction Snapshot
+ */
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostParams =
+  zod.object({
+    session_id: zod.string(),
+    interaction_id: zod.string(),
+  })
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultSchemaVersionDefault = 2
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultGraphHashMin = 64
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultGraphHashMax = 64
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultInputDigestMin = 64
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultInputDigestMax = 64
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultGeneratedConfidenceMinOne = 0
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultGeneratedConfidenceMaxOne = 1
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultVerifiedConfidenceMinOne = 0
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultVerifiedConfidenceMaxOne = 1
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCheckedCitationCountMin = 0
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCheckedNumericEvidenceCountMin = 0
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCitationsItemGeneratedConfidenceMinOne = 0
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCitationsItemGeneratedConfidenceMaxOne = 1
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCitationsItemVerifiedConfidenceMinOne = 0
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCitationsItemVerifiedConfidenceMaxOne = 1
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultEvidenceItemGeneratedConfidenceMinOne = 0
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultEvidenceItemGeneratedConfidenceMaxOne = 1
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse =
+  zod.object({
+    result: zod
+      .object({
+        schema_version: zod
+          .number()
+          .default(
+            verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultSchemaVersionDefault
+          ),
+        verification_id: zod.string().min(1),
+        interaction_id: zod.string().min(1),
+        graph_id: zod.string().min(1),
+        graph_hash: zod
+          .string()
+          .min(
+            verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultGraphHashMin
+          )
+          .max(
+            verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultGraphHashMax
+          ),
+        run_id: zod.string().min(1),
+        session_id: zod.string().min(1),
+        document_id: zod.string().min(1),
+        document_revision: zod.number().min(1),
+        algorithm_version: zod.string().min(1),
+        input_digest: zod
+          .string()
+          .min(
+            verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultInputDigestMin
+          )
+          .max(
+            verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultInputDigestMax
+          ),
+        status: zod.enum(['passed', 'failed', 'unverifiable', 'not_applicable']),
+        generated_confidence: zod
+          .union([
+            zod
+              .number()
+              .min(
+                verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultGeneratedConfidenceMinOne
+              )
+              .max(
+                verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultGeneratedConfidenceMaxOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        verified_confidence: zod
+          .union([
+            zod
+              .number()
+              .min(
+                verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultVerifiedConfidenceMinOne
+              )
+              .max(
+                verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultVerifiedConfidenceMaxOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        checked_citation_count: zod
+          .number()
+          .min(
+            verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCheckedCitationCountMin
+          ),
+        checked_numeric_evidence_count: zod
+          .number()
+          .min(
+            verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCheckedNumericEvidenceCountMin
+          ),
+        citations: zod.array(
+          zod.object({
+            citation_group_id: zod.string().min(1),
+            evidence_ids: zod.array(zod.string()),
+            generated_confidence: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCitationsItemGeneratedConfidenceMinOne
+                  )
+                  .max(
+                    verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCitationsItemGeneratedConfidenceMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            verified_confidence: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCitationsItemVerifiedConfidenceMinOne
+                  )
+                  .max(
+                    verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultCitationsItemVerifiedConfidenceMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            status: zod.enum(['passed', 'failed', 'unverifiable', 'not_applicable']),
+            reason_codes: zod.array(zod.string()),
+          })
+        ),
+        evidence: zod.array(
+          zod.object({
+            evidence_id: zod.string().min(1),
+            claim_ids: zod.array(zod.string()),
+            generated_confidence: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultEvidenceItemGeneratedConfidenceMinOne
+                  )
+                  .max(
+                    verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseResultEvidenceItemGeneratedConfidenceMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            verified_confidence: zod.union([
+              zod.union([zod.literal(0), zod.literal(1)]),
+              zod.null(),
+            ]),
+            status: zod.enum(['passed', 'failed', 'unverifiable']),
+            reason_codes: zod.array(zod.string()),
+            checks: zod.array(
+              zod.object({
+                code: zod.string().min(1),
+                status: zod.enum(['passed', 'failed', 'unverifiable', 'not_applicable']),
+                message: zod.string().min(1),
+              })
+            ),
+          })
+        ),
+      })
+      .describe('Persisted result plane; the generation attribution remains immutable.'),
+    verified_at: zod.string().datetime({}),
+  })
 
 /**
  * List built-in skills with effective enablement for this actor.
@@ -13042,7 +13499,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
           name: zod.string(),
           path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-          type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+          type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
         }),
         zod.null(),
       ]),
@@ -13051,7 +13508,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
           name: zod.string(),
           path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-          type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+          type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
         }),
         zod.null(),
       ]),
@@ -13060,7 +13517,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
           name: zod.string(),
           path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-          type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+          type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
         }),
         zod.null(),
       ]),
@@ -13233,7 +13690,7 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
       id: zod.union([zod.string(), zod.null()]).optional(),
       name: zod.string(),
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+      type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
     }),
     zod.null(),
   ]),
@@ -13242,7 +13699,7 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
       id: zod.union([zod.string(), zod.null()]).optional(),
       name: zod.string(),
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+      type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
     }),
     zod.null(),
   ]),
@@ -13251,7 +13708,7 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
       id: zod.union([zod.string(), zod.null()]).optional(),
       name: zod.string(),
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+      type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
     }),
     zod.null(),
   ]),

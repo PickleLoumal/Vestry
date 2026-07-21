@@ -5,13 +5,20 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { SurvivalRunwayMonths } from './survivalRunwayMonths'
+import type { RunwayState } from './runwayState'
+import type { SurvivalRunwayHorizonMonths } from './survivalRunwayHorizonMonths'
 
 /**
  * Income-stable net-burn runway calculation.
  */
 export interface SurvivalRunway {
-  /** Months until liquid assets deplete assuming income continues at the recent average. Uses 9999.0 when average net flow is non-negative. */
-  months: number
+  /** Months until liquid assets deplete assuming income continues at the recent average. Null when the typed state is non-finite. */
+  months: SurvivalRunwayMonths
+  /** Typed reason the runway is finite, non-depleting, or unavailable */
+  state?: RunwayState
+  /** Proven lower bound when state is beyond_horizon */
+  horizon_months?: SurvivalRunwayHorizonMonths
   /** Status: Safe, Warning, Critical */
   status: string
   /** Actionable recommendation based on status */

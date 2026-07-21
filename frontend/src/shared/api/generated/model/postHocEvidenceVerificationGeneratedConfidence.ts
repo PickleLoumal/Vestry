@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AnomalyDescription = string | null
+export type PostHocEvidenceVerificationGeneratedConfidence = number | null
