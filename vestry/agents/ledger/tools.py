@@ -3692,6 +3692,7 @@ def create_ledger_proposal_tools(
                 "currency",
                 "frequency",
                 "billing_anchor_date",
+                "next_due_date",
                 "category_id",
                 "account_id",
                 "tags",

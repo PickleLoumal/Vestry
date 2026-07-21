@@ -227,6 +227,8 @@ async def test_accounts_summary_includes_credit_card_repayment_forecast() -> Non
                 "subtype": "credit_card",
                 "currency_code": "HKD",
                 "current_balance": -1200.0,
+                "opening_balance_as_of": date(2026, 5, 4),
+                "last_activity_date": date(2026, 6, 9),
                 "account_role": "liability",
                 "include_net_worth": True,
                 "card_network": "visa",
@@ -244,6 +246,9 @@ async def test_accounts_summary_includes_credit_card_repayment_forecast() -> Non
     assert summary["source"] == "profile_forecast"
     assert summary["amount_kind"] == "open_cycle_forecast"
     assert summary["recommendation_allowed"] is False
+    account = out["accounts"][0]
+    assert account["opening_balance_as_of"] == "2026-05-04"
+    assert account["last_activity_date"] == "2026-06-09"
 
 
 @pytest.mark.asyncio

@@ -20,6 +20,7 @@ def test_accounts_fact_labels_profile_amount_as_forecast_not_due() -> None:
         {
             "accounts": [
                 {
+                    "id": "account-pulse",
                     "name": "Pulse CNY",
                     "currency_code": "CNY",
                     "current_balance": -930.0,
@@ -28,6 +29,9 @@ def test_accounts_fact_labels_profile_amount_as_forecast_not_due() -> None:
                         "amount_due": 930.0,
                         "status": "forecast",
                         "source": "profile_forecast",
+                        "account_id": "account-pulse",
+                        "due_date": "2026-08-02",
+                        "amount_kind": "open_cycle_forecast",
                     },
                 }
             ]
@@ -37,6 +41,15 @@ def test_accounts_fact_labels_profile_amount_as_forecast_not_due() -> None:
     labels = [fact.label for fact in evidence]
     assert "Pulse CNY next statement forecast" in labels
     assert "Pulse CNY card amount due" not in labels
+    account = next(
+        fact for fact in evidence if fact.label == "Pulse CNY account balance"
+    )
+    forecast = next(
+        fact for fact in evidence if fact.label == "Pulse CNY next statement forecast"
+    )
+    assert account.metadata["source_record_key"] == "account-pulse"
+    assert forecast.metadata["entity_type"] == "statement"
+    assert forecast.metadata["due_date"] == "2026-08-02"
 
 
 class _FakeReadService:
@@ -283,6 +296,7 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
                         "account_name": "HSBC Pulse HKD",
                         "currency": "HKD",
                         "forecast": {
+                            "account_id": "card-1",
                             "statement_amount": 1200.0,
                             "new_charges": 300.0,
                             "cycle_start": "2026-05-18",
@@ -291,6 +305,8 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
                             "source": "open_cycle_forecast",
                         },
                         "pending_statement": {
+                            "id": "statement-1",
+                            "account_id": "card-1",
                             "remaining_due": 88.5,
                             "due_date": "2026-06-12",
                             "status": "pending",
@@ -323,6 +339,9 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
     assert first_item["evidence_id"].startswith("ev_run-card_")
     assert first_item["display_value"] == "HKD 1,200.00"
     assert first_item["locator"] == "cards.0.forecast.statement_amount"
+    assert first_item["metadata"]["source_record_key"] == "card-1"
+    pending_item = output["evidence"][2]["item"]
+    assert pending_item["metadata"]["source_record_key"] == "statement-1"
     assert [item.display_value for item in attribution_run.freeze().evidence] == [
         "HKD 1,200.00",
         "HKD 300.00",

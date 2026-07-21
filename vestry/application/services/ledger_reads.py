@@ -441,9 +441,10 @@ class LedgerReadService:
     @staticmethod
     def _json_safe_account(account: dict[str, Any]) -> dict[str, Any]:
         payload = dict(account)
-        last_activity = payload.get("last_activity_date")
-        if isinstance(last_activity, date):
-            payload["last_activity_date"] = last_activity.isoformat()
+        for field_name in ("opening_balance_as_of", "last_activity_date"):
+            field_value = payload.get(field_name)
+            if isinstance(field_value, date):
+                payload[field_name] = field_value.isoformat()
         return payload
 
     @staticmethod
@@ -853,6 +854,7 @@ class LedgerReadService:
             return None
         if pending_statement is not None:
             return {
+                "statement_id": str(pending_statement.get("id") or ""),
                 "account_id": str(account.get("id") or ""),
                 "account_name": str(account.get("name") or "Credit card"),
                 "currency": self._required_currency(
@@ -868,6 +870,7 @@ class LedgerReadService:
             }
         due_date = self._forecast_due_date(credit_card)
         return {
+            "statement_id": None,
             "account_id": str(account.get("id") or ""),
             "account_name": str(account.get("name") or "Credit card"),
             "currency": self._required_currency(
@@ -893,6 +896,7 @@ class LedgerReadService:
             else {}
         )
         forecast = {
+            "account_id": str(account.get("id") or ""),
             "statement_amount": credit_card.get("next_statement_amount"),
             "new_charges": credit_card.get("next_statement_new_charges"),
             "cycle_start": credit_card.get("next_statement_cycle_start"),

@@ -30,7 +30,8 @@ from vestry.agents.quant.models import (
     CashFlowItem as AgentCashFlowItem,
     ShockCase as AgentShockCase,
     AnomalyReport,
-    Anomaly,
+    ExpenseSpike,
+    DuplicateReviewGroup,
     NetWorth as AgentNetWorth,
     RebalancingResult,
     MonteCarloResult as AgentMonteCarloResult
@@ -124,8 +125,11 @@ class AgentShockCaseFactory(ModelFactory[AgentShockCase]):
 class AgentNetWorthFactory(ModelFactory[AgentNetWorth]):
     __model__ = AgentNetWorth
 
-class AnomalyFactory(ModelFactory[Anomaly]):
-    __model__ = Anomaly
+class ExpenseSpikeFactory(ModelFactory[ExpenseSpike]):
+    __model__ = ExpenseSpike
+
+class DuplicateReviewGroupFactory(ModelFactory[DuplicateReviewGroup]):
+    __model__ = DuplicateReviewGroup
 
 class AnomalyReportFactory(ModelFactory[AnomalyReport]):
     __model__ = AnomalyReport
