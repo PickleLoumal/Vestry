@@ -1,6 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react'
 
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
 import { daysUntil } from '@/components/subscriptions/utils'
 import type { AccountOption } from '@/components/transactions/types'
@@ -15,7 +15,7 @@ import { type ProposalLedgerDraftCtx, renderSubscriptionDraftControl } from '../
 import { initialDraftValueForField } from '../shared/drafts'
 import { asRecord, formatCellValue, humanizeKey } from '../shared/formatters'
 import type { DraftValue, ProposalFieldConfig } from '../shared/types'
-import { buildSubscriptionDisplayModel } from './displayModel'
+import { buildSubscriptionDisplayModel, subscriptionResultingRaw } from './displayModel'
 
 /** Prefer backend-resolved display names for account/category; hide the raw `*_display` helper keys. */
 const SUBSCRIPTION_DISPLAY_KEY_BY_ID: Record<string, string> = {
@@ -177,20 +177,6 @@ type SubscriptionDiffRow = {
   label: string
   before: string | null
   after: string | null
-}
-
-/** Resulting (post-change) value for a field, with after → current → payload fallback. */
-const subscriptionResultingRaw = (item: ProposalItemView, key: string): unknown => {
-  const details = asRecord(item.current_revision.details)
-  const after = asRecord(details.after)
-  const current = asRecord(details.current_subscription)
-  const payload = asRecord(item.current_revision.payload)
-  for (const source of [after, current, payload, details]) {
-    if (Object.prototype.hasOwnProperty.call(source, key) && source[key] !== undefined) {
-      return source[key]
-    }
-  }
-  return undefined
 }
 
 const subscriptionResultingDisplay = (item: ProposalItemView, key: string): string | null => {
@@ -400,9 +386,7 @@ const buildSubscriptionDiffRows = (item: ProposalItemView): SubscriptionDiffRow[
       : asRecord(details.current_subscription)
   const rows: SubscriptionDiffRow[] = []
   if (item.action_type !== 'delete_subscription' && item.action_type !== 'pause_subscription') {
-    const dueRaw =
-      subscriptionResultingRaw(item, 'next_due_date') ??
-      subscriptionResultingRaw(item, 'billing_anchor_date')
+    const dueRaw = subscriptionResultingRaw(item, 'next_due_date')
     if (typeof dueRaw === 'string' && dueRaw.trim().length > 0) {
       const parsed = new Date(dueRaw)
       if (!Number.isNaN(parsed.getTime())) {
@@ -670,7 +654,7 @@ export const renderSubscriptionCard = (
               )
               const displayNode =
                 row.key === 'account_id' && row.after ? (
-                  <AccountCardPill
+                  <VestryAccountPill
                     value={subscriptionAccountName(row.after, account)}
                     accountName={subscriptionAccountName(row.after, account)}
                     cardLast4={subscriptionAccountLast4(item, account)}

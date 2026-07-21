@@ -1,4 +1,5 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
 import type { ReactNode } from 'react'
 
 /** Linear-style property row used by CSV review and Account detail sidebars. */
@@ -7,16 +8,23 @@ export function DetailPropertyRow({
   iconTooltip,
   label,
   children,
+  className,
 }: {
   icon: ReactNode
   iconTooltip?: string
   label: string
   children: ReactNode
+  className?: string
 }) {
   const tooltipLabel = iconTooltip ?? label
 
   return (
-    <div className="flex min-h-9 items-center gap-1.5 rounded-md text-[13px] text-zinc-700">
+    <div
+      className={cn(
+        'flex min-h-9 items-center gap-1.5 rounded-md text-[13px] text-zinc-700',
+        className
+      )}
+    >
       <Tooltip>
         <TooltipTrigger asChild>
           <span

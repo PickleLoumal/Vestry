@@ -1,4 +1,10 @@
+import { AccountPreviewCard } from '@/components/accounts/AccountPreviewCard'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
+import {
+  accountPreviewQueryKey,
+  fetchAccountPreview,
+  useAccountPreview,
+} from '@/components/accounts/accountPreviewApi'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuShell,
@@ -19,8 +25,6 @@ import {
 } from 'lexical'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { $createAccountMentionNode } from './AccountMentionNode'
-import { AccountPreviewCard } from './AccountPreviewCard'
-import { accountPreviewQueryKey, fetchAccountPreview, useAccountPreview } from './accountPreviewApi'
 import { type ChatMention, mentionFromAccount } from './types'
 
 type TriggerState = {
@@ -321,8 +325,7 @@ export function AccountMentionPlugin({
   const previewFetching =
     Boolean(previewTargetId) && previewQuery.isFetching && previewQuery.data == null
 
-  const cascadeTopPx =
-    CASCADE_TOP_PAD_PX + Math.max(0, previewRowIndex) * CASCADE_OPTION_ROW_PX
+  const cascadeTopPx = CASCADE_TOP_PAD_PX + Math.max(0, previewRowIndex) * CASCADE_OPTION_ROW_PX
 
   return (
     <VestrySelectionMenuShell
