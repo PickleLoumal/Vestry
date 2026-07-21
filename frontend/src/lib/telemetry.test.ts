@@ -259,8 +259,10 @@ describe('desktop telemetry', () => {
         installation_id: 'install-id',
         feature_area: 'settings',
         input_tokens: 12_345,
+        cached_input_tokens: 10_000,
         output_tokens: 678,
         reasoning_tokens: 90,
+        provider_model: 'glm-5.2',
         $current_url: 'https://example.com/private-session',
         prompt: 'private prompt',
       },
@@ -271,8 +273,10 @@ describe('desktop telemetry', () => {
       installation_id: 'install-id',
       feature_area: 'settings',
       input_tokens: 12_345,
+      cached_input_tokens: 10_000,
       output_tokens: 678,
       reasoning_tokens: 90,
+      provider_model: 'glm-5.2',
     })
     expect(sentryMock.init).toHaveBeenCalledWith(
       expect.objectContaining({

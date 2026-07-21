@@ -1,5 +1,6 @@
-import { VestryLogo } from '@/components/brand/VestryLogo'
 import { Button } from '@/components/ui/button'
+import { Alert02Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 
 type RootErrorBoundaryProps = {
@@ -16,26 +17,23 @@ export function RootFatalErrorScreen({ onReload }: { onReload?: () => void }) {
 
   return (
     <main
-      className="relative grid min-h-dvh place-items-center overflow-hidden bg-background px-6 py-12 text-foreground"
+      className="relative grid min-h-dvh place-items-center overflow-hidden bg-[#FBFBFC] px-6 py-12 font-sans text-zinc-950 antialiased"
       data-testid="root-fatal-error"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-60 [background:radial-gradient(circle_at_50%_38%,color-mix(in_oklab,var(--foreground)_5%,transparent),transparent_42%)]"
-      />
-      <section className="relative flex w-full max-w-md flex-col items-center text-center">
-        <VestryLogo className="mb-8 size-12" shape="rounded" variant="gray" />
-        <p className="mb-3 text-[0.68rem] font-semibold tracking-[0.22em] text-muted-foreground uppercase">
-          Vestry
-        </p>
-        <h1 className="font-serif text-[2rem] leading-tight tracking-[-0.025em]">
+      <section className="relative flex w-full max-w-[320px] flex-col items-center text-center">
+        <HugeiconsIcon icon={Alert02Icon} size={32} strokeWidth={1.5} className="text-zinc-400" />
+        <h1 className="mt-3 text-[20px] font-medium tracking-[-0.02em] text-zinc-900 text-balance">
           Something interrupted this view.
         </h1>
-        <p className="mt-4 max-w-sm text-sm leading-6 text-muted-foreground">
+        <p className="mt-3 text-[13px] leading-5 tracking-tight text-zinc-500">
           Your data is safe. Reload Vestry to restore the application. If this keeps happening, the
           error has been recorded for diagnosis.
         </p>
-        <Button className="mt-8 min-w-28" size="lg" type="button" onClick={reload}>
+        <Button
+          className="mt-6 h-8 min-w-28 rounded-full px-4 text-[13px] tracking-tight"
+          type="button"
+          onClick={reload}
+        >
           Reload Vestry
         </Button>
       </section>

@@ -100,6 +100,7 @@ const SAFE_POSTHOG_PROPERTY_KEYS = new Set([
   'architecture',
   'beta_cohort',
   'build_sha',
+  'cached_input_tokens',
   'distinct_id',
   'duration_bucket',
   'error_code',
@@ -109,6 +110,7 @@ const SAFE_POSTHOG_PROPERTY_KEYS = new Set([
   'locale',
   'output_tokens',
   'platform',
+  'provider_model',
   'reasoning_tokens',
   'result',
   'runtime_mode',
@@ -136,8 +138,10 @@ export interface TelemetryEventProperties {
   error_code?: string
   feature_area?: string
   input_tokens?: number
+  cached_input_tokens?: number
   output_tokens?: number
   reasoning_tokens?: number
+  provider_model?: string
 }
 
 export interface RecentTelemetryEvent {
