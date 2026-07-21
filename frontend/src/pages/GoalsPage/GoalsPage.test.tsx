@@ -43,7 +43,7 @@ const quantReport = {
     avg_monthly_income: 29597,
     avg_monthly_expense: 30270,
     avg_monthly_net_flow: -673,
-    savings_rate: -24.7,
+    savings_rate_percent: -24.7,
     survival_runway: { months: 5.4 },
     burn_rate: { mean: 30270, median: 28800 },
     net_worth: {
@@ -53,7 +53,13 @@ const quantReport = {
       reporting_currency: 'HKD',
       financial_structure: {
         liquid_assets: 76587,
-        liquidity_coverage_months: 2.9,
+        liquidity_coverage: {
+          state: 'available',
+          months: 2.9,
+          liquid_assets: 100_000,
+          average_monthly_expense: 34_482.76,
+          reason: null,
+        },
         operational_net_worth: 76587,
         debt_quality_score: 100,
         mortgage_debt: 0,
@@ -155,7 +161,7 @@ describe('GoalsPage', () => {
         },
         guardrails: [
           {
-            metric_id: 'savings_rate',
+            metric_id: 'savings_rate_percent',
             operator: 'gte',
             target_value: 20,
             unit: 'percent',
@@ -174,7 +180,7 @@ describe('GoalsPage', () => {
           blockers: [],
           guardrail_values: [
             {
-              metric_id: 'savings_rate',
+              metric_id: 'savings_rate_percent',
               current_value: 22.5,
               target_value: 20,
               operator: 'gte',

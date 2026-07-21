@@ -207,8 +207,7 @@ export function SubscriptionsPage() {
       }
       active += 1
       const days = Math.round(
-        (new Date(`${sub.next_due_date}T00:00:00`).setHours(0, 0, 0, 0) - todayMs) /
-          86_400_000
+        (new Date(`${sub.next_due_date}T00:00:00`).setHours(0, 0, 0, 0) - todayMs) / 86_400_000
       )
       if (days <= 7) dueSoon += 1
     }
@@ -332,32 +331,7 @@ export function SubscriptionsPage() {
             </div>
           )}
 
-          {/* KPI band */}
-          {pageLoading ? (
-            <section className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {[0, 1, 2, 3].map((index) => (
-                <MetricCard
-                  key={index}
-                  layout="kpi"
-                  label={<Skeleton className="h-3 w-20 rounded-full bg-zinc-200/70" />}
-                >
-                  <Skeleton className="h-7 w-28 rounded-md bg-zinc-100" />
-                  <Skeleton className="h-2.5 w-32 rounded-full bg-zinc-100" />
-                </MetricCard>
-              ))}
-            </section>
-          ) : (
-            <SubscriptionStatRail
-              subscriptions={subscriptions}
-              baseCurrency={reportingCurrency}
-              fxRates={fxRates}
-            />
-          )}
-
-          <Separator className="bg-zinc-200/70" decorative />
-
-          {/* True empty: fill the pane below KPIs (skip calendar + roster chrome). */}
-          {!pageLoading && isEmpty ? (
+          {!pageLoading && !isError && isEmpty ? (
             <div
               className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
               role="status"
@@ -394,6 +368,30 @@ export function SubscriptionsPage() {
             </div>
           ) : (
             <>
+              {/* KPI band */}
+              {pageLoading ? (
+                <section className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {[0, 1, 2, 3].map((index) => (
+                    <MetricCard
+                      key={index}
+                      layout="kpi"
+                      label={<Skeleton className="h-3 w-20 rounded-full bg-zinc-200/70" />}
+                    >
+                      <Skeleton className="h-7 w-28 rounded-md bg-zinc-100" />
+                      <Skeleton className="h-2.5 w-32 rounded-full bg-zinc-100" />
+                    </MetricCard>
+                  ))}
+                </section>
+              ) : (
+                <SubscriptionStatRail
+                  subscriptions={subscriptions}
+                  baseCurrency={reportingCurrency}
+                  fxRates={fxRates}
+                />
+              )}
+
+              <Separator className="bg-zinc-200/70" decorative />
+
               {/* Billing calendar */}
               {pageLoading ? (
                 <section>

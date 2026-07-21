@@ -342,155 +342,159 @@ export function InstallmentsPage() {
             </Alert>
           )}
 
-          {/* ───────────── KPI rail ───────────── */}
-          {pageLoading ? (
-            <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {[0, 1, 2, 3].map((index) => (
-                <MetricCard
-                  key={index}
-                  layout="kpi"
-                  label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
-                >
-                  <Skeleton className="h-9 w-32 rounded-lg" />
-                  <Skeleton className="h-3 w-40 rounded" />
-                </MetricCard>
-              ))}
-            </div>
-          ) : (
-            <InstallmentStatRail installments={installments} baseCurrency={reportingCurrency} />
-          )}
-
-          <Separator className="bg-zinc-200/70" decorative />
-
-          {/* ───────────── Standing plans (Cards list) ───────────── */}
-          <div className="flex min-h-0 flex-1 flex-col gap-6">
-            <fieldset
-              className="m-0 flex flex-wrap gap-2 border-0 p-0"
-              aria-label="Filter installments"
+          {!pageLoading && !isError && isEmpty ? (
+            <div
+              className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
+              role="status"
             >
-              {FILTERS.map((option) => {
-                const selected = filter === option.value
-                const count = filterCounts[option.value]
-                return (
-                  <VestryFilterPill
-                    key={option.value}
-                    label={option.label}
-                    count={count}
-                    selected={selected}
-                    onClick={() => setFilter(option.value)}
-                  />
-                )
-              })}
-            </fieldset>
-
-            {pageLoading ? (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                {[1, 2, 3, 4, 5, 6].map((index) => (
-                  <Card key={index} className="flex flex-col gap-4 p-6 shadow-none">
-                    <Skeleton className="h-5 w-32 rounded-md bg-zinc-100" />
-                    <div className="flex items-center gap-3">
-                      <Skeleton className="h-12 w-12 rounded-md bg-zinc-100" />
-                      <div className="flex flex-col gap-2">
-                        <Skeleton className="h-4 w-24 bg-zinc-100" />
-                        <Skeleton className="h-3 w-16 bg-zinc-100" />
-                      </div>
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            ) : isEmpty ? (
-              <div
-                className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
-                role="status"
-              >
-                <HugeiconsIcon
-                  icon={CreditCardIcon}
-                  size={20}
-                  strokeWidth={1.6}
-                  className="text-zinc-500"
-                  aria-hidden
-                />
-                <div className="flex max-w-sm flex-col gap-1.5">
-                  <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
-                    No installments yet
-                  </p>
-                  <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
-                    Convert a card statement into a staged payment plan.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={openCreate}
-                  className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
-                >
-                  <HugeiconsIcon
-                    icon={PlusSignIcon}
-                    size={14}
-                    strokeWidth={1.8}
-                    className="shrink-0 text-zinc-500"
-                    aria-hidden
-                  />
-                  Settle installment
-                </Button>
-              </div>
-            ) : groups.length === 0 ? (
-              <div
-                className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
-                role="status"
-              >
-                <EmptyFilterIllustration />
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
-                  No installments matching this filter
+              <HugeiconsIcon
+                icon={CreditCardIcon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
+              />
+              <div className="flex max-w-sm flex-col gap-1.5">
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No installments yet</p>
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                  Convert a card statement into a staged payment plan.
                 </p>
               </div>
-            ) : (
-              <div className="flex flex-col gap-10">
-                {groups.map((group) => {
-                  const groupSubtotal = summarizeConvertedMoney(
-                    group.items,
-                    reportingCurrency,
-                    fxRates,
-                    (plan) => plan.installment_amount,
-                    (plan) => plan.currency
-                  )
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={openCreate}
+                className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+              >
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  size={14}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-500"
+                  aria-hidden
+                />
+                Settle installment
+              </Button>
+            </div>
+          ) : (
+            <>
+              {/* ───────────── KPI rail ───────────── */}
+              {pageLoading ? (
+                <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {[0, 1, 2, 3].map((index) => (
+                    <MetricCard
+                      key={index}
+                      layout="kpi"
+                      label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
+                    >
+                      <Skeleton className="h-9 w-32 rounded-lg" />
+                      <Skeleton className="h-3 w-40 rounded" />
+                    </MetricCard>
+                  ))}
+                </div>
+              ) : (
+                <InstallmentStatRail installments={installments} baseCurrency={reportingCurrency} />
+              )}
 
-                  return (
-                    <section key={group.frequency} aria-label={`${group.label} installments`}>
-                      <header className="mb-4 flex items-baseline justify-between gap-4 border-b border-zinc-200/70 pb-2">
-                        <div className="flex items-baseline gap-3">
-                          <h2 className="text-sm font-medium text-zinc-900">{group.label}</h2>
-                          <span className="text-xs text-muted-foreground/70">
-                            {group.items.length} {group.items.length === 1 ? 'plan' : 'plans'}
-                          </span>
-                        </div>
-                        {!group.isClosed && groupSubtotal.convertedCount > 0 && (
-                          <p className="text-xs text-muted-foreground">
-                            <MoneyParts
-                              amount={groupSubtotal.amount}
-                              currency={groupSubtotal.targetCurrency}
-                              options={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
-                            />
-                            {groupSubtotal.convertedCount < groupSubtotal.totalCount ? '+' : null}
-                          </p>
-                        )}
-                      </header>
+              <Separator className="bg-zinc-200/70" decorative />
 
-                      <InstallmentCards
-                        installments={group.items}
-                        accountNameById={accountNameById}
-                        onEdit={(installment) => {
-                          setActionError(null)
-                          setEditingInstallment(installment)
-                        }}
+              {/* ───────────── Standing plans (Cards list) ───────────── */}
+              <div className="flex min-h-0 flex-1 flex-col gap-6">
+                <fieldset
+                  className="m-0 flex flex-wrap gap-2 border-0 p-0"
+                  aria-label="Filter installments"
+                >
+                  {FILTERS.map((option) => {
+                    const selected = filter === option.value
+                    const count = filterCounts[option.value]
+                    return (
+                      <VestryFilterPill
+                        key={option.value}
+                        label={option.label}
+                        count={count}
+                        selected={selected}
+                        onClick={() => setFilter(option.value)}
                       />
-                    </section>
-                  )
-                })}
+                    )
+                  })}
+                </fieldset>
+
+                {pageLoading ? (
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                    {[1, 2, 3, 4, 5, 6].map((index) => (
+                      <Card key={index} className="flex flex-col gap-4 p-6 shadow-none">
+                        <Skeleton className="h-5 w-32 rounded-md bg-zinc-100" />
+                        <div className="flex items-center gap-3">
+                          <Skeleton className="h-12 w-12 rounded-md bg-zinc-100" />
+                          <div className="flex flex-col gap-2">
+                            <Skeleton className="h-4 w-24 bg-zinc-100" />
+                            <Skeleton className="h-3 w-16 bg-zinc-100" />
+                          </div>
+                        </div>
+                      </Card>
+                    ))}
+                  </div>
+                ) : groups.length === 0 ? (
+                  <div
+                    className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
+                    role="status"
+                  >
+                    <EmptyFilterIllustration />
+                    <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                      No installments matching this filter
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-10">
+                    {groups.map((group) => {
+                      const groupSubtotal = summarizeConvertedMoney(
+                        group.items,
+                        reportingCurrency,
+                        fxRates,
+                        (plan) => plan.installment_amount,
+                        (plan) => plan.currency
+                      )
+
+                      return (
+                        <section key={group.frequency} aria-label={`${group.label} installments`}>
+                          <header className="mb-4 flex items-baseline justify-between gap-4 border-b border-zinc-200/70 pb-2">
+                            <div className="flex items-baseline gap-3">
+                              <h2 className="text-sm font-medium text-zinc-900">{group.label}</h2>
+                              <span className="text-xs text-muted-foreground/70">
+                                {group.items.length} {group.items.length === 1 ? 'plan' : 'plans'}
+                              </span>
+                            </div>
+                            {!group.isClosed && groupSubtotal.convertedCount > 0 && (
+                              <p className="text-xs text-muted-foreground">
+                                <MoneyParts
+                                  amount={groupSubtotal.amount}
+                                  currency={groupSubtotal.targetCurrency}
+                                  options={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
+                                />
+                                {groupSubtotal.convertedCount < groupSubtotal.totalCount
+                                  ? '+'
+                                  : null}
+                              </p>
+                            )}
+                          </header>
+
+                          <InstallmentCards
+                            installments={group.items}
+                            accountNameById={accountNameById}
+                            onEdit={(installment) => {
+                              setActionError(null)
+                              setEditingInstallment(installment)
+                            }}
+                          />
+                        </section>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
         </main>
       </div>
 

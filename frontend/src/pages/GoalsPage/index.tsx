@@ -60,7 +60,7 @@ const METRIC_CATALOG: DashboardMetric[] = [
   {
     id: 'liquidity_coverage',
     label: 'Emergency runway',
-    path: 'metrics.net_worth.financial_structure.liquidity_coverage_months',
+    path: 'metrics.net_worth.financial_structure.liquidity_coverage.months',
     format: 'months',
   },
   {
@@ -70,9 +70,9 @@ const METRIC_CATALOG: DashboardMetric[] = [
     format: 'months',
   },
   {
-    id: 'savings_rate',
+    id: 'savings_rate_percent',
     label: 'Savings rate',
-    path: 'metrics.savings_rate',
+    path: 'metrics.savings_rate_percent',
     format: 'percent',
   },
   {
@@ -163,7 +163,7 @@ const METRIC_CATALOG: DashboardMetric[] = [
 
 const METRIC_ALIAS_PATHS: Record<string, string> = {
   liquid_assets: 'metrics.net_worth.financial_structure.liquid_assets',
-  liquidity_coverage_months: 'metrics.net_worth.financial_structure.liquidity_coverage_months',
+  liquidity_coverage_months: 'metrics.net_worth.financial_structure.liquidity_coverage.months',
   monthly_expense: 'metrics.avg_monthly_expense',
   monthly_income: 'metrics.avg_monthly_income',
   monthly_net_flow: 'metrics.avg_monthly_net_flow',
@@ -904,49 +904,9 @@ export function GoalsPage() {
         >
           <h1 className="sr-only">Goals</h1>
 
-          <GoalsOverviewRail summary={summary} />
-
-          <Separator className="bg-zinc-200/70" decorative />
-
-          {goalsQuery.isLoading ? (
-            <div className="py-16 text-center text-sm text-zinc-500">Loading goals…</div>
-          ) : goalsQuery.isError ? (
-            <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <p className="text-sm text-zinc-600">Goals could not be loaded.</p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => goalsQuery.refetch()}
-              >
-                Retry
-              </Button>
-            </div>
-          ) : goals.length && selectedGoal ? (
-            <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
-              <section className="min-w-0" aria-label="Goal portfolio">
-                <div className="mb-3 flex items-baseline justify-between gap-3 px-1">
-                  <h2 className="text-[13px] font-medium text-zinc-900">Goal portfolio</h2>
-                  <span className="text-xs tabular-nums text-zinc-400">{goals.length} total</span>
-                </div>
-                <div className="flex flex-col gap-1">
-                  {goals.map((goal) => (
-                    <GoalListItem
-                      key={goal.id}
-                      goal={goal}
-                      active={goal.id === selectedId}
-                      onSelect={() => setSelectedId(goal.id)}
-                      quantReport={quantReport}
-                      currency={currency}
-                    />
-                  ))}
-                </div>
-              </section>
-              <GoalDetail goal={selectedGoal} quantReport={quantReport} />
-            </div>
-          ) : (
+          {!goalsQuery.isLoading && !goalsQuery.isError && goals.length === 0 ? (
             <div
-              className="flex flex-col items-center justify-center gap-4 py-24 text-center"
+              className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
               role="status"
             >
               <HugeiconsIcon
@@ -979,11 +939,57 @@ export function GoalsPage() {
                 Create savings goal
               </Button>
             </div>
+          ) : (
+            <>
+              <GoalsOverviewRail summary={summary} />
+
+              <Separator className="bg-zinc-200/70" decorative />
+
+              {goalsQuery.isLoading ? (
+                <div className="py-16 text-center text-sm text-zinc-500">Loading goals…</div>
+              ) : goalsQuery.isError ? (
+                <div className="flex flex-col items-center gap-3 py-16 text-center">
+                  <p className="text-sm text-zinc-600">Goals could not be loaded.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => goalsQuery.refetch()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : goals.length && selectedGoal ? (
+                <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+                  <section className="min-w-0" aria-label="Goal portfolio">
+                    <div className="mb-3 flex items-baseline justify-between gap-3 px-1">
+                      <h2 className="text-[13px] font-medium text-zinc-900">Goal portfolio</h2>
+                      <span className="text-xs tabular-nums text-zinc-400">
+                        {goals.length} total
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      {goals.map((goal) => (
+                        <GoalListItem
+                          key={goal.id}
+                          goal={goal}
+                          active={goal.id === selectedId}
+                          onSelect={() => setSelectedId(goal.id)}
+                          quantReport={quantReport}
+                          currency={currency}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                  <GoalDetail goal={selectedGoal} quantReport={quantReport} />
+                </div>
+              ) : null}
+
+              <Separator className="bg-zinc-200/70" decorative />
+
+              <DashboardMetricGrid quantReport={quantReport} currency={currency} />
+            </>
           )}
-
-          <Separator className="bg-zinc-200/70" decorative />
-
-          <DashboardMetricGrid quantReport={quantReport} currency={currency} />
         </main>
       </div>
 

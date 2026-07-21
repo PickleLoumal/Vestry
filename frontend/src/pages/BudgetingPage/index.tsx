@@ -435,10 +435,15 @@ export function BudgetingPage() {
 
       <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-end gap-2">
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" size="sm">
             <Link to={setMonthlyBudgetChatHref()}>Set with AI</Link>
           </Button>
-          <Button type="button" onClick={requestSave} disabled={savePlan.isPending || !plan}>
+          <Button
+            type="button"
+            size="sm"
+            onClick={requestSave}
+            disabled={savePlan.isPending || !plan}
+          >
             Save budget
           </Button>
         </div>
