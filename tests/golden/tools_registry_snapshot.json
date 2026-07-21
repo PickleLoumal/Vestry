@@ -14,6 +14,13 @@
       "source_override": null,
       "summary": "Ask user question"
     },
+    "budget_get_plan": {
+      "extractors": [
+        "extract_budget_plan_evidence"
+      ],
+      "source_override": null,
+      "summary": "Budget plan"
+    },
     "cashflow_bankruptcy_prob": {
       "extractors": [
         "extract_bankruptcy_prob_evidence"
@@ -308,11 +315,6 @@
     "ledger_recent_spending_read",
     "ledger_subscriptions_read",
     "ledger_upcoming_payments_read",
-    "propose_budget_plan",
-    "propose_goal_change",
-    "propose_goal_funds_transfer",
-    "propose_installment",
-    "propose_subscription_change",
     "propose_transaction",
     "propose_transactions",
     "quant_account_snapshot",
@@ -782,8 +784,10 @@
         "user_facing_name": "Budget Get Plan"
       },
       "evidence": {
-        "default_summary": "",
-        "extractors": [],
+        "default_summary": "Budget plan",
+        "extractors": [
+          "extract_budget_plan_evidence"
+        ],
         "source_override": null
       },
       "is_native": false,
@@ -2787,7 +2791,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
-        "exposure": "direct",
+        "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
@@ -2921,7 +2925,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
-        "exposure": "direct",
+        "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
@@ -3179,7 +3183,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
-        "exposure": "direct",
+        "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
@@ -3282,7 +3286,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
-        "exposure": "direct",
+        "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
@@ -3438,7 +3442,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
-        "exposure": "direct",
+        "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
@@ -3722,7 +3726,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. An existing real account bound to a savings Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, and keep any relative wording consistent with that position.",
+        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. An existing real account bound to a savings Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, on its own line as a standalone paragraph, and keep any relative wording consistent with that position.",
         "name": "propose_transactions",
         "parameters": {
           "additionalProperties": false,
@@ -5438,7 +5442,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Build a deterministic inline table artifact for travel affordability. Pass only fixed scenario totals and short per-row verdict text; the backend fills remaining-to-pay, post-trip assets, spend ratio, recovery months, and threshold status. The result includes `answer_token`; include that token exactly once in the final answer where the GenUI table belongs, and do not recreate the rows as a Markdown table.",
+        "description": "Build a deterministic inline table artifact for travel affordability. Pass only fixed scenario totals and short per-row verdict text; the backend fills remaining-to-pay, post-trip assets, spend ratio, recovery months, and threshold status. The result includes `answer_token`; include that token exactly once in the final answer where the GenUI table belongs, on its own line as a standalone paragraph, and do not recreate the rows as a Markdown table.",
         "name": "travel_budget_affordability_table",
         "parameters": {
           "additionalProperties": false,

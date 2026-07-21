@@ -524,12 +524,58 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "last_year, all_time (matching quant_get_expenses)."
                     ),
                 },
+                "start_date": {
+                    "type": "string",
+                    "description": "Inclusive range start (YYYY-MM-DD); use with end_date.",
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": "Inclusive range end (YYYY-MM-DD).",
+                },
+                "compare_to": {
+                    "type": "string",
+                    "description": (
+                        "Comparison baseline: yoy for the prior-year window, or "
+                        "prior_period for the immediately preceding equal-length window."
+                    ),
+                },
+                "categories": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Include only these income category names or paths.",
+                },
+                "exclude_categories": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Exclude these income category names or paths.",
+                },
+                "group_by": {
+                    "type": "string",
+                    "default": "category",
+                    "description": "category | day | week | month.",
+                },
+                "sort_by": {
+                    "type": "string",
+                    "default": "amount",
+                    "description": "amount (descending) or name (alphabetical).",
+                },
+                "include_transactions": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Include up to 100 sampled income transactions.",
+                },
                 "top_n": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 50,
                     "default": 10,
                     "description": "Maximum number of income sources to return, by amount.",
+                },
+                "category_match": {
+                    "type": "string",
+                    "enum": ["exact", "root"],
+                    "default": "exact",
+                    "description": "exact matches a full path; root includes descendants.",
                 },
             },
             "additionalProperties": False,
@@ -766,6 +812,15 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                                 "description": (
                                     "Three-letter ISO currency when unit=currency; "
                                     "defaults to the ledger reporting currency."
+                                ),
+                            },
+                            "scope_relation": {
+                                "type": "string",
+                                "enum": ["same_scope", "comparison"],
+                                "default": "same_scope",
+                                "description": (
+                                    "Declare comparison only when formula inputs "
+                                    "intentionally come from different analysis scopes."
                                 ),
                             },
                         },
@@ -1604,7 +1659,13 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         return ToolResultSpec(never_persist=True)
     if name in _NO_PERSIST_FINANCIAL_TOOL_NAMES:
         return ToolResultSpec(
-            model_view="evidence_only" if name in _EVIDENCE_ONLY_TOOL_NAMES else "full",
+            model_view=(
+                "analysis"
+                if name == "quant_deep_scan"
+                else "evidence_only"
+                if name in _EVIDENCE_ONLY_TOOL_NAMES
+                else "full"
+            ),
             never_persist=True,
         )
     if name in _EVIDENCE_ONLY_TOOL_NAMES:
@@ -1704,7 +1765,10 @@ def _bookkeeping_suggest_tool_def(
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
         ),
-        results=ToolResultSpec(never_persist=True),
+        results=ToolResultSpec(
+            never_persist=True,
+            model_view="full",
+        ),
         display=ToolDisplaySpec(
             user_facing_name="Transaction Match",
             group="proposal",
@@ -1749,7 +1813,10 @@ def _ledger_read_tool_def(
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
         ),
-        results=ToolResultSpec(never_persist=True),
+        results=ToolResultSpec(
+            never_persist=True,
+            model_view="evidence_only" if name == "budget_get_plan" else "full",
+        ),
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),
             group="ledger",
@@ -1942,7 +2009,10 @@ def _proposal_lookup_tool_def(
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
         ),
-        results=ToolResultSpec(never_persist=True),
+        results=ToolResultSpec(
+            never_persist=True,
+            model_view="evidence_only" if name == "budget_get_plan" else "full",
+        ),
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),
             group="proposal_lookup",

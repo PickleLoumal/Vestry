@@ -28,7 +28,7 @@ from collections import deque
 from dataclasses import dataclass
 from functools import lru_cache
 from threading import Lock
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import Cookie, Header, HTTPException, Request
@@ -58,6 +58,8 @@ CSRF_HEADER_VALUE = "1"
 USER_SESSION_COOKIE_NAME = "vestry_session"
 USER_SESSION_TTL_SECONDS = 30 * 24 * 3600
 USER_SESSION_SALT = "vestry.user.session.v1"
+TOOL_ATTRIBUTION_TTL_SECONDS = 12 * 3600
+TOOL_ATTRIBUTION_SALT = "vestry.tool-playground.attribution.v1"
 USER_WRITE_HEADER_NAME = "x-vestry-user"
 USER_WRITE_HEADER_VALUE = "1"
 
@@ -238,6 +240,47 @@ def issue_user_session_cookie(*, user_id: UUID | str) -> str:
     if serializer is None:
         raise RuntimeError("session secret not configured")
     return serializer.dumps({"sub": str(user_id), "iat": int(time.time())})
+
+
+def issue_tool_attribution_token(
+    *,
+    actor: str,
+    snapshot: dict[str, Any],
+) -> str:
+    """Sign an actor-bound AttributionRun snapshot for a later tool call."""
+
+    serializer = _serializer(salt=TOOL_ATTRIBUTION_SALT)
+    if serializer is None:
+        raise RuntimeError("session secret not configured")
+    return serializer.dumps(
+        {
+            "actor": actor,
+            "snapshot": snapshot,
+            "iat": int(time.time()),
+        }
+    )
+
+
+def verify_tool_attribution_token(
+    token: str,
+    *,
+    actor: str,
+) -> dict[str, Any]:
+    """Verify and decode an actor-bound playground AttributionRun snapshot."""
+
+    serializer = _serializer(salt=TOOL_ATTRIBUTION_SALT)
+    if serializer is None:
+        raise RuntimeError("session secret not configured")
+    try:
+        payload = serializer.loads(token, max_age=TOOL_ATTRIBUTION_TTL_SECONDS)
+    except (BadSignature, SignatureExpired) as exc:
+        raise ValueError("tool attribution token is invalid or expired") from exc
+    if not isinstance(payload, dict) or payload.get("actor") != actor:
+        raise ValueError("tool attribution token belongs to another actor")
+    snapshot = payload.get("snapshot")
+    if not isinstance(snapshot, dict):
+        raise ValueError("tool attribution token has no snapshot")
+    return snapshot
 
 
 def _verify_user_session_cookie(value: str | None) -> UUID | None:

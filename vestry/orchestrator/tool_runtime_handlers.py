@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
+
+from pydantic_core import to_jsonable_python
 
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.run import AttributionRun
+from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.orchestrator.langgraph.types import freeze_json_value, thaw_json_value
-from vestry.orchestrator.tool_contract import ToolHandler
+from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+from vestry.orchestrator.tool_scheduler import get_active_tool_provider_turn
+from vestry.runtime.durable_intent import DurableIntentCheckpointStore
 
 
 class RuntimeToolHandler(Protocol):
@@ -22,10 +27,22 @@ class RuntimeToolHandler(Protocol):
     ) -> Awaitable[dict[str, Any]]: ...
 
 
+ToolResultSnapshotSink = Callable[[ToolResultSnapshot], Awaitable[None]]
+
+
 def build_runtime_tool_handlers(
     *,
     custom_tool_handlers: dict[str, ToolHandler],
     attribution_run: AttributionRun,
+    tool_defs: tuple[ToolDef, ...] = (),
+    intent_store: DurableIntentCheckpointStore | None = None,
+    intent_user_id: str | None = None,
+    intent_session_id: str | None = None,
+    intent_run_id: str | None = None,
+    intent_lease_id: str | None = None,
+    source_snapshot_sink: ToolResultSnapshotSink | None = None,
+    snapshot_user_id: str | None = None,
+    snapshot_ledger_id: str | None = None,
 ) -> dict[str, RuntimeToolHandler]:
     """Bind raw tool handlers to one run's canonical evidence ledger.
 
@@ -35,6 +52,11 @@ def build_runtime_tool_handlers(
     """
 
     wrapped: dict[str, RuntimeToolHandler] = {}
+    defs_by_name = {
+        name: tool_def
+        for tool_def in tool_defs
+        for name in (tool_def.name, *tool_def.semantics.aliases)
+    }
 
     for tool_name, handler in custom_tool_handlers.items():
 
@@ -47,26 +69,84 @@ def build_runtime_tool_handlers(
         ) -> dict[str, Any]:
             if not call_id.strip():
                 raise ValueError("runtime tool handler requires a non-empty call_id")
+            tool_def = defs_by_name.get(_name)
             try:
-                output = await _handler(arguments)
-            except Exception as exc:
-                summary = (
-                    f"Tool '{_name}' failed: {exc.__class__.__name__}: {exc}"
+                read_only = bool(
+                    tool_def is not None
+                    and tool_def.semantics.is_read_only(dict(arguments))
                 )
-                error_output: dict[str, Any] = {
+            except Exception:
+                read_only = False
+            journal_enabled = bool(
+                intent_store is not None
+                and intent_user_id
+                and intent_session_id
+                and intent_run_id
+                and intent_lease_id
+            )
+            decision = None
+            if journal_enabled:
+                assert intent_store is not None
+                decision = await intent_store.begin_tool_execution(
+                    user_id=intent_user_id or "",
+                    session_id=intent_session_id or "",
+                    run_id=intent_run_id or "",
+                    lease_id=intent_lease_id or "",
+                    call_id=call_id,
+                    provider_turn=get_active_tool_provider_turn(),
+                    tool_name=_name,
+                    arguments=arguments,
+                    read_only=read_only,
+                )
+            if decision is not None and decision.action == "uncertain":
+                output: Any = {
                     "error": True,
-                    "error_type": exc.__class__.__name__,
-                    "error_message": str(exc),
-                    "summary": summary,
+                    "kind": "tool_execution_uncertain",
+                    "error_code": "tool_side_effect_requires_reconciliation",
+                    "tool_name": _name,
+                    "summary": (
+                        f"{_name} may have completed before a worker restart. "
+                        "It was not executed again; verify the authoritative "
+                        "ledger state before retrying."
+                    ),
                 }
-                detail_builder = getattr(exc, "to_detail", None)
-                if callable(detail_builder):
-                    detail = detail_builder()
-                    if isinstance(detail, dict):
-                        error_output["error_detail"] = thaw_json_value(
-                            freeze_json_value(detail)
-                        )
-                return error_output
+            elif decision is not None and decision.action == "replay":
+                output = decision.output
+            else:
+                try:
+                    output = await _handler(arguments)
+                    output = to_jsonable_python(
+                        output,
+                        temporal_mode="iso8601",
+                        timedelta_mode="iso8601",
+                    )
+                except Exception as exc:
+                    summary = (
+                        f"Tool '{_name}' failed: {exc.__class__.__name__}: {exc}"
+                    )
+                    output = {
+                        "error": True,
+                        "error_type": exc.__class__.__name__,
+                        "error_message": str(exc),
+                        "summary": summary,
+                    }
+                    detail_builder = getattr(exc, "to_detail", None)
+                    if callable(detail_builder):
+                        detail = detail_builder()
+                        if isinstance(detail, dict):
+                            output["error_detail"] = thaw_json_value(
+                                freeze_json_value(detail)
+                            )
+                if journal_enabled:
+                    assert intent_store is not None
+                    await intent_store.complete_tool_execution(
+                        user_id=intent_user_id or "",
+                        session_id=intent_session_id or "",
+                        run_id=intent_run_id or "",
+                        lease_id=intent_lease_id or "",
+                        call_id=call_id,
+                        output=output,
+                    )
 
             if not isinstance(output, dict):
                 return {"value": output}
@@ -95,15 +175,46 @@ def build_runtime_tool_handlers(
                 tool_name=_name,
                 drafts=drafts,
             )
+            if (
+                source_snapshot_sink is not None
+                and snapshot_user_id
+                and attribution_run.session_id
+            ):
+                await source_snapshot_sink(
+                    ToolResultSnapshot.capture(
+                        interaction_id=attribution_run.run_id,
+                        user_id=snapshot_user_id,
+                        session_id=attribution_run.session_id,
+                        run_id=attribution_run.run_id,
+                        call_id=call_id,
+                        tool_name=_name,
+                        arguments=arguments,
+                        payload=output,
+                        ledger_id=snapshot_ledger_id,
+                    )
+                )
             snapshot = attribution_run.freeze()
             items_by_id = {item.evidence_id: item for item in snapshot.evidence}
-            materialized = [
-                MaterializedToolEvidence(
+            materialized: list[dict[str, Any]] = []
+            for handle in handles:
+                model_visible = MaterializedToolEvidence(
                     handle=handle,
                     item=items_by_id[handle.evidence_id],
                 ).model_dump(mode="json")
-                for handle in handles
-            ]
+                item_payload = model_visible.get("item")
+                if isinstance(item_payload, dict):
+                    raw_metadata = item_payload.get("metadata")
+                    if isinstance(raw_metadata, dict):
+                        item_payload["metadata"] = {
+                            key: value
+                            for key, value in raw_metadata.items()
+                            if key
+                            not in {
+                                "source_content_hash",
+                                "source_canonicalization_version",
+                            }
+                        }
+                materialized.append(model_visible)
 
             enriched = dict(output)
             enriched["evidence"] = materialized
@@ -145,4 +256,8 @@ def build_runtime_tool_handlers(
     return wrapped
 
 
-__all__ = ["RuntimeToolHandler", "build_runtime_tool_handlers"]
+__all__ = [
+    "RuntimeToolHandler",
+    "ToolResultSnapshotSink",
+    "build_runtime_tool_handlers",
+]

@@ -28,9 +28,7 @@ class _FakeResponsesClient:
 
 
 @pytest.mark.asyncio
-async def test_loop_starts_complete_calls_before_provider_completion() -> (
-    None
-):
+async def test_loop_starts_complete_calls_before_provider_completion() -> None:
     from vestry.orchestrator.responses_loop import ResponsesAgentLoop
 
     handler_calls: list[str] = []
@@ -306,9 +304,7 @@ async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None
             tools=registry.tools,
         )
     ]
-    non_reasoning_events = [
-        event for event in events if type(event).__name__ != "RuntimeReasoning"
-    ]
+    non_reasoning_events = events
 
     assert max_active == 2
     assert [type(event).__name__ for event in non_reasoning_events] == [
@@ -501,8 +497,6 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
     non_reasoning_events = []
     try:
         async for event in stream:
-            if type(event).__name__ == "RuntimeReasoning":
-                continue
             non_reasoning_events.append(event)
             if isinstance(event, RuntimeToolPermissionRequest):
                 break

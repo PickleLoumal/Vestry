@@ -12,6 +12,16 @@ from vestry.orchestrator.tool_pool import ToolRegistry
 
 SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
     {
+        # Skill-gated proposal tools: their calling contract already requires a
+        # Skill load first (unified prompt rules 17-19), so the schema resolves
+        # via tool_search (exact-name lookup) instead of riding in every turn.
+        # propose_transaction / propose_transactions stay direct: cold-start
+        # daily bookkeeping is the hot path.
+        "propose_goal_change",
+        "propose_goal_funds_transfer",
+        "propose_budget_plan",
+        "propose_installment",
+        "propose_subscription_change",
         "quant_deep_scan",
         "quant_simulate_spending",
         "quant_analyze_drawdown",

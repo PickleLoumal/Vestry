@@ -4,6 +4,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -122,6 +123,14 @@ SchedulerEvent = (
     | SchedulerToolResult
 )
 SchedulerEventSink = Callable[[SchedulerEvent], None]
+_active_provider_turn: ContextVar[int] = ContextVar(
+    "vestry_active_tool_provider_turn",
+    default=0,
+)
+
+
+def get_active_tool_provider_turn() -> int:
+    return _active_provider_turn.get()
 
 
 def _emit_scheduler_event(
@@ -682,6 +691,23 @@ class ToolSchedulerV2:
             await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _execute_call(
+        self,
+        call: BufferedToolCall,
+        *,
+        cancel_on_interrupt: bool,
+        execution_group: SchedulerExecutionGroup | None = None,
+    ) -> _RawToolExecution:
+        token = _active_provider_turn.set(call.provider_turn)
+        try:
+            return await self._execute_call_body(
+                call,
+                cancel_on_interrupt=cancel_on_interrupt,
+                execution_group=execution_group,
+            )
+        finally:
+            _active_provider_turn.reset(token)
+
+    async def _execute_call_body(
         self,
         call: BufferedToolCall,
         *,

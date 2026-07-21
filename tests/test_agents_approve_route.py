@@ -276,7 +276,8 @@ def test_agents_tool_openapi_exposes_only_canonical_evidence_contract() -> None:
     assert "facts" not in execute_response
 
 
-def test_agents_tools_execute_runs_read_only_handler() -> None:
+def test_agents_tools_execute_runs_read_only_handler(monkeypatch) -> None:
+    monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-tool-attribution-secret")
     app = _agents_app()
     app.dependency_overrides[get_tool_definition_registry] = _tool_registry_fixture
     client = TestClient(app)
@@ -305,8 +306,37 @@ def test_agents_tools_execute_runs_read_only_handler() -> None:
     assert evidence["item"]["origin_run_id"] == body["run_id"]
     assert evidence["item"]["origin_call_id"] == body["call_id"]
     assert evidence["item"]["label"] == "Sample value"
-    assert body["output"]["evidence"] == body["evidence"]
+    assert "evidence" not in body["output"]
+    assert body["attribution_token"]
     assert body["display"]["user_facing_name"] == "Sample Read"
+
+    continued = client.post(
+        "/agents/tools/execute",
+        json={
+            "tool_name": "sample_read",
+            "arguments": {"query": "balance"},
+            "attribution_token": body["attribution_token"],
+        },
+        headers={"Authorization": "Bearer dev-token"},
+    )
+    assert continued.status_code == 200
+    continued_body = continued.json()
+    assert continued_body["run_id"] == body["run_id"]
+    assert continued_body["attribution_token"] != body["attribution_token"]
+
+    token = body["attribution_token"]
+    tampered_token = f"{token[:-1]}{'A' if token[-1] != 'A' else 'B'}"
+    rejected = client.post(
+        "/agents/tools/execute",
+        json={
+            "tool_name": "sample_read",
+            "arguments": {"query": "balance"},
+            "attribution_token": tampered_token,
+        },
+        headers={"Authorization": "Bearer dev-token"},
+    )
+    assert rejected.status_code == 422
+    assert "invalid or expired" in rejected.json()["detail"]
 
 
 def test_agents_tools_execute_requires_admin_user() -> None:
@@ -327,7 +357,9 @@ def test_agents_tools_execute_requires_admin_user() -> None:
     assert "admin" in response.json()["detail"].lower()
 
 
-def test_agents_tools_execute_rejects_legacy_fact_payloads() -> None:
+def test_agents_tools_execute_rejects_legacy_fact_payloads(monkeypatch) -> None:
+    monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-tool-attribution-secret")
+
     async def legacy_handler(_arguments: dict[str, object]) -> dict[str, object]:
         return {"summary": "Legacy", "facts": [{"id": "q_001"}]}
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
+from uuid import UUID
 
 import pytest
 
@@ -105,6 +107,52 @@ async def test_runtime_tool_error_preserves_structured_validation_detail() -> No
         output=output,
     )
     assert event.model_dump(mode="json")["output"] == output
+
+
+@pytest.mark.asyncio
+async def test_runtime_tool_output_crosses_the_json_event_boundary() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.tool_evidence import tool_result_payload_hash
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.runtime.contracts import ToolResultEvent
+
+    raw_output = {
+        "account_id": UUID("00000000-0000-0000-0000-000000000001"),
+        "opening_balance_as_of": date(2026, 5, 4),
+        "amount": Decimal("1200.50"),
+    }
+
+    async def account_handler(_arguments):
+        return raw_output
+
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"ledger_accounts_read": account_handler},
+        attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
+    )["ledger_accounts_read"]
+
+    output = await handler({}, call_id="call-1")
+    event = ToolResultEvent(
+        run_id="run-1",
+        sequence=1,
+        node="synthesis",
+        call_id="call-1",
+        tool_name="ledger_accounts_read",
+        status="success",
+        output=output,
+    )
+
+    assert event.model_dump(mode="json")["output"] == {
+        "account_id": "00000000-0000-0000-0000-000000000001",
+        "opening_balance_as_of": "2026-05-04",
+        "amount": "1200.50",
+    }
+    assert tool_result_payload_hash(
+        tool_name="ledger_accounts_read",
+        payload=raw_output,
+    ) == tool_result_payload_hash(
+        tool_name="ledger_accounts_read",
+        payload=output,
+    )
 
 
 @pytest.mark.asyncio
