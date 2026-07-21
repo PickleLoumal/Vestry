@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,7 +11,7 @@ async function chooseAccount(
   accountName: string
 ) {
   await user.click(screen.getByRole('combobox', { name: label }))
-  await user.click(screen.getByRole('option', { name: new RegExp(accountName, 'i') }))
+  await user.click(screen.getByRole('button', { name: new RegExp(accountName, 'i') }))
 }
 
 const apiMocks = vi.hoisted(() => ({
@@ -36,6 +37,15 @@ vi.mock('@/components/goals/api', () => ({
 vi.mock('@/components/transactions/api', () => ({
   useAccountsForType: apiMocks.useAccountsForType,
   useQuantDeepscan: apiMocks.useQuantDeepscan,
+}))
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({
+    currency: 'HKD',
+    ledger: null,
+    isLoading: false,
+    isError: false,
+  }),
 }))
 
 const quantReport = {
@@ -79,6 +89,20 @@ function mockGoals(goals: unknown[]) {
     },
     isLoading: false,
   })
+}
+
+function renderGoalsPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <GoalsPage />
+    </QueryClientProvider>
+  )
 }
 
 describe('GoalsPage', () => {
@@ -137,7 +161,7 @@ describe('GoalsPage', () => {
       isError: true,
       refetch,
     })
-    render(<GoalsPage />)
+    renderGoalsPage()
 
     expect(screen.getByText('Goals could not be loaded.')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
@@ -194,7 +218,7 @@ describe('GoalsPage', () => {
       },
     ])
 
-    render(<GoalsPage />)
+    renderGoalsPage()
 
     expect(screen.getByRole('heading', { name: 'Goals' })).toBeInTheDocument()
     expect(screen.getAllByText('Keep runway above 5 months')[0]).toBeInTheDocument()
@@ -231,7 +255,7 @@ describe('GoalsPage', () => {
       },
     ])
 
-    render(<GoalsPage />)
+    renderGoalsPage()
 
     expect(screen.getAllByText('流动资产 100K 积累里程碑')[0]).toBeInTheDocument()
     expect(screen.getAllByText('Liquid assets')[0]).toBeInTheDocument()
@@ -270,7 +294,7 @@ describe('GoalsPage', () => {
       },
     ])
 
-    render(<GoalsPage />)
+    renderGoalsPage()
 
     expect(screen.getAllByLabelText('1,234.57 USD')).not.toHaveLength(0)
     expect(screen.getAllByLabelText('5,000.13 USD')).not.toHaveLength(0)
@@ -309,7 +333,7 @@ describe('GoalsPage', () => {
       },
     ])
 
-    render(<GoalsPage />)
+    renderGoalsPage()
 
     expect(screen.getAllByText('重建3个月紧急备用金')[0]).toBeInTheDocument()
     expect(screen.getAllByText('2.9 mo')[0]).toBeInTheDocument()
@@ -339,7 +363,7 @@ describe('GoalsPage', () => {
       },
     ])
 
-    render(<GoalsPage />)
+    renderGoalsPage()
 
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'active')
 
@@ -386,7 +410,7 @@ describe('GoalsPage', () => {
       },
     ])
 
-    render(<GoalsPage />)
+    renderGoalsPage()
 
     expect(screen.getAllByText('Japan trip')[0]).toBeInTheDocument()
     expect(screen.getAllByLabelText('12,500 HKD')[0]).toBeInTheDocument()
@@ -407,11 +431,11 @@ describe('GoalsPage', () => {
     mockGoals([])
     const user = userEvent.setup()
 
-    render(<GoalsPage />)
+    renderGoalsPage()
 
     await user.click(screen.getAllByRole('button', { name: 'New savings goal' })[0])
     await user.type(screen.getByLabelText('Goal name'), 'Emergency fund')
-    await user.type(screen.getByLabelText(/Initial contribution/), '5000')
+    await user.type(screen.getByLabelText('Initial contribution'), '5000')
     await chooseAccount(user, 'Transfer from', 'HSBC savings')
     await user.type(screen.getByLabelText('Target amount'), '60000')
     await user.click(screen.getByRole('button', { name: 'Create goal' }))
@@ -440,11 +464,12 @@ describe('GoalsPage', () => {
     mockGoals([])
     const user = userEvent.setup()
 
-    render(<GoalsPage />)
+    renderGoalsPage()
 
     await user.click(screen.getAllByRole('button', { name: 'New savings goal' })[0])
     await user.type(screen.getByLabelText('Goal name'), 'Cash reserve')
-    await user.click(screen.getByRole('button', { name: /Existing account/ }))
+    await user.click(screen.getByRole('button', { name: 'Where the money lives' }))
+    await user.click(screen.getByRole('button', { name: 'Existing account' }))
     await chooseAccount(user, 'Dedicated account', 'HSBC savings')
     await user.click(screen.getByRole('button', { name: 'Create goal' }))
 
@@ -489,11 +514,12 @@ describe('GoalsPage', () => {
         refetch: vi.fn(),
       })
       const user = userEvent.setup()
-      render(<GoalsPage />)
+      renderGoalsPage()
 
       await user.click(screen.getAllByRole('button', { name: 'New savings goal' })[0])
       await user.type(screen.getByLabelText('Goal name'), `${currencyCode} reserve goal`)
-      await user.click(screen.getByRole('button', { name: /Existing account/ }))
+      await user.click(screen.getByRole('button', { name: 'Where the money lives' }))
+      await user.click(screen.getByRole('button', { name: 'Existing account' }))
       await chooseAccount(user, 'Dedicated account', `${currencyCode} reserve`)
       expect(
         screen.getByText(`Target currency follows ${currencyCode} reserve: ${currencyCode}.`)

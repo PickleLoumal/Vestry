@@ -50,6 +50,19 @@ vi.mock('@/components/transactions/api', () => ({
   }),
 }))
 
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({
+    currency: 'HKD',
+    ledger: null,
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
 vi.mock('@/shared/api', () => {
   class ApiError extends Error {
     status: number
@@ -629,7 +642,7 @@ describe('AccountDetailPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
     await userEvent.click(screen.getByLabelText('Minimum payment rule'))
-    await userEvent.click(screen.getByRole('option', { name: 'Fixed amount' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Fixed amount' }))
     await userEvent.type(screen.getByLabelText('Fixed minimum amount'), '0')
     await userEvent.click(screen.getByRole('button', { name: 'Save setup' }))
 
@@ -820,14 +833,8 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
-    expect(
-      screen.getByText('Changes apply to future cycles; closed statements stay unchanged.')
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'Uses the next configured calendar day after the statement closes. For example, a statement closing on June 14 with due day 8 is due July 8.'
-      )
-    ).toBeInTheDocument()
+    await userEvent.hover(screen.getByRole('button', { name: 'Statement day info' }))
+    expect(await screen.findByText('Applies to future cycles only.')).toBeInTheDocument()
     expect(screen.queryByText(/at least 21 days/i)).not.toBeInTheDocument()
     await userEvent.click(screen.getByLabelText('Minimum payment rule'))
 

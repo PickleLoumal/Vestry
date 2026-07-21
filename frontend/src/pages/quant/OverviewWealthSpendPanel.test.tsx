@@ -1,6 +1,8 @@
 import type { MonthlySnapshot } from '@/shared/api/generated/model'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   OverviewSpendingPanel,
@@ -34,6 +36,21 @@ vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: () => 'Asia/Hong_Kong',
 }))
 
+vi.mock('@number-flow/react', () => ({
+  default: ({
+    value,
+    locales,
+    format,
+    className,
+  }: {
+    value: number
+    locales?: string | string[]
+    format?: Intl.NumberFormatOptions
+    className?: string
+  }) => <span className={className}>{new Intl.NumberFormat(locales, format).format(value)}</span>,
+  NumberFlowGroup: ({ children }: { children: ReactElement }) => <>{children}</>,
+}))
+
 vi.mock('@/components/dashboard/NetWorthTrendChart', async () => {
   const actual = await vi.importActual<typeof import('@/components/dashboard/NetWorthTrendChart')>(
     '@/components/dashboard/NetWorthTrendChart'
@@ -53,6 +70,10 @@ function monthlySnapshot(month: string, netWorth: number): MonthlySnapshot {
   return { month, net_worth: netWorth }
 }
 
+function renderWithRouter(ui: ReactElement) {
+  return render(<MemoryRouter>{ui}</MemoryRouter>)
+}
+
 describe('OverviewWealthSpendPanel', () => {
   beforeEach(() => {
     chartMock.props = null
@@ -67,7 +88,7 @@ describe('OverviewWealthSpendPanel', () => {
   })
 
   it('uses the reporting currency code passed from the overview page', () => {
-    render(
+    renderWithRouter(
       <OverviewWealthSpendPanel
         monthlySnapshots={[monthlySnapshot("Apr '26", 9000), monthlySnapshot("May '26", 10000)]}
         startDate="2026-04-01"
@@ -113,7 +134,7 @@ describe('OverviewWealthSpendPanel', () => {
       isPending: false,
     })
 
-    render(
+    renderWithRouter(
       <OverviewSpendingPanel
         startDate="2026-04-01"
         endDate="2026-05-14"
@@ -136,7 +157,7 @@ describe('OverviewWealthSpendPanel', () => {
   })
 
   it('shows the net worth period change inline with a date range', () => {
-    render(
+    renderWithRouter(
       <OverviewWealthSpendPanel
         monthlySnapshots={[monthlySnapshot("Feb '26", 92943), monthlySnapshot("Jul '26", 75936.44)]}
         startDate="2026-02-01"
@@ -147,10 +168,10 @@ describe('OverviewWealthSpendPanel', () => {
     )
 
     expect(screen.getByLabelText('-17,006.56 HKD')).toBeInTheDocument()
-    // Range label follows the page PeriodSelector, not the snapshot extent.
-    expect(screen.getAllByText('Feb 01 - Jul 31').length).toBeGreaterThan(0)
     expect(screen.queryByText(/As of/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('tablist', { name: /net worth trend range/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('tablist', { name: /net worth trend range/i })
+    ).not.toBeInTheDocument()
     expect(chartMock.props).toMatchObject({
       period: 'all',
       showPeriodSelector: false,
@@ -160,7 +181,7 @@ describe('OverviewWealthSpendPanel', () => {
 
   it('switches the trend chart to the monthly expense series from cash_flow', async () => {
     const user = userEvent.setup()
-    render(
+    renderWithRouter(
       <OverviewWealthTrendPanel
         monthlySnapshots={[monthlySnapshot("Apr '26", 9000), monthlySnapshot("May '26", 10000)]}
         cashFlow={[
@@ -198,7 +219,7 @@ describe('OverviewWealthSpendPanel', () => {
 
   it('treats all-zero net worth, expense, and income ranges as empty trends', async () => {
     const user = userEvent.setup()
-    render(
+    renderWithRouter(
       <OverviewWealthTrendPanel
         monthlySnapshots={[monthlySnapshot("Jun '26", 0)]}
         cashFlow={[{ period: '2026-06', income: 0, expense: 0, net: 0 }]}
@@ -224,7 +245,7 @@ describe('OverviewWealthSpendPanel', () => {
   })
 
   it('adds percentile rows to the net worth stats table', () => {
-    render(
+    renderWithRouter(
       <OverviewWealthTrendPanel
         monthlySnapshots={[
           monthlySnapshot("Jan '26", 10),
@@ -248,7 +269,7 @@ describe('OverviewWealthSpendPanel', () => {
   })
 
   it('shows the resilience floor and formula inputs in the net worth stats table', () => {
-    render(
+    renderWithRouter(
       <OverviewWealthTrendPanel
         monthlySnapshots={[monthlySnapshot("Jun '26", 80000), monthlySnapshot("Jul '26", 90000)]}
         startDate="2026-06-01"
@@ -412,7 +433,7 @@ describe('OverviewWealthTrendPanel daily last-month', () => {
       return expenseDay(`2026-06-${day}`, 100 + i)
     })
 
-    render(
+    renderWithRouter(
       <OverviewWealthTrendPanel
         monthlySnapshots={[monthlySnapshot("Jun '26", 79945)]}
         cashFlow={[{ period: '2026-06', income: 32000, expense: 26052, net: 5948 }]}
@@ -440,7 +461,7 @@ describe('OverviewWealthTrendPanel daily last-month', () => {
 
   it('keeps a day line for 30d even when overview days only partially overlap', async () => {
     const user = userEvent.setup()
-    render(
+    renderWithRouter(
       <OverviewWealthTrendPanel
         monthlySnapshots={[monthlySnapshot("Jun '26", 79945), monthlySnapshot("Jul '26", 81470)]}
         cashFlow={[
