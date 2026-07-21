@@ -2,8 +2,8 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { TimezoneMapSelectDialog } from '@/components/profile/TimezoneMapSelectDialog'
+import { getTimezoneDisplayParts } from '@/components/profile/timezoneDisplay'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
-import { formatTimezoneLabel } from '@/components/transactions/PeriodSelector'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { Button } from '@/components/ui/Button'
@@ -314,6 +314,7 @@ export function ProfilePage() {
     () => getAccountCurrencyCodes(accounts, canonicalLedger?.reporting_currency),
     [accounts, canonicalLedger?.reporting_currency]
   )
+  const timezoneDisplay = getTimezoneDisplayParts(timezone)
 
   return (
     <div ref={profileRootRef} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
@@ -347,7 +348,7 @@ export function ProfilePage() {
               />
 
               <div className="w-full divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200">
-                <div className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
+                <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <label
                     className="text-sm font-medium text-zinc-900"
                     htmlFor="profile-display-name"
@@ -360,18 +361,18 @@ export function ProfilePage() {
                     onChange={(event) => setDisplayName(event.target.value)}
                     maxLength={120}
                     placeholder="Optional"
-                    className="focus-visible:border-zinc-400 focus-visible:ring-0 focus-visible:ring-offset-0"
+                    className="h-8 rounded-[9px] px-2.5 py-0 text-[13px] focus-visible:border-zinc-200 focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-0 sm:w-auto sm:min-w-40 sm:max-w-full sm:justify-self-end sm:[field-sizing:content] md:text-[13px]"
                   />
                 </div>
 
-                <div className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
+                <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <label className="text-sm font-medium text-zinc-900" htmlFor="profile-username">
                     Username
                   </label>
-                  <div className="relative">
+                  <div className="relative sm:w-fit sm:max-w-full sm:justify-self-end">
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-zinc-400"
+                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-zinc-400"
                     >
                       @
                     </span>
@@ -382,31 +383,33 @@ export function ProfilePage() {
                       required
                       minLength={1}
                       maxLength={80}
-                      className="pl-7 focus-visible:border-zinc-400 focus-visible:ring-0 focus-visible:ring-offset-0"
+                      className="h-8 rounded-[9px] py-0 pl-7 pr-2.5 text-[13px] focus-visible:border-zinc-200 focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-0 sm:w-auto sm:min-w-40 sm:max-w-full sm:[field-sizing:content] md:text-[13px]"
                     />
                   </div>
                 </div>
 
-                <div className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
+                <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <div>
                     <label className="text-sm font-medium text-zinc-900" htmlFor="profile-timezone">
                       Timezone
                     </label>
-                    <p className="mt-1 text-sm leading-5 text-zinc-500">
-                      Calendar day for transactions, budgets, and statements.
-                    </p>
                   </div>
-                  <div>
+                  <div className="sm:w-fit sm:max-w-full sm:justify-self-end">
                     <button
                       type="button"
                       id="profile-timezone"
                       onClick={() => setTimezonePickerOpen(true)}
-                      className="flex h-10 w-full items-center justify-between gap-3 rounded-md border border-zinc-200 bg-white px-3 text-left text-sm text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                      className="flex h-8 w-full items-center justify-between gap-2 rounded-[9px] border border-zinc-200 bg-white px-2.5 text-left text-[13px] text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 sm:w-auto sm:min-w-40 sm:max-w-full"
                     >
-                      <span className="min-w-0 truncate">{formatTimezoneLabel(timezone)}</span>
+                      <span className="flex min-w-0 items-center gap-2 leading-4">
+                        <span className="shrink-0 tabular-nums text-zinc-400">
+                          {timezoneDisplay.offset}
+                        </span>
+                        <span className="truncate">{timezoneDisplay.location}</span>
+                      </span>
                       <HugeiconsIcon
                         icon={ArrowDown01Icon}
-                        size={14}
+                        size={13}
                         strokeWidth={1.7}
                         className="shrink-0 text-zinc-400"
                         aria-hidden
@@ -419,23 +422,24 @@ export function ProfilePage() {
               {error ? <p className="w-full text-sm text-red-600">{error}</p> : null}
             </section>
 
-            <Card data-profile-card className="rounded-[18px] border-zinc-200 bg-white shadow-none">
-              <div className="flex flex-col gap-4 p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+            <Card
+              data-profile-card
+              className="w-full rounded-[16px] border-zinc-200 bg-white shadow-none"
+            >
+              <div className="flex flex-col gap-4 px-4 py-3">
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <div className="min-w-0">
                     <SettingsRowTitle>Reporting currency</SettingsRowTitle>
-                    <p className="mt-1 text-sm leading-6 text-zinc-500">
-                      Used for totals and financial summaries across Vestry.
-                    </p>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2 self-start sm:self-auto">
+                  <div className="flex min-w-0 justify-end">
                     <CurrencyPicker
                       id="profile-reporting-currency"
                       currencyCodes={ISO_CURRENCY_CODES}
                       value={reportingCurrency}
                       userCurrencyCodes={userCurrencyCodes}
                       variant="settings"
+                      triggerClassName="h-8 rounded-[9px] px-2.5"
                       onValueChange={(value) => setReportingCurrency(normalizeCurrencyCode(value))}
                       disabled={!canonicalLedger}
                     />
@@ -459,7 +463,11 @@ export function ProfilePage() {
 
         <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
           <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
-            <Button type="submit" disabled={!canSaveChanges || isSavingChanges || uploadingAvatar}>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!canSaveChanges || isSavingChanges || uploadingAvatar}
+            >
               {isSavingChanges ? 'Saving...' : 'Save changes'}
             </Button>
           </div>

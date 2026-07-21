@@ -1,7 +1,6 @@
+import { VestryThinkingLogo } from '@/components/brand/VestryThinkingLogo'
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
-import {
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
@@ -100,9 +99,15 @@ export function OnboardingGate() {
       return <div className="min-h-screen bg-white" aria-hidden />
     }
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f3f3f4] text-sm text-zinc-500">
-        Preparing your workspace…
-      </div>
+      <output
+        className="flex min-h-screen items-center justify-center bg-[#f3f3f4]"
+        aria-label="Preparing your workspace"
+      >
+        <VestryThinkingLogo
+          className="size-16 text-zinc-300"
+          ariaLabel="Vestry is preparing your workspace"
+        />
+      </output>
     )
   }
 

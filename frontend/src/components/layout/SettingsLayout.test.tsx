@@ -60,7 +60,7 @@ describe('SettingsLayout', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByRole('link', { name: 'AI providers' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'API Keys' })).toHaveAttribute(
       'href',
       '/settings/ai-providers'
     )

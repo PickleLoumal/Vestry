@@ -111,7 +111,8 @@ export function PrivacyDiagnosticsPage() {
             />
             <ActionRow
               title="Queued feedback"
-              description={`${queueSummary.pending} waiting to retry; ${queueSummary.failed} permanently rejected. Local feedback is deleted after at most seven days.`}
+              description="Local feedback is deleted after at most seven days."
+              status={`${queueSummary.pending} waiting to retry · ${queueSummary.failed} permanently rejected`}
               action="Refresh"
               onClick={() =>
                 me?.id &&
@@ -128,7 +129,12 @@ export function PrivacyDiagnosticsPage() {
       </main>
       <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
         <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
-          <Button type="button" disabled={!changed || saving} onClick={() => void save()}>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!changed || saving}
+            onClick={() => void save()}
+          >
             {saving ? 'Saving…' : 'Save changes'}
           </Button>
         </div>
@@ -149,10 +155,9 @@ function SettingRow({
   onCheckedChange: (checked: boolean) => void
 }) {
   return (
-    <div className="grid min-h-20 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
+    <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
       <div>
-        <SettingsRowTitle>{title}</SettingsRowTitle>
-        <p className="mt-1 max-w-2xl text-sm leading-6 text-zinc-500">{description}</p>
+        <SettingsRowTitle description={description}>{title}</SettingsRowTitle>
       </div>
       <Switch
         checked={checked}
@@ -167,21 +172,23 @@ function SettingRow({
 function ActionRow({
   title,
   description,
+  status,
   action,
   onClick,
 }: {
   title: string
   description: string
+  status?: string
   action: string
   onClick: () => void
 }) {
   return (
-    <div className="grid min-h-20 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
+    <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
       <div>
-        <SettingsRowTitle>{title}</SettingsRowTitle>
-        <p className="mt-1 max-w-2xl text-sm leading-6 text-zinc-500">{description}</p>
+        <SettingsRowTitle description={description}>{title}</SettingsRowTitle>
+        {status ? <p className="mt-1 text-xs text-zinc-500">{status}</p> : null}
       </div>
-      <Button type="button" variant="outline" onClick={onClick}>
+      <Button type="button" variant="outline" size="sm" className="w-28" onClick={onClick}>
         {action}
       </Button>
     </div>

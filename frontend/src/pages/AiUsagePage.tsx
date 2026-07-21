@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { customFetch } from '@/shared/api'
-import { ChartHistogramIcon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { Analytics01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -414,7 +414,7 @@ export function AiUsagePage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-zinc-900">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'AI usage', icon: ChartHistogramIcon }]} />
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'AI usage', icon: Analytics01Icon }]} />
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
         <div className="mx-auto w-full max-w-4xl">

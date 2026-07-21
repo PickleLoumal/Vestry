@@ -2,12 +2,12 @@ import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { VestryLightDialogContent } from '@/components/ui/VestryLightDialog'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuContent,
@@ -16,8 +16,9 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
-import { convertOffsetInMinutesToString, findTimeZone } from 'react-timezone-map-select'
+import { findTimeZone } from 'react-timezone-map-select'
 import WorldMap from 'react-timezone-map-select/dist/WorldMap'
+import { getTimezoneDisplayParts } from './timezoneDisplay'
 
 interface TimezoneMapSelectDialogProps {
   open: boolean
@@ -44,21 +45,16 @@ function timezoneNames(): string[] {
     if (timezone) canonical.add(timezone.name)
   }
   return [...canonical].sort(
-    (left, right) =>
-      timezoneLabel(left).localeCompare(timezoneLabel(right), 'en', { sensitivity: 'base' }) ||
-      left.localeCompare(right, 'en', { sensitivity: 'base' })
+    (left, right) => {
+      const leftDisplay = getTimezoneDisplayParts(left)
+      const rightDisplay = getTimezoneDisplayParts(right)
+      return (
+        leftDisplay.location.localeCompare(rightDisplay.location, 'en', {
+          sensitivity: 'base',
+        }) || left.localeCompare(right, 'en', { sensitivity: 'base' })
+      )
+    }
   )
-}
-
-function timezoneLabel(name: string): string {
-  const timezone = findTimeZone(name)
-  if (!timezone) return name
-  return `${timezone.countryName} / ${timezone.mainCities[0]}`
-}
-
-function timezoneOffset(name: string): string {
-  const timezone = findTimeZone(name)
-  return timezone ? convertOffsetInMinutesToString(timezone.rawOffsetInMinutes) : ''
 }
 
 export function TimezoneMapSelectDialog({
@@ -72,14 +68,16 @@ export function TimezoneMapSelectDialog({
   const [menuOpen, setMenuOpen] = useState(false)
   const [search, setSearch] = useState('')
   const normalizedSearch = search.trim().toLocaleLowerCase()
+  const draftDisplay = getTimezoneDisplayParts(draftValue)
   const filteredOptions = useMemo(
     () =>
       normalizedSearch
-        ? options.filter((name) =>
-            `${name} ${timezoneLabel(name)} UTC${timezoneOffset(name)}`
+        ? options.filter((name) => {
+            const display = getTimezoneDisplayParts(name)
+            return `${name} ${display.location} ${display.offset}`
               .toLocaleLowerCase()
               .includes(normalizedSearch)
-          )
+          })
         : options,
     [normalizedSearch, options]
   )
@@ -90,9 +88,8 @@ export function TimezoneMapSelectDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
+      <VestryLightDialogContent
         aria-describedby="timezone-map-description"
-        className="w-[min(92vw,760px)] max-w-none gap-0 rounded-[18px] p-0"
       >
         <DialogHeader className="px-5 pb-3 pt-5">
           <DialogTitle className="text-[14px] font-medium tracking-[-0.02em]">
@@ -119,9 +116,9 @@ export function TimezoneMapSelectDialog({
               >
                 <span className="flex min-w-0 items-center gap-2 leading-4">
                   <span className="shrink-0 tabular-nums text-zinc-400">
-                    UTC{timezoneOffset(draftValue)}
+                    {draftDisplay.offset}
                   </span>
-                  <span className="truncate">{timezoneLabel(draftValue)}</span>
+                  <span className="truncate">{draftDisplay.location}</span>
                 </span>
                 <HugeiconsIcon
                   icon={ArrowDown01Icon}
@@ -150,26 +147,29 @@ export function TimezoneMapSelectDialog({
                 />
                 <div className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide">
                   {filteredOptions.length > 0 ? (
-                    filteredOptions.map((name) => (
-                      <VestrySelectionMenuOption
-                        key={name}
-                        className="mx-0 w-full"
-                        label={
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <span className="truncate">{timezoneLabel(name)}</span>
-                            <span className="shrink-0 text-[11px] text-zinc-400 tabular-nums">
-                              UTC{timezoneOffset(name)}
+                    filteredOptions.map((name) => {
+                      const display = getTimezoneDisplayParts(name)
+                      return (
+                        <VestrySelectionMenuOption
+                          key={name}
+                          className="mx-0 w-full"
+                          label={
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate">{display.location}</span>
+                              <span className="shrink-0 text-[11px] text-zinc-400 tabular-nums">
+                                {display.offset}
+                              </span>
                             </span>
-                          </span>
-                        }
-                        selected={name === draftValue}
-                        onSelect={() => {
-                          setDraftValue(name)
-                          setMenuOpen(false)
-                          setSearch('')
-                        }}
-                      />
-                    ))
+                          }
+                          selected={name === draftValue}
+                          onSelect={() => {
+                            setDraftValue(name)
+                            setMenuOpen(false)
+                            setSearch('')
+                          }}
+                        />
+                      )
+                    })
                   ) : (
                     <p className="px-2 py-3 text-[12px] text-zinc-400">No time zones found.</p>
                   )}
@@ -198,7 +198,7 @@ export function TimezoneMapSelectDialog({
             Use time zone
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </VestryLightDialogContent>
     </Dialog>
   )
 }

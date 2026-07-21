@@ -4,12 +4,12 @@ import { cn } from '@/lib/utils'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
   AiBrowserIcon,
-  AiSettingIcon,
   Analytics01Icon,
   Archive03Icon,
   Book03Icon,
   DashboardSpeed01Icon,
   FileImportIcon,
+  Key01Icon,
   Knowledge02Icon,
   Layers01Icon,
   LayoutAlignLeftIcon,
@@ -42,9 +42,9 @@ function buildSettingsSections(showTools: boolean): SettingsNavSection[] {
   const aiItems: SettingsNavItem[] = [
     { text: 'AI models', href: '/settings/ai-models', icon: AiBrowserIcon },
     {
-      text: 'AI providers',
+      text: 'API Keys',
       href: '/settings/ai-providers',
-      icon: AiSettingIcon,
+      icon: Key01Icon,
     },
     { text: 'AI usage', href: '/settings/ai-usage', icon: Analytics01Icon },
     { text: 'Skills', href: '/settings/skills', icon: Knowledge02Icon },
