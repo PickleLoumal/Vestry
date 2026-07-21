@@ -99,7 +99,7 @@ const CHECKUP_EVIDENCE = {
     }
   ),
   savingsRate: {
-    evidenceId: 'savings_rate',
+    evidenceId: 'savings_rate_percent',
     label: 'Savings rate',
     displayValue: '57.4%',
     decimalValue: '57.4',
@@ -107,7 +107,7 @@ const CHECKUP_EVIDENCE = {
     canonicalUnit: 'percent',
     source: 'calc',
     toolName: 'get_savings_rate',
-    locator: 'cash_flow.savings_rate',
+    locator: 'metrics.savings_rate_percent',
     temporalScope: '2025-12/2026-05',
     calculationMethod: 'net cash flow ÷ income',
   } satisfies AttributedDemoEvidence,

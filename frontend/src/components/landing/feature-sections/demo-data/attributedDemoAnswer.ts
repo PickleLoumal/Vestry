@@ -189,12 +189,14 @@ const makeClaimBlock = (
     claim_id: claimId,
     start: {
       block_id: blockId,
+      container_id: blockId,
       leaf_id: firstLeaf.node_id,
       utf8_offset: 0,
       affinity: 'before',
     },
     end: {
       block_id: blockId,
+      container_id: blockId,
       leaf_id: lastLeaf.node_id,
       utf8_offset: utf8Length(lastText),
       affinity: 'after',
@@ -215,7 +217,7 @@ const makeClaimBlock = (
   })
   const bindings = [...evidenceMentions].map(([evidenceId, mentionIds]) => ({
     evidence_id: evidenceId,
-    mention_ids: mentionIds,
+    value_mention_ids: mentionIds,
     evidence_span_ids: [`source_span_${evidenceId}`],
     role: 'premise' as const,
     necessity: 'necessary' as const,
@@ -306,7 +308,7 @@ export const createAttributedDemoAnswer = ({
   const documentId = `landing_${id}`
   return {
     document: {
-      schema_version: 1,
+      schema_version: 2,
       document_id: documentId,
       revision: 1,
       visibility: 'user',
@@ -315,7 +317,7 @@ export const createAttributedDemoAnswer = ({
       digest: DEMO_HASH,
     },
     attribution: {
-      schema_version: 1,
+      schema_version: 2,
       graph_id: `landing_graph_${id}`,
       run_id: 'run_landing_demo',
       session_id: 'session_landing_demo',
@@ -326,6 +328,8 @@ export const createAttributedDemoAnswer = ({
       evidence_spans: graph.evidenceSpans,
       claims: graph.claims,
       answer_spans: graph.answerSpans,
+      sentence_spans: [],
+      citation_groups: [],
       edges: graph.edges,
       assessments: graph.assessments,
       formulas: [],

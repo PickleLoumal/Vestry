@@ -895,7 +895,7 @@ export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
             },
             guardrails: [
               {
-                metric_id: 'savings_rate',
+                metric_id: 'savings_rate_percent',
                 current_value: 16,
                 progress_ratio: 0.8,
                 passed: false,
@@ -920,7 +920,7 @@ export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
           },
           guardrails: [
             {
-              metric_id: 'savings_rate',
+              metric_id: 'savings_rate_percent',
               operator: 'gte',
               target_value: 20,
               unit: '%',
