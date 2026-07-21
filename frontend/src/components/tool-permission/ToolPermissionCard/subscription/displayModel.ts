@@ -40,12 +40,20 @@ const subscriptionCadenceSuffix = (frequency: unknown): string => {
   return map[raw] ?? (raw ? `/${raw}` : '')
 }
 
-const subscriptionResultingRaw = (item: ProposalItemView, key: string): unknown => {
+/**
+ * Resolve the canonical post-change value for a subscription field.
+ *
+ * Once an item has executed, `execution_result` is the authoritative persisted
+ * subscription returned by the ledger. Pending items fall back to the proposed
+ * revision snapshot.
+ */
+export const subscriptionResultingRaw = (item: ProposalItemView, key: string): unknown => {
+  const executionResult = asRecord(item.execution_result)
   const details = asRecord(item.current_revision.details)
   const after = asRecord(details.after)
   const current = asRecord(details.current_subscription)
   const payload = asRecord(item.current_revision.payload)
-  for (const source of [after, current, payload, details]) {
+  for (const source of [executionResult, after, current, payload, details]) {
     if (Object.prototype.hasOwnProperty.call(source, key) && source[key] !== undefined) {
       return source[key]
     }

@@ -11,6 +11,7 @@ import type { BudgetAllocationPaletteName } from './BudgetAllocationSankey'
 import {
   type BudgetPlanScope,
   budgetPlanScenarioTitle,
+  renderBudgetPlanScenarioActions,
   renderBudgetPlanScenarioCard,
 } from './index'
 
@@ -216,22 +217,28 @@ export const BudgetPlanCarousel = ({
   )
 
   const renderScenario = (item: ProposalItemView) =>
-    renderBudgetPlanScenarioCard(
+    renderBudgetPlanScenarioCard(item, categoryLabelById, allocationPalette)
+
+  const renderScenarioActions = (item: ProposalItemView) =>
+    renderBudgetPlanScenarioActions(
       item,
       approveScenario,
       rejectScenario,
       pendingItemId,
       pendingItemAction,
       canApproveItem,
-      canRejectItem,
-      categoryLabelById,
-      allocationPalette
+      canRejectItem
     )
 
   // Single scenario: no carousel chrome.
   if (total <= 1) {
     const item = items[0]
-    return <StandaloneScenarioCard>{renderScenario(item)}</StandaloneScenarioCard>
+    return (
+      <div className="w-full">
+        <StandaloneScenarioCard>{renderScenario(item)}</StandaloneScenarioCard>
+        {renderScenarioActions(item)}
+      </div>
+    )
   }
 
   const activeId = items[safeActive].item_id
@@ -239,7 +246,7 @@ export const BudgetPlanCarousel = ({
   const stageHeight = activeHeight > 0 ? activeHeight + TOP_HEADROOM : undefined
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex w-full flex-col">
       <div
         ref={stageRef}
         className="relative"
@@ -310,6 +317,7 @@ export const BudgetPlanCarousel = ({
           })}
         </div>
       </div>
+      {renderScenarioActions(items[safeActive])}
     </div>
   )
 }

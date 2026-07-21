@@ -16,6 +16,7 @@ import gsap from 'gsap'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
 import { MoneyParts } from '../shared/MoneyParts'
+import { ProposalDecisionButton, ProposalDecisionPills } from '../shared/ProposalDecisionPills'
 import { formatCellValue } from '../shared/formatters'
 import {
   type BudgetAllocationPaletteName,
@@ -613,17 +614,16 @@ const BudgetPlanApproveScopeDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Button
+      <ProposalDecisionButton
         type="button"
-        size="sm"
-        className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+        intent="approve"
         disabled={disabled}
         aria-busy={approving}
         aria-label={`Approve ${title}`}
         onClick={() => setOpen(true)}
       >
         {approving ? 'Approving…' : 'Approve'}
-      </Button>
+      </ProposalDecisionButton>
       <DialogContent className="w-[min(360px,calc(100vw-32px))] gap-4 rounded-xl p-4" showClose>
         <BudgetPlanScopeDialogIcon />
         <DialogHeader className="space-y-1 text-left">
@@ -1122,12 +1122,6 @@ const BudgetPlanAllocationSection = ({
 
 export const renderBudgetPlanScenarioCard = (
   item: ProposalItemView,
-  approveScenario: (item: ProposalItemView, scope: Exclude<BudgetPlanScope, ''>) => Promise<void>,
-  rejectScenario: (item: ProposalItemView) => Promise<void>,
-  pendingItemId: string | null,
-  pendingItemAction: 'approve' | 'reject' | null,
-  canApproveItem: boolean,
-  canRejectItem: boolean,
   categoryLabelById: ReadonlyMap<string, string>,
   allocationPalette: BudgetAllocationPaletteName = DEFAULT_BUDGET_PLAN_ALLOCATION_PALETTE
 ) => {
@@ -1182,10 +1176,6 @@ export const renderBudgetPlanScenarioCard = (
   )
   const categoryColorByKey = budgetAllocationColorByKey(categoryRows, allocationPalette)
   const tagColorByKey = budgetAllocationColorByKey(tagRows, allocationPalette)
-  const isPending = item.status === 'pending'
-  const actionPendingForItem = pendingItemId === item.item_id
-  const approving = actionPendingForItem && pendingItemAction === 'approve'
-  const rejecting = actionPendingForItem && pendingItemAction === 'reject'
   const totalAmountChanged =
     totalAmount !== null &&
     previousTotalAmount !== null &&
@@ -1197,9 +1187,7 @@ export const renderBudgetPlanScenarioCard = (
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-xl font-semibold tracking-tight text-zinc-900">{title}</h3>
           {rationale ? (
-            <p className="mt-6 text-[12px] leading-relaxed text-zinc-500">
-              {rationale}
-            </p>
+            <p className="mt-6 text-[12px] leading-relaxed text-zinc-500">{rationale}</p>
           ) : null}
         </div>
       </div>
@@ -1252,34 +1240,48 @@ export const renderBudgetPlanScenarioCard = (
           visualKind="tag"
         />
       </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4">
-        <div className="min-h-7 min-w-0" />
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium text-zinc-500 hover:text-zinc-900"
-            disabled={!isPending || !canRejectItem || actionPendingForItem}
-            aria-busy={rejecting}
-            aria-label={`Reject ${title}`}
-            onClick={() => {
-              void rejectScenario(item)
-            }}
-          >
-            {rejecting ? 'Rejecting…' : 'Reject'}
-          </Button>
-          <BudgetPlanApproveScopeDialog
-            item={item}
-            title={title}
-            approving={approving}
-            disabled={!isPending || !canApproveItem || actionPendingForItem}
-            approveScenario={approveScenario}
-          />
-        </div>
-      </div>
     </div>
+  )
+}
+
+export const renderBudgetPlanScenarioActions = (
+  item: ProposalItemView,
+  approveScenario: (item: ProposalItemView, scope: Exclude<BudgetPlanScope, ''>) => Promise<void>,
+  rejectScenario: (item: ProposalItemView) => Promise<void>,
+  pendingItemId: string | null,
+  pendingItemAction: 'approve' | 'reject' | null,
+  canApproveItem: boolean,
+  canRejectItem: boolean
+) => {
+  if (item.status !== 'pending') return null
+
+  const title = budgetPlanScenarioTitle(item)
+  const actionPendingForItem = pendingItemId === item.item_id
+  const approving = actionPendingForItem && pendingItemAction === 'approve'
+  const rejecting = actionPendingForItem && pendingItemAction === 'reject'
+
+  return (
+    <ProposalDecisionPills>
+      <ProposalDecisionButton
+        type="button"
+        intent="reject"
+        disabled={!canRejectItem || actionPendingForItem}
+        aria-busy={rejecting}
+        aria-label={`Reject ${title}`}
+        onClick={() => {
+          void rejectScenario(item)
+        }}
+      >
+        {rejecting ? 'Rejecting…' : 'Reject'}
+      </ProposalDecisionButton>
+      <BudgetPlanApproveScopeDialog
+        item={item}
+        title={title}
+        approving={approving}
+        disabled={!canApproveItem || actionPendingForItem}
+        approveScenario={approveScenario}
+      />
+    </ProposalDecisionPills>
   )
 }
 

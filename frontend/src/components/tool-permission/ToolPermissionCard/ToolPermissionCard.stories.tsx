@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useState } from 'react'
 
 import { AttributedAnswerRenderer } from '@/components/widgets'
 import { cn } from '@/lib/utils'
@@ -52,6 +53,27 @@ readonlyTransactionGroup.items = readonlyTransactionGroup.items.map((item) => ({
   ...item,
   status: 'approved',
 }))
+
+const readonlySubscriptionGroup = buildSubscriptionChangeProposalGroup()
+readonlySubscriptionGroup.status = 'approved'
+readonlySubscriptionGroup.approved_at = '2026-07-21T04:00:00Z'
+readonlySubscriptionGroup.items = readonlySubscriptionGroup.items.map((item) => ({
+  ...item,
+  status: 'approved',
+}))
+
+const proposalGallery = [
+  ['Transaction · missing tag', buildProposalGroup()],
+  ['Transaction · tagged', buildProposalGroup(['固定支出'])],
+  ['Transaction · mixed currencies', buildMixedProposalGroup()],
+  ['Transaction · interleaved', buildInterleavedMixedProposalGroup()],
+  ['Installment', buildInstallmentProposalGroup()],
+  ['Subscription changes', buildSubscriptionChangeProposalGroup()],
+  ['Subscription reference change', buildSubscriptionRefChangeProposalGroup()],
+  ['Budget plan', buildBudgetPlanProposalGroup()],
+  ['Approved transaction', readonlyTransactionGroup],
+  ['Approved subscription', readonlySubscriptionGroup],
+] as const
 
 const budgetPlanAnalysisRows = [
   {
@@ -278,12 +300,14 @@ const buildBudgetClaimInlines = ({
     claim_id: claimId,
     start: {
       block_id: blockId,
+      container_id: blockId,
       leaf_id: firstInline.node_id,
       utf8_offset: 0,
       affinity: 'before',
     },
     end: {
       block_id: blockId,
+      container_id: blockId,
       leaf_id: lastInline.node_id,
       utf8_offset: new TextEncoder().encode(inlineText(lastInline)).length,
       affinity: 'after',
@@ -297,7 +321,7 @@ const buildBudgetClaimInlines = ({
     if (!evidence) throw new Error(`Missing budget analysis evidence: ${evidenceId}`)
     return {
       evidence_id: evidenceId,
-      mention_ids: mentionIds,
+      value_mention_ids: mentionIds,
       evidence_span_ids: evidence.source_span_ids,
       role: 'premise' as const,
       necessity: 'necessary' as const,
@@ -572,7 +596,7 @@ const budgetPlanAnalysisBlocks: AnswerBlock[] = [
 ]
 
 const budgetPlanAnalysisDocument: AnswerDocument = {
-  schema_version: 1,
+  schema_version: 2,
   document_id: BUDGET_ANALYSIS_DOCUMENT_ID,
   revision: 1,
   visibility: 'user',
@@ -583,7 +607,7 @@ const budgetPlanAnalysisDocument: AnswerDocument = {
 }
 
 const budgetPlanAnalysisAttribution: AttributionGraphSnapshot = {
-  schema_version: 1,
+  schema_version: 2,
   graph_id: 'budget-analysis-attribution-graph',
   run_id: BUDGET_ANALYSIS_RUN_ID,
   session_id: BUDGET_ANALYSIS_SESSION_ID,
@@ -613,6 +637,8 @@ const budgetPlanAnalysisAttribution: AttributionGraphSnapshot = {
   })),
   claims: budgetPlanAnalysisClaims,
   answer_spans: budgetPlanAnalysisAnswerSpans,
+  sentence_spans: [],
+  citation_groups: [],
   edges: budgetPlanAnalysisEdges,
   assessments: budgetPlanAnalysisAssessments,
   formulas: [],
@@ -704,6 +730,81 @@ export const AuthorizationRequest: Story = {
     permission,
     onDecision: noop,
   },
+}
+
+export const AllProposalCards: Story = {
+  render: () => (
+    <div className="flex flex-col gap-12 pb-12">
+      {proposalGallery.map(([label, proposalGroup]) => (
+        <section key={label} className="flex flex-col gap-3">
+          <p className="px-1 text-[11px] font-medium tracking-[0.08em] text-zinc-500 uppercase">
+            {label}
+          </p>
+          <ToolPermissionCard
+            proposalGroup={proposalGroup}
+            messageId={42}
+            canAct={proposalGroup.status === 'pending'}
+            onApproveProposalGroup={noop}
+            onApproveProposalGroupItem={noop}
+            onRejectProposalGroup={noop}
+            onRejectProposalGroupItem={noop}
+            onEditProposalGroupItem={noop}
+          />
+        </section>
+      ))}
+    </div>
+  ),
+}
+
+function ApprovalMorphPreview() {
+  const [proposalGroup, setProposalGroup] = useState(() => buildProposalGroup(['固定支出']))
+
+  const approve = async () => {
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 320))
+    setProposalGroup((current) => ({
+      ...current,
+      status: 'approved',
+      approved_at: new Date().toISOString(),
+      items: current.items.map((item) => ({ ...item, status: 'approved' })),
+    }))
+  }
+
+  const reject = async () => {
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 320))
+    setProposalGroup((current) => ({
+      ...current,
+      status: 'rejected',
+      items: current.items.map((item) => ({ ...item, status: 'rejected' })),
+    }))
+  }
+
+  const reset = () => {
+    setProposalGroup(buildProposalGroup(['固定支出']))
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <ToolPermissionCard
+        proposalGroup={proposalGroup}
+        messageId={42}
+        canAct={proposalGroup.status === 'pending'}
+        onApproveProposalGroup={approve}
+        onRejectProposalGroup={reject}
+        onEditProposalGroupItem={noop}
+      />
+      <button
+        type="button"
+        className="self-center rounded-full px-3 py-1.5 text-[12px] font-normal text-zinc-500 transition-colors hover:bg-white hover:text-zinc-900"
+        onClick={reset}
+      >
+        Reset animation
+      </button>
+    </div>
+  )
+}
+
+export const ApprovalMorph: Story = {
+  render: () => <ApprovalMorphPreview />,
 }
 
 export const TransactionMissingTag: Story = {
