@@ -44,7 +44,6 @@ import {
   chatModelIdForEffort,
   getModelById,
   providerForChatModel,
-  providerOptionsForChatModel,
 } from '@/pages/ChatPage/chatModelSelection'
 import {
   Cancel01Icon,
@@ -458,17 +457,12 @@ export function AutomationDetailPage() {
             <AutomationModelRows
               modeId={modeId}
               onModeChange={(nextMode) => {
-                const nextSelection = getModelById(nextMode)
-                const providerOptions = providerOptionsForChatModel(nextSelection.id)
                 void updateInline({
                   execution_config: {
                     ...item.execution_config,
-                    provider: nextSelection.provider,
-                    model: nextSelection.providerModel,
-                    options: {
-                      mode: nextSelection.id,
-                      ...(providerOptions ?? {}),
-                    },
+                    provider: null,
+                    model: null,
+                    options: { mode: nextMode },
                   },
                 })
               }}

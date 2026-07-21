@@ -55,7 +55,7 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
   },
 ]
 
-/** Settings / side-task models: chat ladder + fast GLM 4.7 variants. */
+/** Settings / side-task models: chat profiles + fast GLM 4.7 variants. */
 export const SETTINGS_MODEL_PROVIDERS: ChatModelProvider[] = [
   ...CHAT_MODEL_PROVIDERS,
   {
@@ -79,56 +79,47 @@ export const SETTINGS_MODEL_PROVIDERS: ChatModelProvider[] = [
 /** Default chat model when nothing (valid) is stored. */
 export const DEFAULT_CHAT_MODEL_ID = 'glm-5.2-effort-high'
 
-/** Full Z.AI GLM 5.2 ``reasoning_effort`` ladder (API accepts all of these). */
-export const GLM_REASONING_EFFORTS = [
-  'none',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max',
-] as const
+/** GLM-5.2's three effective product modes. Compatibility aliases collapse here. */
+export const GLM_REASONING_EFFORTS = ['off', 'high', 'max'] as const
 
-export type GlmReasoningEffort = (typeof GLM_REASONING_EFFORTS)[number]
-
-/** Effort UI value: binary Off/High, or the full 5.2 ladder. */
-export type ChatReasoningEffort = 'off' | GlmReasoningEffort
-
+export type ChatReasoningEffort = (typeof GLM_REASONING_EFFORTS)[number]
 const GLM_52_EFFORT_PREFIX = 'glm-5.2-effort-'
 const GLM_51_OFF_ID = 'glm-5.1'
 const GLM_51_THINKING_ID = 'glm-5.1-thinking'
 
-/** Legacy aliases → canonical 5.2 effort mode ids. */
+/** Legacy/API compatibility aliases → effective 5.2 product modes. */
 const LEGACY_TO_CANONICAL: Record<string, string> = {
   glm: `${GLM_52_EFFORT_PREFIX}none`,
   'glm-thinking': `${GLM_52_EFFORT_PREFIX}high`,
   'glm-thinking-max': `${GLM_52_EFFORT_PREFIX}max`,
-  ...Object.fromEntries(
-    GLM_REASONING_EFFORTS.map((effort) => [
-      `glm-effort-${effort}`,
-      `${GLM_52_EFFORT_PREFIX}${effort}`,
-    ])
-  ),
+  'glm-effort-none': `${GLM_52_EFFORT_PREFIX}none`,
+  'glm-effort-minimal': `${GLM_52_EFFORT_PREFIX}none`,
+  'glm-effort-low': `${GLM_52_EFFORT_PREFIX}high`,
+  'glm-effort-medium': `${GLM_52_EFFORT_PREFIX}high`,
+  'glm-effort-high': `${GLM_52_EFFORT_PREFIX}high`,
+  'glm-effort-xhigh': `${GLM_52_EFFORT_PREFIX}max`,
+  'glm-effort-max': `${GLM_52_EFFORT_PREFIX}max`,
+  [`${GLM_52_EFFORT_PREFIX}minimal`]: `${GLM_52_EFFORT_PREFIX}none`,
+  [`${GLM_52_EFFORT_PREFIX}low`]: `${GLM_52_EFFORT_PREFIX}high`,
+  [`${GLM_52_EFFORT_PREFIX}medium`]: `${GLM_52_EFFORT_PREFIX}high`,
+  [`${GLM_52_EFFORT_PREFIX}xhigh`]: `${GLM_52_EFFORT_PREFIX}max`,
 }
-
-export const GLM_THINKING_MAX_ID = 'glm-thinking-max'
 
 function canonicalizeModelId(id: string): string {
   return LEGACY_TO_CANONICAL[id] ?? id
 }
 
-function glm52EffortModeId(effort: GlmReasoningEffort): string {
-  return `${GLM_52_EFFORT_PREFIX}${effort}`
+function glm52EffortModeId(effort: ChatReasoningEffort): string {
+  return `${GLM_52_EFFORT_PREFIX}${effort === 'off' ? 'none' : effort}`
 }
 
-function parseGlm52Effort(id: string): GlmReasoningEffort | null {
+function parseGlm52Effort(id: string): ChatReasoningEffort | null {
   const canonical = canonicalizeModelId(id)
   if (!canonical.startsWith(GLM_52_EFFORT_PREFIX)) return null
   const effort = canonical.slice(GLM_52_EFFORT_PREFIX.length)
-  return (GLM_REASONING_EFFORTS as readonly string[]).includes(effort)
-    ? (effort as GlmReasoningEffort)
-    : null
+  if (effort === 'none') return 'off'
+  if (effort === 'high' || effort === 'max') return effort
+  return null
 }
 
 function providerByKey(
@@ -202,7 +193,7 @@ export function providerForChatModel(
 export function chatModelIsThinking(id: string): boolean {
   const canonical = canonicalizeModelId(id)
   const effort52 = parseGlm52Effort(canonical)
-  if (effort52 !== null) return effort52 !== 'none' && effort52 !== 'minimal'
+  if (effort52 !== null) return effort52 !== 'off'
   return canonical === GLM_51_THINKING_ID
 }
 
@@ -215,9 +206,7 @@ export function chatModelReasoningEffort(id: string): ChatReasoningEffort {
   return 'off'
 }
 
-export function effortOptionsForProvider(
-  provider: ChatModelProvider
-): ChatReasoningEffort[] {
+export function effortOptionsForProvider(provider: ChatModelProvider): ChatReasoningEffort[] {
   if (provider.supportsReasoningEffort) return [...GLM_REASONING_EFFORTS]
   // Fast 4.7 variants have no thinking / effort control in the product UI.
   if (provider.key === 'glm-4.7-flash' || provider.key === 'glm-4.7-flashx') return []
@@ -229,13 +218,10 @@ export function chatModelIdForEffort(
   effort: ChatReasoningEffort
 ): string {
   if (provider.key === 'glm-5.2') {
-    if (effort === 'off') return glm52EffortModeId('none')
     return glm52EffortModeId(effort)
   }
   if (provider.key === 'glm-5.1') {
-    return effort === 'off' || effort === 'none' || effort === 'minimal'
-      ? GLM_51_OFF_ID
-      : GLM_51_THINKING_ID
+    return effort === 'off' ? GLM_51_OFF_ID : GLM_51_THINKING_ID
   }
   // GLM 4.7 Flash / FlashX: no effort ladder — mode id is the provider model.
   if (provider.key === 'glm-4.7-flash' || provider.key === 'glm-4.7-flashx') {
@@ -248,18 +234,8 @@ export function chatReasoningEffortLabel(effort: ChatReasoningEffort): string {
   switch (effort) {
     case 'off':
       return 'Off'
-    case 'none':
-      return 'None'
-    case 'minimal':
-      return 'Minimal'
-    case 'low':
-      return 'Low'
-    case 'medium':
-      return 'Medium'
     case 'high':
       return 'High'
-    case 'xhigh':
-      return 'XHigh'
     case 'max':
       return 'Max'
     default:
@@ -273,39 +249,11 @@ export function coerceEffortForProvider(
   effort: ChatReasoningEffort
 ): ChatReasoningEffort {
   if (provider.supportsReasoningEffort) {
-    return effort === 'off' ? 'none' : effort
+    return effort
   }
   // GLM-5.1: thinking on/off only.
-  if (effort === 'off' || effort === 'none' || effort === 'minimal') return 'off'
+  if (effort === 'off') return 'off'
   return 'high'
-}
-
-/** GLM ``provider_options`` for the wire / automation config. */
-export function providerOptionsForChatModel(
-  id: string
-): { thinking: boolean; reasoning_effort?: GlmReasoningEffort } | undefined {
-  const selected = getModelById(id)
-  if (selected.provider !== 'glm') return undefined
-
-  const provider = providerForChatModel(id, SETTINGS_MODEL_PROVIDERS)
-  const effort = chatModelReasoningEffort(id)
-
-  // Fast 4.7 variants: no thinking / effort wire options.
-  if (provider.key === 'glm-4.7-flash' || provider.key === 'glm-4.7-flashx') {
-    return undefined
-  }
-
-  if (!provider.supportsReasoningEffort) {
-    // GLM-5.1: thinking toggle only — never send reasoning_effort.
-    return { thinking: effort !== 'off' && effort !== 'none' && effort !== 'minimal' }
-  }
-
-  if (effort === 'off') return { thinking: false }
-  // none / minimal skip thinking per Z.AI docs; still send the effort value.
-  if (effort === 'none' || effort === 'minimal') {
-    return { thinking: true, reasoning_effort: effort }
-  }
-  return { thinking: true, reasoning_effort: effort }
 }
 
 export function chatModelModeIdsForProvider(provider: ChatModelProvider): string[] {

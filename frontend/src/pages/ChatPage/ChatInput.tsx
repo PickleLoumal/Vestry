@@ -229,6 +229,7 @@ export const ChatInput = ({
                   model={model}
                   onModelChange={onModelChange}
                   dropUp={dropUp}
+                  pillSize="compact"
                 />
               </div>
 

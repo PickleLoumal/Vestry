@@ -12,7 +12,6 @@ import {
 import { customFetch } from '@/shared/api'
 import { AiBrowserIcon } from '@hugeicons/core-free-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -228,6 +227,8 @@ export function AiModelsPage() {
                             model={slot.modeId}
                             providers={SETTINGS_MODEL_PROVIDERS}
                             ariaLabel={`Model for ${slot.title}`}
+                            disabled={disabled}
+                            className="max-w-[280px]"
                             onModelChange={(modeId) => {
                               const selection = getModelById(modeId)
                               setDraft((current) =>
@@ -243,42 +244,6 @@ export function AiModelsPage() {
                                 )
                               )
                             }}
-                            trigger={({ open, providerLabel, effortLabel, showEffortBadge }) => (
-                              <button
-                                type="button"
-                                disabled={disabled}
-                                aria-label={`Model for ${slot.title}: ${providerLabel}${
-                                  showEffortBadge ? ` ${effortLabel}` : ''
-                                }`}
-                                className={cn(
-                                  'group inline-flex h-8 max-w-[280px] items-center justify-end text-[12px] font-medium tracking-[-0.01em] text-zinc-700 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40'
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    'flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 transition-colors group-hover:bg-zinc-100',
-                                    open && 'bg-zinc-100'
-                                  )}
-                                >
-                                  <span className="min-w-0 truncate text-zinc-600">
-                                    {providerLabel}
-                                  </span>
-                                  {showEffortBadge ? (
-                                    <span className="shrink-0 font-normal text-zinc-400">
-                                      {effortLabel}
-                                    </span>
-                                  ) : null}
-                                  <ChevronDown
-                                    size={12}
-                                    strokeWidth={1.5}
-                                    className={cn(
-                                      'shrink-0 text-zinc-600 opacity-50 transition-opacity transition-transform duration-150 group-hover:opacity-100',
-                                      open && 'rotate-180 opacity-100'
-                                    )}
-                                  />
-                                </span>
-                              </button>
-                            )}
                           />
                         </div>
                       </div>
@@ -295,6 +260,7 @@ export function AiModelsPage() {
         <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
           <Button
             type="button"
+            size="sm"
             disabled={!changed || mutation.isPending || query.isLoading}
             onClick={() => mutation.mutate()}
           >

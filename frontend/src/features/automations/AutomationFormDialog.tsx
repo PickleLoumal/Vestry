@@ -20,7 +20,6 @@ import {
   DEFAULT_CHAT_MODEL_ID,
   chatModelModeIdsForProvider,
   getModelById,
-  providerOptionsForChatModel,
 } from '@/pages/ChatPage/chatModelSelection'
 import {
   AiSecurity02Icon,
@@ -332,19 +331,12 @@ export function AutomationFormDialog({
 
   const submit = async () => {
     if (!canSubmit || !schedule) return
-    const selection = getModelById(form.modelMode)
-    const providerOptions = providerOptionsForChatModel(form.modelMode)
     await onSubmit({
       name: form.name.trim(),
       instruction: form.instruction.trim(),
       triggers: { version: 1, root: { kind: 'schedule', schedule } },
       execution_config: {
-        provider: selection.provider,
-        model: selection.providerModel,
-        options: {
-          mode: form.modelMode,
-          ...(providerOptions ?? {}),
-        },
+        options: { mode: form.modelMode },
         web_search: form.webSearch,
         skill_ids: form.skillIds,
         enabled_tool_names: enabledToolNames,

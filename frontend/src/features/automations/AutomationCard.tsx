@@ -157,10 +157,7 @@ function modelLabel(automation: Automation) {
     )
     if (provider) {
       const effort = chatModelReasoningEffort(selection.id)
-      const suffix =
-        effort === 'off' || effort === 'none' || effort === 'minimal'
-          ? 'Off'
-          : chatReasoningEffortLabel(effort)
+      const suffix = chatReasoningEffortLabel(effort)
       return `${provider.label} · ${suffix}`
     }
   }
