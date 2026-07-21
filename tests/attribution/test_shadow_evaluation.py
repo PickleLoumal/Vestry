@@ -103,12 +103,14 @@ def _graph() -> AttributionGraphSnapshot:
                 claim_id=claim_id,
                 start=DocPoint(
                     block_id=f"block-{ordinal + 1}",
+                    container_id=f"block-{ordinal + 1}",
                     leaf_id=leaf_id,
                     utf8_offset=0,
                     affinity="before",
                 ),
                 end=DocPoint(
                     block_id=f"block-{ordinal + 1}",
+                    container_id=f"block-{ordinal + 1}",
                     leaf_id=leaf_id,
                     utf8_offset=len(text.encode("utf-8")),
                     affinity="after",
@@ -122,7 +124,7 @@ def _graph() -> AttributionGraphSnapshot:
         ordinal = int(evidence_id[1:])
         return EvidenceBinding(
             evidence_id=evidence_id,
-            mention_ids=(f"m-{evidence_id}",),
+            value_mention_ids=(f"m-{evidence_id}",),
             evidence_span_ids=(f"es{ordinal}",),
             necessity=necessity,
         )

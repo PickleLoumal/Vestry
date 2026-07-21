@@ -15,6 +15,8 @@ def test_fresh_memory_schema_has_only_the_canonical_answer_pair() -> None:
     assert "\n    markdown text," not in sql
     assert "rag_conversations_attribution_pair" in sql
     assert "rag_memory_short_attribution_pair" in sql
+    assert sql.count("document @> '{\"schema_version\": 2}'::jsonb") == 2
+    assert sql.count("attribution @> '{\"schema_version\": 2}'::jsonb") == 2
     for legacy_column in (
         "parts jsonb",
         "facts jsonb",

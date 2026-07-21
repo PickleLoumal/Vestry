@@ -1,0 +1,786 @@
+"""Deterministic verification of cited numbers against generation-time proofs."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any, Literal
+
+from pydantic import Field
+
+from vestry.attribution.contracts import (
+    AttributedAnswer,
+    AttributionIssue,
+    AttributionModel,
+    EvidenceItem,
+    StructuredEvidenceSpan,
+)
+from vestry.attribution.source_locator import (
+    resolve_source_locator,
+    source_record_identifier,
+)
+from vestry.attribution.source_snapshot import ToolResultSnapshot
+from vestry.attribution.validation import validate_attribution
+
+POSTHOC_ALGORITHM_VERSION = "snapshot-source-v4"
+
+VerificationStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
+CheckStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
+
+
+class PostHocVerificationCheck(AttributionModel):
+    code: str = Field(min_length=1)
+    status: CheckStatus
+    message: str = Field(min_length=1)
+
+
+class PostHocEvidenceVerification(AttributionModel):
+    evidence_id: str = Field(min_length=1)
+    claim_ids: tuple[str, ...]
+    generated_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    verified_confidence: Literal[0.0, 1.0] | None
+    status: Literal["passed", "failed", "unverifiable"]
+    reason_codes: tuple[str, ...]
+    checks: tuple[PostHocVerificationCheck, ...]
+
+
+class PostHocCitationVerification(AttributionModel):
+    citation_group_id: str = Field(min_length=1)
+    evidence_ids: tuple[str, ...]
+    generated_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    verified_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    status: VerificationStatus
+    reason_codes: tuple[str, ...]
+
+
+class PostHocVerificationResult(AttributionModel):
+    """Persisted result plane; the generation attribution remains immutable."""
+
+    schema_version: Literal[2] = 2
+    verification_id: str = Field(min_length=1)
+    interaction_id: str = Field(min_length=1)
+    graph_id: str = Field(min_length=1)
+    graph_hash: str = Field(min_length=64, max_length=64)
+    run_id: str = Field(min_length=1)
+    session_id: str = Field(min_length=1)
+    document_id: str = Field(min_length=1)
+    document_revision: int = Field(ge=1)
+    algorithm_version: str = Field(min_length=1)
+    input_digest: str = Field(min_length=64, max_length=64)
+    status: VerificationStatus
+    generated_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    verified_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    checked_citation_count: int = Field(ge=0)
+    checked_numeric_evidence_count: int = Field(ge=0)
+    citations: tuple[PostHocCitationVerification, ...]
+    evidence: tuple[PostHocEvidenceVerification, ...]
+
+
+class PostHocVerificationRecord(AttributionModel):
+    result: PostHocVerificationResult
+    verified_at: datetime
+
+
+def _canonical_digest(value: object) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _minimum_complete_confidence(values: Sequence[float | None]) -> float | None:
+    if not values or any(value is None for value in values):
+        return None
+    return min(value for value in values if value is not None)
+
+
+def _check(
+    code: str,
+    status: CheckStatus,
+    message: str,
+) -> PostHocVerificationCheck:
+    return PostHocVerificationCheck(code=code, status=status, message=message)
+
+
+def _period_check(
+    item: EvidenceItem,
+    *,
+    source_record: Mapping[str, Any] | None,
+) -> PostHocVerificationCheck:
+    raw_start = item.metadata.get("period_start_date")
+    raw_end = item.metadata.get("period_end_date")
+    if raw_start in (None, "") and raw_end in (None, ""):
+        temporal_scope = (
+            item.quantity.temporal_scope if item.quantity is not None else None
+        ) or item.metadata.get("period")
+        if temporal_scope not in (None, ""):
+            return _check(
+                "TEMPORAL_SCOPE_CAPTURED",
+                "passed",
+                "The canonical quantity retains its generation-time period scope.",
+            )
+        return _check(
+            "PERIOD_NOT_APPLICABLE",
+            "not_applicable",
+            "The captured evidence has no explicit date range.",
+        )
+    if not isinstance(raw_start, str) or not isinstance(raw_end, str):
+        return _check(
+            "PERIOD_RANGE_INCOMPLETE",
+            "failed",
+            "Both generation-time period boundaries are required.",
+        )
+    try:
+        start = date.fromisoformat(raw_start)
+        end = date.fromisoformat(raw_end)
+    except ValueError:
+        return _check(
+            "PERIOD_RANGE_INVALID",
+            "failed",
+            "The generation-time period is not a valid ISO date range.",
+        )
+    if start > end:
+        return _check(
+            "PERIOD_RANGE_INVALID",
+            "failed",
+            "The generation-time period starts after it ends.",
+        )
+    if source_record is not None:
+        raw_date = next(
+            (
+                source_record.get(key)
+                for key in ("transaction_date", "date", "occurred_at")
+                if source_record.get(key) not in (None, "")
+            ),
+            None,
+        )
+        if isinstance(raw_date, str):
+            try:
+                record_date = date.fromisoformat(raw_date[:10])
+            except ValueError:
+                return _check(
+                    "SOURCE_RECORD_DATE_INVALID",
+                    "failed",
+                    "The bound source record has an invalid date.",
+                )
+            if not start <= record_date <= end:
+                return _check(
+                    "SOURCE_RECORD_OUTSIDE_PERIOD",
+                    "failed",
+                    "The bound source record falls outside the captured period.",
+                )
+    return _check(
+        "PERIOD_RANGE_VALID",
+        "passed",
+        "The captured period is complete, ordered, and consistent.",
+    )
+
+
+def _raw_fields_check(item: EvidenceItem) -> PostHocVerificationCheck:
+    raw_fields = item.metadata.get("raw_fields")
+    if raw_fields in (None, "", [], {}):
+        return _check(
+            "RAW_FIELDS_NOT_APPLICABLE",
+            "not_applicable",
+            "No separate raw-field projection was captured.",
+        )
+    try:
+        json.dumps(
+            raw_fields, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+        )
+    except (TypeError, ValueError):
+        return _check(
+            "RAW_FIELDS_INVALID",
+            "failed",
+            "The generation-time raw fields are not canonical JSON.",
+        )
+    return _check(
+        "RAW_FIELDS_CAPTURED",
+        "passed",
+        "The generation-time raw-field projection is deterministic JSON.",
+    )
+
+
+def _issue_applies_to_evidence(
+    issue: AttributionIssue,
+    *,
+    item: EvidenceItem,
+    claim_ids: set[str],
+) -> bool:
+    if issue.severity != "error":
+        return False
+    if issue.evidence_id == item.evidence_id:
+        return True
+    if issue.claim_id is not None and issue.claim_id in claim_ids:
+        return True
+    if issue.span_id is not None and issue.span_id in item.source_span_ids:
+        return True
+    return issue.code in {"DOCUMENT_DIGEST_MISMATCH", "ATTRIBUTION_HASH_MISMATCH"}
+
+
+def _decimal_from_raw(value: Any) -> Decimal:
+    if isinstance(value, bool):
+        raise InvalidOperation
+    if isinstance(value, Mapping):
+        for key in ("amount", "value", "decimal_value"):
+            if key in value:
+                return _decimal_from_raw(value[key])
+        raise InvalidOperation
+    candidate = Decimal(str(value))
+    if not candidate.is_finite():
+        raise InvalidOperation
+    return candidate
+
+
+def _matches_canonical(raw_value: Any, item: EvidenceItem) -> bool:
+    if item.quantity is None:
+        return False
+    try:
+        raw_decimal = _decimal_from_raw(raw_value)
+        expected = item.quantity.decimal_value
+        quantum = Decimal(1).scaleb(expected.as_tuple().exponent)
+        return raw_decimal == expected or raw_decimal.quantize(quantum) == expected
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+
+
+def _source_checks(
+    *,
+    item: EvidenceItem,
+    snapshot: ToolResultSnapshot | None,
+    expected_session_id: str,
+    sources_by_id: Mapping[str, Any],
+    spans_by_id: Mapping[str, Any],
+) -> tuple[list[PostHocVerificationCheck], Mapping[str, Any] | None]:
+    if item.source == "user":
+        return [
+            _check(
+                "USER_SNAPSHOT_BOUND",
+                "passed",
+                "The value is bound to the immutable user-query text snapshot.",
+            )
+        ], None
+    if snapshot is None:
+        return [
+            _check(
+                "TOOL_RESULT_SNAPSHOT_MISSING",
+                "unverifiable",
+                "No generation-time tool result proof was retained for this call.",
+            )
+        ], None
+
+    checks: list[PostHocVerificationCheck] = []
+    identity_matches = (
+        snapshot.interaction_id == item.origin_run_id
+        and snapshot.run_id == item.origin_run_id
+        and snapshot.session_id == expected_session_id
+        and snapshot.call_id == item.origin_call_id
+        and snapshot.tool_name == item.tool_name
+    )
+    checks.append(
+        _check(
+            "TOOL_CALL_IDENTITY_BOUND"
+            if identity_matches
+            else "TOOL_CALL_IDENTITY_MISMATCH",
+            "passed" if identity_matches else "failed",
+            "The proof is strongly bound to the originating run, call, and tool."
+            if identity_matches
+            else "The proof identity does not match the originating tool call.",
+        )
+    )
+
+    structured_spans = [
+        span
+        for span_id in item.source_span_ids
+        if isinstance((span := spans_by_id.get(span_id)), StructuredEvidenceSpan)
+    ]
+    source_hashes = {
+        source.content_hash
+        for span in structured_spans
+        if (source := sources_by_id.get(span.source_id)) is not None
+    }
+    metadata_hash = item.metadata.get("source_content_hash")
+    hash_matches = (
+        source_hashes == {snapshot.payload_hash}
+        and metadata_hash == snapshot.payload_hash
+    )
+    checks.append(
+        _check(
+            "SOURCE_PAYLOAD_HASH_BOUND"
+            if hash_matches
+            else "SOURCE_PAYLOAD_HASH_MISMATCH",
+            "passed" if hash_matches else "failed",
+            "The citation source hash matches the canonical tool result payload."
+            if hash_matches
+            else "The citation source hash does not match its tool result proof.",
+        )
+    )
+
+    span = structured_spans[0] if structured_spans else None
+    if span is None:
+        checks.append(
+            _check(
+                "STRUCTURED_SOURCE_SPAN_MISSING",
+                "failed",
+                "Numeric tool evidence has no structured source locator.",
+            )
+        )
+        return checks, None
+    try:
+        raw_value, source_record = resolve_source_locator(
+            snapshot.canonical_payload,
+            span.locator,
+        )
+    except (IndexError, KeyError, TypeError):
+        if item.kind == "calculation":
+            checks.append(
+                _check(
+                    "DERIVED_LOCATOR_NOT_MATERIALIZED",
+                    "not_applicable",
+                    "The derived value is verified through its stored Decimal formula.",
+                )
+            )
+            return checks, None
+        if item.kind == "observation":
+            checks.append(
+                _check(
+                    "DERIVATION_PROOF_MISSING",
+                    "unverifiable",
+                    (
+                        "The derived value has neither a materialized source "
+                        "field nor a stored Decimal formula."
+                    ),
+                )
+            )
+            return checks, None
+        checks.append(
+            _check(
+                "SOURCE_LOCATOR_UNRESOLVED",
+                "failed",
+                "The stored locator cannot be resolved in the canonical tool result.",
+            )
+        )
+        return checks, None
+
+    value_matches = _matches_canonical(raw_value, item)
+    checks.append(
+        _check(
+            "SOURCE_QUANTITY_RECOMPUTED"
+            if value_matches
+            else "SOURCE_QUANTITY_MISMATCH",
+            "passed" if value_matches else "failed",
+            "The canonical quantity was reproduced from the stored source field."
+            if value_matches
+            else "The stored source field does not reproduce the cited quantity.",
+        )
+    )
+
+    expected_currency = item.quantity.currency if item.quantity is not None else None
+    if expected_currency is not None:
+        raw_currency = (
+            source_record.get("currency")
+            if source_record is not None
+            else snapshot.canonical_payload.get("currency")
+        )
+        if raw_currency in (None, ""):
+            raw_currency = snapshot.canonical_payload.get("currency")
+        if raw_currency not in (None, ""):
+            currency_matches = str(raw_currency).upper() == expected_currency
+            checks.append(
+                _check(
+                    "SOURCE_CURRENCY_BOUND"
+                    if currency_matches
+                    else "SOURCE_CURRENCY_MISMATCH",
+                    "passed" if currency_matches else "failed",
+                    "The source currency matches the canonical quantity."
+                    if currency_matches
+                    else "The source currency does not match the cited quantity.",
+                )
+            )
+
+    expected_record_key = (
+        span.record_key
+        or item.metadata.get("source_record_key")
+        or item.metadata.get("transaction_id")
+    )
+    if expected_record_key not in (None, ""):
+        actual_record_key = (
+            source_record_identifier(source_record)
+            if source_record is not None
+            else None
+        )
+        key_matches = actual_record_key == str(expected_record_key)
+        checks.append(
+            _check(
+                "SOURCE_RECORD_KEY_BOUND"
+                if key_matches
+                else "SOURCE_RECORD_KEY_MISMATCH",
+                "passed" if key_matches else "failed",
+                "The source field is bound to the expected source entity."
+                if key_matches
+                else (
+                    "The source field is not bound to the expected source entity."
+                ),
+            )
+        )
+    return checks, source_record
+
+
+def _status_from_checks(
+    checks: Sequence[PostHocVerificationCheck],
+) -> Literal["passed", "failed", "unverifiable"]:
+    if any(check.status == "failed" for check in checks):
+        return "failed"
+    if any(check.status == "unverifiable" for check in checks):
+        return "unverifiable"
+    return "passed"
+
+
+def verify_answer_snapshot(
+    answer: AttributedAnswer,
+    *,
+    interaction_id: str,
+    source_snapshots: Sequence[ToolResultSnapshot] = (),
+) -> PostHocVerificationResult:
+    """Verify every numeric value rendered from evidence without live state.
+
+    Terminal citation groups are a presentation construct.  Numeric evidence
+    rendered in tables and other structured blocks can have value mentions
+    without a terminal citation marker, so verification coverage is derived
+    from edge bindings as well as citation groups.
+    """
+
+    graph = answer.attribution
+    if interaction_id != graph.run_id:
+        raise ValueError("post-hoc interaction_id must match attribution run_id")
+    report = validate_attribution(document=answer.document, attribution=graph)
+    evidence_by_id = {item.evidence_id: item for item in graph.evidence}
+    edge_by_id = {edge.edge_id: edge for edge in graph.edges}
+    sources_by_id = {source.source_id: source for source in graph.sources}
+    spans_by_id = {span.span_id: span for span in graph.evidence_spans}
+    formulas_by_output = {
+        formula.output_evidence_id: formula for formula in graph.formulas
+    }
+    snapshots_by_call: dict[str, ToolResultSnapshot] = {}
+    duplicate_snapshot_calls: set[str] = set()
+    for snapshot in source_snapshots:
+        if snapshot.call_id in snapshots_by_call:
+            duplicate_snapshot_calls.add(snapshot.call_id)
+        snapshots_by_call[snapshot.call_id] = snapshot
+
+    citation_evidence: dict[str, tuple[str, ...]] = {}
+    presented_numeric_ids: list[str] = []
+    for edge in graph.edges:
+        for binding in edge.bindings:
+            item = evidence_by_id.get(binding.evidence_id)
+            if (
+                item is not None
+                and item.quantity is not None
+                and binding.value_mention_ids
+                and binding.evidence_id not in presented_numeric_ids
+            ):
+                presented_numeric_ids.append(binding.evidence_id)
+    for group in graph.citation_groups:
+        ids = tuple(
+            dict.fromkeys(
+                binding.evidence_id
+                for edge_id in group.edge_ids
+                if (edge := edge_by_id.get(edge_id)) is not None
+                for binding in edge.bindings
+                if (item := evidence_by_id.get(binding.evidence_id)) is not None
+                and item.quantity is not None
+            )
+        )
+        citation_evidence[group.citation_group_id] = ids
+        for evidence_id in ids:
+            if evidence_id not in presented_numeric_ids:
+                presented_numeric_ids.append(evidence_id)
+
+    result_cache: dict[
+        str, tuple[str, tuple[str, ...], tuple[PostHocVerificationCheck, ...]]
+    ] = {}
+    visiting: set[str] = set()
+
+    def verify_evidence(
+        evidence_id: str,
+    ) -> tuple[str, tuple[str, ...], tuple[PostHocVerificationCheck, ...]]:
+        cached = result_cache.get(evidence_id)
+        if cached is not None:
+            return cached
+        if evidence_id in visiting:
+            result = (
+                "failed",
+                ("FORMULA_DEPENDENCY_CYCLE",),
+                (
+                    _check(
+                        "FORMULA_DEPENDENCY_CYCLE",
+                        "failed",
+                        "Formula dependency cycle detected.",
+                    ),
+                ),
+            )
+            result_cache[evidence_id] = result
+            return result
+        visiting.add(evidence_id)
+        item = evidence_by_id[evidence_id]
+        claim_ids = {
+            edge.claim_id
+            for edge in graph.edges
+            if any(binding.evidence_id == evidence_id for binding in edge.bindings)
+        }
+        applicable_issues = tuple(
+            issue
+            for issue in report.issues
+            if _issue_applies_to_evidence(issue, item=item, claim_ids=claim_ids)
+        )
+        checks: list[PostHocVerificationCheck] = [
+            _check(
+                "ATTRIBUTION_INTEGRITY_VALID"
+                if not applicable_issues
+                else "ATTRIBUTION_INTEGRITY_FAILED",
+                "passed" if not applicable_issues else "failed",
+                (
+                    "The immutable document and attribution graph are internally "
+                    "consistent."
+                )
+                if not applicable_issues
+                else "The immutable attribution graph contains a blocking error.",
+            )
+        ]
+        if item.origin_call_id in duplicate_snapshot_calls:
+            checks.append(
+                _check(
+                    "DUPLICATE_TOOL_CALL_PROOF",
+                    "failed",
+                    (
+                        "Multiple tool result proofs claim the same provider call "
+                        "identity."
+                    ),
+                )
+            )
+            source_record = None
+        else:
+            source_checks, source_record = _source_checks(
+                item=item,
+                snapshot=snapshots_by_call.get(item.origin_call_id),
+                expected_session_id=graph.session_id,
+                sources_by_id=sources_by_id,
+                spans_by_id=spans_by_id,
+            )
+            checks.extend(source_checks)
+        checks.extend(
+            (_raw_fields_check(item), _period_check(item, source_record=source_record))
+        )
+
+        formula = formulas_by_output.get(evidence_id)
+        if formula is not None:
+            dependency_results = [
+                verify_evidence(input_id) for input_id in formula.input_evidence_ids
+            ]
+            dependency_statuses = [result[0] for result in dependency_results]
+            if "failed" in dependency_statuses:
+                checks.append(
+                    _check(
+                        "FORMULA_INPUT_PROOF_FAILED",
+                        "failed",
+                        "At least one stored formula input failed source verification.",
+                    )
+                )
+            elif "unverifiable" in dependency_statuses:
+                checks.append(
+                    _check(
+                        "FORMULA_INPUT_PROOF_MISSING",
+                        "unverifiable",
+                        (
+                            "At least one stored formula input lacks a "
+                            "generation-time proof."
+                        ),
+                    )
+                )
+            else:
+                checks.append(
+                    _check(
+                        "FORMULA_INPUTS_VERIFIED",
+                        "passed",
+                        (
+                            "Every Decimal formula input was verified against its "
+                            "source proof."
+                        ),
+                    )
+                )
+        elif item.kind == "calculation":
+            checks.append(
+                _check(
+                    "FORMULA_RECORD_MISSING",
+                    "failed",
+                    "Calculation evidence has no deterministic formula record.",
+                )
+            )
+
+        reasons = tuple(
+            dict.fromkeys(
+                [issue.code for issue in applicable_issues]
+                + [
+                    check.code
+                    for check in checks
+                    if check.status in {"failed", "unverifiable"}
+                ]
+            )
+        )
+        status = _status_from_checks(checks)
+        visiting.remove(evidence_id)
+        result = status, reasons, tuple(checks)
+        result_cache[evidence_id] = result
+        return result
+
+    evidence_results: list[PostHocEvidenceVerification] = []
+    result_by_evidence_id: dict[str, PostHocEvidenceVerification] = {}
+    for evidence_id in presented_numeric_ids:
+        item = evidence_by_id[evidence_id]
+        claim_ids = {
+            edge.claim_id
+            for edge in graph.edges
+            if any(binding.evidence_id == evidence_id for binding in edge.bindings)
+        }
+        status, reason_codes, checks = verify_evidence(evidence_id)
+        result = PostHocEvidenceVerification(
+            evidence_id=evidence_id,
+            claim_ids=tuple(sorted(claim_ids)),
+            generated_confidence=item.confidence,
+            verified_confidence=(
+                1.0 if status == "passed" else 0.0 if status == "failed" else None
+            ),
+            status=status,
+            reason_codes=reason_codes,
+            checks=checks,
+        )
+        evidence_results.append(result)
+        result_by_evidence_id[evidence_id] = result
+
+    citation_results: list[PostHocCitationVerification] = []
+    for group in graph.citation_groups:
+        evidence_ids = citation_evidence[group.citation_group_id]
+        items = [result_by_evidence_id[evidence_id] for evidence_id in evidence_ids]
+        if not items:
+            citation_results.append(
+                PostHocCitationVerification(
+                    citation_group_id=group.citation_group_id,
+                    evidence_ids=(),
+                    status="not_applicable",
+                    reason_codes=(),
+                )
+            )
+            continue
+        status: VerificationStatus = (
+            "failed"
+            if any(item.status == "failed" for item in items)
+            else "unverifiable"
+            if any(item.status == "unverifiable" for item in items)
+            else "passed"
+        )
+        citation_results.append(
+            PostHocCitationVerification(
+                citation_group_id=group.citation_group_id,
+                evidence_ids=evidence_ids,
+                generated_confidence=_minimum_complete_confidence(
+                    [item.generated_confidence for item in items]
+                ),
+                verified_confidence=(
+                    1.0 if status == "passed" else 0.0 if status == "failed" else None
+                ),
+                status=status,
+                reason_codes=tuple(
+                    dict.fromkeys(code for item in items for code in item.reason_codes)
+                ),
+            )
+        )
+
+    applicable_citations = [
+        item for item in citation_results if item.status != "not_applicable"
+    ]
+    if not evidence_results:
+        overall_status: VerificationStatus = "not_applicable"
+        verified_confidence = None
+        generated_confidence = None
+    else:
+        overall_status = (
+            "failed"
+            if any(item.status == "failed" for item in evidence_results)
+            else "unverifiable"
+            if any(item.status == "unverifiable" for item in evidence_results)
+            else "passed"
+        )
+        verified_confidence = (
+            1.0
+            if overall_status == "passed"
+            else 0.0
+            if overall_status == "failed"
+            else None
+        )
+        generated_confidence = _minimum_complete_confidence(
+            [item.generated_confidence for item in evidence_results]
+        )
+
+    required_call_ids = {
+        evidence_by_id[evidence_id].origin_call_id
+        for evidence_id in result_cache
+        if evidence_by_id[evidence_id].source != "user"
+    }
+    proof_inputs = [
+        {
+            "snapshot_id": snapshot.snapshot_id,
+            "call_id": snapshot.call_id,
+            "arguments_hash": snapshot.arguments_hash,
+            "payload_hash": snapshot.payload_hash,
+        }
+        for snapshot in sorted(source_snapshots, key=lambda value: value.snapshot_id)
+        if snapshot.call_id in required_call_ids
+    ]
+    input_digest = _canonical_digest(
+        {
+            "algorithm_version": POSTHOC_ALGORITHM_VERSION,
+            "document_digest": answer.document.digest,
+            "graph_hash": graph.graph_hash,
+            "source_proofs": proof_inputs,
+        }
+    )
+    verification_digest = _canonical_digest(
+        {"interaction_id": interaction_id, "input_digest": input_digest}
+    )
+    return PostHocVerificationResult(
+        verification_id=f"phv_{verification_digest[:40]}",
+        interaction_id=interaction_id,
+        graph_id=graph.graph_id,
+        graph_hash=graph.graph_hash,
+        run_id=graph.run_id,
+        session_id=graph.session_id,
+        document_id=graph.document_id,
+        document_revision=graph.revision,
+        algorithm_version=POSTHOC_ALGORITHM_VERSION,
+        input_digest=input_digest,
+        status=overall_status,
+        generated_confidence=generated_confidence,
+        verified_confidence=verified_confidence,
+        checked_citation_count=len(applicable_citations),
+        checked_numeric_evidence_count=len(evidence_results),
+        citations=tuple(citation_results),
+        evidence=tuple(evidence_results),
+    )
+
+
+__all__ = [
+    "POSTHOC_ALGORITHM_VERSION",
+    "PostHocCitationVerification",
+    "PostHocEvidenceVerification",
+    "PostHocVerificationCheck",
+    "PostHocVerificationRecord",
+    "PostHocVerificationResult",
+    "verify_answer_snapshot",
+]

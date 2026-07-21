@@ -662,6 +662,7 @@ def _claim_support_relation(
         "verified_direct",
         "verified_derived",
         "supported_external",
+        "user_supplied",
     }:
         return "supports"
     if assessment and assessment.status == "contradicted":

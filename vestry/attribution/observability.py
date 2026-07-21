@@ -188,9 +188,7 @@ class AttributionEvaluationAccumulator:
 
     def __init__(self) -> None:
         self._result_count = 0
-        self._metric_sums: dict[
-            str, tuple[MetricCategory, Decimal, Decimal]
-        ] = {}
+        self._metric_sums: dict[str, tuple[MetricCategory, Decimal, Decimal]] = {}
         self._support_states: Counter[str] = Counter()
         self._cited_edges = 0
         self._necessary_assignments = 0
@@ -262,9 +260,7 @@ class AttributionEvaluationAccumulator:
                 )
             )
 
-        redundant_edge_metric = self._metric_sums.get(
-            "redundant_citation_edge_rate"
-        )
+        redundant_edge_metric = self._metric_sums.get("redundant_citation_edge_rate")
         redundant_edge_available = bool(
             redundant_edge_metric is not None and redundant_edge_metric[2] > 0
         )
@@ -284,9 +280,7 @@ class AttributionEvaluationAccumulator:
                 necessary_evidence_assignments=self._necessary_assignments,
                 redundant_evidence_assignments=self._redundant_assignments,
                 redundant_citation_edges=(
-                    int(redundant_edge_metric[1])
-                    if redundant_edge_available
-                    else None
+                    int(redundant_edge_metric[1]) if redundant_edge_available else None
                 ),
                 redundant_citation_edges_availability=(
                     "available" if redundant_edge_available else "unavailable"
