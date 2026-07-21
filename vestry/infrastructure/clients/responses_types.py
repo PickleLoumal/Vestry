@@ -79,6 +79,7 @@ class ResponseCompleted:
     sources: list[ResponseSource]
     continuation_state: dict[str, object] | None = None
     cost_usd_ticks: int | None = None
+    finish_reason: str | None = None
 
 
 ResponseStreamEvent = (

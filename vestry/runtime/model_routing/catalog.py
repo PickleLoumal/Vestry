@@ -119,8 +119,8 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             group="Chat",
             title="Opening turn policy",
             description=(
-                "Chooses whether the first full-capability turn starts at medium "
-                "or high effort."
+                "Classifies direct versus agentic opening text routing without "
+                "changing the selected chat model profile."
             ),
             default_provider="glm",
             default_model="glm-4.7-flash",

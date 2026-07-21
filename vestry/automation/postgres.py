@@ -694,7 +694,7 @@ class PostgresAutomationStore:
                     continue
                 matched = EventTriggerMatch(
                     event_ids=(),
-                    facts=(),
+                    evidence_observations=(),
                     reporting_total=Decimal(),
                 )
                 if iter_event_nodes(automation.triggers):

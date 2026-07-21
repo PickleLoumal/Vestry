@@ -200,6 +200,17 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("glm_model", "GLM_MODEL"),
         description="Default GLM chat model.",
     )
+    glm_fallback_model: str | None = Field(
+        default="glm-5.1",
+        validation_alias=AliasChoices(
+            "glm_fallback_model",
+            "GLM_FALLBACK_MODEL",
+        ),
+        description=(
+            "Same-provider fallback used only before a fresh chat chain emits "
+            "its first event. Set blank to disable."
+        ),
+    )
 
     # =====================================================
     # x.ai Agent Tools Configuration (Search & Research)

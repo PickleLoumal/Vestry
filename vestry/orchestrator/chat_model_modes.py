@@ -6,20 +6,19 @@ from typing import Any
 
 from vestry.orchestrator.langgraph.types import ProviderName
 
-# Full Z.AI GLM 5.2 reasoning_effort ladder. Docs note server-side collapse
-# (xhigh→max, medium/low→high, minimal/none→skip), but the API accepts all.
-# reasoning_effort is only supported by GLM-5.2 and above — GLM-5.1 is
-# thinking on/off only.
-_GLM_REASONING_EFFORTS = (
-    "none",
-    "minimal",
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max",
-)
+# GLM-5.2 has three effective product modes. The remaining API values are
+# compatibility aliases: minimal→none, low/medium→high, xhigh→max.
+_GLM_REASONING_EFFORTS = ("none", "high", "max")
 _GLM_REASONING_EFFORT_SET = frozenset(_GLM_REASONING_EFFORTS)
+_GLM_REASONING_EFFORT_ALIASES = {
+    "none": "none",
+    "minimal": "none",
+    "low": "high",
+    "medium": "high",
+    "high": "high",
+    "xhigh": "max",
+    "max": "max",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,8 +28,7 @@ class ChatModelMode:
     provider_model: str
     label: str
     thinking: bool
-    # GLM-5.2 only. GLM-5.1 ignores this; when thinking is on and unset on
-    # 5.2, the GLM client defaults to ``high``.
+    # GLM-5.2 only. Values are normalized to none/high/max at resolution time.
     reasoning_effort: str | None = None
 
 
@@ -81,13 +79,13 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
         label="Gemini 3.5 Flash",
         thinking=True,
     ),
-    # Canonical GLM-5.2 ladder: glm-5.2-effort-{none|…|max}
+    # Canonical GLM-5.2 product modes: off, balanced, and deep.
     *(
         _glm_mode(
             mode_id=f"glm-5.2-effort-{effort}",
             provider_model="glm-5.2",
             label="GLM 5.2",
-            thinking=True,
+            thinking=effort != "none",
             reasoning_effort=effort,
         )
         for effort in _GLM_REASONING_EFFORTS
@@ -105,42 +103,38 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
         label="GLM 5.1",
         thinking=True,
     ),
-    # Legacy aliases → GLM-5.2 (localStorage / older automation configs).
+    # Automation/settings-only fast profiles. They do not expose an effort
+    # control and retain the prior non-thinking transport behaviour.
     _glm_mode(
-        mode_id="glm",
-        provider_model="glm-5.2",
-        label="GLM 5.2",
+        mode_id="glm-4.7-flash",
+        provider_model="glm-4.7-flash",
+        label="GLM 4.7 Flash",
         thinking=False,
-        reasoning_effort="none",
     ),
     _glm_mode(
-        mode_id="glm-thinking",
-        provider_model="glm-5.2",
-        label="GLM 5.2",
-        thinking=True,
-        reasoning_effort="high",
-    ),
-    _glm_mode(
-        mode_id="glm-thinking-max",
-        provider_model="glm-5.2",
-        label="GLM 5.2",
-        thinking=True,
-        reasoning_effort="max",
-    ),
-    *(
-        _glm_mode(
-            mode_id=f"glm-effort-{effort}",
-            provider_model="glm-5.2",
-            label="GLM 5.2",
-            thinking=True,
-            reasoning_effort=effort,
-        )
-        for effort in _GLM_REASONING_EFFORTS
+        mode_id="glm-4.7-flashx",
+        provider_model="glm-4.7-flashx",
+        label="GLM 4.7 FlashX",
+        thinking=False,
     ),
 )
 
 
 DEFAULT_CHAT_MODEL_MODE_ID = "glm-5.2-effort-high"
+
+_LEGACY_CHAT_MODEL_MODE_IDS = {
+    "glm": "glm-5.2-effort-none",
+    "glm-thinking": "glm-5.2-effort-high",
+    "glm-thinking-max": "glm-5.2-effort-max",
+    **{
+        f"glm-effort-{alias}": f"glm-5.2-effort-{effective}"
+        for alias, effective in _GLM_REASONING_EFFORT_ALIASES.items()
+    },
+    **{
+        f"glm-5.2-effort-{alias}": f"glm-5.2-effort-{effective}"
+        for alias, effective in _GLM_REASONING_EFFORT_ALIASES.items()
+    },
+}
 
 
 def chat_model_mode_ids() -> list[str]:
@@ -148,7 +142,8 @@ def chat_model_mode_ids() -> list[str]:
 
 
 def resolve_chat_model_mode(mode_id: str | None) -> ChatModelMode:
-    normalized = (mode_id or "").strip()
+    raw = (mode_id or "").strip()
+    normalized = _LEGACY_CHAT_MODEL_MODE_IDS.get(raw, raw)
     for mode in CHAT_MODEL_MODES:
         if mode.id == normalized:
             return mode
@@ -183,17 +178,44 @@ def provider_options_for_chat_model_mode(
     return {"thinking": True}
 
 
+def _normalize_glm_reasoning_effort(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return _GLM_REASONING_EFFORT_ALIASES.get(value.strip().lower())
+
+
 def expand_automation_provider_options(
     options: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """Fill GLM thinking / reasoning_effort from ``options.mode`` when missing."""
+    """Resolve one authoritative automation mode into provider options.
+
+    Stored configurations without ``mode`` retain the legacy explicit-option
+    fallback. Once a mode exists, stale duplicated thinking fields cannot
+    override the selected profile.
+    """
     expanded = dict(options) if isinstance(options, Mapping) else {}
-    if "thinking" in expanded:
-        return expanded
     mode_id = expanded.get("mode")
-    if not isinstance(mode_id, str):
+    if isinstance(mode_id, str):
+        profile = resolve_chat_model_mode(mode_id)
+        expanded["mode"] = profile.id
+        expanded.pop("thinking", None)
+        expanded.pop("reasoning_effort", None)
+        derived = provider_options_for_chat_model_mode(profile.id)
+        if derived:
+            expanded.update(derived)
         return expanded
-    derived = provider_options_for_chat_model_mode(mode_id)
-    if derived:
-        expanded.update(derived)
+
+    if "thinking" in expanded:
+        if expanded.get("thinking") is False:
+            expanded.pop("reasoning_effort", None)
+            return expanded
+        effort = _normalize_glm_reasoning_effort(
+            expanded.get("reasoning_effort")
+        )
+        if effort == "none":
+            expanded["thinking"] = False
+            expanded.pop("reasoning_effort", None)
+        elif effort is not None:
+            expanded["reasoning_effort"] = effort
+        return expanded
     return expanded

@@ -30,6 +30,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDone,
     ResponseAssistantMessageStart,
     ResponseCompleted,
+    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseStreamEvent,
     ResponseTextDelta,
@@ -42,21 +43,69 @@ from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registr
 logger = get_logger(__name__)
 _GLM_MAX_TOKENS = 100_000
 
+
 # Continuation states for finished runs are never popped by a follow-up turn,
 # so retention must be bounded or the client leaks full message histories
 # (including preserved thinking blocks) for the lifetime of the process.
 _MAX_RETAINED_CONVERSATIONS = 64
 _CONTINUATION_SCHEMA_VERSION = 1
 _CONTINUATION_PROVIDER = "glm"
-_GLM_REASONING_EFFORTS = {
-    "max",
-    "xhigh",
-    "high",
-    "medium",
-    "low",
-    "minimal",
-    "none",
+_GLM_REASONING_EFFORT_ALIASES = {
+    "none": "none",
+    "minimal": "none",
+    "low": "high",
+    "medium": "high",
+    "high": "high",
+    "xhigh": "max",
+    "max": "max",
 }
+
+
+@dataclass
+class _SSEDataDecoder:
+    """Incremental SSE decoder with optional-space and EOF-tail support."""
+
+    buffer: str = ""
+    data_lines: list[str] = field(default_factory=list)
+
+    def feed(self, chunk: str, *, eof: bool = False) -> list[str]:
+        self.buffer += chunk
+        payloads: list[str] = []
+        while "\n" in self.buffer:
+            line, self.buffer = self.buffer.split("\n", 1)
+            self._accept_line(line.removesuffix("\r"), payloads)
+        if eof:
+            if self.buffer:
+                self._accept_line(self.buffer.removesuffix("\r"), payloads)
+                self.buffer = ""
+            self._dispatch(payloads)
+        return payloads
+
+    def _accept_line(self, line: str, payloads: list[str]) -> None:
+        if line == "":
+            self._dispatch(payloads)
+            return
+        if line.startswith(":") or not line.startswith("data:"):
+            return
+        value = line[5:]
+        if value.startswith(" "):
+            value = value[1:]
+        self.data_lines.append(value)
+
+    def _dispatch(self, payloads: list[str]) -> None:
+        if not self.data_lines:
+            return
+        payloads.append("\n".join(self.data_lines))
+        self.data_lines.clear()
+
+
+async def _iter_sse_payloads(response: httpx.Response) -> AsyncGenerator[str, None]:
+    decoder = _SSEDataDecoder()
+    async for chunk in response.aiter_text():
+        for payload in decoder.feed(chunk):
+            yield payload
+    for payload in decoder.feed("", eof=True):
+        yield payload
 
 
 def _supports_reasoning_effort(model: str) -> bool:
@@ -72,19 +121,19 @@ def _reasoning_effort(extra_body: Mapping[str, Any] | None) -> str | None:
     raw = options.get("reasoning_effort")
     if isinstance(raw, str):
         normalized = raw.strip().lower()
-        if normalized in _GLM_REASONING_EFFORTS:
-            return normalized
-    # ``high`` is the interactive default.  Callers can still opt into
-    # ``max`` explicitly for unusually hard analysis, while routine agent
-    # tool turns avoid paying the maximum reasoning latency by accident.
-    return "high"
+        if normalized in _GLM_REASONING_EFFORT_ALIASES:
+            return _GLM_REASONING_EFFORT_ALIASES[normalized]
+    # Omit the field when the caller did not choose a profile. Z.AI's
+    # documented GLM-5.2 default is ``max``; the transport must not invent a
+    # different hidden default.
+    return None
 
 
 def _usage_reasoning_effort(
     model: str,
     extra_body: Mapping[str, Any] | None,
 ) -> str | None:
-    """Effort label persisted on usage rows (``none`` / ladder values)."""
+    """Persist the effective none/high/max effort sent to GLM."""
     options = _provider_options(extra_body)
     if not options:
         return None
@@ -93,7 +142,7 @@ def _usage_reasoning_effort(
     if options.get("thinking") is not True:
         return None
     if _supports_reasoning_effort(model):
-        return _reasoning_effort(extra_body)
+        return _reasoning_effort(extra_body) or "max"
     return None
 
 
@@ -106,9 +155,9 @@ class _GLMConversationState:
             "schema_version": _CONTINUATION_SCHEMA_VERSION,
             "provider": _CONTINUATION_PROVIDER,
             # Z.AI requires preserved-thinking blocks to be returned complete,
-            # unmodified, and in order for interleaved tool use. This envelope
-            # is stored only in the private continuation table; reasoning is
-            # never projected into public runtime events or chat history.
+            # unmodified, and in order for interleaved tool use. This private
+            # continuation copy is independent from the dedicated, replayable
+            # Thinking event stream rendered by the client.
             "messages": copy.deepcopy(self.messages),
         }
 
@@ -239,8 +288,8 @@ def _native_assistant_phase(
     return None
 
 
-def _private_reasoning_text(data: Mapping[str, Any]) -> str:
-    """Collect provider-required reasoning without projecting it to runtime."""
+def _raw_reasoning_text(data: Mapping[str, Any]) -> str:
+    """Read the provider reasoning block exactly as streamed."""
     parts: list[str] = []
     choices = data.get("choices")
     if not isinstance(choices, list):
@@ -255,6 +304,19 @@ def _private_reasoning_text(data: Mapping[str, Any]) -> str:
         if isinstance(reasoning_text, str) and reasoning_text:
             parts.append(reasoning_text)
     return "".join(parts)
+
+
+def _finish_reason(data: Mapping[str, Any]) -> str | None:
+    choices = data.get("choices")
+    if not isinstance(choices, list):
+        return None
+    for choice in choices:
+        if not isinstance(choice, Mapping):
+            continue
+        raw = choice.get("finish_reason")
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    return None
 
 
 class GLMResponsesClient:
@@ -295,6 +357,18 @@ class GLMResponsesClient:
                 timeout=httpx.Timeout(self._timeout, connect=30),
             )
         return self._http
+
+    async def prewarm_transport(self) -> None:
+        """Open the reusable provider HTTP/TLS connection without a model call."""
+
+        if not self.enabled:
+            return
+        response = await self._get_http().head(
+            self._base_url,
+            headers=self._headers(),
+            timeout=httpx.Timeout(5.0, connect=5.0),
+        )
+        await response.aread()
 
     def _url(self) -> str:
         return f"{self._base_url}/chat/completions"
@@ -371,16 +445,15 @@ class GLMResponsesClient:
     def _thinking_config(extra_body: Mapping[str, Any] | None) -> dict[str, str | bool]:
         options = _provider_options(extra_body)
         enabled = options.get("thinking") is True
-        thinking: dict[str, str | bool] = {
-            "type": "enabled" if enabled else "disabled"
-        }
+        thinking: dict[str, str | bool] = {"type": "enabled" if enabled else "disabled"}
         raw_clear = options.get("clear_thinking")
         if isinstance(raw_clear, bool):
             thinking["clear_thinking"] = raw_clear
         elif enabled:
             # Agent/tool turns use Z.AI's preserved-thinking contract. Keeping
             # this false is required for complete interleaved tool behaviour;
-            # the reasoning payload remains private provider continuation state.
+            # the provider continuation keeps an exact copy while the runtime
+            # separately emits the dedicated raw-thinking event protocol.
             thinking["clear_thinking"] = False
         return thinking
 
@@ -409,14 +482,15 @@ class GLMResponsesClient:
         continuation_state: dict[str, Any] | None = None,
     ) -> _GLMConversationState:
         if continuation_state is not None:
-            state = _GLMConversationState.from_continuation_state(
-                continuation_state
-            )
+            state = _GLMConversationState.from_continuation_state(continuation_state)
             if isinstance(input_payload, list):
                 state.messages.extend(self._tool_outputs_to_openai(input_payload))
             return state
         if previous_response_id and previous_response_id in self._conversations:
-            state = self._conversations.pop(previous_response_id)
+            # Borrow the prior state for this attempt; consume it only after a
+            # successful terminal response. A 429/socket failure before then
+            # must leave the exact preserved-thinking chain retryable.
+            state = copy.deepcopy(self._conversations[previous_response_id])
             if isinstance(input_payload, list):
                 state.messages.extend(self._tool_outputs_to_openai(input_payload))
             return state
@@ -457,6 +531,7 @@ class GLMResponsesClient:
                 input_payload=input,
                 tools=raw_tools,
                 previous_response_id=previous_response_id,
+                continuation_state=continuation_state,
                 temperature=temperature,
                 max_output_tokens=max_output_tokens,
                 text=text,
@@ -543,6 +618,7 @@ class GLMResponsesClient:
         input_payload: Any,
         tools: list[dict[str, Any]] | None,
         previous_response_id: str | None,
+        continuation_state: dict[str, Any] | None,
         temperature: float | None,
         max_output_tokens: int | None,
         text: dict[str, Any] | None,
@@ -553,6 +629,7 @@ class GLMResponsesClient:
         state = self._state_for_turn(
             input_payload=input_payload,
             previous_response_id=previous_response_id,
+            continuation_state=continuation_state,
         )
         body = self._request_body(
             model=model,
@@ -575,7 +652,10 @@ class GLMResponsesClient:
         payload = response.json()
         message = self._message_from_completion(payload)
         state.messages.append(message)
-        self._conversations[str(uuid.uuid4())] = state
+        response_id = str(uuid.uuid4())
+        self._conversations[response_id] = state
+        if previous_response_id is not None:
+            self._conversations.pop(previous_response_id, None)
         return self._responses_shape_from_completion(payload)
 
     @staticmethod
@@ -665,7 +745,6 @@ class GLMResponsesClient:
             messages_len=len(state.messages),
             has_tools=bool(tools),
         )
-
         response_id = str(uuid.uuid4())
         assistant_content = ""
         assistant_reasoning_content = ""
@@ -681,6 +760,7 @@ class GLMResponsesClient:
         assistant_message_started = False
         assistant_item_id = f"glm_message_{response_id}_0"
         emitted_tool_call_count = 0
+        finish_reason: str | None = None
 
         async with self._get_http().stream(
             "POST",
@@ -688,6 +768,13 @@ class GLMResponsesClient:
             content=json.dumps(body, ensure_ascii=False),
             headers=self._headers(),
         ) as resp:
+            run_id = run_id_from_metadata(metadata)
+            if run_id is not None:
+                run_latency_registry.mark(
+                    run_id,
+                    "provider_headers",
+                    attributes={"provider": "glm", "model": model},
+                )
             if resp.status_code != 200:
                 error_body = b""
                 async for chunk in resp.aiter_bytes():
@@ -697,41 +784,36 @@ class GLMResponsesClient:
                     f"{error_body.decode(errors='replace')[:500]}"
                 )
 
-            buffer = ""
             provider_byte_observed = False
-            async for chunk in resp.aiter_text():
-                if chunk and not provider_byte_observed:
+            async for payload in _iter_sse_payloads(resp):
+                if not provider_byte_observed:
                     provider_byte_observed = True
-                    run_id = run_id_from_metadata(metadata)
                     if run_id is not None:
                         run_latency_registry.mark(
                             run_id,
                             "first_provider_byte",
                             attributes={"provider": "glm", "model": model},
                         )
-                buffer += chunk
-                while "\n" in buffer:
-                    line, buffer = buffer.split("\n", 1)
-                    line = line.strip()
-                    if not line or line.startswith(":"):
-                        continue
-                    if not line.startswith("data: "):
-                        continue
-                    payload = line[6:]
-                    if payload == "[DONE]":
-                        continue
+                if payload != "[DONE]":
                     try:
                         data = json.loads(payload)
                     except json.JSONDecodeError:
-                        logger.warning("glm_invalid_sse_chunk", preview=payload[:200])
+                        logger.warning(
+                            "glm_invalid_sse_chunk",
+                            preview=payload[:200],
+                        )
                         continue
 
-                    private_reasoning = _private_reasoning_text(data)
-                    if private_reasoning:
-                        assistant_reasoning_content += private_reasoning
+                    finish_reason = _finish_reason(data) or finish_reason
+                    raw_reasoning = _raw_reasoning_text(data)
+                    if raw_reasoning:
+                        assistant_reasoning_content += raw_reasoning
                         if not reasoning_started:
                             yield ResponseReasoningUpdate(reasoning_tokens=0)
                             reasoning_started = True
+                        # Stream the raw thinking text upstream so the UI can
+                        # render live collapsible thinking rows.
+                        yield ResponseReasoningDelta(text=raw_reasoning)
 
                     native_phase = _native_assistant_phase(data)
                     for event in self._process_stream_payload(
@@ -807,13 +889,10 @@ class GLMResponsesClient:
                 output_index=0,
             )
 
-        # Reasoning text stays private (preserved-thinking contract), but the
-        # fact that reasoning happened is public: report the token count so the
-        # runtime can close the thinking window instead of showing nothing.
+        # Report the final reasoning token count so the runtime can close the
+        # thinking window with an accurate summary row.
         if reasoning_started and usage.get("reasoning_tokens", 0) > 0:
-            yield ResponseReasoningUpdate(
-                reasoning_tokens=usage["reasoning_tokens"]
-            )
+            yield ResponseReasoningUpdate(reasoning_tokens=usage["reasoning_tokens"])
 
         assistant_tool_calls = tool_buffers.assistant_tool_calls_openai()
         assistant_msg: dict[str, Any] = {"role": "assistant"}
@@ -826,6 +905,8 @@ class GLMResponsesClient:
             assistant_msg["content"] = ""
         state.messages.append(assistant_msg)
         self._conversations[response_id] = state
+        if previous_response_id is not None:
+            self._conversations.pop(previous_response_id, None)
         while len(self._conversations) > _MAX_RETAINED_CONVERSATIONS:
             self._conversations.pop(next(iter(self._conversations)))
 
@@ -848,6 +929,7 @@ class GLMResponsesClient:
             usage=usage,
             sources=[],
             continuation_state=state.to_continuation_state(),
+            finish_reason=finish_reason,
         )
 
     @staticmethod

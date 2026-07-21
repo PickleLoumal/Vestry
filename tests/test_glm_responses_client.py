@@ -13,6 +13,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDone,
     ResponseAssistantMessageStart,
     ResponseCompleted,
+    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseTextDelta,
     ResponseToolCall,
@@ -77,14 +78,14 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
 @pytest.mark.asyncio
 async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
     requests: list[dict[str, Any]] = []
-    private_reasoning = "raw private GLM reasoning"
+    raw_reasoning = "raw GLM reasoning"
 
     async def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads((await request.aread()).decode())
         requests.append(body)
         if len(requests) == 1:
             chunks = [
-                {"choices": [{"delta": {"reasoning_content": private_reasoning}}]},
+                {"choices": [{"delta": {"reasoning_content": raw_reasoning}}]},
                 {"choices": [{"delta": {"content": "answer"}}]},
                 {
                     "choices": [
@@ -177,7 +178,11 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
 
     completed = next(event for event in events if isinstance(event, ResponseCompleted))
     assert any(isinstance(event, ResponseReasoningUpdate) for event in events)
-    assert all(getattr(event, "text", None) != private_reasoning for event in events)
+    # Raw thinking streams upstream as dedicated reasoning deltas so the UI
+    # can render live collapsible thinking rows...
+    assert [
+        event.text for event in events if isinstance(event, ResponseReasoningDelta)
+    ] == [raw_reasoning]
     output_events = [
         event
         for event in events
@@ -202,9 +207,8 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
     assert tool_call.arguments == '{"x":1}'
     assert tool_call.item_id and tool_call.item_id != tool_call.call_id
     assert tool_call.output_index == 1
-    assert all(
-        getattr(event, "text", None) != private_reasoning for event in output_events
-    )
+    # ...but it must never leak into assistant message or tool call events.
+    assert all(getattr(event, "text", None) != raw_reasoning for event in output_events)
     assert completed.usage == {
         "input_tokens": 5,
         "cached_input_tokens": 0,
@@ -212,13 +216,15 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
         "reasoning_tokens": 2,
     }
     assert requests[0]["thinking"] == {"type": "enabled", "clear_thinking": False}
-    assert requests[0]["reasoning_effort"] == "high"
+    # No profile means no transport-side override; Z.AI applies its documented
+    # GLM-5.2 default (max).
+    assert "reasoning_effort" not in requests[0]
     assert requests[0]["tool_stream"] is True
     assert requests[0]["max_tokens"] == 100000
 
     checkpoint = completed.continuation_state
     assert checkpoint is not None
-    assert checkpoint["messages"][-1]["reasoning_content"] == private_reasoning
+    assert checkpoint["messages"][-1]["reasoning_content"] == raw_reasoning
 
     resumed_client = GLMResponsesClient(api_key="test-key")
     resumed_client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -258,7 +264,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
     assert requests[1]["messages"][-2] == {
         "role": "assistant",
         "content": "answer",
-        "reasoning_content": private_reasoning,
+        "reasoning_content": raw_reasoning,
         "tool_calls": [
             {
                 "id": "call_1",
@@ -276,6 +282,86 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
 
     await client.close()
     await resumed_client.close()
+
+
+@pytest.mark.asyncio
+async def test_glm_failed_followup_does_not_consume_previous_response_state() -> None:
+    requests: list[dict[str, Any]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads((await request.aread()).decode()))
+        if len(requests) == 1:
+            content = (
+                'data: {"choices":[{"delta":{"tool_calls":[{'
+                '"index":0,"id":"call_safe","function":{'
+                '"name":"lookup","arguments":"{}"}}]}}]}\n\n'
+                "data: [DONE]\n\n"
+            )
+            return httpx.Response(200, content=content.encode())
+        if len(requests) == 2:
+            return httpx.Response(503, content=b"temporarily unavailable")
+        return httpx.Response(
+            200,
+            content=(
+                b'data: {"choices":[{"delta":{"content":"done"}}]}\n\n'
+                b"data: [DONE]\n\n"
+            ),
+        )
+
+    client = GLMResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    first = await client.create(
+        model="glm-5.2",
+        input=[{"role": "user", "content": "use tool"}],
+        tools=[
+            {
+                "type": "function",
+                "name": "lookup",
+                "description": "Lookup data",
+                "parameters": {"type": "object", "properties": {}},
+            }
+        ],
+        stream=True,
+    )
+    first_events = [event async for event in first]
+    completed = next(
+        event for event in first_events if isinstance(event, ResponseCompleted)
+    )
+    tool_output = [
+        {
+            "type": "function_call_output",
+            "call_id": "call_safe",
+            "output": '{"ok":true}',
+        }
+    ]
+
+    failed = await client.create(
+        model="glm-5.2",
+        input=tool_output,
+        previous_response_id=completed.response_id,
+        stream=True,
+    )
+    with pytest.raises(RuntimeError, match="503"):
+        _ = [event async for event in failed]
+
+    retried = await client.create(
+        model="glm-5.2",
+        input=tool_output,
+        previous_response_id=completed.response_id,
+        stream=True,
+    )
+    retried_events = [event async for event in retried]
+
+    assert [
+        event.text for event in retried_events if isinstance(event, ResponseTextDelta)
+    ] == ["done"]
+    assert requests[1]["messages"] == requests[2]["messages"]
+    assert requests[2]["messages"][-1] == {
+        "role": "tool",
+        "tool_call_id": "call_safe",
+        "content": '{"ok":true}',
+    }
+    await client.close()
 
 
 @pytest.mark.asyncio
@@ -315,7 +401,7 @@ async def test_glm_visible_text_is_yielded_before_provider_stream_completes() ->
 
 
 @pytest.mark.asyncio
-async def test_glm_request_accepts_explicit_reasoning_effort_and_top_p() -> None:
+async def test_glm_request_normalizes_reasoning_effort_alias_and_top_p() -> None:
     requests: list[dict[str, Any]] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -339,7 +425,7 @@ async def test_glm_request_accepts_explicit_reasoning_effort_and_top_p() -> None
         extra_body={
             "provider_options": {
                 "thinking": True,
-                "reasoning_effort": "high",
+                "reasoning_effort": "medium",
                 "top_p": 0.95,
             }
         },
@@ -351,4 +437,37 @@ async def test_glm_request_accepts_explicit_reasoning_effort_and_top_p() -> None
     assert requests[0]["top_p"] == 0.95
     assert requests[0]["max_tokens"] == 100000
 
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_glm_stream_parses_optional_space_and_eof_tail() -> None:
+    payload = {
+        "choices": [
+            {
+                "delta": {"reasoning_content": "tail reasoning"},
+                "finish_reason": "length",
+            }
+        ]
+    }
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        # Deliberately no space after `data:` and no trailing newline.
+        return httpx.Response(200, content=f"data:{json.dumps(payload)}".encode())
+
+    client = GLMResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    stream = await client.create(
+        model="glm-5.2",
+        input=[{"role": "user", "content": "think"}],
+        stream=True,
+        extra_body={"provider_options": {"thinking": True}},
+    )
+    events = [event async for event in stream]
+
+    assert [
+        event.text for event in events if isinstance(event, ResponseReasoningDelta)
+    ] == ["tail reasoning"]
+    completed = next(event for event in events if isinstance(event, ResponseCompleted))
+    assert completed.finish_reason == "length"
     await client.close()
