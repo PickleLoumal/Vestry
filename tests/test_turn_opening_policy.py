@@ -16,39 +16,39 @@ class _FakeClassifierClient:
 
 
 @pytest.mark.asyncio
-async def test_opening_policy_can_select_direct_high_without_removing_tools() -> None:
-    from vestry.orchestrator.langgraph.turn_opening import classify_opening_effort
+async def test_opening_policy_can_select_direct_route() -> None:
+    from vestry.orchestrator.langgraph.turn_opening import classify_opening_route
 
-    client = _FakeClassifierClient('{"initial_turn_effort":"high"}')
+    client = _FakeClassifierClient('{"opening_route":"direct"}')
 
-    effort = await classify_opening_effort(
+    route = await classify_opening_route(
         "hi",
         client=client,
         model="glm-4.7-flash",
     )
 
-    assert effort == "high"
+    assert route == "direct"
     assert client.create_calls[0]["stream"] is False
     assert client.create_calls[0]["temperature"] == 0.0
 
 
 @pytest.mark.asyncio
-async def test_opening_policy_defaults_medium_for_agentic_or_invalid_output() -> None:
-    from vestry.orchestrator.langgraph.turn_opening import classify_opening_effort
+async def test_opening_policy_defaults_agentic_for_agentic_or_invalid_output() -> None:
+    from vestry.orchestrator.langgraph.turn_opening import classify_opening_route
 
-    agentic_client = _FakeClassifierClient('{"initial_turn_effort":"medium"}')
+    agentic_client = _FakeClassifierClient('{"opening_route":"agentic"}')
     invalid_client = _FakeClassifierClient("not-json")
 
-    assert await classify_opening_effort(
+    assert await classify_opening_route(
         "记一笔晚餐 128",
         client=agentic_client,
         model="glm-4.7-flash",
-    ) == "medium"
-    assert await classify_opening_effort(
+    ) == "agentic"
+    assert await classify_opening_route(
         "ambiguous",
         client=invalid_client,
         model="glm-4.7-flash",
-    ) == "medium"
+    ) == "agentic"
 
 
 @pytest.mark.asyncio
@@ -56,12 +56,12 @@ async def test_opening_policy_prefetch_uses_unified_model_slot(monkeypatch) -> N
     from types import SimpleNamespace
 
     from vestry.orchestrator.langgraph.turn_opening import (
-        collect_turn_opening_effort,
+        collect_turn_opening_route,
         start_turn_opening_policy,
     )
     from vestry.runtime import model_routing
 
-    client = _FakeClassifierClient('{"initial_turn_effort":"high"}')
+    client = _FakeClassifierClient('{"opening_route":"direct"}')
     resolved_slots: list[object] = []
 
     def _resolve(slot: object, *, provider_registry: object):
@@ -78,7 +78,7 @@ async def test_opening_policy_prefetch_uses_unified_model_slot(monkeypatch) -> N
     )
 
     assert task is not None
-    assert await collect_turn_opening_effort("run-opening-prefetch") == "high"
+    assert await collect_turn_opening_route("run-opening-prefetch") == "direct"
     assert resolved_slots == [model_routing.ModelSlot.TURN_OPENING]
 
 
@@ -93,12 +93,12 @@ async def test_skill_discovery_and_opening_policy_share_one_provider_request(
         start_skill_discovery,
     )
     from vestry.orchestrator.langgraph.turn_opening import (
-        collect_turn_opening_effort,
+        collect_turn_opening_route,
     )
     from vestry.runtime import model_routing
 
     client = _FakeClassifierClient(
-        '{"skills":[],"initial_turn_effort":"high"}'
+        '{"skills":[],"opening_route":"direct"}'
     )
     binding = SimpleNamespace(
         enabled=True,
@@ -120,5 +120,5 @@ async def test_skill_discovery_and_opening_policy_share_one_provider_request(
 
     assert task is not None
     assert await collect_recommendations("run-combined-prefetch") == []
-    assert await collect_turn_opening_effort("run-combined-prefetch") == "high"
+    assert await collect_turn_opening_route("run-combined-prefetch") == "direct"
     assert len(client.create_calls) == 1

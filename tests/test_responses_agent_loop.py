@@ -13,6 +13,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDone,
     ResponseAssistantMessageStart,
     ResponseCompleted,
+    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseSource,
     ResponseTextDelta,
@@ -34,6 +35,210 @@ class _FakeResponsesClient:
                 yield event
 
         return _generator()
+
+
+@pytest.mark.asyncio
+async def test_retryable_midstream_disconnect_retracts_preview_and_resumes() -> None:
+    from vestry.orchestrator.responses_loop import (
+        ProviderRetryPolicy,
+        ResponsesAgentLoop,
+        RuntimeAnswerDraftRetract,
+        RuntimeTextDelta,
+    )
+
+    class MidstreamClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def create(self, **_kwargs: object) -> AsyncGenerator[object, None]:
+            self.calls += 1
+            attempt = self.calls
+
+            async def stream() -> AsyncGenerator[object, None]:
+                if attempt == 1:
+                    yield ResponseTextDelta(text="partial")
+                    raise RuntimeError("connection reset by peer")
+                yield ResponseTextDelta(text="answer")
+                yield ResponseCompleted(
+                    response_id="resp-recovered",
+                    usage={},
+                    sources=[],
+                )
+
+            return stream()
+
+    client = MidstreamClient()
+    events = [
+        event
+        async for event in ResponsesAgentLoop(
+            client=client,
+            provider_retry_policy=ProviderRetryPolicy(
+                max_attempts=2,
+                base_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+        ).run(
+            model="glm-5.2",
+            input=[{"role": "user", "content": "hello"}],
+            metadata={"run_id": "run-midstream", "provider": "glm"},
+        )
+    ]
+
+    assert client.calls == 2
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
+        "partial",
+        "answer",
+    ]
+    assert [
+        event.chars for event in events if isinstance(event, RuntimeAnswerDraftRetract)
+    ] == [len("partial")]
+
+
+@pytest.mark.asyncio
+async def test_retry_and_checkpoint_resume_next_frontier_without_repeating_tool(
+) -> None:
+    from vestry.orchestrator.responses_loop import (
+        ProviderRetryPolicy,
+        ResponsesAgentLoop,
+    )
+
+    class FlakyClient:
+        def __init__(self) -> None:
+            self.create_calls: list[dict[str, object]] = []
+
+        async def create(self, **kwargs: object) -> AsyncGenerator[object, None]:
+            self.create_calls.append(kwargs)
+            attempt = len(self.create_calls)
+
+            async def stream() -> AsyncGenerator[object, None]:
+                if attempt == 1:
+                    raise RuntimeError("GLM API error 503: temporarily unavailable")
+                if attempt == 2:
+                    yield ResponseToolCall(
+                        call_id="call_once",
+                        tool_name="lookup",
+                        arguments="{}",
+                    )
+                    yield ResponseCompleted(
+                        response_id="resp_tools",
+                        usage={},
+                        sources=[],
+                        continuation_state={
+                            "schema_version": 1,
+                            "provider": "glm",
+                            "messages": [{"role": "assistant", "tool_calls": []}],
+                        },
+                    )
+                    return
+                yield ResponseTextDelta(text="done")
+                yield ResponseCompleted(
+                    response_id="resp_final",
+                    usage={},
+                    sources=[],
+                )
+
+            return stream()
+
+    tool_runs = 0
+
+    @_runtime_tool_handler
+    async def lookup(_arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal tool_runs
+        tool_runs += 1
+        return {"ok": True}
+
+    checkpoints = []
+
+    async def checkpoint(state):
+        checkpoints.append(state)
+
+    client = FlakyClient()
+    _ = [
+        event
+        async for event in ResponsesAgentLoop(
+            client=client,
+            custom_tool_handlers={"lookup": lookup},
+            provider_retry_policy=ProviderRetryPolicy(
+                max_attempts=2,
+                base_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+        ).run(
+            model="glm-5.2",
+            input=[{"role": "user", "content": "lookup"}],
+            tools=[_tool_schema("lookup")],
+            metadata={"run_id": "run-durable", "provider": "glm"},
+            runtime_metadata={
+                "session_id": "session-durable",
+                "actor": "user-1",
+                "provider": "glm",
+            },
+            frontier_checkpoint_sink=checkpoint,
+        )
+    ]
+
+    assert tool_runs == 1
+    assert len(checkpoints) == 1
+    assert checkpoints[0].previous_response_id == "resp_tools"
+    assert checkpoints[0].next_input[0]["call_id"] == "call_once"
+    assert client.create_calls[2]["previous_response_id"] == "resp_tools"
+    assert client.create_calls[2]["continuation_state"] == {
+        "schema_version": 1,
+        "provider": "glm",
+        "messages": [{"role": "assistant", "tool_calls": []}],
+    }
+
+
+@pytest.mark.asyncio
+async def test_fallback_model_is_used_only_at_a_fresh_provider_boundary() -> None:
+    from vestry.orchestrator.responses_loop import (
+        ProviderRetryPolicy,
+        ResponsesAgentLoop,
+        RuntimeTextDelta,
+    )
+
+    class ModelFallbackClient:
+        def __init__(self) -> None:
+            self.models: list[str] = []
+
+        async def create(self, **kwargs: object) -> AsyncGenerator[object, None]:
+            model = str(kwargs["model"])
+            self.models.append(model)
+
+            async def stream() -> AsyncGenerator[object, None]:
+                if model == "glm-5.2":
+                    raise RuntimeError("GLM API error 503: temporarily unavailable")
+                yield ResponseTextDelta(text="fallback answer")
+                yield ResponseCompleted(
+                    response_id="resp-fallback",
+                    usage={},
+                    sources=[],
+                )
+
+            return stream()
+
+    client = ModelFallbackClient()
+    events = [
+        event
+        async for event in ResponsesAgentLoop(
+            client=client,
+            provider_retry_policy=ProviderRetryPolicy(
+                max_attempts=1,
+                base_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+        ).run(
+            model="glm-5.2",
+            input=[{"role": "user", "content": "answer"}],
+            metadata={"run_id": "run-fallback", "provider": "glm"},
+            fresh_chain_fallback_models=("glm-5.1",),
+        )
+    ]
+
+    assert client.models == ["glm-5.2", "glm-5.1"]
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
+        "fallback answer"
+    ]
 
 
 def _runtime_tool_handler(
@@ -63,6 +268,67 @@ def _tool_schema(name: str) -> dict[str, object]:
         "description": f"Run {name}.",
         "parameters": {"type": "object", "properties": {}},
     }
+
+
+@pytest.mark.asyncio
+async def test_reasoning_window_protocol_is_ordered_and_complete() -> None:
+    from vestry.orchestrator.responses_loop import (
+        ResponsesAgentLoop,
+        RuntimeReasoningDelta,
+        RuntimeReasoningWindowCompleted,
+        RuntimeReasoningWindowStarted,
+    )
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseReasoningDelta(text="first"),
+                ResponseReasoningDelta(text=" second"),
+                ResponseReasoningUpdate(reasoning_tokens=5),
+                ResponseTextDelta(text="answer"),
+                ResponseCompleted(
+                    response_id="resp_reasoning",
+                    usage={"reasoning_tokens": 5},
+                    sources=[],
+                    finish_reason="length",
+                ),
+            ]
+        ]
+    )
+    events = [
+        event
+        async for event in ResponsesAgentLoop(client=client).run(
+            model="glm-5.2",
+            input=[{"role": "user", "content": "Think"}],
+            metadata={"run_id": "run-reasoning", "provider": "glm"},
+            extra_body={
+                "provider_options": {
+                    "thinking": True,
+                    "reasoning_effort": "max",
+                }
+            },
+        )
+    ]
+    reasoning = [
+        event
+        for event in events
+        if isinstance(
+            event,
+            RuntimeReasoningWindowStarted
+            | RuntimeReasoningDelta
+            | RuntimeReasoningWindowCompleted,
+        )
+    ]
+
+    assert isinstance(reasoning[0], RuntimeReasoningWindowStarted)
+    assert reasoning[0].requested_effort == "max"
+    assert reasoning[0].effective_effort == "max"
+    assert [event.chunk_seq for event in reasoning[1:3]] == [0, 1]
+    assert isinstance(reasoning[-1], RuntimeReasoningWindowCompleted)
+    assert reasoning[-1].provider_response_id == "resp_reasoning"
+    assert reasoning[-1].finish_reason == "length"
+    assert reasoning[-1].status == "truncated"
+    assert reasoning[-1].reasoning_tokens == 5
 
 
 @pytest.mark.asyncio
@@ -115,6 +381,9 @@ async def test_resumed_loop_accumulates_usage_and_deduplicates_prior_sources() -
         RuntimeCompleted,
         RuntimeSource,
     )
+    from vestry.runtime.run_usage import run_usage_registry
+
+    run_id = "run-resumed-usage"
 
     client = _FakeResponsesClient(
         streams=[
@@ -123,6 +392,7 @@ async def test_resumed_loop_accumulates_usage_and_deduplicates_prior_sources() -
                     response_id="resp-after-permission",
                     usage={
                         "input_tokens": 7,
+                        "cached_input_tokens": 4,
                         "output_tokens": 5,
                         "reasoning_tokens": 2,
                     },
@@ -146,6 +416,7 @@ async def test_resumed_loop_accumulates_usage_and_deduplicates_prior_sources() -
         async for event in ResponsesAgentLoop(client=client).run(
             model="test-model",
             input=[],
+            metadata={"run_id": run_id},
             resume_state={
                 "schema_version": 3,
                 "emitted_source_urls": ["https://example.com/prior"],
@@ -168,10 +439,15 @@ async def test_resumed_loop_accumulates_usage_and_deduplicates_prior_sources() -
     completed = next(event for event in events if isinstance(event, RuntimeCompleted))
     assert completed.usage == {
         "input_tokens": 18,
-        "cached_input_tokens": 0,
+        "cached_input_tokens": 4,
         "output_tokens": 8,
         "reasoning_tokens": 3,
     }
+    snapshot = run_usage_registry.get(run_id)
+    assert snapshot is not None
+    assert snapshot.usage.cached_input_tokens == 4
+    assert snapshot.provider_model == "test-model"
+    run_usage_registry.discard(run_id)
 
 
 @pytest.mark.asyncio
@@ -236,7 +512,6 @@ async def test_explicit_assistant_phases_preserve_item_identity() -> None:
         RuntimeAssistantMessageDelta,
         RuntimeAssistantMessageStart,
         RuntimeCompleted,
-        RuntimeReasoning,
         RuntimeTextDelta,
     )
 
@@ -290,7 +565,6 @@ async def test_explicit_assistant_phases_preserve_item_identity() -> None:
             input=[{"role": "user", "content": "Analyze this"}],
             metadata={"run_id": "run-explicit"},
         )
-        if not isinstance(event, RuntimeReasoning)
     ]
 
     assert events == [
@@ -397,7 +671,6 @@ async def test_provider_turn_text_is_classified_as_commentary_before_tools() -> 
         ResponsesAgentLoop,
         RuntimeAssistantMessage,
         RuntimeCompleted,
-        RuntimeReasoning,
         RuntimeTextDelta,
         RuntimeToolEnd,
         RuntimeToolStart,
@@ -453,7 +726,6 @@ async def test_provider_turn_text_is_classified_as_commentary_before_tools() -> 
             tools=[_tool_schema("first_tool"), _tool_schema("second_tool")],
             metadata={"run_id": "run-commentary"},
         )
-        if not isinstance(event, RuntimeReasoning)
     ]
 
     assert [type(event) for event in events] == [
@@ -487,7 +759,6 @@ async def test_tool_only_turn_emits_runtime_work_update_before_visible_tools() -
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
         RuntimeCompleted,
-        RuntimeReasoning,
         RuntimeToolStart,
         RuntimeWorkUpdate,
     )
@@ -526,7 +797,6 @@ async def test_tool_only_turn_emits_runtime_work_update_before_visible_tools() -
             tools=[_tool_schema("transaction_match")],
             metadata={"run_id": "run-tool-only"},
         )
-        if not isinstance(event, RuntimeReasoning)
     ]
 
     update_index = next(
@@ -646,7 +916,11 @@ async def test_successful_proposal_uses_schema_free_text_closeout() -> None:
         }
     }
     assert client.create_calls[1]["extra_body"] == {
-        "provider_options": {"thinking": False, "top_p": 0.8}
+        "provider_options": {
+            "thinking": True,
+            "reasoning_effort": "max",
+            "top_p": 0.8,
+        }
     }
 
 
@@ -863,9 +1137,7 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
 
 
 @pytest.mark.asyncio
-async def test_mixed_proposal_and_read_results_still_receive_high_final_synthesis() -> (
-    None
-):
+async def test_mixed_proposal_and_read_results_preserve_profile() -> None:
     from vestry.orchestrator.responses_loop import ResponsesAgentLoop, RuntimeTextDelta
     from vestry.orchestrator.tool_contract import (
         ToolDef,
@@ -893,18 +1165,14 @@ async def test_mixed_proposal_and_read_results_still_receive_high_final_synthesi
                 ResponseCompleted(response_id="resp-mixed-tools", usage={}, sources=[]),
             ],
             [
-                ResponseTextDelta(text="medium continuation complete"),
+                ResponseTextDelta(
+                    text="synthesis with proposal context\n\n[proposal:grp-mixed]"
+                ),
                 ResponseCompleted(
                     response_id="resp-mixed-medium",
                     usage={},
                     sources=[],
                 ),
-            ],
-            [
-                ResponseTextDelta(
-                    text="high synthesis with proposal context\n\n[proposal:grp-mixed]"
-                ),
-                ResponseCompleted(response_id="resp-mixed-high", usage={}, sources=[]),
             ],
         ]
     )
@@ -970,20 +1238,28 @@ async def test_mixed_proposal_and_read_results_still_receive_high_final_synthesi
             input=[{"role": "user", "content": "propose and analyze"}],
             tools=registry.tools,
             metadata={"provider": "glm", "run_id": "run-mixed-proposal"},
+            extra_body={
+                "provider_options": {
+                    "thinking": True,
+                    "reasoning_effort": "max",
+                }
+            },
         )
     ]
 
+    # The turn that stops calling tools is promoted without changing the
+    # user-selected profile or adding a regeneration turn.
     assert [
         call["extra_body"]["provider_options"]["reasoning_effort"]
         for call in client.create_calls
-    ] == ["medium", "medium", "high"]
+    ] == ["max", "max"]
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        "high synthesis with proposal context\n\n[proposal:grp-mixed]"
+        "synthesis with proposal context\n\n[proposal:grp-mixed]"
     ]
 
 
 @pytest.mark.asyncio
-async def test_glm_agentic_turns_use_medium_and_explicit_high_final() -> None:
+async def test_glm_agentic_turns_preserve_effort_and_promote_text() -> None:
     from vestry.orchestrator.responses_loop import ResponsesAgentLoop, RuntimeTextDelta
 
     client = _FakeResponsesClient(
@@ -997,12 +1273,8 @@ async def test_glm_agentic_turns_use_medium_and_explicit_high_final() -> None:
                 ResponseCompleted(response_id="resp-tool", usage={}, sources=[]),
             ],
             [
-                ResponseTextDelta(text="medium candidate"),
+                ResponseTextDelta(text="final answer from selected profile"),
                 ResponseCompleted(response_id="resp-candidate", usage={}, sources=[]),
-            ],
-            [
-                ResponseTextDelta(text="high final"),
-                ResponseCompleted(response_id="resp-final", usage={}, sources=[]),
             ],
         ]
     )
@@ -1024,24 +1296,25 @@ async def test_glm_agentic_turns_use_medium_and_explicit_high_final() -> None:
             extra_body={
                 "provider_options": {
                     "thinking": True,
-                    "reasoning_effort": "high",
+                    "reasoning_effort": "max",
                 }
             },
         )
     ]
 
+    # The user-selected profile is immutable across provider turns. The turn
+    # that stops calling tools ends the run, so no regeneration turn follows.
     assert [
         call["extra_body"]["provider_options"]["reasoning_effort"]
         for call in client.create_calls
-    ] == ["medium", "medium", "high"]
-    assert client.create_calls[2]["tools"] is None
+    ] == ["max", "max"]
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        "high final"
+        "final answer from selected profile"
     ]
 
 
 @pytest.mark.asyncio
-async def test_direct_high_opening_keeps_tools_and_avoids_duplicate_final() -> None:
+async def test_direct_opening_keeps_tools_and_selected_profile() -> None:
     from vestry.orchestrator.responses_loop import ResponsesAgentLoop, RuntimeTextDelta
 
     tools = [_tool_schema("read_data"), _tool_schema("propose_transaction")]
@@ -1061,17 +1334,23 @@ async def test_direct_high_opening_keeps_tools_and_avoids_duplicate_final() -> N
             input=[{"role": "user", "content": "hi"}],
             tools=tools,
             metadata={"provider": "glm"},
-            initial_turn_effort="high",
+            extra_body={
+                "provider_options": {
+                    "thinking": True,
+                    "reasoning_effort": "max",
+                }
+            },
+            opening_route="direct",
         )
     ]
 
     assert len(client.create_calls) == 1
     assert client.create_calls[0]["tools"] == tools
-    # A direct conversational opening skips GLM deep thinking entirely: the
-    # reply needs no analysis and thinking latency dominates simple messages.
-    # Tools stay in the request so a misclassified turn continues agentically.
+    # Routing a conversational opening directly must not mutate the model
+    # profile. Tools stay available in case the route was misclassified.
     assert client.create_calls[0]["extra_body"]["provider_options"] == {
-        "thinking": False,
+        "thinking": True,
+        "reasoning_effort": "max",
     }
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "Hi! How can I help?"
@@ -1079,12 +1358,11 @@ async def test_direct_high_opening_keeps_tools_and_avoids_duplicate_final() -> N
 
 
 @pytest.mark.asyncio
-async def test_glm_unlabeled_commentary_streams_live_before_tool_call() -> None:
+async def test_glm_unlabeled_text_flushes_as_commentary_before_tool_call() -> None:
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
+        RuntimeAnswerDraftRetract,
         RuntimeAssistantMessage,
-        RuntimeAssistantMessageDelta,
-        RuntimeAssistantMessageStart,
         RuntimeTextDelta,
         RuntimeToolStart,
     )
@@ -1102,12 +1380,8 @@ async def test_glm_unlabeled_commentary_streams_live_before_tool_call() -> None:
                 ResponseCompleted(response_id="resp-tool", usage={}, sources=[]),
             ],
             [
-                ResponseTextDelta(text="medium candidate"),
-                ResponseCompleted(response_id="resp-candidate", usage={}, sources=[]),
-            ],
-            [
-                ResponseTextDelta(text="high final"),
-                ResponseCompleted(response_id="resp-final", usage={}, sources=[]),
+                ResponseTextDelta(text="Answer from the closing turn."),
+                ResponseCompleted(response_id="resp-answer", usage={}, sources=[]),
             ],
         ]
     )
@@ -1129,31 +1403,31 @@ async def test_glm_unlabeled_commentary_streams_live_before_tool_call() -> None:
         )
     ]
 
-    # The explanation line streams live as commentary deltas before the tool
-    # call executes — GLM's unlabeled text must not be withheld until the end.
-    delta_texts = [
-        event.text
-        for event in events
-        if isinstance(event, RuntimeAssistantMessageDelta)
+    # Unlabeled GLM text is shown optimistically from its first delta. Once the
+    # tool call proves it was commentary, the exact preview span is retracted
+    # before the complete commentary item and tool execution are emitted.
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
+        "Checking your ",
+        "recent spending.",
+        "Answer from the closing turn.",
     ]
-    assert delta_texts == ["Checking your ", "recent spending."]
-    start_index = next(
-        index
-        for index, event in enumerate(events)
-        if isinstance(event, RuntimeAssistantMessageStart)
+    retract = next(
+        event for event in events if isinstance(event, RuntimeAnswerDraftRetract)
     )
+    assert retract.chars == len("Checking your recent spending.")
+    closes = [event for event in events if isinstance(event, RuntimeAssistantMessage)]
+    assert [event.text for event in closes] == ["Checking your recent spending."]
+    assert events.index(retract) < events.index(closes[0])
+    close_index = events.index(closes[0])
     tool_start_index = next(
         index
         for index, event in enumerate(events)
         if isinstance(event, RuntimeToolStart)
     )
-    assert start_index < tool_start_index
-    closes = [event for event in events if isinstance(event, RuntimeAssistantMessage)]
-    assert [event.text for event in closes] == ["Checking your recent spending."]
-    assert closes[0].item_id == events[start_index].item_id
-    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        "high final"
-    ]
+    assert close_index < tool_start_index
+    # The turn that stops calling tools ends the run: its text is the answer,
+    # not commentary, and no forced regeneration turn follows.
+    assert len(client.create_calls) == 2
 
 
 @pytest.mark.asyncio
@@ -1261,7 +1535,6 @@ async def test_bookkeeping_suggestion_preserves_full_followup_tool_capability(
 async def test_tool_start_precedes_handler_and_cancel_stops_it() -> None:
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,
-        RuntimeReasoning,
         RuntimeToolStart,
         RuntimeWorkUpdate,
     )
@@ -1302,8 +1575,6 @@ async def test_tool_start_precedes_handler_and_cancel_stops_it() -> None:
         tools=[_tool_schema("blocked_tool")],
     )
 
-    bootstrap = await anext(stream)
-    assert isinstance(bootstrap, RuntimeReasoning)
     update = await asyncio.wait_for(anext(stream), timeout=0.5)
     assert isinstance(update, RuntimeWorkUpdate)
     start = await asyncio.wait_for(anext(stream), timeout=0.5)
@@ -1765,9 +2036,7 @@ async def test_tool_cycle_resumes_previous_response() -> None:
             ],
         )
     ]
-    non_reasoning_events = [
-        event for event in events if type(event).__name__ != "RuntimeReasoning"
-    ]
+    non_reasoning_events = events
 
     assert [type(event).__name__ for event in non_reasoning_events] == [
         "RuntimeWorkUpdate",
@@ -2050,8 +2319,6 @@ async def test_permission_request_persists_resume_state() -> None:
     non_reasoning_events = []
     try:
         async for event in stream:
-            if type(event).__name__ == "RuntimeReasoning":
-                continue
             non_reasoning_events.append(event)
             if isinstance(event, RuntimeToolPermissionRequest):
                 break
@@ -2289,8 +2556,7 @@ async def test_live_permission_resolution_wakes_turn() -> None:
                 "provider": "xai",
             },
         ):
-            if type(event).__name__ != "RuntimeReasoning":
-                events.append(event)
+            events.append(event)
 
     task = asyncio.create_task(collect_events())
     for _ in range(50):
@@ -2538,8 +2804,6 @@ async def test_pending_question_defers_proposals() -> None:
     non_reasoning_events = []
     try:
         async for event in stream:
-            if type(event).__name__ == "RuntimeReasoning":
-                continue
             non_reasoning_events.append(event)
             if isinstance(event, RuntimeToolPermissionRequest):
                 break
@@ -2733,9 +2997,7 @@ async def test_invalid_question_becomes_tool_error() -> None:
             },
         )
     ]
-    non_reasoning_events = [
-        event for event in events if type(event).__name__ != "RuntimeReasoning"
-    ]
+    non_reasoning_events = events
 
     assert [type(event).__name__ for event in non_reasoning_events] == [
         "RuntimeWorkUpdate",
@@ -2913,9 +3175,7 @@ async def test_large_tool_output_uses_persisted_reference(
             metadata={"session_id": "sess-1"},
         )
     ]
-    non_reasoning_events = [
-        event for event in events if type(event).__name__ != "RuntimeReasoning"
-    ]
+    non_reasoning_events = events
 
     assert type(non_reasoning_events[0]).__name__ == "RuntimeWorkUpdate"
     assert non_reasoning_events[1] == RuntimeToolStart(
@@ -3096,9 +3356,7 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
             metadata={"session_id": "sess-1"},
         )
     ]
-    non_reasoning_events = [
-        event for event in events if type(event).__name__ != "RuntimeReasoning"
-    ]
+    non_reasoning_events = events
 
     assert type(non_reasoning_events[0]).__name__ == "RuntimeWorkUpdate"
     assert non_reasoning_events[1] == RuntimeToolStart(

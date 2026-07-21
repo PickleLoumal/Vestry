@@ -315,12 +315,18 @@ async def test_start_skill_discovery_filters_path_hidden_manifests(
         when_to_use="Budget route requests.",
         paths=("/budgets/**",),
     )
+    fact_citation = SkillManifest(
+        id="fact-citation",
+        display_name="Claim attribution",
+        description="Internal always-loaded protocol.",
+        when_to_use="Tool-backed claims.",
+    )
     monkeypatch.setattr(
         registry_mod,
         "get_skill_registry",
-        lambda: _FakeSkillRegistry([always, budget_only]),
+        lambda: _FakeSkillRegistry([always, budget_only, fact_citation]),
     )
-    client = _FakeXaiClient(["budget-only", "always-visible"])
+    client = _FakeXaiClient(["fact-citation", "budget-only", "always-visible"])
     with preferences_scope(_discovery_prefs(enabled=True)):
         task = start_skill_discovery(
             run_id="run-path",
@@ -335,6 +341,7 @@ async def test_start_skill_discovery_filters_path_hidden_manifests(
     user_prompt = client.calls[0]["input"][1]["content"]
     assert "always-visible" in user_prompt
     assert "budget-only" not in user_prompt
+    assert "fact-citation" not in user_prompt
 
 
 @pytest.mark.asyncio

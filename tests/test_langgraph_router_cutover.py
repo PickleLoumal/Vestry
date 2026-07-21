@@ -268,7 +268,7 @@ async def test_chat_service_persists_only_typed_answer_and_attribution() -> None
     assert stored.document is not None
     assert stored.attribution is not None
     assert stored.response_summary == "Your typed answer."
-    assert stored.output_schema == "attributed_answer_v1"
+    assert stored.output_schema == "attributed_answer_v2"
     assert stored.tools_used == ["context_preflight"]
     assert stored.interaction_metadata["artifacts"][0]["artifact_id"] == (
         "travel-table"

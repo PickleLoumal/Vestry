@@ -119,12 +119,17 @@ class ContextCompactor:
         *,
         current_query: str,
         run_id: str,
+        estimated_prompt_tokens: int | None = None,
     ) -> ContextCompactionResult:
         if not self._policy.enabled:
             return ContextCompactionResult(messages=list(messages))
 
-        estimated_tokens = estimate_messages_tokens(
-            [*messages, {"role": "user", "content": current_query}]
+        estimated_tokens = (
+            max(0, estimated_prompt_tokens)
+            if estimated_prompt_tokens is not None
+            else estimate_messages_tokens(
+                [*messages, {"role": "user", "content": current_query}]
+            )
         )
         threshold = min(
             int(self._policy.max_prompt_tokens),
@@ -186,8 +191,8 @@ def policy_from_settings(settings: Any) -> ContextCompactionPolicy:
 
 
 __all__ = [
-    "ContextCompactionPolicy",
     "ContextCompactionLimitError",
+    "ContextCompactionPolicy",
     "ContextCompactionResult",
     "ContextCompactor",
     "approx_token_count",

@@ -1,8 +1,58 @@
 from __future__ import annotations
 
+import pytest
+
 from vestry.runtime.chat_run_events import ChatRunEventRecord
 from vestry.runtime.run_latency import RunLatencyRegistry
 from vestry.runtime.session_actor import _record_persisted_latency_milestone
+
+
+def test_latency_trace_can_be_abandoned_without_entering_completed_samples() -> None:
+    registry = RunLatencyRegistry(clock_ns=lambda: 10)
+    registry.start("run-abandoned", milestone="ws_received", reason="admission_failed")
+
+    assert registry.abandon("run-abandoned", reason="admission_failed")
+    assert not registry.abandon("run-abandoned", reason="duplicate_cleanup")
+    with pytest.raises(KeyError):
+        registry.snapshot("run-abandoned")
+    assert registry.percentiles() == {}
+
+
+def test_latency_registry_evicts_the_oldest_active_trace_at_capacity() -> None:
+    now_ns = 0
+    registry = RunLatencyRegistry(
+        clock_ns=lambda: now_ns,
+        max_active_runs=2,
+    )
+
+    registry.start("run-1")
+    now_ns = 1
+    registry.start("run-2")
+    now_ns = 2
+    registry.start("run-3")
+
+    with pytest.raises(KeyError):
+        registry.snapshot("run-1")
+    assert registry.snapshot("run-2").run_id == "run-2"
+    assert registry.snapshot("run-3").run_id == "run-3"
+    assert registry.percentiles() == {}
+
+
+def test_latency_registry_prunes_expired_active_traces_on_new_admission() -> None:
+    now_ns = 0
+    registry = RunLatencyRegistry(
+        clock_ns=lambda: now_ns,
+        active_ttl_seconds=30,
+    )
+    registry.start("run-expired")
+
+    now_ns = 31_000_000_000
+    registry.start("run-current")
+
+    with pytest.raises(KeyError):
+        registry.snapshot("run-expired")
+    assert registry.snapshot("run-current").run_id == "run-current"
+    assert registry.percentiles() == {}
 
 
 def test_latency_contract_records_first_marks_and_p50_p90() -> None:
@@ -34,6 +84,106 @@ def test_latency_contract_records_first_marks_and_p50_p90() -> None:
         "count": 5,
         "p50_ms": 10.0,
         "p90_ms": 10.0,
+    }
+
+
+def test_latency_contract_tracks_server_pipeline_and_client_paint_separately() -> None:
+    registry = RunLatencyRegistry(clock_ns=lambda: 0)
+
+    registry.start(
+        "run",
+        milestone="ws_received",
+        at_ns=1_000_000_000,
+        client_turn_id="turn-1",
+    )
+    registry.start("run", milestone="run_started", at_ns=1_005_000_000)
+    registry.mark("run", "first_text_delta", at_ns=1_125_000_000)
+    registry.mark("run", "preview_broadcast", at_ns=1_127_000_000)
+
+    assert registry.observe_elapsed(
+        "run",
+        "browser_first_preview_paint",
+        elapsed_ms=155.25,
+    )
+    assert not registry.observe_elapsed(
+        "run",
+        "browser_first_preview_paint",
+        elapsed_ms=999.0,
+    )
+
+    snapshot = registry.snapshot("run")
+    assert snapshot.elapsed_ms() == {
+        "ws_received": 0.0,
+        "run_started": 5.0,
+        "first_text_delta": 125.0,
+        "preview_broadcast": 127.0,
+        "browser_first_preview_paint": 155.25,
+    }
+
+
+def test_browser_paint_observation_can_arrive_just_after_run_completion() -> None:
+    registry = RunLatencyRegistry(clock_ns=lambda: 0)
+    registry.start(
+        "run",
+        milestone="ws_received",
+        at_ns=1_000_000_000,
+        client_turn_id="turn-1",
+    )
+    registry.mark("run", "final_answer", at_ns=1_100_000_000)
+    registry.complete("run")
+
+    assert not registry.observe_elapsed(
+        "run",
+        "browser_first_preview_paint",
+        elapsed_ms=120,
+        required_attributes={"client_turn_id": "another-turn"},
+    )
+    assert registry.observe_elapsed(
+        "run",
+        "browser_first_preview_paint",
+        elapsed_ms=120,
+        required_attributes={"client_turn_id": "turn-1"},
+    )
+    assert registry.percentiles()["browser_first_preview_paint"] == {
+        "count": 1,
+        "p50_ms": 120.0,
+        "p90_ms": 120.0,
+    }
+
+
+def test_ws_browser_paint_observation_bypasses_the_session_actor(monkeypatch) -> None:
+    from vestry.presentation.routers.agents import _submit_ws_op
+    from vestry.presentation.schemas.ws import LatencyObservationOpModel
+
+    registry = RunLatencyRegistry(clock_ns=lambda: 0)
+    registry.start(
+        "run",
+        milestone="ws_received",
+        client_turn_id="turn-1",
+    )
+    monkeypatch.setattr(
+        "vestry.runtime.run_latency.run_latency_registry",
+        registry,
+    )
+
+    class _ActorHandle:
+        def submit(self, _op) -> None:
+            raise AssertionError("latency telemetry must not enter the turn queue")
+
+    _submit_ws_op(
+        _ActorHandle(),
+        LatencyObservationOpModel(
+            op="latency_observation",
+            run_id="run",
+            client_turn_id="turn-1",
+            milestone="browser_first_preview_paint",
+            elapsed_ms=87.5,
+        ),
+        actor="user-1",
+    )
+
+    assert registry.snapshot("run").observed_elapsed_ms == {
+        "browser_first_preview_paint": 87.5
     }
 
 

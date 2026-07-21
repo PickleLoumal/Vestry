@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 
@@ -55,6 +57,113 @@ def _graph_context():
         output=None,
         error=None,
     )
+
+
+@pytest.mark.asyncio
+async def test_synthesis_ignores_legacy_revision_state_and_runs_one_normal_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime import TokenUsage
+
+    captured_run_kwargs: dict[str, object] = {}
+
+    class _FakeResponsesAgentLoop:
+        def __init__(self, **_kwargs: object) -> None:
+            return None
+
+        async def run(self, **kwargs: object):
+            captured_run_kwargs.update(kwargs)
+            yield RuntimeTextDelta(text="Lydia appears frequently.")
+            yield RuntimeCompleted(
+                response_id="resp-revision",
+                usage={"input_tokens": 3, "output_tokens": 2},
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda _event: None),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    snapshot = AttributionRun.open(
+        run_id="run-commentary-node",
+        session_id="session-commentary-node",
+    ).freeze()
+    context = replace(
+        _graph_context(),
+        draft_markdown="Lydia appears in 4 recent transactions.",
+        attribution_snapshot=snapshot,
+        usage=TokenUsage(input_tokens=5, output_tokens=4, reasoning_tokens=1),
+        rollout_response_items=(
+            {"type": "function_call", "call_id": "call-ledger"},
+        ),
+        context={
+            "attribution_revision": {
+                "required": True,
+                "attempts": 1,
+                "terminal_codes": ["UNSUPPORTED_GENERATED_QUANTITY"],
+                "issues": [
+                    {
+                        "code": "UNSUPPORTED_GENERATED_QUANTITY",
+                        "surface": "4",
+                        "start": 17,
+                        "end": 18,
+                    }
+                ],
+            }
+        },
+    )
+    service = SynthesisNodeService(
+        tool_registry=ResponseToolRegistry(
+            tools=[
+                {
+                    "type": "function",
+                    "name": "ledger_recent_spending_read",
+                    "description": "Read recent spending.",
+                    "parameters": {"type": "object", "properties": {}},
+                }
+            ],
+            custom_tool_handlers={},
+        ),
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    result = await service(context)
+
+    assert captured_run_kwargs["tools"] == [
+        {
+            "type": "function",
+            "name": "ledger_recent_spending_read",
+            "description": "Read recent spending.",
+            "parameters": {"type": "object", "properties": {}},
+        }
+    ]
+    assert "tool_choice" not in captured_run_kwargs
+    assert "max_tool_calls" not in captured_run_kwargs
+    loop_input = captured_run_kwargs["input"]
+    assert isinstance(loop_input, list)
+    assert all(
+        item.get("content") != "Lydia appears in 4 recent transactions."
+        for item in loop_input
+    )
+    assert all(
+        "Do not call tools" not in str(item.get("content"))
+        for item in loop_input
+    )
+    assert result.attribution_snapshot != snapshot
+    assert "attribution_revision" not in result.state_updates
+    assert result.usage == TokenUsage(
+        input_tokens=3,
+        output_tokens=2,
+    )
+    assert result.rollout_response_items == ()
 
 
 @pytest.mark.asyncio

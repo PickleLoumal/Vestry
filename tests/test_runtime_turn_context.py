@@ -442,3 +442,27 @@ def test_runtime_scope_resets_ledger_owner_after_exception() -> None:
         assert get_ledger_owner_user_id() == "outer-user"
     finally:
         set_ledger_owner_user_id(None)
+
+
+def test_work_activity_ids_are_stable_within_and_distinct_across_frontiers() -> None:
+    initial = RuntimeTurnContext.from_chat_stream(
+        run_id="run-activity",
+        query="Analyze spending",
+        session_id="session-activity",
+        provider="glm",
+        provider_model="glm-5.2",
+        actor="tenant-1",
+        extra_metadata={"intent_lease_id": "lease-initial"},
+    )
+    permission = initial.with_tool_permission_resume({"call_id": "call-1"})
+    recovered = initial.with_intent_resume(
+        {"lease_id": "lease-recovered", "frontier_index": 2}
+    )
+
+    initial_id = initial.work_activity_item_id("reviewing_context")
+    assert initial_id == initial.work_activity_item_id("reviewing_context")
+    assert permission.work_activity_item_id("reviewing_context") != initial_id
+    assert recovered.work_activity_item_id("reviewing_context") != initial_id
+    assert permission.work_activity_item_id(
+        "reviewing_context"
+    ) != recovered.work_activity_item_id("reviewing_context")

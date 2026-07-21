@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from vestry.attribution import AttributionRun
 from vestry.orchestrator.context_manager import MessageTranscriptStore
 from vestry.orchestrator.langgraph.types import (
     GraphNodeContext,
@@ -14,6 +15,7 @@ from vestry.orchestrator.langgraph.types import (
     ProviderName,
     ResolvedProvider,
 )
+from vestry.runtime.durable_intent import IntentFrontierState
 
 
 class _FakeProviderClient:
@@ -155,3 +157,131 @@ async def test_synthesis_compacts_rollout_history_before_provider_input(
     assert captured_loop_input[0] == {"role": "system", "content": "System prompt."}
     assert "Conversation summary:" in captured_loop_input[-2]["content"]
     assert captured_loop_input[-1] == {"role": "user", "content": "继续细化六月预算"}
+
+
+@pytest.mark.asyncio
+async def test_intent_frontier_uses_provider_prompt_usage_not_tool_payload_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph import nodes
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    monkeypatch.setattr(
+        nodes,
+        "get_settings",
+        lambda: SimpleNamespace(
+            context_compaction_enabled=True,
+            context_compaction_max_prompt_tokens=120_000,
+            context_compaction_compact_at_tokens=80_000,
+            context_compaction_retained_user_message_tokens=20_000,
+        ),
+    )
+    service = nodes.SynthesisNodeService(
+        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "System prompt.",
+        memory_service=_FakeMemory(),  # type: ignore[arg-type]
+    )
+    state = IntentFrontierState(
+        frontier_index=3,
+        provider_model="grok-test",
+        previous_response_id="resp-3",
+        continuation_state=None,
+        next_input=[{"type": "function_call_output", "output": "pending"}],
+        loop_state={},
+        response_items=(
+            {
+                "type": "function_call_output",
+                "call_id": "call-large",
+                "output": "x" * 400_000,
+            },
+        ),
+        provider_prompt_tokens=27_411,
+    )
+
+    result = await service._compact_intent_frontier_if_needed(
+        context=_context(),
+        state=state,
+        attribution_run=AttributionRun.open(
+            run_id="run-compact", session_id="session-compact"
+        ),
+        session_id="session-compact",
+        user_id="dev-token",
+        system_prompt="System prompt.",
+    )
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_intent_frontier_rebuild_keeps_pending_input_once_and_omits_payloads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph import nodes
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    persisted: list[object] = []
+
+    class _FakeEventStore:
+        def __init__(self, *, memory):
+            del memory
+
+        async def append_context_checkpoint(self, **kwargs):
+            persisted.append(kwargs["checkpoint"])
+            return []
+
+    monkeypatch.setattr(nodes, "ChatRunEventStore", _FakeEventStore)
+    monkeypatch.setattr(
+        nodes,
+        "get_settings",
+        lambda: SimpleNamespace(
+            context_compaction_enabled=True,
+            context_compaction_max_prompt_tokens=120_000,
+            context_compaction_compact_at_tokens=80_000,
+            context_compaction_retained_user_message_tokens=20_000,
+        ),
+    )
+    service = nodes.SynthesisNodeService(
+        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "System prompt.",
+        memory_service=_FakeMemory(),  # type: ignore[arg-type]
+    )
+    state = IntentFrontierState(
+        frontier_index=3,
+        provider_model="grok-test",
+        previous_response_id="resp-3",
+        continuation_state=None,
+        next_input=[
+            {
+                "type": "function_call_output",
+                "call_id": "call-pending",
+                "output": "PENDING_SENTINEL",
+            }
+        ],
+        loop_state={"response_items": [{"output": "LOOP_SENTINEL"}]},
+        response_items=(
+            {
+                "type": "function_call_output",
+                "call_id": "call-large",
+                "output": "TOOL_PAYLOAD_SENTINEL" * 10_000,
+            },
+        ),
+        provider_prompt_tokens=90_000,
+    )
+
+    result = await service._compact_intent_frontier_if_needed(
+        context=_context(),
+        state=state,
+        attribution_run=AttributionRun.open(
+            run_id="run-compact", session_id="session-compact"
+        ),
+        session_id="session-compact",
+        user_id="dev-token",
+        system_prompt="System prompt.",
+    )
+
+    assert result is not None
+    serialized = str(result.next_input)
+    assert serialized.count("PENDING_SENTINEL") == 1
+    assert "TOOL_PAYLOAD_SENTINEL" not in serialized
+    assert "LOOP_SENTINEL" not in serialized
+    assert len(persisted) == 1

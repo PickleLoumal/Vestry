@@ -31,6 +31,7 @@ from typing import Any, Literal
 
 from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.logging import get_logger
+from vestry.runtime.skills.constants import ALWAYS_LOADED_SKILL_IDS
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.visibility import skill_is_visible, visible_skill_manifests
 
@@ -92,11 +93,11 @@ _SYSTEM_PROMPT = (
 
 _TURN_PREFETCH_SYSTEM_PROMPT = (
     "You are the turn prefetch classifier for a personal-finance AI. Return "
-    'ONLY JSON: {"skills":["skill-id"],"initial_turn_effort":"medium"}. '
+    'ONLY JSON: {"skills":["skill-id"],"opening_route":"agentic"}. '
     "Choose at most the requested number of clearly relevant skill ids. Use "
-    '"high" only for a greeting, thanks, acknowledgment, farewell, or casual '
+    '"direct" only for a greeting, thanks, acknowledgment, farewell, or casual '
     "small talk needing no user facts, ledger data, calculation, research, "
-    'advice, or action. Use "medium" for all finance/data/action requests and '
+    'advice, or action. Use "agentic" for all finance/data/action requests and '
     "whenever intent is ambiguous."
 )
 
@@ -181,6 +182,11 @@ async def classify_skills(
     disabled/missing client, empty inputs, LLM error, or unparseable output —
     degrades to ``[]`` so the caller never has to handle exceptions.
     """
+    manifests = [
+        manifest
+        for manifest in manifests
+        if manifest.id not in ALWAYS_LOADED_SKILL_IDS
+    ]
     if not query or not manifests:
         return []
     if not getattr(client, "enabled", False):
@@ -231,11 +237,11 @@ async def _classify_turn_prefetch(
     client: Any,
     model: str,
     max_recommendations: int = _DEFAULT_MAX_RECOMMENDATIONS,
-) -> tuple[list[str], Literal["medium", "high"]]:
-    """Classify skills and opening effort in one provider request."""
+) -> tuple[list[str], Literal["agentic", "direct"]]:
+    """Classify skills and opening text routing in one provider request."""
 
     if not query or not manifests or not getattr(client, "enabled", False):
-        return [], "medium"
+        return [], "agentic"
     valid_ids = {manifest.id for manifest in manifests}
     limit = max(1, int(max_recommendations))
     user_prompt = _build_user_prompt(
@@ -257,24 +263,24 @@ async def _classify_turn_prefetch(
             )
         text = _extract_response_text(response)
         ids = _parse_ids(text, valid_ids=valid_ids, limit=limit)
-        effort: Literal["medium", "high"] = "medium"
+        opening_route: Literal["agentic", "direct"] = "agentic"
         try:
             payload = json.loads((text or "").strip())
         except json.JSONDecodeError:
             payload = None
         if (
             isinstance(payload, dict)
-            and payload.get("initial_turn_effort") == "high"
+            and payload.get("opening_route") == "direct"
         ):
-            effort = "high"
-        return ids, effort
+            opening_route = "direct"
+        return ids, opening_route
     except Exception as exc:
         logger.warning(
             "turn_prefetch_classify_failed",
             model=model,
             error=str(exc),
         )
-        return [], "medium"
+        return [], "agentic"
 
 
 # ----------------------------------------------------------------------
@@ -314,13 +320,15 @@ def start_skill_discovery(
         if not binding.enabled:
             return None
 
-        manifests = list(
-            visible_skill_manifests(
+        manifests = [
+            manifest
+            for manifest in visible_skill_manifests(
                 get_skill_registry(),
                 UserSkillPreferences(),
                 activation_ctx=activation_ctx,
             )
-        )
+            if manifest.id not in ALWAYS_LOADED_SKILL_IDS
+        ]
         if not manifests:
             return None
         client, binding = resolve_provider_client(
@@ -328,15 +336,15 @@ def start_skill_discovery(
             provider_registry=provider_registry,
         )
         async def _classify_and_publish() -> list[str]:
-            from .turn_opening import register_prefetched_effort
+            from .turn_opening import register_prefetched_opening_route
 
-            ids, effort = await _classify_turn_prefetch(
+            ids, opening_route = await _classify_turn_prefetch(
                 query,
                 manifests,
                 client=client,
                 model=binding.model,
             )
-            register_prefetched_effort(run_id, effort)
+            register_prefetched_opening_route(run_id, opening_route)
             return ids
 
         task = asyncio.create_task(_classify_and_publish())
@@ -439,7 +447,7 @@ def build_skill_discovery_reminder(
     seen: set[str] = set()
     for raw_id in skill_ids:
         sid = str(raw_id).strip()
-        if not sid or sid in seen:
+        if not sid or sid in ALWAYS_LOADED_SKILL_IDS or sid in seen:
             continue
         seen.add(sid)
         manifest = registry.get(sid)
@@ -465,8 +473,7 @@ def build_skill_discovery_reminder(
         "These skills encode the required protocols for this kind of request. "
         "When one matches the user's request, invoking it is a BLOCKING "
         "REQUIREMENT: call the `Skill` tool with that id BEFORE producing any "
-        "user-visible conclusions. Loading `fact-citation` alone does NOT "
-        "satisfy this requirement. Never claim a skill's method or framework "
+        "user-visible conclusions. Never claim a skill's method or framework "
         "without having called `Skill` for its id this turn.\n"
         "</system-reminder>"
     )

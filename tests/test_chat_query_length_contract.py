@@ -2,7 +2,12 @@ import pytest
 from pydantic import ValidationError
 
 from vestry.presentation.schemas.agents import ChatStreamRequest
-from vestry.presentation.schemas.ws import UserTurnOpModel
+from vestry.presentation.schemas.ws import (
+    CLIENT_OP_ADAPTER,
+    LatencyObservationOpModel,
+    SubscribeOp,
+    UserTurnOpModel,
+)
 
 
 @pytest.mark.parametrize("model", [UserTurnOpModel, ChatStreamRequest])
@@ -10,6 +15,7 @@ def test_chat_query_accepts_twenty_thousand_characters(model) -> None:
     kwargs = {"query": "x" * 20_000}
     if model is UserTurnOpModel:
         kwargs["op"] = "user_turn"
+        kwargs["model_profile_id"] = "glm-5.2-effort-high"
 
     model(**kwargs)
 
@@ -19,22 +25,47 @@ def test_chat_query_rejects_more_than_twenty_thousand_characters(model) -> None:
     kwargs = {"query": "x" * 20_001}
     if model is UserTurnOpModel:
         kwargs["op"] = "user_turn"
+        kwargs["model_profile_id"] = "glm-5.2-effort-high"
 
     with pytest.raises(ValidationError):
         model(**kwargs)
 
 
-def test_ws_user_turn_accepts_glm_provider_options() -> None:
+def test_ws_user_turn_accepts_canonical_model_profile() -> None:
     op = UserTurnOpModel(
         op="user_turn",
         query="hello",
-        provider="glm",
-        provider_model="glm-5.2",
-        provider_options={"thinking": True, "reasoning_effort": "max"},
+        model_profile_id="glm-5.2-effort-max",
     )
 
-    assert op.provider == "glm"
-    assert op.provider_options == {"thinking": True, "reasoning_effort": "max"}
+    assert op.model_profile_id == "glm-5.2-effort-max"
+
+
+def test_ws_accepts_browser_first_preview_paint_observation() -> None:
+    op = CLIENT_OP_ADAPTER.validate_python(
+        {
+            "op": "latency_observation",
+            "run_id": "run-1",
+            "client_turn_id": "turn-1",
+            "milestone": "browser_first_preview_paint",
+            "elapsed_ms": 142.5,
+        }
+    )
+
+    assert isinstance(op, LatencyObservationOpModel)
+    assert op.elapsed_ms == 142.5
+
+
+def test_ws_subscribe_negotiates_work_activity_without_breaking_old_clients() -> None:
+    legacy = SubscribeOp(op="subscribe", session_id="session-1")
+    capable = SubscribeOp(
+        op="subscribe",
+        session_id="session-1",
+        capabilities=("work_activity", "future_optional_event"),
+    )
+
+    assert legacy.capabilities == ()
+    assert capable.capabilities == ("work_activity", "future_optional_event")
 
 
 @pytest.mark.parametrize("model", [UserTurnOpModel, ChatStreamRequest])
@@ -66,6 +97,7 @@ def test_chat_mentions_accept_frontend_account_card_snapshot_fields(model) -> No
     }
     if model is UserTurnOpModel:
         kwargs["op"] = "user_turn"
+        kwargs["model_profile_id"] = "glm-5.2-effort-high"
 
     request = model(**kwargs)
 

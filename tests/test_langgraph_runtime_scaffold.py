@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from vestry.attribution import AnswerAttributor, AttributionRun
-from vestry.attribution.contracts import AttributionIssue
+from vestry.attribution.contracts import AttributionIssue, EvidenceDraft
 from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -71,17 +71,121 @@ def _compile_answer(*, run_id: str, markdown: str):
     )
 
 
+def test_validation_issue_merge_preserves_sentence_citation_graph() -> None:
+    from vestry.orchestrator.langgraph.nodes import _answer_with_validation_issues
+
+    attribution_run = AttributionRun.open(
+        run_id="run_validation_issue_citations",
+        session_id="session_langgraph_runtime_scaffold",
+    )
+    handle = attribution_run.ingest_tool_result(
+        call_id="call_validation_issue_citations",
+        tool_name="ledger",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Liquidity status",
+                display_value="stable",
+                source_revision="ledger-v1",
+                locator="liquidity.status",
+            ),
+        ),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Liquidity is stable.[cite:{handle.alias}]",
+        evidence=attribution_run.freeze(),
+    )
+    issues = (
+        AttributionIssue(
+            code="SEMANTIC_CHECK_PENDING",
+            severity="warning",
+            message="Semantic support remains pending.",
+        ),
+    )
+
+    updated = _answer_with_validation_issues(answer, issues)
+
+    terminal_group_ids = {
+        inline.citation_group_id
+        for block in updated.document.blocks
+        if block.type == "paragraph"
+        for inline in block.inlines
+        if inline.type == "terminal_citation"
+    }
+    assert terminal_group_ids == {
+        group.citation_group_id for group in updated.attribution.citation_groups
+    }
+    assert updated.attribution.sentence_spans == answer.attribution.sentence_spans
+    assert updated.attribution.issues == issues
+
+
+def test_verification_taxonomy_keeps_integrity_errors_fatal() -> None:
+    from vestry.orchestrator.langgraph.nodes import _is_fatal_attribution_issue
+
+    assert _is_fatal_attribution_issue(
+        AttributionIssue(
+            code="SOURCE_VALUE_HASH_MISMATCH",
+            severity="error",
+            message="Canonical source value changed.",
+        )
+    )
+    assert not _is_fatal_attribution_issue(
+        AttributionIssue(
+            code="QUANTITY_UNIT_MISMATCH",
+            severity="error",
+            message="Display unit needs claim-local review.",
+            evidence_id="evidence-1",
+        )
+    )
+
+
 class _DummyClient:
     def __init__(self, label: str, *, enabled: bool = True) -> None:
         self.label = label
         self.enabled = enabled
         self.closed = False
+        self.warmed = False
+
+    async def prewarm_transport(self) -> None:
+        self.warmed = True
 
     async def close(self) -> None:
         self.closed = True
 
     async def create(self, **_: Any) -> dict[str, Any]:
         return {"label": self.label}
+
+
+@pytest.mark.asyncio
+async def test_provider_registry_prewarms_enabled_transports_in_background() -> None:
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
+    from vestry.orchestrator.langgraph.types import ProviderName
+
+    xai = _DummyClient("xai")
+    gemini = _DummyClient("gemini", enabled=False)
+    glm = _DummyClient("glm")
+    registry = ProviderRegistry(
+        defaults=ProviderDefaults(
+            default_provider=ProviderName.GLM,
+            xai_model="grok-test",
+            gemini_model="gemini-test",
+            glm_model="glm-test",
+        ),
+        xai_factory=lambda: xai,
+        gemini_factory=lambda: gemini,
+        glm_factory=lambda: glm,
+    )
+
+    statuses = await registry.prewarm_transports()
+
+    assert statuses == {"xai": "warmed", "gemini": "disabled", "glm": "warmed"}
+    assert xai.warmed is True
+    assert gemini.warmed is False
+    assert glm.warmed is True
 
 
 def test_provider_registry_resolves_xai_adapter(
@@ -878,6 +982,213 @@ async def test_graph_runtime_traverses_phases_and_builds_typed_output() -> None:
         ("verification", "started"),
         ("verification", "completed"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_graph_delivers_flagged_answer_without_restarting_synthesis() -> None:
+    from vestry.agents.guardian import GuardianAgent
+    from vestry.orchestrator.langgraph.graph import GraphNodeServices
+    from vestry.orchestrator.langgraph.nodes import VerificationNodeService
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
+    from vestry.orchestrator.langgraph.types import (
+        GraphNodeResult,
+        GraphPhase,
+        ProviderName,
+    )
+    from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
+
+    async def _empty_node(_context):
+        return GraphNodeResult()
+
+    snapshot, _ = _compile_answer(
+        run_id="run_flagged_attribution",
+        markdown="Lydia appears frequently.",
+    )
+    synthesis_calls = 0
+
+    async def _synthesis(_context):
+        nonlocal synthesis_calls
+        synthesis_calls += 1
+        return GraphNodeResult(
+            draft_markdown="Lydia appears in 4 recent transactions.",
+            attribution_snapshot=snapshot,
+        )
+
+    runtime = GraphRuntimeService(
+        node_services=GraphNodeServices(
+            planning=_empty_node,
+            retrieval=_empty_node,
+            tool_execution=_empty_node,
+            synthesis=_synthesis,
+            verification=VerificationNodeService(guardian_agent=GuardianAgent()),
+        ),
+        provider_registry=ProviderRegistry(
+            defaults=ProviderDefaults(
+                default_provider=ProviderName.XAI,
+                xai_model="grok-test",
+                gemini_model="gemini-test",
+            ),
+            xai_factory=lambda: _DummyClient("xai"),
+            gemini_factory=lambda: _DummyClient("gemini"),
+        ),
+    )
+
+    result = await runtime.invoke(
+        GraphRunRequest(
+            run_id="run_flagged_attribution",
+            query="Who have I been seeing frequently?",
+            provider=ProviderName.XAI,
+        )
+    )
+
+    assert result.status.value == "completed"
+    assert synthesis_calls == 1
+    assert result.phase_history.count(GraphPhase.SYNTHESIS) == 1
+    assert result.phase_history.count(GraphPhase.VERIFICATION) == 1
+    assert result.output is not None
+    assert result.output.document.plain_text == (
+        "Lydia appears in 4 recent transactions."
+    )
+    assert {issue.code for issue in result.output.attribution.issues} == {
+        "BARE_QUANTITY"
+    }
+    assert result.output.attribution.issues[0].severity == "warning"
+    assert result.output.attribution.assessments[0].status == "unsupported"
+    verification_event = next(
+        event for event in result.events if event.event == "verification"
+    )
+    assert verification_event.status == "flagged"
+
+
+@pytest.mark.asyncio
+async def test_graph_degrades_unknown_value_alias_to_a_flagged_claim() -> None:
+    from vestry.agents.guardian import GuardianAgent
+    from vestry.orchestrator.langgraph.graph import GraphNodeServices
+    from vestry.orchestrator.langgraph.nodes import VerificationNodeService
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
+    from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
+    from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
+
+    async def _empty_node(_context):
+        return GraphNodeResult()
+
+    snapshot, _ = _compile_answer(
+        run_id="run_unknown_alias",
+        markdown="Lydia appears frequently.",
+    )
+
+    async def _synthesis(_context):
+        return GraphNodeResult(
+            draft_markdown="Observed count: [value:e_00000000000000000000].",
+            attribution_snapshot=snapshot,
+        )
+
+    runtime = GraphRuntimeService(
+        node_services=GraphNodeServices(
+            planning=_empty_node,
+            retrieval=_empty_node,
+            tool_execution=_empty_node,
+            synthesis=_synthesis,
+            verification=VerificationNodeService(guardian_agent=GuardianAgent()),
+        ),
+        provider_registry=ProviderRegistry(
+            defaults=ProviderDefaults(
+                default_provider=ProviderName.XAI,
+                xai_model="grok-test",
+                gemini_model="gemini-test",
+            ),
+            xai_factory=lambda: _DummyClient("xai"),
+            gemini_factory=lambda: _DummyClient("gemini"),
+        ),
+    )
+
+    result = await runtime.invoke(
+        GraphRunRequest(
+            run_id="run_unknown_alias",
+            query="Who have I been seeing frequently?",
+            provider=ProviderName.XAI,
+        )
+    )
+
+    assert result.status.value == "completed"
+    assert result.output is not None
+    assert result.output.document.plain_text == "Observed count: …."
+    assert {issue.code for issue in result.output.attribution.issues} == {
+        "UNKNOWN_EVIDENCE_ALIAS"
+    }
+    assert result.output.attribution.issues[0].severity == "warning"
+    assert result.output.attribution.issues[0].claim_id is not None
+    assert result.output.attribution.assessments[0].status == "unverifiable"
+    assert result.output.attribution.assessments[0].confidence == 0
+
+
+@pytest.mark.asyncio
+async def test_graph_withholds_an_unclosed_value_marker_from_the_final_answer() -> None:
+    from vestry.agents.guardian import GuardianAgent
+    from vestry.orchestrator.langgraph.graph import GraphNodeServices
+    from vestry.orchestrator.langgraph.nodes import VerificationNodeService
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
+    from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
+    from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
+
+    async def _empty_node(_context):
+        return GraphNodeResult()
+
+    snapshot, _ = _compile_answer(
+        run_id="run_unclosed_alias",
+        markdown="Lydia appears frequently.",
+    )
+
+    async def _synthesis(_context):
+        return GraphNodeResult(
+            draft_markdown="Observed count: [value:e_00000000000000000000",
+            attribution_snapshot=snapshot,
+        )
+
+    runtime = GraphRuntimeService(
+        node_services=GraphNodeServices(
+            planning=_empty_node,
+            retrieval=_empty_node,
+            tool_execution=_empty_node,
+            synthesis=_synthesis,
+            verification=VerificationNodeService(guardian_agent=GuardianAgent()),
+        ),
+        provider_registry=ProviderRegistry(
+            defaults=ProviderDefaults(
+                default_provider=ProviderName.XAI,
+                xai_model="grok-test",
+                gemini_model="gemini-test",
+            ),
+            xai_factory=lambda: _DummyClient("xai"),
+            gemini_factory=lambda: _DummyClient("gemini"),
+        ),
+    )
+
+    result = await runtime.invoke(
+        GraphRunRequest(
+            run_id="run_unclosed_alias",
+            query="Who have I been seeing frequently?",
+            provider=ProviderName.XAI,
+        )
+    )
+
+    assert result.status.value == "completed"
+    assert result.output is not None
+    assert result.output.document.plain_text == "Observed count: …"
+    assert {issue.code for issue in result.output.attribution.issues} == {
+        "MALFORMED_ATTRIBUTION_MARKER"
+    }
+    assert result.output.attribution.assessments[0].status == "unverifiable"
+    assert result.output.attribution.assessments[0].confidence == 0
 
 
 @pytest.mark.asyncio

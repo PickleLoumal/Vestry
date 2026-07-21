@@ -353,6 +353,14 @@ class ToolExecuteRequest(BaseModel):
 
     tool_name: str = Field(min_length=1)
     arguments: dict[str, Any] = Field(default_factory=dict)
+    projection: Literal["analysis", "evidence_only", "full"] = "analysis"
+    attribution_token: str | None = Field(
+        default=None,
+        description=(
+            "Signed token returned by the previous playground call when several "
+            "tools must share one verifiable formula chain."
+        ),
+    )
 
 
 class ToolExecuteResponse(BaseModel):
@@ -369,6 +377,7 @@ class ToolExecuteResponse(BaseModel):
     output: Any = None
     display: dict[str, Any] | None = None
     evidence: list[MaterializedToolEvidence] = Field(default_factory=list)
+    attribution_token: str = Field(min_length=1)
 
 
 class InteractionFeedbackRequest(BaseModel):

@@ -19,6 +19,7 @@ unit tests with the dependency providers monkeypatched.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -42,6 +43,70 @@ from vestry.runtime.contracts import (
     RuntimeStreamEvent,
 )
 from vestry.runtime.session_actor import SessionActor, SessionManager
+
+
+def test_ws_work_activity_requires_explicit_client_capability() -> None:
+    event = {"event": "work_activity", "run_id": "run-1", "sequence": 1}
+
+    assert not agents_module._ws_event_supported(event, frozenset())
+    assert agents_module._ws_event_supported(
+        event,
+        frozenset({"work_activity"}),
+    )
+    assert agents_module._ws_event_supported(
+        {"event": "run_completed"},
+        frozenset(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_ws_live_tail_skips_optional_activity_but_advances_cursor() -> None:
+    class SendStopped(Exception):
+        pass
+
+    class WebSocketStub:
+        def __init__(self) -> None:
+            self.sent: list[dict[str, Any]] = []
+
+        async def send_json(self, message: dict[str, Any]) -> None:
+            self.sent.append(message)
+            raise SendStopped
+
+    class SubscriberStub:
+        def __init__(self) -> None:
+            self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    websocket = WebSocketStub()
+    subscriber = SubscriberStub()
+    await subscriber.queue.put(
+        {
+            "type": "event",
+            "seq": 5,
+            "data": {"event": "work_activity", "run_id": "run-1"},
+        }
+    )
+    await subscriber.queue.put(
+        {
+            "type": "event",
+            "seq": 6,
+            "data": {"event": "run_completed", "run_id": "run-1"},
+        }
+    )
+
+    with pytest.raises(SendStopped):
+        await agents_module._ws_send_loop(
+            websocket,  # type: ignore[arg-type]
+            subscriber,
+            after_seq=4,
+        )
+
+    assert websocket.sent == [
+        {
+            "type": "event",
+            "seq": 6,
+            "data": {"event": "run_completed", "run_id": "run-1"},
+        }
+    ]
 
 # ---------------------------------------------------------------------------
 # DB fixtures (mirror tests/test_structured_history_storage.py)

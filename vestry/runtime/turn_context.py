@@ -4,6 +4,7 @@ import json
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
 from vestry.attribution.tool_evidence import EvidenceObservation
@@ -152,11 +153,42 @@ class RuntimeTurnContext:
     native_web_search_enabled: bool = False
     tool_runtime_state: dict[str, JsonValue] | None = None
     tool_permission_resume: dict[str, JsonValue] | None = None
+    intent_resume: dict[str, JsonValue] | None = None
     include_native_web_search_enabled: bool = False
     include_provider_in_graph_metadata: bool = False
     graph_metadata_provider: str | None = None
     graph_metadata_keys: frozenset[str] | None = None
     extra_metadata: dict[str, JsonValue] = field(default_factory=dict)
+
+    def work_activity_instance_id(self) -> str:
+        """Return a stable, non-sensitive id for this graph execution frontier.
+
+        A single user intent can enter the graph more than once after a tool
+        permission or durable-intent recovery.  The public activity timeline
+        must update started/completed events within one entry while preserving
+        later frontier executions as distinct entries.
+        """
+
+        scope = "initial"
+        identity: object = self.extra_metadata.get("intent_lease_id")
+        if self.tool_permission_resume is not None:
+            scope = "permission"
+            identity = self.tool_permission_resume.get("call_id") or identity
+        elif self.intent_resume is not None:
+            scope = f"frontier-{self.intent_resume.get('frontier_index', 0)}"
+            identity = self.intent_resume.get("lease_id") or identity
+        if not isinstance(identity, str) or not identity.strip():
+            return scope
+        digest = sha256(identity.strip().encode("utf-8")).hexdigest()[:12]
+        return f"{scope}-{digest}"
+
+    def work_activity_item_id(self, activity_key: str) -> str:
+        normalized_key = activity_key.strip().replace("_", "-")
+        if not normalized_key:
+            raise ValueError("work activity key must not be blank")
+        return (
+            f"work:{self.run_id}:{self.work_activity_instance_id()}:{normalized_key}"
+        )
 
     @classmethod
     def from_chat_stream(
@@ -290,6 +322,7 @@ class RuntimeTurnContext:
             "native_web_search_enabled",
             "tool_runtime_state",
             "tool_permission_resume",
+            "intent_resume",
             "turn_resume_schema_version",
             "provider_model",
             "original_query",
@@ -330,6 +363,7 @@ class RuntimeTurnContext:
             tool_permission_resume=_coerce_json_object(
                 metadata.get("tool_permission_resume")
             ),
+            intent_resume=_coerce_json_object(metadata.get("intent_resume")),
             include_native_web_search_enabled="native_web_search_enabled" in metadata,
             include_provider_in_graph_metadata=metadata_provider is not None,
             graph_metadata_provider=metadata_provider,
@@ -349,6 +383,25 @@ class RuntimeTurnContext:
             if tool_runtime_state is not None
             else self.tool_runtime_state,
             tool_permission_resume=_coerce_json_object(payload),
+            include_provider_in_graph_metadata=True,
+            graph_metadata_provider=self.graph_metadata_provider or self.provider,
+            graph_metadata_keys=None,
+        )
+
+    def with_intent_resume(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        tool_runtime_state: Mapping[str, Any] | None = None,
+    ) -> RuntimeTurnContext:
+        """Restore one committed provider/tool frontier for the same intent."""
+
+        return replace(
+            self,
+            tool_runtime_state=_coerce_json_object(tool_runtime_state)
+            if tool_runtime_state is not None
+            else self.tool_runtime_state,
+            intent_resume=_coerce_json_object(payload),
             include_provider_in_graph_metadata=True,
             graph_metadata_provider=self.graph_metadata_provider or self.provider,
             graph_metadata_keys=None,
@@ -391,6 +444,8 @@ class RuntimeTurnContext:
             metadata["tool_permission_resume"] = thaw_json_value(
                 self.tool_permission_resume
             )
+        if self.intent_resume is not None:
+            metadata["intent_resume"] = thaw_json_value(self.intent_resume)
         return metadata
 
     def to_graph_request(self) -> GraphRunRequest:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -11,23 +12,28 @@ from typing import Any, Literal
 
 from langgraph.config import get_stream_writer
 
+from vestry.attribution.anchors import MARKER_RE
 from vestry.attribution.compiler import AnswerAttributor, AttributionContractError
 from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionGraphSnapshot,
+    AttributionIssue,
     AttributionRunSnapshot,
     EvidenceHandle,
 )
 from vestry.attribution.run import AttributionRun
+from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import (
     observations_to_evidence,
     source_revision_for_tool_result,
 )
+from vestry.attribution.user_evidence import user_quantity_evidence
 from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
 from vestry.orchestrator.context_compaction import (
     ContextCompactor,
+    estimate_messages_tokens,
     policy_from_settings,
 )
 from vestry.orchestrator.context_manager import (
@@ -50,7 +56,8 @@ from vestry.orchestrator.responses_loop import (
     RuntimeAssistantMessageDelta,
     RuntimeAssistantMessageStart,
     RuntimeCompleted,
-    RuntimeReasoning,
+    RuntimeReasoningWindowCompleted,
+    RuntimeReasoningWindowStarted,
     RuntimeSource,
     RuntimeTextDelta,
     RuntimeToolEnd,
@@ -58,6 +65,9 @@ from vestry.orchestrator.responses_loop import (
     RuntimeToolPermissionResolved,
     RuntimeToolStart,
     RuntimeWorkUpdate,
+)
+from vestry.orchestrator.responses_loop import (
+    RuntimeAnswerDraftRetract as LoopAnswerDraftRetract,
 )
 from vestry.orchestrator.responses_loop import (
     RuntimeReasoningDelta as LoopReasoningDelta,
@@ -84,33 +94,48 @@ from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handler
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
+    AnswerPreviewDeltaEvent,
+    AnswerPreviewRetractEvent,
     ArtifactPayload,
     AssistantMessageDeltaEvent,
     AssistantMessageEvent,
     AssistantMessageStartedEvent,
     ChatRunEventStore,
     ReasoningDeltaEvent,
-    ReasoningEvent,
+    ReasoningWindowCompletedEvent,
+    ReasoningWindowStartedEvent,
     TokenUsage,
     ToolCallEvent,
     ToolExecutionGroup,
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
     ToolResultEvent,
+    WorkActivityEvent,
     WorkUpdateEvent,
 )
 from vestry.runtime.chat_run_events import ITEM_KIND_EMITTED_EVENT
+from vestry.runtime.durable_intent import (
+    DurableIntentCheckpointStore,
+    DurableIntentLeaseLost,
+    IntentContractSnapshot,
+    IntentFrontierCheckpoint,
+    IntentFrontierCompaction,
+    IntentFrontierState,
+    stable_payload_sha256,
+)
+from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.skills.catalog_formatter import (
     format_skill_catalog_markdown,
 )
 from vestry.runtime.skills.catalog_formatter import (
     skill_runtime_section as build_skill_runtime_section,
 )
-from vestry.runtime.skills.constants import SKILL_TOOL_NAME
+from vestry.runtime.skills.constants import ALWAYS_LOADED_SKILL_IDS, SKILL_TOOL_NAME
 from vestry.runtime.skills.models import UserSkillPreferences
 from vestry.runtime.skills.preferences import load_user_skill_preferences
 from vestry.runtime.skills.registry import get_skill_registry
 from vestry.runtime.skills.visibility import visible_skill_manifests
+from vestry.runtime.transcript_items import response_item_from_message
 from vestry.runtime.turn_context import RuntimeTurnContext
 
 from .graph import GraphNodeServices
@@ -120,7 +145,7 @@ from .skill_discovery import (
     build_skill_retrieval_event,
     collect_recommendations,
 )
-from .turn_opening import collect_turn_opening_effort
+from .turn_opening import collect_turn_opening_route
 from .types import (
     GraphNodeContext,
     GraphNodeResult,
@@ -465,18 +490,279 @@ def _format_evidence_catalog(snapshot: AttributionRunSnapshot) -> str:
         return ""
     lines = [
         "## AVAILABLE ATTRIBUTION EVIDENCE",
-        "Use [value:<alias>] for exact values and [cite:<aliases>] for claim support.",
+        (
+            "Use [value:<alias>] for every exact value and [cite:<aliases>] for "
+            "additional qualitative claim support. Keep value markers even when "
+            "citing the sentence; the compiler adds one terminal citation. "
+            "Aliases are reusable: every later occurrence of the same value must "
+            "repeat its [value:<alias>] marker. Never type a rendered or rounded "
+            "copy as plain text."
+        ),
     ]
     for item in snapshot.evidence:
         alias = aliases.get(item.evidence_id)
         if alias is None:
             continue
+        scope = item.quantity
+        qualifiers = [f"field={item.locator}"]
+        if scope is not None and scope.temporal_scope:
+            qualifiers.append(f"time={scope.temporal_scope}")
+        if scope is not None and scope.entity_scope:
+            qualifiers.append(f"entity={scope.entity_scope}")
         lines.append(
-            f"- {alias}: {item.label} = {item.display_value}; "
-            f"source={item.source}; revision={item.source_revision}; "
-            f"locator={item.locator}"
+            f"- {alias}: {item.label} = {item.display_value}; " + "; ".join(qualifiers)
         )
     return "\n".join(lines)
+
+
+def _compaction_rollout_digest(
+    response_items: tuple[dict[str, Any], ...],
+    *,
+    max_chars: int = 24_000,
+) -> list[dict[str, Any]]:
+    """Return bounded completed-work metadata without replaying tool payloads."""
+
+    digest: list[dict[str, Any]] = []
+    used = 0
+    for item in response_items:
+        item_type = str(item.get("type") or "")
+        compact: dict[str, Any] | None = None
+        if item_type == "message":
+            text_parts: list[str] = []
+            content = item.get("content")
+            if isinstance(content, list):
+                for part in content:
+                    if not isinstance(part, Mapping):
+                        continue
+                    text = part.get("text")
+                    if isinstance(text, str) and text:
+                        text_parts.append(text)
+            text = "".join(text_parts).strip()
+            if text:
+                compact = {
+                    "type": "message",
+                    "role": item.get("role"),
+                    "text": text[:4_000],
+                }
+        elif item_type == "function_call":
+            compact = {
+                "type": "tool_call",
+                "name": item.get("name"),
+                "call_id": item.get("call_id"),
+            }
+        elif item_type == "function_call_output":
+            compact = {
+                "type": "tool_result",
+                "call_id": item.get("call_id"),
+                "status": item.get("status", "completed"),
+            }
+        if compact is None:
+            continue
+        encoded = json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
+        if used + len(encoded) > max_chars:
+            break
+        digest.append(compact)
+        used += len(encoded)
+    return digest
+
+
+_PREVIEW_MARKER_PREFIXES = ("[value:", "[cite:", "[artifact:", "[proposal:")
+_UNCLOSED_ATTRIBUTION_MARKER_RE = re.compile(
+    r"\[(?P<kind>value|cite):[^\]\n]*(?=\n|$)",
+    re.IGNORECASE,
+)
+_MARKDOWN_VALUE_WRAPPER = r"(?:\*\*|__|~~|\*|_)"
+_PREFIXED_VALUE_MARKER_RE = re.compile(
+    r"\b(?P<unit>[A-Z]{3})[ \t]+"
+    rf"(?P<open>{_MARKDOWN_VALUE_WRAPPER})?"
+    r"(?P<marker>\[value:(?P<alias>[^\]\n,]+)\])"
+    rf"(?P<close>{_MARKDOWN_VALUE_WRAPPER})?",
+    re.IGNORECASE,
+)
+_SUFFIXED_VALUE_MARKER_RE = re.compile(
+    rf"(?P<open>{_MARKDOWN_VALUE_WRAPPER})?"
+    r"(?P<marker>\[value:(?P<alias>[^\]\n,]+)\])"
+    rf"(?P<close>{_MARKDOWN_VALUE_WRAPPER})?"
+    r"[ \t]+(?P<unit>[A-Z]{3})\b",
+    re.IGNORECASE,
+)
+
+
+def _display_without_repeated_prefix(
+    display: str,
+    *,
+    raw_markdown: str,
+    marker_start: int,
+) -> str:
+    match = re.match(r"^(?P<unit>[A-Z]{3})\s+", display, re.IGNORECASE)
+    if match is None:
+        return display
+    preceding = raw_markdown[:marker_start].rstrip()
+    unit = match.group("unit")
+    if not re.search(rf"\b{re.escape(unit)}$", preceding, re.IGNORECASE):
+        return display
+    return display[match.end() :]
+
+
+def _dedupe_redundant_value_units(
+    raw_markdown: str,
+    *,
+    display_for_alias: Callable[[str], str | None],
+) -> str:
+    def _replace(match: Any) -> str:
+        alias = match.group("alias").strip()
+        display = display_for_alias(alias)
+        if display is None:
+            return match.group(0)
+        display_unit = re.match(r"^(?P<unit>[A-Z]{3})\b", display, re.IGNORECASE)
+        if display_unit is None or display_unit.group("unit").upper() != match.group(
+            "unit"
+        ).upper():
+            return match.group(0)
+        return "".join(
+            (
+                match.group("open") or "",
+                match.group("marker"),
+                match.group("close") or "",
+            )
+        )
+
+    without_prefixes = _PREFIXED_VALUE_MARKER_RE.sub(_replace, raw_markdown)
+    return _SUFFIXED_VALUE_MARKER_RE.sub(_replace, without_prefixes)
+
+
+def _project_answer_preview(
+    raw_markdown: str,
+    *,
+    display_for_alias: Callable[[str], str | None],
+) -> str:
+    """Render a safe streaming projection without exposing internal aliases.
+
+    A marker may span multiple provider deltas, so a trailing token-shaped
+    fragment is withheld until it is complete. Canonical values are projected
+    immediately once their marker closes; citations and block anchors remain
+    server-owned presentation metadata and are omitted from the text preview.
+    """
+
+    visible_raw = _dedupe_redundant_value_units(
+        raw_markdown,
+        display_for_alias=display_for_alias,
+    )
+    last_open = visible_raw.rfind("[")
+    if last_open > visible_raw.rfind("]"):
+        trailing = visible_raw[last_open:].lower()
+        if any(
+            prefix.startswith(trailing) or trailing.startswith(prefix)
+            for prefix in _PREVIEW_MARKER_PREFIXES
+        ):
+            visible_raw = visible_raw[:last_open]
+
+    def _replace_marker(match: Any) -> str:
+        if match.group("kind").lower() != "value":
+            return ""
+        alias = match.group("ids").strip()
+        display = display_for_alias(alias)
+        if display is None:
+            return "…"
+        return _display_without_repeated_prefix(
+            display,
+            raw_markdown=visible_raw,
+            marker_start=match.start(),
+        )
+
+    return MARKER_RE.sub(_replace_marker, visible_raw)
+
+
+def _normalize_model_attribution_markers(
+    raw_markdown: str,
+    *,
+    snapshot: AttributionRunSnapshot,
+) -> tuple[str, tuple[AttributionIssue, ...]]:
+    """Keep valid bindings and degrade model-authored alias mistakes locally.
+
+    Evidence-graph corruption remains a hard contract failure. An unknown alias
+    in model prose is different: it is an authoring defect in one claim, so the
+    runtime removes only that unsupported binding and records a visible warning.
+    """
+
+    display_by_alias = {
+        handle.alias: handle.display_value for handle in snapshot.handles
+    }
+    raw_markdown = _dedupe_redundant_value_units(
+        raw_markdown,
+        display_for_alias=display_by_alias.get,
+    )
+    known_aliases = set(display_by_alias)
+    issues: list[AttributionIssue] = []
+
+    def _replace_marker(match: Any) -> str:
+        kind = match.group("kind").lower()
+        if kind not in {"value", "cite"}:
+            return match.group(0)
+        aliases = tuple(
+            alias.strip()
+            for alias in match.group("ids").split(",")
+            if alias.strip()
+        )
+        unknown = tuple(alias for alias in aliases if alias not in known_aliases)
+        if kind == "value":
+            if len(aliases) == 1 and not unknown:
+                return match.group(0)
+            issues.append(
+                AttributionIssue(
+                    code=(
+                        "UNKNOWN_EVIDENCE_ALIAS"
+                        if unknown
+                        else "INVALID_VALUE_MARKER"
+                    ),
+                    severity="warning",
+                    message=(
+                        "An exact value could not be bound to current-run evidence; "
+                        "the affected value was withheld."
+                    ),
+                )
+            )
+            return "…"
+
+        known = tuple(alias for alias in aliases if alias in known_aliases)
+        if unknown or not known:
+            issues.append(
+                AttributionIssue(
+                    code=(
+                        "UNKNOWN_EVIDENCE_ALIAS"
+                        if unknown
+                        else "INVALID_CITATION_MARKER"
+                    ),
+                    severity="warning",
+                    message=(
+                        "A claim citation could not be fully bound to current-run "
+                        "evidence; unsupported bindings were withheld."
+                    ),
+                )
+            )
+        return f"[cite:{','.join(known)}]" if known else ""
+
+    normalized = MARKER_RE.sub(_replace_marker, raw_markdown)
+
+    def _replace_unclosed_marker(match: re.Match[str]) -> str:
+        kind = match.group("kind").lower()
+        issues.append(
+            AttributionIssue(
+                code="MALFORMED_ATTRIBUTION_MARKER",
+                severity="warning",
+                message=(
+                    f"An incomplete {kind} attribution marker was withheld "
+                    "from the answer."
+                ),
+            )
+        )
+        return "…" if kind == "value" else ""
+
+    normalized = _UNCLOSED_ATTRIBUTION_MARKER_RE.sub(
+        _replace_unclosed_marker,
+        normalized,
+    )
+    return normalized, tuple(issues)
 
 
 def _retrieval_state_from_context(context: GraphNodeContext) -> RetrievalState | None:
@@ -719,52 +1005,96 @@ class SynthesisNodeService:
         writer = get_stream_writer()
         run_id = context.request.run_id
         phase_node = "synthesis"
-
+        sequence = context.events[-1].sequence + 1 if context.events else 0
         turn_context = RuntimeTurnContext.from_graph_request(context.request)
-        resume_payload = turn_context.tool_permission_resume
-        is_resume = isinstance(resume_payload, Mapping)
+
+        def publish_work_activity(
+            activity_key: Literal[
+                "preparing",
+                "reviewing_context",
+                "matching_capabilities",
+                "assembling_context",
+                "preparing_verification",
+                "starting_analysis",
+            ],
+            status: Literal["started", "completed"],
+            *,
+            duration_ms: int | None = None,
+            metadata: Mapping[str, Any] | None = None,
+        ) -> None:
+            writer(
+                WorkActivityEvent(
+                    run_id=run_id,
+                    sequence=sequence,
+                    node=phase_node,
+                    item_id=turn_context.work_activity_item_id(activity_key),
+                    activity_key=activity_key,
+                    status=status,
+                    duration_ms=duration_ms,
+                    metadata=dict(metadata or {}),
+                )
+            )
+
+        assembly_started_at = time.perf_counter()
+        publish_work_activity("assembling_context", "started")
+
+        permission_resume_payload = turn_context.tool_permission_resume
+        intent_resume_payload = turn_context.intent_resume
+        if permission_resume_payload is not None and intent_resume_payload is not None:
+            raise AttributionContractError(
+                "A turn cannot resume permission and intent checkpoints together"
+            )
+        resume_payload = permission_resume_payload or intent_resume_payload
+        restart_from_admission = bool(
+            isinstance(intent_resume_payload, Mapping)
+            and intent_resume_payload.get("restart_from_admission") is True
+        )
+        is_resume = isinstance(resume_payload, Mapping) and not restart_from_admission
 
         retrieved_context = _format_selected_context(context)
         # Layer 3 — collect the background skill-discovery recommendations here
         # (single call site) so we can both inject them into the prompt and
         # surface a "Loaded N skills" visibility event once sequencing starts.
         recommended_skill_ids: list[str] = list(turn_context.automation_skill_ids())
-        initial_turn_effort: Literal["medium", "high"] = "medium"
-        dependency_task: (
-            asyncio.Task[SynthesisNodeService._PreparedDependencies] | None
-        ) = None
-        if is_resume:
-            # Resume builds loop_input solely from prepared_outputs; the system
-            # prompt is never read, so skip the DB-backed prompt build entirely.
-            system_prompt = ""
-        else:
-            dependency_task = asyncio.create_task(
-                self._prepare_dependencies(
-                    context=context,
-                    turn_context=turn_context,
-                )
+        opening_route: Literal["agentic", "direct"] = "agentic"
+        # Rebuild the server-owned prompt even on a durable resume. The active
+        # provider chain does not receive it again, but a later mid-turn
+        # compaction starts a fresh chain and must retain the same financial,
+        # tool, and attribution contracts.
+        dependency_task = asyncio.create_task(
+            self._prepare_dependencies(
+                context=context,
+                turn_context=turn_context,
             )
+        )
+        if not is_resume:
             if get_settings().skill_discovery_enabled:
                 discovered_skill_ids = await collect_recommendations(run_id)
                 recommended_skill_ids = list(
                     dict.fromkeys([*recommended_skill_ids, *discovered_skill_ids])
                 )
-            initial_turn_effort = await collect_turn_opening_effort(run_id)
-            dependencies = await dependency_task
-            recommended_skill_ids = self._filter_visible_skill_ids(
-                turn_context,
-                recommended_skill_ids,
-                preferences=dependencies.skill_preferences,
+            opening_route = await collect_turn_opening_route(run_id)
+        dependencies = await dependency_task
+        recommended_skill_ids = self._filter_visible_skill_ids(
+            turn_context,
+            recommended_skill_ids,
+            preferences=dependencies.skill_preferences,
+        )
+        if not is_resume and get_settings().skill_discovery_enabled:
+            publish_work_activity(
+                "matching_capabilities",
+                "completed",
+                metadata={"match_count": len(recommended_skill_ids)},
             )
-            system_prompt = await self._build_system_prompt(
-                context,
-                retrieved_context,
-                account_schema=dependencies.bookkeeping_schema,
-                recommended_skill_ids=recommended_skill_ids,
-                active_goals=dependencies.active_goals,
-                skill_preferences=dependencies.skill_preferences,
-                user_instructions=dependencies.user_instructions,
-            )
+        system_prompt = await self._build_system_prompt(
+            context,
+            retrieved_context,
+            account_schema=dependencies.bookkeeping_schema,
+            recommended_skill_ids=recommended_skill_ids,
+            active_goals=dependencies.active_goals,
+            skill_preferences=dependencies.skill_preferences,
+            user_instructions=dependencies.user_instructions,
+        )
 
         request_metadata = turn_context.to_graph_metadata()
         tool_registry = _request_scoped_tool_registry(
@@ -772,13 +1102,37 @@ class SynthesisNodeService:
             request_metadata=request_metadata,
             request_ctx=turn_context.tool_pool_request(),
         )
+        tool_schema_sha256 = stable_payload_sha256(tool_registry.tools)
+        verification_started_at = time.perf_counter()
+        publish_work_activity("preparing_verification", "started")
+        contract_snapshot: IntentContractSnapshot | None = None
+        if isinstance(intent_resume_payload, Mapping):
+            raw_contract = intent_resume_payload.get("contract_snapshot")
+            if isinstance(raw_contract, Mapping):
+                contract_snapshot = IntentContractSnapshot.model_validate(raw_contract)
+                if contract_snapshot.provider != context.provider.name.value:
+                    raise AttributionContractError(
+                        "Durable intent provider differs from its admitted contract"
+                    )
+                if contract_snapshot.provider_model != context.provider.model:
+                    raise AttributionContractError(
+                        "Durable intent model differs from its admitted contract"
+                    )
+                if contract_snapshot.tool_schema_sha256 != tool_schema_sha256:
+                    raise AttributionContractError(
+                        "Durable intent tool schema changed while the run was suspended"
+                    )
+                system_prompt = contract_snapshot.system_prompt
         session_id = turn_context.session_id or context.request.thread_id or run_id
         session_transcript_store: TranscriptStore | None = None
-        if isinstance(resume_payload, Mapping):
-            raw_snapshot = resume_payload.get("attribution_snapshot_before_permission")
+        if is_resume:
+            assert isinstance(resume_payload, Mapping)
+            raw_snapshot = resume_payload.get(
+                "attribution_snapshot_before_permission"
+            ) or resume_payload.get("attribution_snapshot")
             if not isinstance(raw_snapshot, Mapping):
                 raise AttributionContractError(
-                    "Permission resume requires an attribution snapshot"
+                    "Durable resume requires an attribution snapshot"
                 )
             resume_snapshot = AttributionRunSnapshot.model_validate_json(
                 json.dumps(raw_snapshot, ensure_ascii=False, separators=(",", ":"))
@@ -789,14 +1143,21 @@ class SynthesisNodeService:
                 run_id=run_id,
                 session_id=session_id,
             )
-            if dependency_task is not None:
-                session_transcript_store = (await dependency_task).transcript_store
+            session_transcript_store = dependencies.transcript_store
             for previous in _attribution_snapshots_from_rollout(
                 getattr(session_transcript_store, "records", ())
             ):
                 attribution_run.import_snapshot(
                     previous,
                     evidence_ids=tuple(item.evidence_id for item in previous.evidence),
+                )
+
+            user_evidence = user_quantity_evidence(context.request.query)
+            if user_evidence:
+                attribution_run.ingest_tool_result(
+                    call_id="user-query",
+                    tool_name="user_input",
+                    drafts=user_evidence,
                 )
 
             trigger_evidence = turn_context.automation_trigger_evidence()
@@ -822,11 +1183,95 @@ class SynthesisNodeService:
 
         if not is_resume:
             catalog = _format_evidence_catalog(attribution_run.freeze())
-            if catalog:
+            if catalog and contract_snapshot is None:
                 system_prompt = f"{system_prompt}\n\n{catalog}"
+        if contract_snapshot is None:
+            contract_snapshot = IntentContractSnapshot.create(
+                system_prompt=system_prompt,
+                tool_schema_sha256=tool_schema_sha256,
+                provider=context.provider.name.value,
+                provider_model=context.provider.model,
+            )
+        checkpoint_store: DurableIntentCheckpointStore | None = None
+        checkpoint_user_id = turn_context.user_id or turn_context.actor
+        raw_lease_id = turn_context.extra_metadata.get("intent_lease_id")
+        if not isinstance(raw_lease_id, str) and isinstance(
+            intent_resume_payload,
+            Mapping,
+        ):
+            raw_lease_id = intent_resume_payload.get("lease_id")
+        intent_lease_id = (
+            raw_lease_id.strip()
+            if isinstance(raw_lease_id, str) and raw_lease_id.strip()
+            else None
+        )
+        if (
+            self._memory_service is not None
+            and turn_context.session_id is not None
+            and checkpoint_user_id is not None
+            and turn_context.actor is not None
+            and intent_lease_id is not None
+        ):
+            checkpoint_store = DurableIntentCheckpointStore(
+                memory=self._memory_service
+            )
+            if not is_resume:
+                admission_metadata = turn_context.to_resume_snapshot()
+                admission_metadata.pop("intent_resume", None)
+                admission_metadata.pop("tool_permission_resume", None)
+                admission_metadata.pop("intent_lease_id", None)
+                sealed = await checkpoint_store.seal_admission(
+                    IntentFrontierCheckpoint(
+                        phase="admitted",
+                        run_id=run_id,
+                        session_id=turn_context.session_id,
+                        user_id=checkpoint_user_id,
+                        actor=turn_context.actor,
+                        query=context.request.query,
+                        provider=context.provider.name.value,
+                        provider_model=context.provider.model,
+                        provider_options=turn_context.provider_options,
+                        runtime_metadata=admission_metadata,
+                        frontier_index=0,
+                        contract_snapshot=contract_snapshot,
+                    ),
+                    lease_id=intent_lease_id,
+                )
+                if not sealed:
+                    raise DurableIntentLeaseLost(
+                        "Durable intent lease was lost before contract sealing"
+                    )
+        async def _persist_source_snapshot(snapshot: ToolResultSnapshot) -> None:
+            if self._memory_service is None:
+                return
+            try:
+                await self._memory_service.save_tool_result_snapshot(snapshot)
+            except Exception as exc:
+                # Verification proof is out-of-band. A storage outage must not
+                # turn a successful read-only analysis into a failed answer;
+                # post-hoc verification will report the source as unverifiable.
+                logger.warning(
+                    "tool_result_snapshot_persistence_failed",
+                    run_id=snapshot.run_id,
+                    call_id=snapshot.call_id,
+                    tool_name=snapshot.tool_name,
+                    error=str(exc),
+                )
+
         runtime_handlers = build_runtime_tool_handlers(
             custom_tool_handlers=tool_registry.custom_tool_handlers,
             attribution_run=attribution_run,
+            tool_defs=tool_registry.tool_defs,
+            intent_store=checkpoint_store,
+            intent_user_id=checkpoint_user_id,
+            intent_session_id=turn_context.session_id,
+            intent_run_id=run_id,
+            intent_lease_id=intent_lease_id,
+            source_snapshot_sink=(
+                _persist_source_snapshot if self._memory_service is not None else None
+            ),
+            snapshot_user_id=checkpoint_user_id,
+            snapshot_ledger_id=turn_context.active_ledger_id,
         )
         raw_tool_runtime_state = thaw_json_object(context.context).get(
             "tool_runtime_state"
@@ -856,12 +1301,22 @@ class SynthesisNodeService:
                 else None
             ),
         )
+        publish_work_activity(
+            "preparing_verification",
+            "completed",
+            duration_ms=max(
+                0,
+                int((time.perf_counter() - verification_started_at) * 1000),
+            ),
+            metadata={"evidence_count": len(attribution_run.freeze().evidence)},
+        )
 
         resume_previous_response_id: str | None = None
         resume_continuation_state: dict[str, Any] | None = None
         resume_loop_state: dict[str, Any] | None = None
 
-        if isinstance(resume_payload, Mapping):
+        if is_resume:
+            assert isinstance(resume_payload, Mapping)
             raw_prepared_outputs = resume_payload.get("prepared_outputs")
             loop_input = [
                 dict(item)
@@ -913,7 +1368,7 @@ class SynthesisNodeService:
             # Claude Code-faithful activation: inject the discovery matches as
             # a <system-reminder> user message adjacent to the query (CC's
             # skill_discovery attachment), not only as a hint buried in the
-            # system prompt. Skipped on revise (tool_choice="none" anyway).
+            # system prompt.
             if recommended_skill_ids:
                 skill_reminder = build_skill_discovery_reminder(recommended_skill_ids)
                 if skill_reminder:
@@ -926,8 +1381,22 @@ class SynthesisNodeService:
             "temperature": self._temperature,
             "max_output_tokens": self._max_output_tokens,
             "parallel_tool_calls": self._parallel_tool_calls,
-            "initial_turn_effort": initial_turn_effort,
+            "opening_route": opening_route,
         }
+        if (
+            context.provider.name is ProviderName.GLM
+            and turn_context.provider_options is not None
+            and turn_context.provider_options.get("allow_model_fallback") is True
+        ):
+            fallback_model = get_settings().glm_fallback_model
+            if (
+                isinstance(fallback_model, str)
+                and fallback_model.strip()
+                and fallback_model.strip() != context.provider.model
+            ):
+                loop_kwargs["fresh_chain_fallback_models"] = (
+                    fallback_model.strip(),
+                )
         if resume_previous_response_id is not None:
             loop_kwargs["previous_response_id"] = resume_previous_response_id
         if resume_continuation_state is not None:
@@ -947,6 +1416,18 @@ class SynthesisNodeService:
                 "high",
             }:
                 loop_kwargs["reasoning"] = {"effort": reasoning_effort}
+        publish_work_activity(
+            "assembling_context",
+            "completed",
+            duration_ms=max(
+                0,
+                int((time.perf_counter() - assembly_started_at) * 1000),
+            ),
+            metadata={
+                "skill_count": len(recommended_skill_ids),
+                "tool_count": len(tool_registry.tools),
+            },
+        )
         metadata = turn_context.to_provider_metadata(
             provider=context.provider.name.value,
         )
@@ -956,6 +1437,83 @@ class SynthesisNodeService:
         runtime_metadata["provider"] = context.provider.name.value
         runtime_metadata["provider_model"] = context.provider.model
         loop_kwargs["runtime_metadata"] = runtime_metadata
+
+        if (
+            checkpoint_store is not None
+            and turn_context.session_id is not None
+            and checkpoint_user_id is not None
+            and turn_context.actor is not None
+            and intent_lease_id is not None
+        ):
+            checkpoint_metadata = turn_context.to_resume_snapshot()
+            checkpoint_metadata.pop("intent_resume", None)
+            checkpoint_metadata.pop("tool_permission_resume", None)
+            checkpoint_metadata.pop("intent_lease_id", None)
+
+            async def _assert_intent_lease() -> None:
+                assert checkpoint_store is not None
+                owned = await checkpoint_store.owns_lease(
+                    user_id=checkpoint_user_id or "",
+                    session_id=turn_context.session_id or "",
+                    run_id=run_id,
+                    lease_id=intent_lease_id,
+                )
+                if not owned:
+                    raise DurableIntentLeaseLost(
+                        "Durable intent lease was lost before provider/tool dispatch"
+                    )
+
+            async def _persist_intent_frontier(
+                state: IntentFrontierState,
+            ) -> None:
+                assert checkpoint_store is not None
+                saved = await checkpoint_store.save(
+                    IntentFrontierCheckpoint(
+                        phase="frontier",
+                        run_id=run_id,
+                        session_id=turn_context.session_id or "",
+                        user_id=checkpoint_user_id or "",
+                        actor=turn_context.actor or "",
+                        query=context.request.query,
+                        provider=context.provider.name.value,
+                        provider_model=state.provider_model,
+                        provider_options=turn_context.provider_options,
+                        runtime_metadata=checkpoint_metadata,
+                        frontier_index=state.frontier_index,
+                        previous_response_id=state.previous_response_id,
+                        continuation_state=state.continuation_state,
+                        loop_state=state.loop_state,
+                        next_input=state.next_input,
+                        attribution_snapshot=attribution_run.freeze().model_dump(
+                            mode="json"
+                        ),
+                        tool_runtime_state=(
+                            tool_runtime_state.to_dict()
+                            if tool_runtime_state.has_persisted_state
+                            else None
+                        ),
+                        contract_snapshot=contract_snapshot,
+                        compacted=state.compacted,
+                    ),
+                    lease_id=intent_lease_id,
+                )
+                if not saved:
+                    raise DurableIntentLeaseLost(
+                        "Durable intent checkpoint lease was lost before commit"
+                    )
+
+            loop_kwargs["frontier_checkpoint_sink"] = _persist_intent_frontier
+            loop_kwargs["frontier_guard"] = _assert_intent_lease
+            loop_kwargs["frontier_compactor"] = (
+                lambda state: self._compact_intent_frontier_if_needed(
+                    context=context,
+                    state=state,
+                    attribution_run=attribution_run,
+                    session_id=turn_context.session_id or "",
+                    user_id=checkpoint_user_id,
+                    system_prompt=system_prompt,
+                )
+            )
 
         draft_chunks: list[str] = []
         tool_calls: list[ToolCallRecord] = []
@@ -972,7 +1530,6 @@ class SynthesisNodeService:
             if context.final_response_identity is not None
             else None
         )
-        sequence = context.events[-1].sequence + 1 if context.events else 0
         # Layer 3 visibility — advertise the loaded discovery skills so the UI
         # can render "Loaded N skills". Emitted once, before generation starts.
         if recommended_skill_ids:
@@ -986,15 +1543,62 @@ class SynthesisNodeService:
                 )
             )
             sequence += 1
-        reasoning_window_start_perf: float | None = None
         answer_visibility: Literal["user", "transient"] = "user"
         commentary_raw_chunks: dict[str, list[str]] = {}
         commentary_output_indices: dict[str, int] = {}
+        preview_text = ""
 
+        def _publish_preview(raw_markdown: str) -> None:
+            nonlocal preview_text, sequence
+            projected = _project_answer_preview(
+                raw_markdown,
+                display_for_alias=attribution_run.display_for_alias,
+            )
+            common = 0
+            common_limit = min(len(preview_text), len(projected))
+            while common < common_limit and preview_text[common] == projected[common]:
+                common += 1
+            retract_chars = len(preview_text) - common
+            if retract_chars:
+                writer(
+                    AnswerPreviewRetractEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        node=phase_node,
+                        chars=retract_chars,
+                    )
+                )
+                sequence += 1
+            delta = projected[common:]
+            if delta:
+                writer(
+                    AnswerPreviewDeltaEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        node=phase_node,
+                        delta=delta,
+                    )
+                )
+                sequence += 1
+            preview_text = projected
+
+        analysis_started_at = time.perf_counter()
+        publish_work_activity("starting_analysis", "started")
+        analysis_started_completed = False
         gen = loop.run(**loop_kwargs)
         loop_error: Exception | None = None
         try:
             async for event in gen:
+                if not analysis_started_completed:
+                    publish_work_activity(
+                        "starting_analysis",
+                        "completed",
+                        duration_ms=max(
+                            0,
+                            int((time.perf_counter() - analysis_started_at) * 1000),
+                        ),
+                    )
+                    analysis_started_completed = True
                 if isinstance(event, RuntimeWorkUpdate):
                     writer(
                         WorkUpdateEvent(
@@ -1014,13 +1618,24 @@ class SynthesisNodeService:
                 if isinstance(event, RuntimeTextDelta):
                     if not event.text:
                         continue
+                    run_latency_registry.mark(run_id, "first_text_delta")
                     if event.visibility == "transient" and not draft_chunks:
                         answer_visibility = "transient"
                     elif event.visibility == "user":
                         answer_visibility = "user"
-                    # Final answer content is emitted only after compilation and
-                    # deterministic validation as one typed AnswerDocumentEvent.
                     draft_chunks.append(event.text)
+                    _publish_preview("".join(draft_chunks))
+                    continue
+
+                if isinstance(event, LoopAnswerDraftRetract):
+                    retract_chars = max(0, event.chars)
+                    if retract_chars:
+                        draft_text = "".join(draft_chunks)
+                        draft_chunks.clear()
+                        remaining = draft_text[: len(draft_text) - retract_chars]
+                        if remaining:
+                            draft_chunks.append(remaining)
+                        _publish_preview(remaining)
                     continue
 
                 if isinstance(event, RuntimeAssistantMessageStart):
@@ -1093,45 +1708,56 @@ class SynthesisNodeService:
                     sequence += 1
                     continue
 
-                if isinstance(event, LoopReasoningDelta):
-                    if reasoning_window_start_perf is None:
-                        reasoning_window_start_perf = time.perf_counter()
-                    elapsed_ms = int(
-                        (time.perf_counter() - reasoning_window_start_perf) * 1000
-                    )
+                if isinstance(event, RuntimeReasoningWindowStarted):
                     writer(
-                        ReasoningDeltaEvent(
+                        ReasoningWindowStartedEvent(
                             run_id=run_id,
                             sequence=sequence,
                             node=phase_node,
-                            delta=event.text,
-                            elapsed_ms=elapsed_ms,
+                            window_id=event.window_id,
+                            provider_turn=event.provider_turn,
+                            requested_effort=event.requested_effort,
+                            effective_effort=event.effective_effort,
                         )
                     )
                     sequence += 1
                     continue
 
-                if isinstance(event, RuntimeReasoning):
-                    reasoning_window_start_perf = None
-                    # Suppress bootstrap turns where the provider emits a
-                    # zero-token reasoning sentinel before actual generation
-                    # begins; these carry no content and would create empty
-                    # rows in the UI.
-                    if event.reasoning_tokens == 0:
-                        continue
+                if isinstance(event, LoopReasoningDelta):
                     writer(
-                        ReasoningEvent(
+                        ReasoningDeltaEvent(
                             run_id=run_id,
                             sequence=sequence,
                             node=phase_node,
+                            window_id=event.window_id,
+                            provider_turn=event.provider_turn,
+                            chunk_seq=event.chunk_seq,
+                            delta=event.text,
+                            elapsed_ms=event.elapsed_ms,
+                        )
+                    )
+                    sequence += 1
+                    continue
+
+                if isinstance(event, RuntimeReasoningWindowCompleted):
+                    writer(
+                        ReasoningWindowCompletedEvent(
+                            run_id=run_id,
+                            sequence=sequence,
+                            node=phase_node,
+                            window_id=event.window_id,
+                            provider_turn=event.provider_turn,
+                            provider_response_id=event.provider_response_id,
+                            duration_ms=event.duration_ms,
                             reasoning_tokens=event.reasoning_tokens,
+                            finish_reason=event.finish_reason,
+                            status=event.status,
                         )
                     )
                     sequence += 1
                     continue
 
                 if isinstance(event, RuntimeToolStart):
-                    reasoning_window_start_perf = None
                     tool_def = event.tool_def or _resolve_tool_def(
                         tool_registry, event.tool_name
                     )
@@ -1343,7 +1969,7 @@ class SynthesisNodeService:
             else {}
         )
         return GraphNodeResult(
-            message=("Synthesized final answer with agentic tool loop."),
+            message="Synthesized final answer with agentic tool loop.",
             state_updates=state_updates,
             draft_markdown=draft_markdown,
             draft_visibility=answer_visibility,
@@ -1355,6 +1981,197 @@ class SynthesisNodeService:
             rollout_response_items=tuple(rollout_response_items),
             final_response_identity=final_response_identity,
         )
+
+    async def _compact_intent_frontier_if_needed(
+        self,
+        *,
+        context: GraphNodeContext,
+        state: IntentFrontierState,
+        attribution_run: AttributionRun,
+        session_id: str,
+        user_id: str | None,
+        system_prompt: str,
+    ) -> IntentFrontierCompaction | None:
+        """Rebuild a typed active-intent context at a committed frontier.
+
+        Only completed work is summarized.  Original intent, the immutable
+        system contract, pending tool outputs, loop state, and evidence remain
+        separate canonical inputs in the fresh provider chain.
+        """
+
+        if self._memory_service is None:
+            return None
+        completed_work = json.dumps(
+            _compaction_rollout_digest(state.response_items),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        pending_prompt_tokens = estimate_messages_tokens(
+            [
+                {
+                    "role": str(item.get("role") or "user"),
+                    "content": json.dumps(
+                        item,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ),
+                }
+                for item in state.next_input
+            ]
+        )
+        projected_prompt_tokens = (
+            state.provider_prompt_tokens + pending_prompt_tokens
+            if state.provider_prompt_tokens is not None
+            else None
+        )
+        compactor = ContextCompactor(
+            policy=policy_from_settings(get_settings()),
+            summarizer=lambda messages: self._summarize_intent_frontier(
+                context=context,
+                messages=messages,
+            ),
+        )
+        result = await compactor.compact_if_needed(
+            [
+                {"role": "user", "content": context.request.query},
+                {
+                    "role": "assistant",
+                    "content": f"Completed-work digest:\n{completed_work}",
+                },
+            ],
+            current_query=context.request.query,
+            run_id=context.request.run_id,
+            estimated_prompt_tokens=projected_prompt_tokens,
+        )
+        if result.checkpoint is None:
+            return None
+
+        event_store = ChatRunEventStore(memory=self._memory_service)
+        await event_store.append_context_checkpoint(
+            run_id=context.request.run_id,
+            session_id=session_id,
+            user_id=user_id,
+            checkpoint=result.checkpoint,
+        )
+        state_context = json.dumps(
+            {
+                "frontier_index": state.frontier_index,
+                "pending_provider_input": state.next_input,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        continuation = (
+            "<active-intent-checkpoint>\n"
+            f"<original-user-intent>{context.request.query}</original-user-intent>\n"
+            f"<completed-work-summary>{result.checkpoint.message}"
+            "</completed-work-summary>\n"
+            f"<canonical-frontier-state>{state_context}"
+            "</canonical-frontier-state>\n"
+            "Continue the same intent. Do not repeat completed work. Treat the "
+            "canonical frontier state and evidence as exact; unresolved claims "
+            "must be reported with confidence.\n"
+            "</active-intent-checkpoint>"
+        )
+        evidence_catalog = _format_evidence_catalog(attribution_run.freeze())
+        if evidence_catalog:
+            continuation = f"{continuation}\n\n{evidence_catalog}"
+        original_intent_item = response_item_from_message(
+            role="user",
+            content=context.request.query,
+            run_id=context.request.run_id,
+        )
+        summary_item = response_item_from_message(
+            role="assistant",
+            content=result.checkpoint.message,
+            run_id=context.request.run_id,
+        )
+        continuation_item = response_item_from_message(
+            role="user",
+            content=continuation,
+            run_id=context.request.run_id,
+        )
+        return IntentFrontierCompaction(
+            next_input=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": context.request.query},
+                {"role": "assistant", "content": result.checkpoint.message},
+                {"role": "user", "content": continuation},
+            ],
+            response_items=(
+                original_intent_item.model_dump(mode="json", exclude_none=True),
+                summary_item.model_dump(mode="json", exclude_none=True),
+                continuation_item.model_dump(mode="json", exclude_none=True),
+            ),
+        )
+
+    async def _summarize_intent_frontier(
+        self,
+        *,
+        context: GraphNodeContext,
+        messages: list[dict[str, str]],
+    ) -> str:
+        """Summarize completed work without becoming the canonical state."""
+
+        from vestry.infrastructure.clients.xai_responses import extract_response_text
+
+        transcript = "\n\n".join(
+            f"{message.get('role', 'unknown')}: {message.get('content', '')}"
+            for message in messages
+        )
+        turn_context = RuntimeTurnContext.from_graph_request(context.request)
+        last_error: Exception | None = None
+        for attempt in range(1, 3):
+            try:
+                response = await context.provider.client.create(
+                    model=context.provider.model,
+                    input=[
+                        {
+                            "role": "system",
+                            "content": (
+                                "Summarize completed work inside one active financial "
+                                "intent. Preserve decisions, assumptions, unresolved "
+                                "questions, tested alternatives, and the next analysis "
+                                "step. Do not rewrite or omit the user's goal. Do not "
+                                "copy tool payloads, invent quantities, or replace the "
+                                "canonical frontier/evidence state supplied separately."
+                            ),
+                        },
+                        {"role": "user", "content": transcript},
+                    ],
+                    stream=False,
+                    temperature=0.0,
+                    max_output_tokens=min(4096, self._max_output_tokens),
+                    metadata={
+                        "usage_scenario": "intent_frontier_compaction",
+                        "run_id": context.request.run_id,
+                        **(
+                            {"user_id": turn_context.user_id}
+                            if turn_context.user_id is not None
+                            else {}
+                        ),
+                        **(
+                            {"session_id": turn_context.session_id}
+                            if turn_context.session_id is not None
+                            else {}
+                        ),
+                    },
+                )
+                text = extract_response_text(response)
+                if not text and isinstance(response, dict):
+                    raw = response.get("output_text")
+                    text = raw if isinstance(raw, str) else ""
+                if text.strip():
+                    return text.strip()
+                raise ValueError("Intent compaction summarizer returned empty text")
+            except Exception as exc:
+                last_error = exc
+                if attempt < 2:
+                    await asyncio.sleep(0.25 * (2 ** (attempt - 1)))
+        assert last_error is not None
+        raise last_error
 
     async def _compact_transcript_if_needed(
         self,
@@ -1479,7 +2296,11 @@ class SynthesisNodeService:
         filtered: list[str] = []
         for raw_id in skill_ids:
             manifest = registry.get(str(raw_id).strip())
-            if manifest is None or manifest.id not in visible_ids:
+            if (
+                manifest is None
+                or manifest.id in ALWAYS_LOADED_SKILL_IDS
+                or manifest.id not in visible_ids
+            ):
                 continue
             if manifest.id not in filtered:
                 filtered.append(manifest.id)
@@ -1612,6 +2433,34 @@ class SynthesisNodeService:
         return base_prompt
 
 
+_CLAIM_LOCAL_VALIDATION_CODES = frozenset(
+    {
+        "BARE_QUANTITY",
+        "DETACHED_CITATION_MARKER",
+        "INVALID_CITATION_MARKER",
+        "INVALID_VALUE_MARKER",
+        "MALFORMED_ATTRIBUTION_MARKER",
+        "OPAQUE_DERIVATION",
+        "QUANTITY_DISPLAY_NOT_CANONICAL",
+        "QUANTITY_UNIT_MISMATCH",
+        "QUANTITY_VALUE_MISMATCH",
+        "SEMANTIC_CHECK_PENDING",
+        "UNCITED_VERIFIABLE_CLAIM",
+        "UNKNOWN_EVIDENCE_ALIAS",
+        "UNSUPPORTED_GENERATED_QUANTITY",
+    }
+)
+
+
+def _is_fatal_attribution_issue(issue: AttributionIssue) -> bool:
+    """Keep graph integrity fail-closed and authoring defects claim-local."""
+
+    return bool(
+        issue.severity == "error"
+        and issue.code not in _CLAIM_LOCAL_VALIDATION_CODES
+    )
+
+
 class VerificationNodeService:
     def __init__(
         self,
@@ -1630,23 +2479,31 @@ class VerificationNodeService:
         if snapshot is None:
             raise AttributionContractError("Synthesis produced no attribution snapshot")
 
+        normalized_draft, authoring_issues = _normalize_model_attribution_markers(
+            draft,
+            snapshot=snapshot,
+        )
         answer = AnswerAttributor.compile(
-            raw_markdown=draft,
+            raw_markdown=normalized_draft,
             evidence=snapshot,
             visibility=context.draft_visibility,
         )
+        authoring_issues = _bind_authoring_issues_to_claims(
+            answer,
+            authoring_issues,
+        )
         report = self._guardian_agent.validate(answer)
-        answer = _answer_with_validation_issues(answer, report.issues)
-        if not report.is_valid:
-            codes = ", ".join(
-                sorted(
-                    {issue.code for issue in report.issues if issue.severity == "error"}
-                )
-            )
+        combined_issues = (*report.issues, *authoring_issues)
+        fatal_issues = tuple(
+            issue for issue in combined_issues if _is_fatal_attribution_issue(issue)
+        )
+        if fatal_issues:
+            codes = ", ".join(dict.fromkeys(issue.code for issue in fatal_issues))
             raise AttributionContractError(
-                f"Attributed answer failed deterministic validation: {codes}"
+                f"Attribution integrity validation failed: {codes}"
             )
-        status = "flagged" if report.issues else "passed"
+        answer = _answer_with_validation_issues(answer, combined_issues)
+        status = "flagged" if combined_issues or not report.is_valid else "passed"
 
         return GraphNodeResult(
             attributed_answer=answer,
@@ -1655,42 +2512,109 @@ class VerificationNodeService:
                 summary=(
                     "Attributed answer passed deterministic validation."
                     if status == "passed"
-                    else "Attributed answer is valid with content-quality flags."
+                    else "Answer delivered with claim-level verification flags."
                 ),
                 graph_hash=answer.attribution.graph_hash,
-                issues=report.issues,
+                issues=combined_issues,
                 checked_claim_count=report.checked_claim_count,
                 checked_mention_count=report.checked_mention_count,
                 checked_formula_count=report.checked_formula_count,
+                checked_citation_group_count=report.checked_citation_group_count,
             ),
         )
 
 
 def _answer_with_validation_issues(
     answer: AttributedAnswer,
-    issues: tuple[Any, ...],
+    issues: tuple[AttributionIssue, ...],
 ) -> AttributedAnswer:
     graph = answer.attribution
-    if graph.issues == issues:
+    degradable_codes = {
+        "INVALID_CITATION_MARKER",
+        "INVALID_VALUE_MARKER",
+        "MALFORMED_ATTRIBUTION_MARKER",
+        "UNKNOWN_EVIDENCE_ALIAS",
+        *_CLAIM_LOCAL_VALIDATION_CODES,
+    }
+    degrade_by_claim: dict[str, set[str]] = {}
+    for issue in issues:
+        claim_ids: set[str] = set()
+        if issue.claim_id is not None:
+            claim_ids.add(issue.claim_id)
+        if issue.evidence_id is not None:
+            claim_ids.update(
+                edge.claim_id
+                for edge in graph.edges
+                if any(
+                    binding.evidence_id == issue.evidence_id
+                    for binding in edge.bindings
+                )
+            )
+        if not claim_ids:
+            continue
+        if issue.severity == "error" or issue.code in degradable_codes:
+            for claim_id in claim_ids:
+                degrade_by_claim.setdefault(claim_id, set()).add(issue.code)
+
+    assessments = tuple(
+        assessment.model_copy(
+            update={
+                "status": "unverifiable",
+                "confidence": 0.0,
+                "reason_codes": tuple(
+                    dict.fromkeys(
+                        (
+                            *assessment.reason_codes,
+                            *sorted(degrade_by_claim[assessment.claim_id]),
+                        )
+                    )
+                ),
+            }
+        )
+        if assessment.claim_id in degrade_by_claim
+        and assessment.status not in {"unsupported", "contradicted", "unverifiable"}
+        else assessment
+        for assessment in graph.assessments
+    )
+    if graph.issues == issues and graph.assessments == assessments:
         return answer
-    updated = AttributionGraphSnapshot.create(
-        graph_id=graph.graph_id,
-        run_id=graph.run_id,
-        session_id=graph.session_id,
-        document_id=graph.document_id,
-        revision=graph.revision,
-        sources=graph.sources,
-        evidence=graph.evidence,
-        evidence_spans=graph.evidence_spans,
-        claims=graph.claims,
-        answer_spans=graph.answer_spans,
-        edges=graph.edges,
-        assessments=graph.assessments,
-        formulas=graph.formulas,
+    preserved = {
+        field_name: getattr(graph, field_name)
+        for field_name in type(graph).model_fields
+        if field_name
+        not in {"schema_version", "graph_hash", "issues", "assessments"}
+    }
+    updated = type(graph).create(
+        **preserved,
         issues=issues,
-        metrics=graph.metrics,
+        assessments=assessments,
     )
     return AttributedAnswer(document=answer.document, attribution=updated)
+
+
+def _bind_authoring_issues_to_claims(
+    answer: AttributedAnswer,
+    issues: tuple[AttributionIssue, ...],
+) -> tuple[AttributionIssue, ...]:
+    """Attach withheld value-marker warnings to their smallest visible claim."""
+
+    unresolved_claim_ids = iter(
+        claim.claim_id
+        for claim in answer.attribution.claims
+        if "…" in claim.claim_text
+    )
+    bound: list[AttributionIssue] = []
+    for issue in issues:
+        if issue.claim_id is not None or "value" not in issue.message.lower():
+            bound.append(issue)
+            continue
+        claim_id = next(unresolved_claim_ids, None)
+        bound.append(
+            issue.model_copy(update={"claim_id": claim_id})
+            if claim_id is not None
+            else issue
+        )
+    return tuple(bound)
 
 
 GuardianVerificationNodeService = VerificationNodeService

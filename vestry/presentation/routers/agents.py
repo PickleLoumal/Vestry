@@ -15,6 +15,7 @@ import asyncio
 import json
 import time
 import uuid
+from collections.abc import Mapping
 from typing import Annotated, Any
 from urllib.parse import urlparse
 
@@ -25,6 +26,12 @@ from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.proposal_models import document_to_proposal_group_api
 from vestry.application.services.proposals import ProposalVersionConflictError
 from vestry.application.services.session_read_state import SessionReadStateService
+from vestry.attribution.contracts import AttributedAnswer, AttributionRunSnapshot
+from vestry.attribution.posthoc_verification import (
+    POSTHOC_ALGORITHM_VERSION,
+    PostHocVerificationRecord,
+    verify_answer_snapshot,
+)
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.config import settings
@@ -35,6 +42,7 @@ from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_display import build_tool_result_display
 from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
+from vestry.orchestrator.tool_result_store import project_model_output
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.presentation.dependencies import (
     CurrentUser,
@@ -48,6 +56,10 @@ from vestry.presentation.dependencies import (
     get_tool_definition_registry,
 )
 from vestry.presentation.dependencies.auth import USER_SESSION_COOKIE_NAME
+from vestry.presentation.dependencies.auth import (
+    issue_tool_attribution_token,
+    verify_tool_attribution_token,
+)
 from vestry.presentation.schemas.agents import (
     InteractionFeedbackRequest,
     InteractionFeedbackResponse,
@@ -89,6 +101,7 @@ from vestry.presentation.schemas.skills import (
 from vestry.presentation.schemas.ws import (
     CLIENT_OP_ADAPTER,
     InterruptOpModel,
+    LatencyObservationOpModel,
     ProposalDecisionOpModel,
     SubscribeOp,
     ToolPermissionOpModel,
@@ -269,6 +282,7 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
 # =============================================================================
 
 _WS_MARKER_SUBPROTOCOL = "vestry.v1"
+_WS_WORK_ACTIVITY_CAPABILITY = "work_activity"
 
 
 def _parse_ws_subprotocols(websocket: WebSocket) -> list[str]:
@@ -339,7 +353,28 @@ async def _authorize_ws(
     return True, current_user.actor
 
 
-async def _ws_send_loop(websocket: WebSocket, subscriber, *, after_seq: int) -> None:
+def _ws_event_supported(event: Mapping[str, Any], capabilities: frozenset[str]) -> bool:
+    """Return whether a negotiated client can consume one runtime event.
+
+    Work activities are optional presentation state. Older ``vestry.v1``
+    clients fail closed on unknown discriminated-union members, so the server
+    withholds this event unless the subscribe op explicitly advertises support.
+    Accuracy-bearing and terminal events remain mandatory.
+    """
+
+    return (
+        event.get("event") != "work_activity"
+        or _WS_WORK_ACTIVITY_CAPABILITY in capabilities
+    )
+
+
+async def _ws_send_loop(
+    websocket: WebSocket,
+    subscriber,
+    *,
+    after_seq: int,
+    capabilities: frozenset[str] = frozenset(),
+) -> None:
     """Drain the subscriber queue to the socket, dedup by global seq."""
     last_seq = after_seq
     while True:
@@ -349,6 +384,11 @@ async def _ws_send_loop(websocket: WebSocket, subscriber, *, after_seq: int) -> 
             if seq <= last_seq:
                 continue
             last_seq = seq
+            data = message.get("data")
+            if isinstance(data, Mapping) and not _ws_event_supported(
+                data, capabilities
+            ):
+                continue
         await websocket.send_json(message)
 
 
@@ -487,20 +527,24 @@ async def agents_ws(websocket: WebSocket) -> None:
             owner_user_id=actor,
         )
         subscriber = actor_handle.attach(actor=actor)
+        client_capabilities = frozenset(first_op.capabilities)
 
         # Replay persisted events ahead of the live tail (ordered, deduped,
-        # active-chain filtered). ``replay_max`` is the max global_seq of the
-        # events actually sent (filtered) — NOT the table max — so the live
-        # tail's dedup cursor never skips events on the active chain.
+        # active-chain filtered). ``replay_max`` advances across negotiated
+        # presentation events even when an older client cannot consume them;
+        # otherwise reconnecting that client would request the same hidden
+        # event forever.
         records = await actor_handle.fetch_replay(
             after_seq=first_op.after_seq, user_id=actor
         )
         replay_max = first_op.after_seq
         for record in records:
+            replay_max = max(replay_max, record.global_seq)
+            if not _ws_event_supported(record.event, client_capabilities):
+                continue
             await websocket.send_json(
                 {"type": "event", "seq": record.global_seq, "data": record.event}
             )
-            replay_max = max(replay_max, record.global_seq)
 
         session_state, transcript_source = await _build_ws_session_state(
             first_op.session_id,
@@ -518,7 +562,12 @@ async def agents_ws(websocket: WebSocket) -> None:
         await websocket.send_json(session_state)
 
         send_task = asyncio.create_task(
-            _ws_send_loop(websocket, subscriber, after_seq=replay_max),
+            _ws_send_loop(
+                websocket,
+                subscriber,
+                after_seq=replay_max,
+                capabilities=client_capabilities,
+            ),
             name=f"ws-send-{first_op.session_id}",
         )
 
@@ -555,15 +604,22 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
 
     if isinstance(op, UserTurnOpModel):
         run_id = str(uuid.uuid4())
+        received_at_ns = time.monotonic_ns()
+        from vestry.orchestrator.chat_model_modes import (
+            provider_options_for_chat_model_mode,
+            resolve_chat_model_mode,
+        )
+
+        profile = resolve_chat_model_mode(op.model_profile_id)
         actor_handle.submit(
             UserTurnOp(
                 kind="user_turn",
                 query=op.query,
                 actor=actor,
                 user_id=actor,
-                provider=op.provider,
-                provider_model=op.provider_model,
-                provider_options=op.provider_options,
+                provider=profile.provider.value,
+                provider_model=profile.provider_model,
+                provider_options=provider_options_for_chat_model_mode(profile.id),
                 current_route=op.current_route,
                 active_ledger_id=op.active_ledger_id,
                 enable_web_search=op.enable_web_search,
@@ -574,7 +630,22 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
                 mode=op.mode,
                 interaction_id=op.interaction_id,
                 run_id=run_id,
+                received_at_ns=received_at_ns,
+                runtime_metadata={
+                    "model_profile_id": profile.id,
+                    "client_turn_id": op.client_turn_id,
+                    "client_sent_at_ms": op.client_sent_at_ms,
+                },
             )
+        )
+    elif isinstance(op, LatencyObservationOpModel):
+        from vestry.runtime.run_latency import run_latency_registry
+
+        run_latency_registry.observe_elapsed(
+            op.run_id,
+            op.milestone,
+            elapsed_ms=op.elapsed_ms,
+            required_attributes={"client_turn_id": op.client_turn_id},
         )
     elif isinstance(op, InterruptOpModel):
         actor_handle.submit(InterruptOp(kind="interrupt", actor=actor))
@@ -910,12 +981,44 @@ async def execute_tool_playground(
                 detail=f"Tool arguments failed validation: {exc}",
             ) from exc
 
-    run_id = str(uuid.uuid4())
+    playground_session_id = f"tool-playground:{current_user.actor}"
+    if body.attribution_token is None:
+        run_id = str(uuid.uuid4())
+        attribution_run = AttributionRun.open(
+            run_id=run_id,
+            session_id=playground_session_id,
+        )
+    else:
+        try:
+            raw_snapshot = verify_tool_attribution_token(
+                body.attribution_token,
+                actor=current_user.actor,
+            )
+            previous_snapshot = AttributionRunSnapshot.model_validate_json(
+                json.dumps(
+                    raw_snapshot,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Tool attribution signing is unavailable.",
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid attribution snapshot: {exc}",
+            ) from exc
+        if previous_snapshot.session_id != playground_session_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Attribution snapshot belongs to another playground actor.",
+            )
+        run_id = previous_snapshot.run_id
+        attribution_run = AttributionRun.from_snapshot(previous_snapshot)
     call_id = str(uuid.uuid4())
-    attribution_run = AttributionRun.open(
-        run_id=run_id,
-        session_id=f"tool-playground:{current_user.actor}",
-    )
     runtime_handler = build_runtime_tool_handlers(
         custom_tool_handlers={tool_def.name: handler},
         attribution_run=attribution_run,
@@ -933,6 +1036,22 @@ async def execute_tool_playground(
     duration_ms = int((time.perf_counter() - started_at) * 1000)
     summary = ToolOutcomeAdapter.summary(tool_def.name, output)
     status = _tool_status(output)
+    evidence = _tool_materialized_evidence(output)
+    projected_output = project_model_output(output, body.projection)
+    if isinstance(projected_output, dict):
+        projected_output = {
+            key: value for key, value in projected_output.items() if key != "evidence"
+        }
+    try:
+        attribution_token = issue_tool_attribution_token(
+            actor=current_user.actor,
+            snapshot=attribution_run.freeze().model_dump(mode="json"),
+        )
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Tool attribution signing is unavailable.",
+        ) from exc
     return ToolExecuteResponse(
         tool_name=tool_def.name,
         run_id=run_id,
@@ -940,15 +1059,16 @@ async def execute_tool_playground(
         status=status,
         duration_ms=duration_ms,
         summary=summary,
-        output=output,
+        output=projected_output,
         display=build_tool_result_display(
             tool_def,
             tool_name=tool_def.name,
             summary=summary,
-            output=output,
+            output=projected_output,
             status=status,
         ),
-        evidence=_tool_materialized_evidence(output),
+        evidence=evidence,
+        attribution_token=attribution_token,
     )
 
 
@@ -1166,6 +1286,93 @@ async def set_interaction_feedback(
     )
 
 
+@router.get(
+    "/sessions/{session_id}/interactions/{interaction_id}/posthoc-verification",
+    response_model=PostHocVerificationRecord,
+)
+async def get_interaction_posthoc_verification(
+    session_id: str,
+    interaction_id: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+) -> PostHocVerificationRecord:
+    """Return the newest deterministic verification for the persisted snapshot."""
+
+    if memory_service is None:
+        raise HTTPException(status_code=503, detail="Memory service unavailable")
+    record = await memory_service.get_posthoc_verification(
+        session_id=session_id,
+        interaction_id=interaction_id,
+        user_id=current_user.actor,
+        algorithm_version=POSTHOC_ALGORITHM_VERSION,
+    )
+    if record is None:
+        raise HTTPException(status_code=404, detail="Post-hoc verification not found")
+    return record
+
+
+@router.post(
+    "/sessions/{session_id}/interactions/{interaction_id}/posthoc-verification",
+    response_model=PostHocVerificationRecord,
+)
+async def verify_interaction_snapshot(
+    session_id: str,
+    interaction_id: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+) -> PostHocVerificationRecord:
+    """Recalculate every cited number from the immutable generation snapshot."""
+
+    if memory_service is None:
+        raise HTTPException(status_code=503, detail="Memory service unavailable")
+    try:
+        interaction = await memory_service.get_interaction(
+            session_id=session_id,
+            interaction_id=interaction_id,
+            user_id=current_user.actor,
+        )
+    except KeyError as exc:
+        try:
+            interaction = (
+                await memory_service.recover_completed_interaction_from_events(
+                    session_id=session_id,
+                    interaction_id=interaction_id,
+                    user_id=current_user.actor,
+                )
+            )
+        except KeyError:
+            raise HTTPException(
+                status_code=404,
+                detail="Interaction not found",
+            ) from exc
+    if interaction.document is None or interaction.attribution is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Interaction has no attributed answer snapshot",
+        )
+    answer = AttributedAnswer(
+        document=interaction.document,
+        attribution=interaction.attribution,
+    )
+    source_snapshots = await memory_service.get_tool_result_snapshots(
+        session_id=session_id,
+        interaction_id=interaction_id,
+        user_id=current_user.actor,
+    )
+    result = verify_answer_snapshot(
+        answer,
+        interaction_id=interaction_id,
+        source_snapshots=source_snapshots,
+    )
+    try:
+        return await memory_service.save_posthoc_verification(
+            result,
+            user_id=current_user.actor,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Interaction not found") from exc
+
+
 # =============================================================================
 # Runtime skills (catalog + preferences)
 # =============================================================================
@@ -1317,9 +1524,7 @@ async def get_model_preferences(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> ModelPreferencesResponse:
-    prefs = await load_user_model_preferences(
-        memory_service, actor=current_user.actor
-    )
+    prefs = await load_user_model_preferences(memory_service, actor=current_user.actor)
     return _model_preferences_response(prefs)
 
 

@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
 from vestry.attribution.contracts import (
@@ -27,7 +28,9 @@ from vestry.runtime import (
     ToolCallEvent,
     ToolResultEvent,
     VerificationEvent,
+    WorkActivityEvent,
 )
+from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.turn_context import RuntimeTurnContext
 
 from .providers.base import ProviderRegistry
@@ -228,6 +231,20 @@ class LangGraphApp:
                         provider_registry=self._provider_registry,
                         activation_ctx=turn_context.skill_activation_context(),
                     )
+                    if discovery_task is not None:
+                        events.append(
+                            WorkActivityEvent(
+                                run_id=request.run_id,
+                                sequence=current_sequence,
+                                node=GraphPhase.BOOTSTRAP.value,
+                                item_id=turn_context.work_activity_item_id(
+                                    "matching_capabilities"
+                                ),
+                                activity_key="matching_capabilities",
+                                status="started",
+                            )
+                        )
+                        current_sequence += 1
                     if discovery_task is None:
                         start_turn_opening_policy(
                             run_id=request.run_id,
@@ -344,6 +361,7 @@ class LangGraphApp:
                     "Answer proposal anchors do not match successful proposal groups"
                 )
 
+            usage_snapshot = run_usage_registry.get(request.run_id)
             output = RunOutput(
                 document=answer.document,
                 attribution=answer.attribution,
@@ -353,7 +371,11 @@ class LangGraphApp:
                     0,
                     int((time.perf_counter() - state["started_at_monotonic"]) * 1000),
                 ),
-                provider_model=state["provider"].model,
+                provider_model=(
+                    usage_snapshot.provider_model
+                    if usage_snapshot is not None
+                    else state["provider"].model
+                ),
             )
 
             events: list[Any] = [
@@ -392,6 +414,7 @@ class LangGraphApp:
                 "output": output,
             }
         except Exception as exc:
+            usage_snapshot = run_usage_registry.get(request.run_id)
             finalize_error = RunError(
                 code="FINALIZE_FAILED",
                 message=str(exc).strip() or "LangGraph finalize step failed",
@@ -415,6 +438,10 @@ class LangGraphApp:
                     else None
                 ),
                 error=finalize_error,
+                usage=state["usage"] or (
+                    usage_snapshot.usage if usage_snapshot is not None else None
+                ),
+                provider_model=state["provider"].model,
             )
             return {
                 "status": GraphRunStatus.FAILED,
@@ -440,11 +467,20 @@ class LangGraphApp:
                 "exception_type": "RuntimeError",
             },
         )
+        usage_snapshot = run_usage_registry.get(request.run_id)
         failed_event = RunFailedEvent(
             run_id=request.run_id,
             sequence=sequence,
             node=current_phase.value if current_phase is not None else None,
             error=error,
+            usage=state["usage"] or (
+                usage_snapshot.usage if usage_snapshot is not None else None
+            ),
+            provider_model=(
+                usage_snapshot.provider_model
+                if usage_snapshot is not None
+                else state["provider"].model
+            ),
         )
 
         return {
@@ -474,9 +510,58 @@ class LangGraphApp:
             )
         ]
         sequence += 1
+        activity_started_at: float | None = None
+        activity_item_id: str | None = None
+        if phase == GraphPhase.RETRIEVAL:
+            activity_started_at = time.perf_counter()
+            activity_item_id = RuntimeTurnContext.from_graph_request(
+                request
+            ).work_activity_item_id("reviewing_context")
+            get_stream_writer()(
+                WorkActivityEvent(
+                    run_id=request.run_id,
+                    sequence=sequence,
+                    node=phase.value,
+                    item_id=activity_item_id,
+                    activity_key="reviewing_context",
+                    status="started",
+                )
+            )
 
         try:
             result = await service(build_node_context(state, phase=phase))
+            if phase == GraphPhase.RETRIEVAL:
+                source_counts = {
+                    retrieval.source: len(retrieval.items)
+                    for retrieval in result.retrievals
+                    if retrieval.items
+                }
+                get_stream_writer()(
+                    WorkActivityEvent(
+                        run_id=request.run_id,
+                        sequence=sequence,
+                        node=phase.value,
+                        item_id=activity_item_id
+                        or RuntimeTurnContext.from_graph_request(
+                            request
+                        ).work_activity_item_id("reviewing_context"),
+                        activity_key="reviewing_context",
+                        status="completed",
+                        duration_ms=(
+                            max(
+                                0,
+                                int((time.perf_counter() - activity_started_at) * 1000),
+                            )
+                            if activity_started_at is not None
+                            else None
+                        ),
+                        metadata={
+                            "item_count": sum(source_counts.values()),
+                            "source_count": len(source_counts),
+                            "source_counts": source_counts,
+                        },
+                    )
+                )
             collected_provenance = list(result.provenance)
             collected_artifacts = list(result.artifacts)
 
