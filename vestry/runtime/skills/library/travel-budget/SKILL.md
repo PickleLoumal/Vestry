@@ -4,7 +4,7 @@ display_name: Travel budget & affordability
 version: "4"
 priority: 80
 enabled_by_default: true
-description: "Provides travel financial advice using user-supplied destination cost assumptions, trip budget scenarios, affordability checks, FX, runway impact, recovery planning, and fact-citation. Use when the user asks about travel planning, vacation affordability, destination budgets, safe trip budgets, travel debt, post-trip recovery, or trip-related income/cashflow assumptions."
+description: "Provides travel financial advice using user-supplied destination cost assumptions, trip budget scenarios, affordability checks, FX, runway impact, recovery planning, and inline evidence attribution. Use when the user asks about travel planning, vacation affordability, destination budgets, safe trip budgets, travel debt, post-trip recovery, or trip-related income/cashflow assumptions."
 when_to_use: "Travel planning, travel cost, vacation affordability, destination budget assumptions, safe trip budget, post-trip recovery, travel debt, FX, or explicit multi-month income assumptions for a trip."
 allowed_tools:
   - ask_user_question
@@ -31,7 +31,7 @@ Travel financial advisor protocol for rough destination budgets, user-budget fit
 
 Apply when the user discusses **travel spending**, **whether a trip fits their finances**, **a destination budget**, **runway after travel**, **recovery after travel**, **FX across currencies**, **vacation scenario planning**, or supplies **explicit future income/expense assumptions** for a trip window.
 
-You may answer in the user’s language (e.g. Chinese); **tool-backed claims** still follow **fact-citation** (`[value:e_…]` for exact quantities and `[cite:e_…,e_…]` for qualitative/comparative support).
+You may answer in the user’s language (e.g. Chinese); **tool-backed claims** still follow the system's inline attribution contract (`[value:e_…]` for exact quantities and `[cite:e_…,e_…]` for qualitative/comparative support).
 
 ---
 
@@ -50,8 +50,8 @@ For a full travel-finance recommendation, read `workflow.md`, `output-contract.m
 
 ## Skill comorbidity
 
-1. If you will state **any** tool-backed quantity or factual claim from quant/cashflow/market tools, load **`fact-citation`** via **`Skill`** first (global rule). Then invoke **`travel-budget`** (this file) before domain tools for this topic.
-2. Optional: if the user wants explicit step-by-step reasoning visible, **`chain-of-thought`** may be loaded — **user-visible tool quantities and claims** still obey fact-citation.
+1. Invoke **`travel-budget`** (this file) before domain tools for this topic, and follow the system's inline attribution contract for tool-backed quantities or factual claims; attribution does not require a separate skill call.
+2. Optional: if the user wants explicit step-by-step reasoning visible, **`chain-of-thought`** may be loaded — **user-visible tool quantities and claims** still obey the inline attribution contract.
 
 ---
 
@@ -59,7 +59,7 @@ For a full travel-finance recommendation, read `workflow.md`, `output-contract.m
 
 For user-facing travel financial advice, follow this chain unless the user explicitly limits scope:
 
-0. **Intake gate (hard stop):** after loading `fact-citation` and `travel-budget`, inspect the user's request before any ledger, market, FX, budget, scenario, or recovery tool. A full recommendation requires a **user-provided travel budget or budget range** plus destination, rough duration, currency, party/payer scope, and prepaid/remaining-to-pay status. If the user did not give a budget, the **first non-`Skill` tool call must be `ask_user_question`** asking for it. Do not call `quant_get_balance`, `quant_get_cashflow`, `market_fx_rates`, `travel_budget_builder`, `travel_scenario_compare`, or `travel_recovery_plan` until the budget anchor and other blocking assumptions are resolved.
+0. **Intake gate (hard stop):** after loading `travel-budget`, inspect the user's request before any ledger, market, FX, budget, scenario, or recovery tool. A full recommendation requires a **user-provided travel budget or budget range** plus destination, rough duration, currency, party/payer scope, and prepaid/remaining-to-pay status. If the user did not give a budget, the **first non-`Skill` tool call must be `ask_user_question`** asking for it. Do not call `quant_get_balance`, `quant_get_cashflow`, `market_fx_rates`, `travel_budget_builder`, `travel_scenario_compare`, or `travel_recovery_plan` until the budget anchor and other blocking assumptions are resolved.
 1. **Clarify** blocking assumptions with `ask_user_question` or a short prose question. Do not ask what is already stated.
 2. **Establish rough destination budget bands** from user-provided booking prices, intended budget, rough `minimum`, `economy`, and `comfortable` assumptions, or available native web-search evidence when current destination prices are needed.
 3. **Stop on missing bands:** if no user-provided budget bands or booking assumptions exist, do not complete the recommendation. Ask the user to provide destination cost assumptions or a rough minimum/economy/comfortable budget.
@@ -109,7 +109,7 @@ You **may** call **`ask_user_question`** under this skill when a blocking ambigu
 - Each item needs **`header`** (short chip), **`question`** (ends with `?`; unique string; used as answer key), and **`options`**: **2–4** objects with **`label`** + **`description`**. Do **not** add an “Other” option; the UI exposes custom input.
 - **`multiSelect`**: only when several answers are genuinely valid (e.g. multiple trip cost components to stress-test). Default **false**.
 - Put the **recommended** choice **first**; append **`(Recommended)`** to its **label** when you have a justified default.
-- After answers return, **continue** the workflow (posture tools → scenario tools) using the resolved assumptions; still obey **fact-citation** for all tool-backed quantities and claims.
+- After answers return, **continue** the workflow (posture tools → scenario tools) using the resolved assumptions; still obey the inline attribution contract for all tool-backed quantities and claims.
 
 **Travel-specific patterns (examples — adapt labels to the user’s language):**
 

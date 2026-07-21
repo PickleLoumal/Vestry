@@ -59,7 +59,7 @@ For a full budget recommendation, read `workflow.md`, `fit-framework.md`, `alloc
 5. Present three total-budget tiers: loose, balanced, tight.
 6. The total-budget tier choice must be collected with **`ask_user_question`**. Never ask the user to type the tier choice in chat.
 7. Sparse categories and `fixed_candidate` confirmations must be collected with **`ask_user_question`** before zeroing, cutting, or fixed treatment.
-8. Only call `propose_budget_plan` after the validation checklist passes.
+8. Only call `propose_budget_plan` after the validation checklist passes. `propose_budget_plan` is a searchable capability: resolve its schema with `tool_search` (`exact: "propose_budget_plan"`) — ideally in parallel with the diagnostic reads — and invoke it through `use_tool`.
 
 Do not call `propose_budget_plan` directly from a fresh reallocation request unless the user already selected a goal, selected a total-budget tier, and resolved sparse necessary-category questions in the same context.
 

@@ -36,6 +36,7 @@ from vestry.agents.quant.engine_evidence import (
 )
 from vestry.agents.quant.evidence import extract_quant_evidence
 from vestry.agents.scout.evidence import extract_scout_evidence
+from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.tool_evidence import EvidenceObservation
 
 
@@ -168,7 +169,7 @@ def test_quant_deep_scan_preserves_mixed_quant_and_calc_sources() -> None:
                     "avg_monthly_income": 37_560.0,
                     "avg_monthly_expense": 33_509.0,
                     "avg_monthly_net_flow": 4_051.0,
-                    "savings_rate": 10.8,
+                    "savings_rate_percent": 10.8,
                 },
                 "meta": {"query_type": "deep_scan", "cash_flow_months": 3},
             },
@@ -176,6 +177,45 @@ def test_quant_deep_scan_preserves_mixed_quant_and_calc_sources() -> None:
     )
 
     assert {fact["source"] for fact in out["evidence"]} >= {"quant", "calc"}
+
+
+def test_cashflow_summary_evidence_carries_metric_and_window_semantics() -> None:
+    rows = extract_quant_evidence(
+        {
+            "reporting_currency": "HKD",
+            "report": {
+                "metrics": {
+                    "avg_monthly_income": 37_560.0,
+                    "avg_monthly_expense": 33_509.0,
+                    "avg_monthly_net_flow": 4_051.0,
+                    "savings_rate_percent": 10.8,
+                },
+                "meta": {"query_type": "deep_scan", "cash_flow_months": 6},
+            },
+        }
+    )
+    by_label = {row.label: row for row in rows}
+
+    assert by_label["Avg Monthly Income"].metadata == {
+        "metric_type": "avg_monthly_income",
+        "period": "last_6_months",
+    }
+    assert by_label["Avg Monthly Expense"].metadata["metric_type"] == (
+        "avg_monthly_expense"
+    )
+    assert by_label["Avg Monthly Net Flow"].metadata["metric_type"] == (
+        "avg_monthly_net_flow"
+    )
+    assert by_label["Savings Rate (6-mo)"].metadata["metric_type"] == "savings_rate"
+    assert all(
+        by_label[label].temporal_scope == "last_6_months"
+        for label in (
+            "Avg Monthly Income",
+            "Avg Monthly Expense",
+            "Avg Monthly Net Flow",
+            "Savings Rate (6-mo)",
+        )
+    )
 
 
 def test_extract_quant_evidence_skips_balance_sheet_when_net_worth_in_metrics() -> None:
@@ -190,7 +230,10 @@ def test_extract_quant_evidence_skips_balance_sheet_when_net_worth_in_metrics() 
                     "total_liabilities": 3_745.0,
                     "base_currency": "HKD",
                     "financial_structure": {
-                        "liquidity_coverage_months": 2.9,
+                        "liquidity_coverage": {
+                            "state": "available",
+                            "months": 2.9,
+                        },
                         "debt_quality_score": 0.0,
                     },
                 },
@@ -209,7 +252,7 @@ def test_extract_quant_evidence_skips_balance_sheet_when_net_worth_in_metrics() 
                 "avg_monthly_income": 37_560.0,
                 "avg_monthly_expense": 33_509.0,
                 "avg_monthly_net_flow": 4_051.0,
-                "savings_rate": 10.8,
+                "savings_rate_percent": 10.8,
             },
             "meta": {"query_type": "deep_scan", "cash_flow_months": 3},
         },
@@ -237,7 +280,10 @@ def test_extract_deep_scan_balance_evidence_from_report_wrapper() -> None:
                     "reporting_currency": "HKD",
                     "financial_structure": {
                         "liquid_assets": 50_000.0,
-                        "liquidity_coverage_months": 2.9,
+                        "liquidity_coverage": {
+                            "state": "available",
+                            "months": 2.9,
+                        },
                     },
                 },
             },
@@ -254,6 +300,53 @@ def test_extract_deep_scan_balance_evidence_from_report_wrapper() -> None:
     liquid = next(r for r in rows if r.label == "Liquid Assets")
     assert liquid.numeric_value == Decimal("50000")
     assert liquid.currency == "HKD"
+    assert liquid.metadata["metric_type"] == "liquid_assets"
+    assert next(r for r in rows if r.label == "Total Liabilities").metadata[
+        "metric_type"
+    ] == "total_liabilities"
+    assert all(row.locator.startswith("report.metrics.") for row in rows)
+    for row in rows:
+        resolved, _record = resolve_source_locator(payload, row.locator)
+        assert Decimal(str(resolved)) == row.numeric_value
+
+
+def test_income_and_expense_shares_store_replayable_decimal_formulas() -> None:
+    payload = {
+        "income_breakdown": {
+            "currency": "HKD",
+            "period": "2026-05-01 to 2026-07-21",
+            "start_date": "2026-05-01",
+            "end_date": "2026-07-21",
+            "total_income": "92500.00",
+            "sources": [{"name": "Salary", "amount": "84000.00"}],
+        },
+        "expense_breakdown": {
+            "currency": "HKD",
+            "period": "2026-05-01 to 2026-07-21",
+            "start_date": "2026-05-01",
+            "end_date": "2026-07-21",
+            "total_expense": "105151.36",
+            "categories": [{"name": "Groceries", "amount": "12197.56"}],
+        },
+    }
+
+    rows = extract_quant_evidence(payload)
+    shares = [
+        row
+        for row in rows
+        if row.label.startswith(("Income Share", "Expense Share"))
+    ]
+
+    assert {row.display_value for row in shares} == {"90.8%", "11.6%"}
+    assert all(row.derivation is not None for row in shares)
+    assert all(
+        row.derivation and row.derivation.expression == "round(x0 / x1 * 100, 1)"
+        for row in shares
+    )
+    assert all(
+        row.metadata and row.metadata["period_start_date"] == "2026-05-01"
+        for row in shares
+    )
 
 
 def test_extract_balance_evidence_from_balance_key() -> None:
@@ -271,6 +364,12 @@ def test_extract_balance_evidence_from_balance_key() -> None:
     labels = {r.label for r in rows}
     assert {"Net Worth", "Total Assets", "Total Liabilities", "Liquid Assets"} <= labels
     assert all(r.source == "quant" for r in rows)
+    assert {r.metadata["metric_type"] for r in rows} == {
+        "net_worth",
+        "total_assets",
+        "total_liabilities",
+        "liquid_assets",
+    }
 
 
 def test_extract_market_evidence_uses_scout_source() -> None:

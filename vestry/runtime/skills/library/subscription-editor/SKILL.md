@@ -24,7 +24,7 @@ Operational protocol for subscription create/update/pause/resume/delete intents.
 
 ## Hard constraints
 
-1. Before changing an existing plan, use **`subscription_search`** to search existing subscriptions by name/source_url, then use **`propose_subscription_change`** once the target and required fields are known.
+1. Before changing an existing plan, use **`subscription_search`** to search existing subscriptions by name/source_url, then use **`propose_subscription_change`** once the target and required fields are known. `propose_subscription_change` is a searchable capability: resolve its schema with `tool_search` (`exact: "propose_subscription_change"`) — ideally in parallel with `subscription_search` — and invoke it through `use_tool`.
 2. Use a strong matching strategy: **only a unique strong match** can be used automatically. Multiple or weak subscription matches require `ask_user_question`; do not guess or resolve them in plain text.
 3. Missing required subscription fields for create/update/pause/resume/delete require `ask_user_question` rather than guessing or asking in a normal chat reply.
 4. Prefer pause over delete unless the user explicitly asks to delete; delete only removes the subscription plan, not history.

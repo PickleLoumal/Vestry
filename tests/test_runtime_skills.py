@@ -75,32 +75,58 @@ def test_format_skill_catalog_names_only_fallback() -> None:
 
 
 def test_skill_runtime_section_has_general_blocking_mandate() -> None:
-    # Layer 2: beyond the fact-citation rule, the protocol must carry a
-    # Claude-Code-style general mandate so that matching ANY listed skill is a
-    # blocking requirement before user-visible conclusions.
+    # Claim attribution is an internal, always-loaded protocol. It must not
+    # depend on the classifier recommending it or on the model electing to call
+    # Skill before it starts writing tool-backed conclusions.
     section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
     assert "BLOCKING REQUIREMENT" in section
     assert "user-visible conclusions" in section
-    # The original fact-citation rule (rule 1) must still be present.
-    assert "fact-citation" in section
+    assert "Always-loaded internal protocols" in section
+    assert "`fact-citation`" in section
+    assert "## Claim Attribution Skill" in section
+    assert "[value:e_a1b2c3d4e5f60718293a]" in section
+    assert "Do not call `Skill` again for an always-loaded protocol" in section
     # No recommendations passed -> no "Recommended for this turn" block.
     assert "Recommended for this turn" not in section
 
 
 def test_skill_runtime_section_injects_recommended_ids() -> None:
-    # Layer 3 injection: classifier matches count as matched skills under
-    # blocking rule 2 — loading them is a blocking requirement, and loading
-    # fact-citation alone must not satisfy it.
+    # Layer 3 remains responsible only for domain skills. The required
+    # fact-citation protocol is already present independently of this list.
     section = skill_runtime_section(
         catalog_markdown="- `demo`: demo skill",
-        recommended_ids=["inv-stock-eval", "fs-dcf-model"],
+        recommended_ids=["fact-citation", "inv-stock-eval", "fs-dcf-model"],
     )
     assert "Recommended for this turn" in section
     assert "inv-stock-eval" in section
     assert "fs-dcf-model" in section
     recommended_block = section.split("Recommended for this turn", 1)[1]
     assert "BLOCKING REQUIREMENT" in recommended_block
-    assert "`fact-citation` alone does NOT satisfy" in recommended_block
+    assert "fact-citation" not in recommended_block
+
+
+def test_unified_prompt_receives_complete_always_loaded_attribution_protocol() -> None:
+    from vestry.orchestrator.prompts.system import (
+        UNIFIED_AGENT_SYSTEM_PROMPT,
+        build_unified_system_prompt,
+    )
+
+    # The static base keeps the terse authoring reminder. The complete protocol
+    # is server-owned runtime context, not an optional model/tool turn.
+    assert "Load the **fact-citation**" not in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "[value:<current-turn-evidence-alias>]" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Do not restart or rewrite the answer" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Never present an unverified financial conclusion" not in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "state the uncertainty and continue" in UNIFIED_AGENT_SYSTEM_PROMPT
+
+    runtime_section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
+    prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
+    assert "`fact-citation` (already loaded)" in prompt
+    assert "## Claim Attribution Skill" in prompt
+    assert "ToolResultSnapshot" in prompt
+    assert "Post-hoc verification audits the typed answer and graph" in prompt
 
 
 def test_skill_runtime_section_ignores_empty_recommendations() -> None:
@@ -194,6 +220,22 @@ async def test_skill_tool_loads_fact_citation() -> None:
         in result["protocol_markdown"]
     )
     assert "globally unique evidence IDs" in result["protocol_markdown"]
+    assert result.get("skill_id") == "fact-citation"
+    protocol = result["protocol_markdown"]
+    normalized_protocol = " ".join(protocol.split())
+    assert SkillRegistry.default().get("fact-citation").version == "3"
+    assert "AnswerDocument" in protocol
+    assert "AttributionGraphSnapshot" in protocol
+    assert "ToolResultSnapshot" in protocol
+    assert "generation-time snapshot" in normalized_protocol
+    assert "generated confidence" in normalized_protocol
+    assert "verified confidence" in normalized_protocol
+    assert "does not repair a missing `[value:...]`" in normalized_protocol
+    assert "new current-turn alias" in normalized_protocol
+    assert (
+        "Do not infer an exact zero or count from an empty result"
+        in normalized_protocol
+    )
 
 
 @pytest.mark.asyncio

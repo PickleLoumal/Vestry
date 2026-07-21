@@ -12,6 +12,7 @@ from typing import Any
 
 from vestry.agents.ledger.evidence import (
     extract_accounts_read_evidence,
+    extract_budget_plan_evidence,
     extract_card_statement_read_evidence,
     extract_recent_spending_read_evidence,
     extract_subscriptions_read_evidence,
@@ -43,16 +44,20 @@ from vestry.agents.quant.engine_evidence import (
 from vestry.agents.quant.evidence import extract_quant_evidence
 from vestry.agents.scout.evidence import extract_scout_evidence
 from vestry.agents.travel.evidence import extract_travel_evidence
+from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     observations_to_evidence,
     source_revision_for_tool_result,
+    tool_result_payload_hash,
 )
+from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import EvidenceSource, ToolEvidenceSpec
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 EvidenceExtractor = Callable[[dict[str, Any]], list[EvidenceObservation]]
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +134,10 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
     "ledger_upcoming_payments_read": ToolEvidenceConfig(
         extractors=(extract_upcoming_payments_read_evidence,),
         summary="Upcoming payments",
+    ),
+    "budget_get_plan": ToolEvidenceConfig(
+        extractors=(extract_budget_plan_evidence,),
+        summary="Budget plan",
     ),
     "quant_eval_formula": ToolEvidenceConfig(
         extractors=(extract_formula_evidence,),
@@ -269,15 +278,50 @@ def _attach_evidence(
         observations: list[EvidenceObservation] = []
         for extractor in config.extractors:
             observations.extend(extractor(enriched))
+        verifiable_observations: list[EvidenceObservation] = []
+        for observation in observations:
+            if observation.numeric_value is None or observation.derivation is not None:
+                verifiable_observations.append(observation)
+                continue
+            try:
+                resolve_source_locator(payload, observation.locator)
+            except (IndexError, KeyError, TypeError):
+                logger.warning(
+                    "tool_evidence_unverifiable_observation_dropped",
+                    tool_name=tool_name,
+                    label=observation.label,
+                    locator=observation.locator,
+                )
+                continue
+            verifiable_observations.append(observation)
+        observations = verifiable_observations
         if observations:
             source_revision = source_revision_for_tool_result(
                 tool_name=tool_name,
                 payload=payload,
             )
-            drafts = observations_to_evidence(
+            source_content_hash = tool_result_payload_hash(
+                tool_name=tool_name,
+                payload=payload,
+            )
+            extracted_drafts = observations_to_evidence(
                 observations,
                 source_revision=source_revision,
                 source_override=config.source_override,
+            )
+            drafts = tuple(
+                draft.model_copy(
+                    update={
+                        "metadata": {
+                            **draft.metadata,
+                            "source_content_hash": source_content_hash,
+                            "source_canonicalization_version": (
+                                "tool-result-json-v1"
+                            ),
+                        }
+                    }
+                )
+                for draft in extracted_drafts
             )
             enriched["evidence"] = [draft.model_dump(mode="json") for draft in drafts]
         if config.summary and not enriched.get("summary"):

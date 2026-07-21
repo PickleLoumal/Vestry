@@ -41,7 +41,7 @@ def calculate_summary_stats(df: pd.DataFrame) -> Dict:
         'total_income': float(total_income),
         'total_expenses': float(total_expenses),
         'net_savings': float(net_savings),
-        'savings_rate': float((net_savings / total_income * 100) if total_income > 0 else 0),
+        'savings_rate_percent': float((net_savings / total_income * 100) if total_income > 0 else 0),
         'expense_by_category': expense_by_category,
         'income_by_source': income_by_source,
         'transaction_count': len(df),
@@ -82,7 +82,7 @@ def generate_budget_recommendations(summary: Dict, trends: Dict) -> List[str]:
     recommendations = []
     
     # Savings rate recommendations
-    savings_rate = summary['savings_rate']
+    savings_rate = summary['savings_rate_percent']
     if savings_rate < 10:
         recommendations.append("⚠️ Your savings rate is below 10%. Consider reducing discretionary spending.")
     elif savings_rate < 20:

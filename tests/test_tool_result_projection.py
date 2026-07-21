@@ -12,6 +12,35 @@ from vestry.orchestrator.tool_result_store import (
 from vestry.orchestrator.tools import create_all_tools
 
 
+def _materialize_model_evidence(
+    *, tool_name: str, output: dict, call_id: str = "call-1"
+) -> dict:
+    from vestry.attribution.contracts import EvidenceDraft
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.tool_evidence import MaterializedToolEvidence
+
+    run = AttributionRun.open(run_id="run-1", session_id="session-1")
+    drafts = tuple(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in output["evidence"]
+    )
+    handles = run.ingest_tool_result(
+        call_id=call_id,
+        tool_name=tool_name,
+        drafts=drafts,
+    )
+    snapshot = run.freeze()
+    items = {item.evidence_id: item for item in snapshot.evidence}
+    materialized = dict(output)
+    materialized["evidence"] = [
+        MaterializedToolEvidence(
+            handle=handle, item=items[handle.evidence_id]
+        ).model_dump(mode="json")
+        for handle in handles
+    ]
+    return materialized
+
+
 def _tool_def(results: ToolResultSpec) -> ToolDef:
     return ToolDef(name="t", input_schema=None, handler=None, results=results)
 
@@ -105,7 +134,18 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
 
     assert set(result.keys()) == {"tool_name", "summary_text", "evidence"}
     assert "report" not in result
-    assert result["evidence"] == output["evidence"]
+    assert result["evidence"] == [
+        {
+            "alias": "e_aaaaaaaaaaaaaaaaaaaa",
+            "label": "Liquid Assets",
+            "display_value": "HKD 163,850",
+            "kind": None,
+            "field": None,
+            "temporal_scope": None,
+            "entity_scope": None,
+        }
+    ]
+    assert "evidence_id" not in json.dumps(result)
 
 
 def test_project_model_output_interaction_ref_keeps_anchor_not_rich_card() -> None:
@@ -132,7 +172,9 @@ def test_project_model_output_interaction_ref_keeps_anchor_not_rich_card() -> No
 # ---------------------------------------------------------------------------
 
 
-def test_prepare_tool_result_persist_evidence_only_no_bare_number_leak(tmp_path) -> None:
+def test_prepare_tool_result_persist_evidence_only_no_bare_number_leak(
+    tmp_path,
+) -> None:
     store = FileToolResultStore(base_dir=tmp_path)
     output = {
         "tool_name": "quant_deep_scan",
@@ -176,6 +218,42 @@ def test_prepare_tool_result_persist_evidence_only_no_bare_number_leak(tmp_path)
     assert "163850" not in json.dumps(prepared.reference.to_payload(), default=str)
 
 
+def test_prepare_tool_result_replay_keeps_the_compact_model_view() -> None:
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+
+    state = ToolRuntimeState()
+    output = {
+        "tool_name": "budget_get_plan",
+        "summary_text": "Budget plan retrieved.",
+        "plan": {"total_amount": 20_000},
+        "evidence": [],
+    }
+    tool_def = _tool_def(ToolResultSpec(model_view="evidence_only", never_persist=True))
+    first = prepare_tool_result(
+        call_id="call-replayed",
+        tool_name="budget_get_plan",
+        output=output,
+        tool_def=tool_def,
+        tool_result_store=None,
+        tool_runtime_state=state,
+        session_id="session-1",
+        summary="Budget plan",
+    )
+    replayed = prepare_tool_result(
+        call_id="call-replayed",
+        tool_name="budget_get_plan",
+        output=output,
+        tool_def=tool_def,
+        tool_result_store=None,
+        tool_runtime_state=state,
+        session_id="session-1",
+        summary="Budget plan",
+    )
+
+    assert first.model_output == replayed.model_output
+    assert "plan" not in replayed.model_output
+
+
 def test_financial_runtime_tools_do_not_persist_results() -> None:
     registry = create_all_tools(quant_agent=_FakeQuant(), scout_agent=_FakeScout())
     tool_defs = {tool_def.name: tool_def for tool_def in registry.tool_defs}
@@ -208,7 +286,10 @@ def test_deep_scan_emits_liquid_assets_fact() -> None:
                     "reporting_currency": "HKD",
                     "financial_structure": {
                         "liquid_assets": 163850.0,
-                        "liquidity_coverage_months": 2.9,
+                        "liquidity_coverage": {
+                            "state": "available",
+                            "months": 2.9,
+                        },
                     },
                 },
                 "survival_runway": {
@@ -257,7 +338,26 @@ def test_quant_tools_opt_into_evidence_only() -> None:
     for name in _QUANT_EVIDENCE_ONLY_TOOL_NAMES:
         tool_def = defs_by_name.get(name)
         assert tool_def is not None, f"missing tool def: {name}"
-        assert tool_def.results.model_view == "evidence_only", name
+        expected = "analysis" if name == "quant_deep_scan" else "evidence_only"
+        assert tool_def.results.model_view == expected, name
+
+
+def test_budget_plan_uses_compact_evidence_model_view() -> None:
+    from types import SimpleNamespace
+
+    from vestry.orchestrator import tools as ot
+
+    registry = ot.create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    tool_def = next(
+        item for item in registry.tool_defs if item.name == "budget_get_plan"
+    )
+
+    assert tool_def.results.never_persist is True
+    assert tool_def.results.model_view == "evidence_only"
 
 
 def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
@@ -274,7 +374,10 @@ def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
                     "reporting_currency": "HKD",
                     "financial_structure": {
                         "liquid_assets": 163850.0,
-                        "liquidity_coverage_months": 2.9,
+                        "liquidity_coverage": {
+                            "state": "available",
+                            "months": 2.9,
+                        },
                     },
                 },
                 "survival_runway": {
@@ -287,7 +390,10 @@ def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
         },
     }
 
-    enriched = _attach_evidence("quant_deep_scan", payload)
+    enriched = _materialize_model_evidence(
+        tool_name="quant_deep_scan",
+        output=_attach_evidence("quant_deep_scan", payload),
+    )
     enriched["summary_text"] = "Full financial health scan completed from ledger data."
     projected = project_model_output(enriched, "evidence_only")
 
@@ -299,9 +405,7 @@ def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
     # the leak being closed is the un-cited report-blob copy.
     non_fact_blob = {k: v for k, v in projected.items() if k != "evidence"}
     assert "163850" not in json.dumps(non_fact_blob, default=str)
-    assert any(
-        f.get("label") == "Liquid Assets" for f in projected.get("evidence", [])
-    )
+    assert any(f.get("label") == "Liquid Assets" for f in projected.get("evidence", []))
 
 
 # ---------------------------------------------------------------------------
@@ -412,7 +516,10 @@ def test_market_evidence_only_has_no_bare_numbers_outside_facts(tool_name: str) 
     from vestry.orchestrator.tools.handlers.market import _market_summary_text
 
     payload = _market_payloads()[tool_name]
-    enriched = _attach_evidence(tool_name, payload)
+    enriched = _materialize_model_evidence(
+        tool_name=tool_name,
+        output=_attach_evidence(tool_name, payload),
+    )
     # Mirror the handler: attach a number-free qualitative summary_text.
     enriched["summary_text"] = _market_summary_text(tool_name)
 

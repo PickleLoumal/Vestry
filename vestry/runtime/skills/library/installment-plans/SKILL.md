@@ -22,7 +22,7 @@ Operational protocol for turning an installment intent into one safe `propose_in
 
 ## Hard constraints
 
-1. Prefer **`propose_installment`** for installment-plan setup. Never route installment plans through generic transaction or subscription proposal tools.
+1. Prefer **`propose_installment`** for installment-plan setup. Never route installment plans through generic transaction or subscription proposal tools. `propose_installment` is a searchable capability: resolve its schema with `tool_search` (`exact: "propose_installment"`) — ideally early, in parallel with intake questions — and invoke it through `use_tool`.
 2. **Never default `currency`, `frequency`, `start_date`, `category_id`, or `tags` in an installment proposal.** If the user has not explicitly confirmed them, keep asking; do not infer HKD/CNY/monthly/today/from context.
 3. Use bank-style preset payment counts only: **3 / 6 / 12 / 24**.
 4. Collect every missing intake field with **`ask_user_question`** so the answer stays in the same tool-resume flow. **Never ask any missing installment field in a plain-text chat reply**, including a supposedly free-form `name`; ask one field at a time and wait.

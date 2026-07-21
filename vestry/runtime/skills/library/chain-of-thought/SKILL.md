@@ -40,4 +40,4 @@ Follow this process when you choose to use it:
 - Summarize key supporting evidence
 - Note any caveats or limitations
 
-Remember: user-visible tool quantities and factual claims still require the **fact-citation** protocol (`[value:e_…]` for exact quantities, `[cite:e_…,e_…]` for claim support, and no raw tool quantities).
+Remember: user-visible tool quantities and factual claims still follow the system's inline attribution contract (`[value:e_…]` for exact quantities and `[cite:e_…,e_…]` for claim support).

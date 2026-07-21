@@ -176,7 +176,9 @@ class FileToolResultStore:
         base_dir: Path | str | None = None,
         max_fetch_chars: int = 50_000,
     ) -> None:
-        self._base_dir = Path(base_dir) if base_dir is not None else Path("data/tool_results")
+        self._base_dir = (
+            Path(base_dir) if base_dir is not None else Path("data/tool_results")
+        )
         self._max_fetch_chars = max_fetch_chars
 
     def persist(
@@ -293,13 +295,17 @@ class FileToolResultStore:
         if not path.exists():
             for candidate in self._base_dir.glob(f"*/{reference_id}.json"):
                 if candidate.is_file():
-                    raise PermissionError("Tool result reference belongs to a different session")
+                    raise PermissionError(
+                        "Tool result reference belongs to a different session"
+                    )
             raise KeyError(f"Unknown tool result reference {reference_id!r}")
 
         payload = json.loads(path.read_text(encoding="utf-8"))
         reference = ToolResultRef.from_dict(dict(payload["reference"]))
         if reference.session_id != session_id:
-            raise PermissionError("Tool result reference belongs to a different session")
+            raise PermissionError(
+                "Tool result reference belongs to a different session"
+            )
         return reference, payload.get("output")
 
 
@@ -313,6 +319,43 @@ def project_model_output(output: Any, model_view: str) -> Any:
             for key in ("summary", "answer_part", "answer_token", "render_contract")
             if key in output
         }
+    if model_view == "analysis":
+        report = output.get("report")
+        source = report if isinstance(report, dict) else output
+        metrics = source.get("metrics")
+        meta = source.get("meta")
+        if not isinstance(metrics, dict) and not isinstance(meta, dict):
+            return output
+        projected_metrics: dict[str, Any] = {}
+        if isinstance(metrics, dict):
+            for key in (
+                "cash_flow",
+                "top_expenses",
+                "income_summary",
+                "avg_monthly_income",
+                "avg_monthly_expense",
+                "avg_monthly_net_flow",
+                "savings_rate_ratio",
+                "savings_rate_percent",
+                "survival_runway",
+                "net_worth",
+                "anomalies",
+            ):
+                if key in metrics:
+                    projected_metrics[key] = metrics[key]
+        projected = {
+            key: output[key]
+            for key in ("tool_name", "summary", "summary_text")
+            if key in output
+        }
+        if projected_metrics:
+            projected["metrics"] = projected_metrics
+        if isinstance(meta, dict):
+            projected["meta"] = meta
+        evidence = output.get("evidence")
+        if isinstance(evidence, list):
+            projected["evidence"] = evidence
+        return projected
     if model_view != "evidence_only":
         return output
     projected: dict[str, Any] = {}
@@ -325,7 +368,29 @@ def project_model_output(output: Any, model_view: str) -> Any:
     )
     evidence = output.get("evidence")
     if isinstance(evidence, list):
-        projected["evidence"] = evidence
+        compact: list[dict[str, Any]] = []
+        for entry in evidence:
+            if not isinstance(entry, dict):
+                continue
+            handle = entry.get("handle")
+            item = entry.get("item")
+            if not isinstance(handle, dict) or not isinstance(item, dict):
+                continue
+            quantity = item.get("quantity")
+            quantity_map = quantity if isinstance(quantity, dict) else {}
+            compact.append(
+                {
+                    "alias": handle.get("alias"),
+                    "label": item.get("label"),
+                    "display_value": handle.get("display_value")
+                    or item.get("display_value"),
+                    "kind": item.get("kind"),
+                    "field": item.get("locator"),
+                    "temporal_scope": quantity_map.get("temporal_scope"),
+                    "entity_scope": quantity_map.get("entity_scope"),
+                }
+            )
+        projected["evidence"] = compact
     return projected
 
 
@@ -342,13 +407,19 @@ def prepare_tool_result(
     aggregate_budget_chars: int | None = 60_000,
     summary: str,
 ) -> PreparedToolResult:
+    results = tool_def.results if tool_def is not None else None
+    model_view = results.model_view if results is not None else "full"
     existing = (
         tool_runtime_state.replacement_for_call(call_id)
         if tool_runtime_state is not None
         else None
     )
     if existing is not None:
-        if existing.persisted and existing.reference_id is not None and tool_runtime_state is not None:
+        if (
+            existing.persisted
+            and existing.reference_id is not None
+            and tool_runtime_state is not None
+        ):
             reference = tool_runtime_state.reference_for_id(existing.reference_id)
             if reference is not None:
                 payload = reference.to_payload()
@@ -360,23 +431,23 @@ def prepare_tool_result(
                     model_char_count=len(serialized_payload),
                     reference=reference,
                 )
-        serialized_output = _serialize_json(output)
+        model_output = project_model_output(output, model_view)
+        serialized_output = _serialize_json(model_output)
         return PreparedToolResult(
             event_output=output,
-            model_output=output,
+            model_output=model_output,
             original_char_count=existing.original_char_count,
             model_char_count=len(serialized_output),
         )
 
     serialized_output = _serialize_json(output)
     original_char_count = len(serialized_output)
-    results = tool_def.results if tool_def is not None else None
     never_persist = results.never_persist if results is not None else False
     persist_above_chars = results.persist_above_chars if results is not None else None
-    fetch_tool_name = results.fetch_tool_name if results is not None else "tool_result_fetch"
+    fetch_tool_name = (
+        results.fetch_tool_name if results is not None else "tool_result_fetch"
+    )
     reference_kind = results.reference_kind if results is not None else "json_ref"
-    model_view = results.model_view if results is not None else "full"
-
     model_facing = project_model_output(output, model_view)
     serialized_model = _serialize_json(model_facing)
     model_size = len(serialized_model)

@@ -4,7 +4,7 @@ Follow this sequence. Skip a step only when the current turn or tool data alread
 
 ## 1. Load and read before asking
 
-1. Load `fact-citation` through `Skill` before exposing tool-backed ledger quantities or claims.
+1. Follow the system's inline attribution contract for tool-backed quantities and claims; it does not require a separate `Skill` call.
 2. Call `quant_get_goals` to learn active Goals, bound account ids, current progress, funding mode, target state, and funding-source provenance.
 3. Call `ledger_accounts_read` to learn eligible real asset accounts, currencies, and current available balances.
 4. Call `quant_get_cashflow` and `quant_get_balance` when recommending a target, contribution, or source would otherwise ignore recurring cash needs or liquidity. Use `quant_account_snapshot` to verify a selected account when its latest balance/activity matters. Use `quant_deep_scan` only for a quantified metric Goal or a materially broader posture decision.

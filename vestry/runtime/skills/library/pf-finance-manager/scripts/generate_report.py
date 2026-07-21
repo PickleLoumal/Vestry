@@ -296,7 +296,7 @@ def generate_html_report(analysis_data: dict, output_file: str):
     
     # Determine savings class
     net_savings = summary['net_savings']
-    savings_rate = summary['savings_rate']
+    savings_rate = summary['savings_rate_percent']
     
     savings_class = 'positive' if net_savings > 0 else 'negative'
     savings_rate_class = 'positive' if savings_rate >= 20 else ('negative' if savings_rate < 10 else '')
