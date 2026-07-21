@@ -15,6 +15,7 @@ from vestry.attribution.contracts import (
     FormulaRecord,
     SourceRecord,
     StructuredEvidenceSpan,
+    TextEvidenceSpan,
 )
 
 
@@ -62,6 +63,13 @@ class AttributionRun:
     @property
     def session_id(self) -> str:
         return self._session_id
+
+    def display_for_alias(self, alias: str) -> str | None:
+        """Resolve a run-local synthesis alias to its evidence display value."""
+        for handle in self._handle_by_id.values():
+            if handle.alias == alias:
+                return handle.display_value
+        return None
 
     def ingest_tool_result(
         self,
@@ -151,9 +159,11 @@ class AttributionRun:
     ) -> None:
         source_payload = {
             "run_id": self._run_id,
+            "origin_call_id": candidate.origin_call_id,
             "source": draft.source,
             "source_revision": draft.source_revision,
             "tool_name": tool_name,
+            "content_hash": draft.metadata.get("source_content_hash"),
         }
         source_hash = hashlib.sha256(
             json.dumps(
@@ -164,19 +174,36 @@ class AttributionRun:
             ).encode("utf-8")
         ).hexdigest()
         source_id = f"src_{self._run_id}_{source_hash[:20]}"
+        supplied_content_hash = draft.metadata.get("source_content_hash")
+        content_hash = (
+            supplied_content_hash
+            if isinstance(supplied_content_hash, str)
+            and len(supplied_content_hash) == 64
+            and all(
+                character in "0123456789abcdef"
+                for character in supplied_content_hash
+            )
+            else source_hash
+        )
         self._sources_by_id.setdefault(
             source_id,
             SourceRecord(
                 source_id=source_id,
                 source_kind=draft.source,
-                title=tool_name,
+                title="User query" if draft.source == "user" else tool_name,
                 source_revision=draft.source_revision,
                 captured_at=draft.captured_at,
                 uri=draft.metadata.get("url")
                 if isinstance(draft.metadata.get("url"), str)
                 else None,
-                content_hash=source_hash,
-                metadata={"tool_name": tool_name},
+                content_hash=content_hash,
+                metadata={
+                    "tool_name": tool_name,
+                    "origin_call_id": candidate.origin_call_id,
+                    "canonicalization_version": draft.metadata.get(
+                        "source_canonicalization_version"
+                    ),
+                },
             ),
         )
         value_payload = (
@@ -193,13 +220,44 @@ class AttributionRun:
             ).encode("utf-8")
         ).hexdigest()
         span_id = candidate.source_span_ids[0]
-        self._spans_by_id[span_id] = StructuredEvidenceSpan(
-            span_id=span_id,
-            source_id=source_id,
-            source_revision=draft.source_revision,
-            locator=draft.locator,
-            value_hash=value_hash,
-        )
+        source_quote = draft.metadata.get("source_quote")
+        source_start = draft.metadata.get("source_start_byte")
+        source_end = draft.metadata.get("source_end_byte")
+        if (
+            draft.source == "user"
+            and isinstance(source_quote, str)
+            and source_quote
+            and isinstance(source_start, int)
+            and isinstance(source_end, int)
+        ):
+            self._spans_by_id[span_id] = TextEvidenceSpan(
+                span_id=span_id,
+                source_id=source_id,
+                source_revision=draft.source_revision,
+                start_byte=source_start,
+                end_byte=source_end,
+                quote=source_quote,
+                quote_hash=hashlib.sha256(source_quote.encode("utf-8")).hexdigest(),
+            )
+        else:
+            self._spans_by_id[span_id] = StructuredEvidenceSpan(
+                span_id=span_id,
+                source_id=source_id,
+                source_revision=draft.source_revision,
+                locator=draft.locator,
+                record_key=(
+                    str(
+                        draft.metadata.get("source_record_key")
+                        or draft.metadata.get("transaction_id")
+                    )
+                    if (
+                        draft.metadata.get("source_record_key")
+                        or draft.metadata.get("transaction_id")
+                    )
+                    else None
+                ),
+                value_hash=value_hash,
+            )
         self._by_id[candidate.evidence_id] = candidate
         self._ordered_ids.append(candidate.evidence_id)
         handle = EvidenceHandle.create(
@@ -224,19 +282,36 @@ class AttributionRun:
                 ]
                 description = f"alias {reference.alias!r}"
             else:
+                output_call_id = self._by_id[output_id].origin_call_id
                 matches = [
                     item.evidence_id
                     for item in self._by_id.values()
                     if item.locator == reference.locator
                     and item.evidence_id != output_id
+                    and item.origin_call_id == output_call_id
                 ]
-                description = f"locator {reference.locator!r}"
+                description = (
+                    f"call-local locator {reference.locator!r} in {output_call_id!r}"
+                )
             if len(matches) != 1:
                 raise DerivationResolutionError(
                     f"Derivation input {description} resolved to {len(matches)} "
                     "evidence items; exactly one is required"
                 )
             input_ids.append(matches[0])
+        scope_fingerprints = {
+            str(self._by_id[evidence_id].metadata.get("scope_fingerprint"))
+            for evidence_id in input_ids
+            if self._by_id[evidence_id].metadata.get("scope_fingerprint")
+        }
+        scope_relation = str(
+            draft.metadata.get("scope_relation") or "same_scope"
+        ).strip().lower()
+        if len(scope_fingerprints) > 1 and scope_relation != "comparison":
+            raise DerivationResolutionError(
+                "Formula inputs span multiple financial analysis scopes; "
+                "declare scope_relation='comparison' explicitly"
+            )
         formula_payload = {
             "output_evidence_id": output_id,
             "input_evidence_ids": input_ids,

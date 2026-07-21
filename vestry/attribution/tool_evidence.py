@@ -26,6 +26,7 @@ from vestry.attribution.contracts import (
     EvidenceHandle,
     EvidenceItem,
 )
+from vestry.attribution.quantity_parser import parse_visible_quantities
 
 _CURRENCY_UNITS = frozenset({"currency", "money"})
 _DURATION_UNITS = {
@@ -42,7 +43,7 @@ _PERCENT_UNITS = frozenset({"%", "pct", "percent", "percentage"})
 _COUNT_UNITS = frozenset({"count", "items", "transactions"})
 _SHARE_UNITS = frozenset({"share", "shares"})
 _NON_SOURCE_RESULT_KEYS = frozenset(
-    {"evidence", "summary", "summary_text", "tool_name"}
+    {"_artifacts", "evidence", "summary", "summary_text", "tool_name"}
 )
 
 
@@ -173,16 +174,38 @@ def source_revision_for_tool_result(
     explicit = payload.get("source_revision") or payload.get("revision")
     if isinstance(explicit, str) and explicit.strip():
         return explicit.strip()
+    return f"sha256:{tool_result_payload_hash(tool_name=tool_name, payload=payload)}"
+
+
+def canonical_tool_result_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the stable, model-independent source payload used for proofs.
+
+    Presentation-only fields and materialized evidence handles are excluded at
+    every mapping level. This makes the digest identical before and after the
+    runtime enriches a tool result for the model.
+    """
+
+    canonical = _json_value(payload)
+    if not isinstance(canonical, dict):  # defensive; ``payload`` is a Mapping
+        raise TypeError("canonical tool result payload must be an object")
+    return canonical
+
+
+def tool_result_payload_hash(
+    *, tool_name: str, payload: Mapping[str, Any]
+) -> str:
+    """Hash one canonical tool result with its tool contract identity."""
+
     canonical = json.dumps(
         {
             "tool_name": tool_name,
-            "payload": _json_value(payload),
+            "payload": canonical_tool_result_payload(payload),
         },
         ensure_ascii=False,
         separators=(",", ":"),
         sort_keys=True,
     ).encode("utf-8")
-    return f"sha256:{hashlib.sha256(canonical).hexdigest()}"
+    return hashlib.sha256(canonical).hexdigest()
 
 
 def observation_to_evidence(
@@ -216,7 +239,7 @@ def observation_to_evidence(
     label = value.label
     display_value = value.display_value
 
-    quantity = _canonical_quantity(value)
+    quantity = _reconcile_display_precision(_canonical_quantity(value), display_value)
     metadata: dict[str, Any] = {}
     nested_metadata = value.metadata
     if isinstance(nested_metadata, Mapping):
@@ -286,6 +309,40 @@ def observations_to_evidence(
         )
         for value in values
     )
+
+
+def _reconcile_display_precision(
+    quantity: CanonicalQuantity | None, display_value: str
+) -> CanonicalQuantity | None:
+    """Pin the Decimal identity to the precision the display renders.
+
+    Extractors choose a prose granularity per value (whole dollars for net
+    worth, one decimal for percentages). The attribution contract requires the
+    display and the Decimal identity to agree exactly, so a pure rounding
+    difference resolves in favour of the rendered precision — the display is
+    what the user sees and cites. Any difference beyond rounding stays
+    untouched: Guardian fails closed on it because it is a genuine extractor
+    bug (wrong scale, wrong field), not a formatting choice.
+    """
+    if quantity is None:
+        return None
+    parsed = parse_visible_quantities(display_value)
+    if len(parsed) != 1:
+        return quantity
+    displayed = parsed[0].decimal_value
+    if displayed == quantity.decimal_value:
+        return quantity
+    exponent = displayed.as_tuple().exponent
+    if not isinstance(exponent, int):
+        return quantity
+    quantum = Decimal(1).scaleb(exponent)
+    try:
+        rounded = quantity.decimal_value.quantize(quantum)
+    except InvalidOperation:
+        return quantity
+    if rounded == displayed:
+        return quantity.model_copy(update={"decimal_value": displayed})
+    return quantity
 
 
 def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
@@ -393,8 +450,10 @@ __all__ = [
     "MaterializedToolEvidence",
     "UnresolvedDerivationObservation",
     "VerifiableDerivationObservation",
+    "canonical_tool_result_payload",
     "materialize_observations",
     "observation_to_evidence",
     "observations_to_evidence",
     "source_revision_for_tool_result",
+    "tool_result_payload_hash",
 ]

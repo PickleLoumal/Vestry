@@ -90,7 +90,10 @@ def test_completed_graph_replay_restores_handles_and_formula_dependencies() -> N
         evidence=target.freeze(),
     )
 
-    assert len(completed.attribution.evidence) == 3
+    assert {item.label for item in completed.attribution.evidence} == {
+        "Assets",
+        "Double assets",
+    }
     assert len(replayed.handles) == 2
     assert len(replayed.formulas) == 1
     assert len(target.freeze().evidence) == 2

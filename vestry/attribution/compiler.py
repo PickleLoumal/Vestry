@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from markdown_it import MarkdownIt
@@ -25,13 +26,15 @@ from vestry.attribution.contracts import (
     AttributionMetric,
     AttributionRunSnapshot,
     BlockquoteBlock,
-    CitationInline,
+    CanonicalQuantity,
     ClaimAssessment,
     ClaimEvidenceEdge,
     CodeBlock,
     DocPoint,
     EvidenceBinding,
+    EvidenceHandle,
     EvidenceItem,
+    EvidenceSpan,
     EvidenceValueInline,
     FormulaRecord,
     HardBreakInline,
@@ -44,19 +47,32 @@ from vestry.attribution.contracts import (
     MathBlock,
     ParagraphBlock,
     ProposalRefBlock,
+    SentenceCitationGroup,
+    SentenceSpan,
     SoftBreakInline,
+    SourceRecord,
+    StructuredEvidenceSpan,
     TableBlock,
     TableCell,
+    TerminalCitationInline,
     TextInline,
     TextMark,
     ThematicBreakBlock,
 )
-from vestry.attribution.quantity_parser import parse_visible_quantities
+from vestry.attribution.quantity_parser import (
+    ParsedVisibleQuantity,
+    normalize_visible_unit,
+    parse_visible_quantities,
+)
 
 _CLAIM_BOUNDARY_RE = re.compile(
-    r"(?<=[.!?。！？])(?=\s|$)|"  # noqa: RUF001 - intentional CJK punctuation
-    r"(?<=[,，;；])(?=\s*(?:therefore|thus|however|but|so|as\s+a\s+result|"  # noqa: RUF001
-    r"因此|所以|但|不过|然而|而|同时|这意味着|由此))",
+    # CJK prose normally has no whitespace after sentence punctuation. Latin
+    # punctuation keeps the whitespace/end guard so decimal points and dotted
+    # identifiers are never treated as answer boundaries.
+    r"(?<=[。！？])|(?<=[.!?])(?=\s|$)",  # noqa: RUF001
+)
+_ATOMIC_BOUNDARY_RE = re.compile(
+    r"(?<=[；;])|(?<=[，,])(?=\s*(?:但|而|因此|所以|不过|然而|同时|其中|but\b|while\b|therefore\b|however\b|so\b))|(?<=——)",  # noqa: RUF001
     re.IGNORECASE,
 )
 _COMPARATIVE_RE = re.compile(
@@ -68,10 +84,24 @@ _RECOMMENDATION_RE = re.compile(
     r"(?:should|recommend|consider|建议|应该|可以考虑|优先)",
     re.IGNORECASE,
 )
+_CALENDAR_LABEL_RE = re.compile(
+    r"^\s*(?:(?:19|20)\d{2}\s*[年/-]\s*)?"
+    r"(?:1[0-2]|0?[1-9])\s*(?:月|月份)?\s*$"
+)
 
 
 class AttributionContractError(ValueError):
     """Fail-closed provider/output contract violation."""
+
+
+@dataclass(frozen=True, slots=True)
+class _ResolvedDerivation:
+    expression: str
+    inputs: tuple[EvidenceItem, ...]
+    value: Decimal
+    dimension: Literal["currency", "duration", "percentage", "ratio"]
+    canonical_unit: str
+    currency: str | None = None
 
 
 @dataclass(slots=True)
@@ -101,8 +131,11 @@ class _CompilationState:
     mention_seq: int = 0
     claim_seq: int = 0
     edge_seq: int = 0
+    citation_group_seq: int = 0
     claims: list[AtomicClaim] = field(default_factory=list)
     spans: list[AnswerSpan] = field(default_factory=list)
+    sentence_spans: list[SentenceSpan] = field(default_factory=list)
+    citation_groups: list[SentenceCitationGroup] = field(default_factory=list)
     edges: list[ClaimEvidenceEdge] = field(default_factory=list)
     assessments: list[ClaimAssessment] = field(default_factory=list)
     issues: list[AttributionIssue] = field(default_factory=list)
@@ -110,6 +143,8 @@ class _CompilationState:
     evidence_by_alias: dict[str, EvidenceItem] = field(init=False)
     formula_by_output: dict[str, FormulaRecord] = field(init=False)
     claim_by_leaf: dict[str, str] = field(default_factory=dict)
+    structural_leaf_ids: set[str] = field(default_factory=set)
+    value_marker_evidence_ids: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.evidence_by_id = {
@@ -156,20 +191,25 @@ class AnswerAttributor:
         )
         state = compiler.state
         metrics = _build_metrics(state.claims, state.edges)
+        graph_sources, graph_evidence, graph_spans, graph_formulas = (
+            _answer_graph_closure(state.snapshot, state.edges)
+        )
         graph = AttributionGraphSnapshot.create(
             graph_id=f"{evidence.run_id}:attribution:1",
             run_id=evidence.run_id,
             session_id=evidence.session_id,
             document_id=document.document_id,
             revision=document.revision,
-            sources=evidence.sources,
-            evidence=evidence.evidence,
-            evidence_spans=evidence.evidence_spans,
+            sources=graph_sources,
+            evidence=graph_evidence,
+            evidence_spans=graph_spans,
             claims=tuple(state.claims),
             answer_spans=tuple(state.spans),
+            sentence_spans=tuple(state.sentence_spans),
+            citation_groups=tuple(state.citation_groups),
             edges=tuple(state.edges),
             assessments=tuple(state.assessments),
-            formulas=evidence.formulas,
+            formulas=graph_formulas,
             issues=tuple(state.issues),
             metrics=metrics,
         )
@@ -193,11 +233,16 @@ class _MarkdownAttributionCompiler:
             )
         return tuple(blocks)
 
-    def detect_bare_quantities(self, blocks: tuple[AnswerBlock, ...]) -> None:
+    def detect_bare_quantities(
+        self,
+        blocks: tuple[AnswerBlock, ...],
+    ) -> None:
         for inline in _iter_inlines(blocks):
             if not isinstance(inline, TextInline | LinkInline):
                 continue
             if "code" in inline.marks:
+                continue
+            if inline.node_id in self.state.structural_leaf_ids:
                 continue
             for quantity in parse_visible_quantities(inline.text):
                 claim_id = self.state.claim_by_leaf.get(inline.node_id)
@@ -234,12 +279,19 @@ class _MarkdownAttributionCompiler:
                     blocks.append(special)
                 else:
                     raw = self._parse_inlines(inline.children or [])
-                    blocks.append(
-                        ParagraphBlock(
-                            block_id=block_id,
-                            inlines=self._bind_claims(block_id, raw),
-                        )
+                    bound = self._bind_claims(
+                        block_id,
+                        raw,
+                        container_id=block_id,
+                        terminal_citations=True,
                     )
+                    # A detached citation marker has no visible document role.
+                    # _bind_claims records the authoring warning; omitting the
+                    # empty paragraph keeps rendering and replay canonical.
+                    if bound:
+                        blocks.append(
+                            ParagraphBlock(block_id=block_id, inlines=bound)
+                        )
                 index += 3
                 continue
 
@@ -251,9 +303,9 @@ class _MarkdownAttributionCompiler:
                     HeadingBlock(
                         block_id=block_id,
                         level=level,
-                        inlines=self._bind_claims(
+                        inlines=self._bind_heading(
                             block_id,
-                            self._parse_inlines(inline.children or []),
+                            self._parse_inlines(inline.children or [])
                         ),
                     )
                 )
@@ -341,6 +393,8 @@ class _MarkdownAttributionCompiler:
                         inlines=self._bind_claims(
                             block_id,
                             [_RawInline(type="text", text=token.content)],
+                            container_id=block_id,
+                            terminal_citations=True,
                         ),
                     )
                 )
@@ -390,9 +444,16 @@ class _MarkdownAttributionCompiler:
                 current_row.append(
                     TableCell(
                         cell_id=cell_id,
-                        inlines=self._bind_claims(
-                            block_id,
-                            self._parse_inlines(inline.children or []),
+                        inlines=(
+                            self._materialize_structural(
+                                self._parse_inlines(inline.children or [])
+                            )
+                            if in_header
+                            else self._bind_table_cell(
+                                block_id,
+                                self._parse_inlines(inline.children or []),
+                                container_id=cell_id,
+                            )
                         ),
                     )
                 )
@@ -485,9 +546,10 @@ class _MarkdownAttributionCompiler:
         cursor = 0
         for match in _MARKER_RE.finditer(text):
             if match.start() > cursor:
-                result.append(
-                    _RawInline(
-                        type="text", text=text[cursor : match.start()], marks=marks
+                result.extend(
+                    self._bind_repeated_quantities(
+                        text[cursor : match.start()],
+                        marks,
                     )
                 )
             kind = match.group("kind").lower()
@@ -512,6 +574,9 @@ class _MarkdownAttributionCompiler:
                         evidence_ids=(evidence_items[0].evidence_id,),
                     )
                 )
+                self.state.value_marker_evidence_ids.add(
+                    evidence_items[0].evidence_id
+                )
             else:
                 if not evidence_items:
                     raise AttributionContractError("[cite:…] requires evidence aliases")
@@ -523,8 +588,105 @@ class _MarkdownAttributionCompiler:
                 )
             cursor = match.end()
         if cursor < len(text):
-            result.append(_RawInline(type="text", text=text[cursor:], marks=marks))
+            result.extend(self._bind_repeated_quantities(text[cursor:], marks))
         return result
+
+    def _bind_repeated_quantities(
+        self,
+        text: str,
+        marks: tuple[TextMark, ...],
+    ) -> list[_RawInline]:
+        """Reuse an established value binding for unambiguous later copies.
+
+        Models sometimes render a correct ``[value:alias]`` once and later
+        restate its visible number as plain prose.  Only evidence established
+        by an earlier value marker is eligible.  Exact identity is preferred;
+        an integer currency shorthand may resolve to one uniquely rounded
+        established value and is rendered back with the canonical precision.
+        """
+
+        if not text or not self.state.value_marker_evidence_ids:
+            return [_RawInline(type="text", text=text, marks=marks)] if text else []
+
+        output: list[_RawInline] = []
+        cursor = 0
+        for quantity in parse_visible_quantities(text):
+            evidence_id = self._repeated_quantity_evidence_id(quantity)
+            if evidence_id is None:
+                continue
+            if quantity.start > cursor:
+                output.append(
+                    _RawInline(
+                        type="text",
+                        text=text[cursor : quantity.start],
+                        marks=marks,
+                    )
+                )
+            output.append(
+                _RawInline(
+                    type="evidence",
+                    marks=marks,
+                    evidence_ids=(evidence_id,),
+                )
+            )
+            cursor = quantity.end
+        if cursor < len(text):
+            output.append(_RawInline(type="text", text=text[cursor:], marks=marks))
+        return output
+
+    def _repeated_quantity_evidence_id(
+        self,
+        visible: ParsedVisibleQuantity,
+    ) -> str | None:
+        visible_unit = normalize_visible_unit(visible.unit)
+        exact: list[str] = []
+        rounded: list[str] = []
+        for evidence_id in sorted(self.state.value_marker_evidence_ids):
+            item = self.state.evidence_by_id[evidence_id]
+            quantity = item.quantity
+            if quantity is None:
+                continue
+            expected_unit = normalize_visible_unit(
+                quantity.currency or quantity.canonical_unit
+            )
+            if visible_unit is not None:
+                if visible_unit != expected_unit:
+                    continue
+            elif quantity.dimension != "currency" or abs(visible.decimal_value) < 100:
+                continue
+
+            if visible.decimal_value == quantity.decimal_value:
+                exact.append(evidence_id)
+                continue
+            if visible.scale > 1 and quantity.dimension == "currency":
+                scaled = quantity.decimal_value / visible.granularity
+                truncated = (
+                    scaled.to_integral_value(rounding=ROUND_DOWN)
+                    * visible.granularity
+                )
+                nearest = (
+                    scaled.to_integral_value(rounding=ROUND_HALF_UP)
+                    * visible.granularity
+                )
+                if visible.decimal_value in {truncated, nearest}:
+                    rounded.append(evidence_id)
+                    continue
+            if (
+                quantity.dimension == "currency"
+                and visible.decimal_value == visible.decimal_value.to_integral_value()
+                and visible.decimal_value
+                == quantity.decimal_value.quantize(
+                    Decimal("1"),
+                    rounding=ROUND_HALF_UP,
+                )
+            ):
+                rounded.append(evidence_id)
+
+        if len(exact) == 1:
+            return exact[0]
+        if not exact and len(rounded) == 1:
+            return rounded[0]
+        return None
 
     def _resolve_alias(self, alias: str) -> EvidenceItem:
         item = self.state.evidence_by_alias.get(alias)
@@ -536,166 +698,457 @@ class _MarkdownAttributionCompiler:
         self,
         block_id: str,
         raw: list[_RawInline],
+        *,
+        container_id: str,
+        terminal_citations: bool,
     ) -> tuple[InlineNode, ...]:
-        segments = _segment_raw_inlines(raw)
         output: list[InlineNode] = []
-        for segment in segments:
-            if not _raw_visible_text(
-                segment, self.state.evidence_by_id
-            ).strip() and not any(item.evidence_ids for item in segment):
-                output.extend(self._materialize_unclaimed(segment))
-                continue
-            claim_id = self.state.next_id("claim")
-            edge_id = self.state.next_id("edge")
-            typed, mention_map = self._materialize_segment(
-                segment,
-                claim_id=claim_id,
-                edge_id=edge_id,
-            )
-            for inline in typed:
-                self.state.claim_by_leaf[inline.node_id] = claim_id
-            output.extend(typed)
-            claim_text = _inline_visible_text(typed, self.state.evidence_by_id).strip()
-            start, end, quote = _span_for_typed_segment(
-                block_id, typed, self.state.evidence_by_id
-            )
-            span_id = f"{claim_id}:span"
-            span = AnswerSpan(
-                span_id=span_id,
-                claim_id=claim_id,
-                start=start,
-                end=end,
-                quote=quote,
-                quote_hash=hashlib.sha256(quote.encode("utf-8")).hexdigest(),
-            )
-            evidence_ids = tuple(mention_map)
-            evidence_items = [self.state.evidence_by_id[item] for item in evidence_ids]
-            claim_type, verifiability = _classify_claim(claim_text, evidence_items)
-            claim = AtomicClaim(
-                claim_id=claim_id,
-                ordinal=len(self.state.claims),
-                claim_text=claim_text,
-                answer_span_id=span_id,
-                claim_type=claim_type,
-                verifiability=verifiability,
-                temporal_scope=_common_scope(evidence_items, "temporal_scope"),
-            )
-            self.state.claims.append(claim)
-            self.state.spans.append(span)
+        for sentence in _segment_sentences(raw):
+            trailing_break = bool(sentence and sentence[-1].type == "hard_break")
+            sentence_content = sentence[:-1] if trailing_break else sentence
+            sentence_nodes: list[InlineNode] = []
+            sentence_claim_ids: list[str] = []
+            sentence_edge_ids: list[str] = []
 
-            if evidence_items:
-                support_mode: Literal["direct", "derived", "joint"]
-                formula_id: str | None = None
-                if len(evidence_items) >= 2:
-                    support_mode = "joint"
-                elif evidence_items[0].kind == "calculation":
-                    support_mode = "derived"
-                    formula = self.state.formula_by_output.get(
-                        evidence_items[0].evidence_id
-                    )
-                    if formula is None:
-                        raise AttributionContractError(
-                            f"Derived evidence {evidence_items[0].evidence_id} "
-                            "lacks a formula record"
-                        )
-                    formula_id = formula.formula_id
-                else:
-                    support_mode = "direct"
-                value_evidence_ids = {
-                    inline.evidence_id
-                    for inline in typed
-                    if isinstance(inline, EvidenceValueInline)
-                }
-                opaque_derivation = any(
-                    item.kind == "observation" for item in evidence_items
-                )
-                deterministic_support = not opaque_derivation and set(
-                    evidence_ids
-                ).issubset(value_evidence_ids)
-                bindings = tuple(
-                    EvidenceBinding(
-                        evidence_id=evidence_id,
-                        mention_ids=tuple(mention_map[evidence_id]),
-                        evidence_span_ids=self.state.evidence_by_id[
+            for segment in _segment_atomic_claims(sentence_content):
+                visible_text = _raw_visible_text(
+                    segment, self.state.evidence_by_id
+                ).strip()
+                if not visible_text:
+                    detached_evidence_ids = tuple(
+                        dict.fromkeys(
                             evidence_id
-                        ].source_span_ids,
-                        role="premise",
+                            for item in segment
+                            if item.type == "citation"
+                            for evidence_id in item.evidence_ids
+                        )
                     )
-                    for evidence_id in evidence_ids
-                )
-                edge = ClaimEvidenceEdge(
-                    edge_id=edge_id,
+                    if detached_evidence_ids:
+                        self.state.issues.append(
+                            AttributionIssue(
+                                code="DETACHED_CITATION_MARKER",
+                                severity="warning",
+                                message=(
+                                    "A citation marker had no unambiguous visible "
+                                    "claim anchor and was withheld."
+                                ),
+                            )
+                        )
+                    else:
+                        sentence_nodes.extend(
+                            self._materialize_unclaimed(segment)
+                        )
+                    continue
+                if _is_structural_segment(segment, self.state.evidence_by_id):
+                    sentence_nodes.extend(self._materialize_structural(segment))
+                    continue
+
+                segment = self._materialize_deterministic_derivations(segment)
+
+                claim_id = self.state.next_id("claim")
+                edge_id = self.state.next_id("edge")
+                typed, evidence_ids, value_mentions = self._materialize_segment(
+                    segment,
                     claim_id=claim_id,
-                    relation="supports" if deterministic_support else "insufficient",
-                    support_mode=support_mode,
-                    bindings=bindings,
-                    formula_id=formula_id,
-                    confidence=min(
-                        item.confidence if item.confidence is not None else 1.0
-                        for item in evidence_items
-                    ),
-                    evaluator="deterministic-attributor-v2",
-                    explanation=(
-                        "Visible evidence values are structurally bound to this claim."
-                        if deterministic_support
-                        else (
-                            "Semantic support has not been established on the hot path."
+                    edge_id=edge_id,
+                )
+                for inline in typed:
+                    self.state.claim_by_leaf[inline.node_id] = claim_id
+                sentence_nodes.extend(typed)
+                sentence_claim_ids.append(claim_id)
+
+                start, end, quote = _span_for_typed_segment(
+                    block_id,
+                    container_id,
+                    typed,
+                    self.state.evidence_by_id,
+                )
+                span_id = f"{claim_id}:span"
+                self.state.spans.append(
+                    AnswerSpan(
+                        span_id=span_id,
+                        claim_id=claim_id,
+                        start=start,
+                        end=end,
+                        quote=quote,
+                        quote_hash=hashlib.sha256(quote.encode("utf-8")).hexdigest(),
+                    )
+                )
+                evidence_items = [
+                    self.state.evidence_by_id[evidence_id]
+                    for evidence_id in evidence_ids
+                ]
+                claim_type, verifiability = _classify_claim(quote, evidence_items)
+                self.state.claims.append(
+                    AtomicClaim(
+                        claim_id=claim_id,
+                        ordinal=len(self.state.claims),
+                        claim_text=quote,
+                        answer_span_id=span_id,
+                        claim_type=claim_type,
+                        verifiability=verifiability,
+                        temporal_scope=_common_scope(evidence_items, "temporal_scope"),
+                    )
+                )
+
+                if evidence_items:
+                    formula = next(
+                        (
+                            self.state.formula_by_output[item.evidence_id]
+                            for item in evidence_items
+                            if item.kind == "calculation"
+                            and item.evidence_id in self.state.formula_by_output
+                        ),
+                        None,
+                    )
+                    if (
+                        any(item.kind == "calculation" for item in evidence_items)
+                        and formula is None
+                    ):
+                        calculation = next(
+                            item
+                            for item in evidence_items
+                            if item.kind == "calculation"
                         )
-                    ),
-                )
-                self.state.edges.append(edge)
-                if opaque_derivation:
-                    status = "unverifiable"
-                    reason_codes = ("OPAQUE_DERIVATION",)
-                elif not deterministic_support:
-                    status = "unverifiable"
-                    reason_codes = ("SEMANTIC_CHECK_PENDING",)
-                elif any(item.kind == "calculation" for item in evidence_items):
-                    status = "verified_derived"
-                    reason_codes = ()
-                elif any(item.source in {"scout", "web"} for item in evidence_items):
-                    status = "supported_external"
-                    reason_codes = ()
-                else:
-                    status = "verified_direct"
-                    reason_codes = ()
-                self.state.assessments.append(
-                    ClaimAssessment(
-                        assessment_id=f"{claim_id}:assessment:inline",
-                        claim_id=claim_id,
-                        status=status,
-                        edge_ids=(edge_id,),
-                        confidence=edge.confidence,
-                        reason_codes=reason_codes,
+                        raise AttributionContractError(
+                            "Derived evidence "
+                            f"{calculation.evidence_id} lacks a formula record"
+                        )
+                    if formula is not None:
+                        support_mode: Literal["direct", "derived", "joint"] = "derived"
+                        formula_id = formula.formula_id
+                    elif len(evidence_items) >= 2:
+                        support_mode = "joint"
+                        formula_id = None
+                    else:
+                        support_mode = "direct"
+                        formula_id = None
+
+                    value_evidence_ids = set(value_mentions)
+                    opaque_derivation = formula is None and any(
+                        item.kind == "observation" for item in evidence_items
                     )
-                )
-            else:
-                status = (
-                    "interpretive" if verifiability == "interpretive" else "unsupported"
-                )
-                self.state.assessments.append(
-                    ClaimAssessment(
-                        assessment_id=f"{claim_id}:assessment:inline",
-                        claim_id=claim_id,
-                        status=status,
-                        edge_ids=(),
-                        confidence=1.0 if status == "interpretive" else 0.0,
-                        reason_codes=("SEMANTIC_CHECK_PENDING",)
-                        if status == "interpretive"
-                        else ("UNCITED_VERIFIABLE_CLAIM",),
+                    deterministic_support = (
+                        claim_type in {"numeric", "derived"}
+                        and not opaque_derivation
+                        and bool(value_evidence_ids)
                     )
-                )
-                if status == "unsupported":
-                    self.state.issues.append(
-                        AttributionIssue(
-                            code="UNCITED_VERIFIABLE_CLAIM",
-                            severity="warning",
-                            message="A verifiable claim has no evidence edge.",
+                    bindings = tuple(
+                        EvidenceBinding(
+                            evidence_id=evidence_id,
+                            value_mention_ids=tuple(
+                                value_mentions.get(evidence_id, ())
+                            ),
+                            evidence_span_ids=self.state.evidence_by_id[
+                                evidence_id
+                            ].source_span_ids,
+                            role=(
+                                "premise"
+                                if evidence_id in value_evidence_ids
+                                else "context"
+                            ),
+                        )
+                        for evidence_id in evidence_ids
+                    )
+                    edge = ClaimEvidenceEdge(
+                        edge_id=edge_id,
+                        claim_id=claim_id,
+                        relation=(
+                            "supports" if deterministic_support else "insufficient"
+                        ),
+                        support_mode=support_mode,
+                        bindings=bindings,
+                        formula_id=formula_id,
+                        confidence=min(
+                            item.confidence if item.confidence is not None else 1.0
+                            for item in evidence_items
+                        ),
+                        evaluator="deterministic-attributor-v2",
+                        explanation=(
+                            "Visible evidence values are structurally bound "
+                            "to this atomic claim."
+                            if deterministic_support
+                            else (
+                                "Semantic support has not been established "
+                                "on the hot path."
+                            )
+                        ),
+                    )
+                    self.state.edges.append(edge)
+                    sentence_edge_ids.append(edge_id)
+
+                    if opaque_derivation:
+                        status = "unverifiable"
+                        reason_codes = ("OPAQUE_DERIVATION",)
+                    elif not deterministic_support:
+                        status = "unverifiable"
+                        reason_codes = ("SEMANTIC_CHECK_PENDING",)
+                    elif formula is not None:
+                        status = "verified_derived"
+                        reason_codes = ()
+                    elif all(item.source == "user" for item in evidence_items):
+                        status = "user_supplied"
+                        reason_codes = ("USER_INPUT_PROVENANCE",)
+                    elif any(
+                        item.source in {"scout", "web"} for item in evidence_items
+                    ):
+                        status = "supported_external"
+                        reason_codes = ()
+                    else:
+                        status = "verified_direct"
+                        reason_codes = ()
+                    self.state.assessments.append(
+                        ClaimAssessment(
+                            assessment_id=f"{claim_id}:assessment:inline",
                             claim_id=claim_id,
-                            span_id=span_id,
+                            status=status,
+                            edge_ids=(edge_id,),
+                            confidence=edge.confidence,
+                            reason_codes=reason_codes,
                         )
                     )
+                else:
+                    status = (
+                        "interpretive"
+                        if verifiability in {"interpretive", "normative"}
+                        else "unsupported"
+                    )
+                    self.state.assessments.append(
+                        ClaimAssessment(
+                            assessment_id=f"{claim_id}:assessment:inline",
+                            claim_id=claim_id,
+                            status=status,
+                            edge_ids=(),
+                            confidence=1.0 if status == "interpretive" else 0.0,
+                            reason_codes=("SEMANTIC_CHECK_PENDING",)
+                            if status == "interpretive"
+                            else ("UNCITED_VERIFIABLE_CLAIM",),
+                        )
+                    )
+
+            if terminal_citations and sentence_edge_ids and sentence_nodes:
+                group_id = self.state.next_id("citation_group")
+                start, end, quote = _span_for_typed_segment(
+                    block_id,
+                    container_id,
+                    sentence_nodes,
+                    self.state.evidence_by_id,
+                )
+                sentence_span_id = f"{group_id}:span"
+                self.state.sentence_spans.append(
+                    SentenceSpan(
+                        span_id=sentence_span_id,
+                        citation_group_id=group_id,
+                        start=start,
+                        end=end,
+                        quote=quote,
+                        quote_hash=hashlib.sha256(quote.encode("utf-8")).hexdigest(),
+                    )
+                )
+                self.state.citation_groups.append(
+                    SentenceCitationGroup(
+                        citation_group_id=group_id,
+                        ordinal=len(self.state.citation_groups),
+                        sentence_span_id=sentence_span_id,
+                        claim_ids=tuple(sentence_claim_ids),
+                        edge_ids=tuple(sentence_edge_ids),
+                    )
+                )
+                sentence_nodes.append(
+                    TerminalCitationInline(
+                        node_id=self.state.next_id("leaf"),
+                        citation_group_id=group_id,
+                    )
+                )
+
+            output.extend(sentence_nodes)
+            if trailing_break:
+                output.extend(self._materialize_unclaimed([sentence[-1]]))
         return tuple(output)
+
+    def _materialize_deterministic_derivations(
+        self,
+        raw: list[_RawInline],
+    ) -> list[_RawInline]:
+        """Bind uniquely reproducible visible results to formula evidence.
+
+        The model only needs to cite the premises in the sentence.  Arithmetic
+        ownership stays deterministic and local to the compiler; ambiguous or
+        unsupported values are left untouched and later receive the ordinary
+        low-confidence warning.
+        """
+
+        cited_ids = tuple(
+            dict.fromkeys(
+                evidence_id
+                for item in raw
+                for evidence_id in item.evidence_ids
+                if evidence_id in self.state.evidence_by_id
+            )
+        )
+        premises = tuple(
+            self.state.evidence_by_id[evidence_id]
+            for evidence_id in cited_ids
+            if self.state.evidence_by_id[evidence_id].quantity is not None
+        )
+        if len(premises) < 2:
+            return raw
+
+        resolved: list[_RawInline] = []
+        for item in raw:
+            if item.type != "text":
+                resolved.append(item)
+                continue
+            quantities = parse_visible_quantities(item.text)
+            if not quantities:
+                resolved.append(item)
+                continue
+            cursor = 0
+            for visible in quantities:
+                derivation = _unique_derivation(visible, premises)
+                if derivation is None:
+                    continue
+                if visible.start > cursor:
+                    resolved.append(
+                        _RawInline(
+                            type="text",
+                            text=item.text[cursor : visible.start],
+                            marks=item.marks,
+                        )
+                    )
+                evidence, formula, handle, source, source_span = (
+                    _derived_evidence_records(
+                        snapshot=self.state.snapshot,
+                        visible=visible,
+                        derivation=derivation,
+                    )
+                )
+                existing = self.state.evidence_by_id.get(evidence.evidence_id)
+                if existing is None:
+                    self.state.snapshot = self.state.snapshot.model_copy(
+                        update={
+                            "sources": (*self.state.snapshot.sources, source),
+                            "evidence": (*self.state.snapshot.evidence, evidence),
+                            "evidence_spans": (
+                                *self.state.snapshot.evidence_spans,
+                                source_span,
+                            ),
+                            "handles": (*self.state.snapshot.handles, handle),
+                            "formulas": (*self.state.snapshot.formulas, formula),
+                        }
+                    )
+                    self.state.evidence_by_id[evidence.evidence_id] = evidence
+                    self.state.evidence_by_alias[handle.alias] = evidence
+                    self.state.formula_by_output[evidence.evidence_id] = formula
+                else:
+                    evidence = existing
+                resolved.append(
+                    _RawInline(
+                        type="evidence",
+                        marks=item.marks,
+                        alias=handle.alias,
+                        evidence_ids=(evidence.evidence_id,),
+                    )
+                )
+                cursor = visible.end
+            if cursor < len(item.text):
+                resolved.append(
+                    _RawInline(
+                        type="text",
+                        text=item.text[cursor:],
+                        marks=item.marks,
+                    )
+                )
+        return resolved
+
+    def _bind_table_cell(
+        self,
+        block_id: str,
+        raw: list[_RawInline],
+        *,
+        container_id: str,
+    ) -> tuple[InlineNode, ...]:
+        if _is_structural_table_cell(raw, self.state.evidence_by_id):
+            return self._materialize_structural(raw)
+        return self._bind_claims(
+            block_id,
+            raw,
+            container_id=container_id,
+            terminal_citations=False,
+        )
+
+    def _bind_heading(
+        self,
+        block_id: str,
+        raw: list[_RawInline],
+    ) -> tuple[InlineNode, ...]:
+        """Keep heading labels structural while preserving explicit evidence.
+
+        A heading without an attribution marker is presentation only.  When the
+        model deliberately places a value/citation marker in a heading, however,
+        that evidence must retain its typed mention and claim edge so the normal
+        renderer can expose provenance.  Text leaves stay structural to prevent
+        list ordinals and calendar labels from becoming bare-quantity warnings.
+        """
+
+        if not any(item.evidence_ids for item in raw):
+            return self._materialize_structural(raw)
+
+        bound = self._bind_claims(
+            block_id,
+            raw,
+            container_id=block_id,
+            terminal_citations=False,
+        )
+        self.state.structural_leaf_ids.update(
+            inline.node_id
+            for inline in bound
+            if isinstance(inline, TextInline | LinkInline)
+        )
+        return bound
+
+    def _materialize_structural(
+        self,
+        raw: list[_RawInline],
+    ) -> tuple[InlineNode, ...]:
+        """Render labels/headings without admitting them into the claim graph."""
+
+        nodes: list[InlineNode] = []
+        for item in raw:
+            if item.type == "citation":
+                continue
+            leaf_id = self.state.next_id("leaf")
+            self.state.structural_leaf_ids.add(leaf_id)
+            if item.type == "text":
+                nodes.append(
+                    TextInline(node_id=leaf_id, text=item.text, marks=item.marks)
+                )
+            elif item.type == "link":
+                nodes.append(
+                    LinkInline(
+                        node_id=leaf_id,
+                        href=item.href or "#",
+                        title=item.title,
+                        text=item.text,
+                        marks=item.marks,
+                    )
+                )
+            elif item.type == "inline_math":
+                nodes.append(InlineMath(node_id=leaf_id, value=item.text))
+            elif item.type == "soft_break":
+                nodes.append(SoftBreakInline(node_id=leaf_id))
+            elif item.type == "hard_break":
+                nodes.append(HardBreakInline(node_id=leaf_id))
+            elif item.type == "evidence":
+                evidence = self.state.evidence_by_id[item.evidence_ids[0]]
+                nodes.append(
+                    TextInline(
+                        node_id=leaf_id,
+                        text=evidence.display_value,
+                        marks=item.marks,
+                    )
+                )
+        return tuple(nodes)
 
     def _materialize_unclaimed(self, raw: list[_RawInline]) -> list[InlineNode]:
         nodes: list[InlineNode] = []
@@ -720,10 +1173,16 @@ class _MarkdownAttributionCompiler:
         *,
         claim_id: str,
         edge_id: str,
-    ) -> tuple[list[InlineNode], dict[str, list[str]]]:
+    ) -> tuple[list[InlineNode], tuple[str, ...], dict[str, list[str]]]:
         nodes: list[InlineNode] = []
-        mention_map: dict[str, list[str]] = defaultdict(list)
+        evidence_ids: list[str] = []
+        value_mentions: dict[str, list[str]] = defaultdict(list)
         for item in raw:
+            for evidence_id in item.evidence_ids:
+                if evidence_id not in evidence_ids:
+                    evidence_ids.append(evidence_id)
+            if item.type == "citation":
+                continue
             leaf_id = self.state.next_id("leaf")
             if item.type == "text":
                 nodes.append(
@@ -745,32 +1204,21 @@ class _MarkdownAttributionCompiler:
                 nodes.append(SoftBreakInline(node_id=leaf_id))
             elif item.type == "hard_break":
                 nodes.append(HardBreakInline(node_id=leaf_id))
-            elif item.type in {"evidence", "citation"}:
+            elif item.type == "evidence":
                 mention_id = self.state.next_id("mention")
                 for evidence_id in item.evidence_ids:
-                    mention_map[evidence_id].append(mention_id)
-                if item.type == "evidence":
-                    nodes.append(
-                        EvidenceValueInline(
-                            node_id=leaf_id,
-                            mention_id=mention_id,
-                            evidence_id=item.evidence_ids[0],
-                            claim_id=claim_id,
-                            edge_id=edge_id,
-                            marks=item.marks,
-                        )
+                    value_mentions[evidence_id].append(mention_id)
+                nodes.append(
+                    EvidenceValueInline(
+                        node_id=leaf_id,
+                        mention_id=mention_id,
+                        evidence_id=item.evidence_ids[0],
+                        claim_id=claim_id,
+                        edge_id=edge_id,
+                        marks=item.marks,
                     )
-                else:
-                    nodes.append(
-                        CitationInline(
-                            node_id=leaf_id,
-                            mention_id=mention_id,
-                            evidence_ids=item.evidence_ids,
-                            claim_id=claim_id,
-                            edge_id=edge_id,
-                        )
-                    )
-        return nodes, dict(mention_map)
+                )
+        return nodes, tuple(evidence_ids), dict(value_mentions)
 
 
 def _require_inline(tokens: list[Token], index: int) -> Token:
@@ -779,24 +1227,48 @@ def _require_inline(tokens: list[Token], index: int) -> Token:
     return tokens[index]
 
 
-def _segment_raw_inlines(raw: list[_RawInline]) -> list[list[_RawInline]]:
+def _segment_sentences(raw: list[_RawInline]) -> list[list[_RawInline]]:
+    return _split_raw_inlines(raw, boundary_re=_CLAIM_BOUNDARY_RE, hard_break=True)
+
+
+def _segment_atomic_claims(raw: list[_RawInline]) -> list[list[_RawInline]]:
+    return _split_raw_inlines(raw, boundary_re=_ATOMIC_BOUNDARY_RE, hard_break=False)
+
+
+def _split_raw_inlines(
+    raw: list[_RawInline],
+    *,
+    boundary_re: re.Pattern[str],
+    hard_break: bool,
+) -> list[list[_RawInline]]:
     segments: list[list[_RawInline]] = []
     current: list[_RawInline] = []
     for item in raw:
-        if item.type == "citation" and not current and segments:
-            # A conventional end-of-sentence citation follows the sentence
-            # boundary token. Keep it on that atomic claim instead of creating
-            # an empty citation-only claim.
-            segments[-1].append(item)
-            continue
+        if item.type == "citation" and not _raw_segment_has_claim_content(current):
+            # Markdown commonly leaves whitespace between terminal punctuation and
+            # its citation. A hard break can also leave a break-only segment
+            # between them. Bind only to the nearest preceding segment with visible
+            # claim content; never invent an anchor across containers/blocks.
+            preceding = next(
+                (
+                    segment
+                    for segment in reversed(segments)
+                    if _raw_segment_has_claim_content(segment)
+                ),
+                None,
+            )
+            if preceding is not None:
+                preceding.append(item)
+                current = []
+                continue
         if item.type not in {"text", "link"}:
             current.append(item)
-            if item.type == "hard_break":
+            if hard_break and item.type == "hard_break":
                 segments.append(current)
                 current = []
             continue
         cursor = 0
-        for match in _CLAIM_BOUNDARY_RE.finditer(item.text):
+        for match in boundary_re.finditer(item.text):
             end = match.start()
             if end > cursor:
                 current.append(
@@ -825,6 +1297,325 @@ def _segment_raw_inlines(raw: list[_RawInline]) -> list[list[_RawInline]]:
     if current:
         segments.append(current)
     return segments
+
+
+def _raw_segment_has_claim_content(raw: list[_RawInline]) -> bool:
+    for item in raw:
+        if item.type == "evidence":
+            return True
+        if item.type in {"text", "link", "inline_math"} and item.text.strip():
+            return True
+    return False
+
+
+def _is_structural_table_cell(
+    raw: list[_RawInline],
+    evidence: dict[str, EvidenceItem],
+) -> bool:
+    """Identify table labels/calendar axes that are presentation, not claims."""
+
+    if any(item.evidence_ids for item in raw):
+        return False
+    text = _raw_visible_text(raw, evidence).strip()
+    if not text:
+        return True
+    if _CALENDAR_LABEL_RE.fullmatch(text):
+        return True
+    # Short non-numeric cells are category/metric labels.  Prose, comparisons,
+    # and values remain ordinary claims even when placed in a table.
+    return (
+        len(text) <= 48
+        and not parse_visible_quantities(text)
+        and not re.search(r"[。！？.!?；;]", text)  # noqa: RUF001
+    )
+
+
+def _is_structural_segment(
+    raw: list[_RawInline],
+    evidence: dict[str, EvidenceItem],
+) -> bool:
+    if any(item.evidence_ids for item in raw):
+        return False
+    text = _raw_visible_text(raw, evidence).strip()
+    return bool(
+        _CALENDAR_LABEL_RE.fullmatch(text) or re.fullmatch(r"\d+\s*[.)、]", text)
+    )
+
+
+def _derived_unit(
+    visible: ParsedVisibleQuantity,
+) -> tuple[
+    Literal["currency", "duration", "percentage", "ratio"] | None,
+    str | None,
+    str | None,
+]:
+    unit = normalize_visible_unit(visible.unit)
+    if unit in {
+        "HKD",
+        "USD",
+        "CNY",
+        "EUR",
+        "GBP",
+        "JPY",
+        "INR",
+        "SGD",
+        "TWD",
+        "AUD",
+        "CAD",
+    }:
+        return "currency", unit, unit
+    if unit == "percent":
+        return "percentage", "percent", None
+    if unit in {"month", "year", "day", "week"}:
+        return "duration", unit, None
+    # A unitless visible result can be a ratio (often followed by a prose `x`).
+    if unit is None:
+        return "ratio", "ratio", None
+    return None, None, None
+
+
+def _unique_derivation(
+    visible: ParsedVisibleQuantity,
+    premises: tuple[EvidenceItem, ...],
+) -> _ResolvedDerivation | None:
+    dimension, canonical_unit, currency = _derived_unit(visible)
+    if dimension is None or canonical_unit is None:
+        return None
+    candidates: list[_ResolvedDerivation] = []
+
+    same_unit = tuple(
+        item
+        for item in premises
+        if item.quantity is not None
+        and item.quantity.dimension == dimension
+        and item.quantity.canonical_unit == canonical_unit
+    )
+    additive_scopes = {
+        (
+            item.quantity.per_unit,
+            item.quantity.measure,
+            item.quantity.temporal_scope,
+            item.quantity.scenario_id,
+        )
+        for item in same_unit
+        if item.quantity is not None
+    }
+    if (
+        dimension in {"currency", "duration"}
+        and len(same_unit) >= 2
+        and len(additive_scopes) == 1
+    ):
+        values = tuple(
+            item.quantity.decimal_value for item in same_unit if item.quantity
+        )
+        candidates.append(
+            _ResolvedDerivation(
+                expression=" + ".join(f"x{i}" for i in range(len(same_unit))),
+                inputs=same_unit,
+                value=sum(values, Decimal(0)),
+                dimension=dimension,
+                canonical_unit=canonical_unit,
+                currency=currency,
+            )
+        )
+        for minuend_index, minuend in enumerate(same_unit):
+            others = tuple(
+                item for index, item in enumerate(same_unit) if index != minuend_index
+            )
+            ordered = (minuend, *others)
+            result = minuend.quantity.decimal_value - sum(
+                (item.quantity.decimal_value for item in others if item.quantity),
+                Decimal(0),
+            )
+            candidates.append(
+                _ResolvedDerivation(
+                    expression="x0 - "
+                    + " - ".join(f"x{i}" for i in range(1, len(ordered))),
+                    inputs=ordered,
+                    value=result,
+                    dimension=dimension,
+                    canonical_unit=canonical_unit,
+                    currency=currency,
+                )
+            )
+
+    numeric = tuple(item for item in premises if item.quantity is not None)
+    if dimension in {"ratio", "percentage"}:
+        for numerator in numeric:
+            for denominator in numeric:
+                if numerator.evidence_id == denominator.evidence_id:
+                    continue
+                left = numerator.quantity
+                right = denominator.quantity
+                if (
+                    left is None
+                    or right is None
+                    or left.dimension != right.dimension
+                    or left.canonical_unit != right.canonical_unit
+                    or right.decimal_value == 0
+                ):
+                    continue
+                multiplier = Decimal(100) if dimension == "percentage" else Decimal(1)
+                candidates.append(
+                    _ResolvedDerivation(
+                        expression=(
+                            "x0 / x1 * 100" if multiplier == 100 else "x0 / x1"
+                        ),
+                        inputs=(numerator, denominator),
+                        value=left.decimal_value / right.decimal_value * multiplier,
+                        dimension=dimension,
+                        canonical_unit=canonical_unit,
+                    )
+                )
+
+    matches = [
+        candidate
+        for candidate in candidates
+        if candidate.value == visible.decimal_value
+    ]
+    unique: dict[tuple[str, tuple[str, ...]], _ResolvedDerivation] = {
+        (
+            candidate.expression,
+            tuple(item.evidence_id for item in candidate.inputs),
+        ): candidate
+        for candidate in matches
+    }
+    return next(iter(unique.values())) if len(unique) == 1 else None
+
+
+def _derived_evidence_records(
+    *,
+    snapshot: AttributionRunSnapshot,
+    visible: ParsedVisibleQuantity,
+    derivation: _ResolvedDerivation,
+) -> tuple[
+    EvidenceItem,
+    FormulaRecord,
+    EvidenceHandle,
+    SourceRecord,
+    StructuredEvidenceSpan,
+]:
+    input_ids = tuple(item.evidence_id for item in derivation.inputs)
+    identity = json.dumps(
+        {
+            "run_id": snapshot.run_id,
+            "surface": visible.surface,
+            "expression": derivation.expression,
+            "inputs": input_ids,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+    evidence_id = f"{snapshot.run_id}:derived:{digest[:24]}"
+    formula_id = f"{snapshot.run_id}:formula:{digest[:24]}"
+    source_id = f"src_{snapshot.run_id}_derived_{digest[:20]}"
+    span_id = f"{evidence_id}:source-span:1"
+    temporal_scopes = {
+        item.quantity.temporal_scope
+        for item in derivation.inputs
+        if item.quantity is not None and item.quantity.temporal_scope is not None
+    }
+    entity_scopes = {
+        item.quantity.entity_scope
+        for item in derivation.inputs
+        if item.quantity is not None and item.quantity.entity_scope is not None
+    }
+    quantity = CanonicalQuantity(
+        decimal_value=visible.decimal_value,
+        dimension=derivation.dimension,
+        canonical_unit=derivation.canonical_unit,
+        currency=derivation.currency,
+        per_unit=(
+            derivation.inputs[0].quantity.per_unit
+            if derivation.dimension in {"currency", "duration"}
+            and derivation.inputs[0].quantity is not None
+            else None
+        ),
+        measure=(
+            derivation.inputs[0].quantity.measure
+            if derivation.dimension in {"currency", "duration"}
+            and derivation.inputs[0].quantity is not None
+            else None
+        ),
+        temporal_scope=(
+            next(iter(temporal_scopes)) if len(temporal_scopes) == 1 else None
+        ),
+        entity_scope=(next(iter(entity_scopes)) if len(entity_scopes) == 1 else None),
+        aggregation=(
+            derivation.inputs[0].quantity.aggregation
+            if derivation.dimension in {"currency", "duration"}
+            and derivation.inputs[0].quantity is not None
+            else "derived"
+        ),
+        scenario_id=(
+            derivation.inputs[0].quantity.scenario_id
+            if derivation.dimension in {"currency", "duration"}
+            and derivation.inputs[0].quantity is not None
+            else None
+        ),
+    )
+    evidence = EvidenceItem(
+        evidence_id=evidence_id,
+        origin_run_id=snapshot.run_id,
+        origin_call_id=f"compiler:{digest[:16]}",
+        tool_name="deterministic_formula_resolver",
+        source="calc",
+        kind="calculation",
+        label="Deterministically derived answer value",
+        display_value=visible.surface,
+        quantity=quantity,
+        source_revision=digest,
+        locator=f"answer-derived:{digest[:24]}",
+        confidence=min(
+            item.confidence if item.confidence is not None else 1.0
+            for item in derivation.inputs
+        ),
+        fingerprint=hashlib.sha256(f"evidence:{identity}".encode()).hexdigest(),
+        source_span_ids=(span_id,),
+        metadata={"generated_by": "deterministic-attributor-v3"},
+    )
+    formula = FormulaRecord(
+        formula_id=formula_id,
+        output_evidence_id=evidence_id,
+        input_evidence_ids=input_ids,
+        expression=derivation.expression,
+        evaluator_version="decimal-expression-v1",
+    )
+    value_hash = hashlib.sha256(
+        json.dumps(
+            quantity.model_dump(mode="json"),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+    source = SourceRecord(
+        source_id=source_id,
+        source_kind="calc",
+        title="deterministic_formula_resolver",
+        source_revision=digest,
+        content_hash=digest,
+        metadata={"tool_name": "deterministic_formula_resolver"},
+    )
+    source_span = StructuredEvidenceSpan(
+        span_id=span_id,
+        source_id=source_id,
+        source_revision=digest,
+        locator=evidence.locator,
+        value_hash=value_hash,
+    )
+    return (
+        evidence,
+        formula,
+        EvidenceHandle.create(
+            evidence_id=evidence_id,
+            display_value=visible.surface,
+        ),
+        source,
+        source_span,
+    )
 
 
 def _raw_visible_text(raw: list[_RawInline], evidence: dict[str, EvidenceItem]) -> str:
@@ -858,6 +1649,7 @@ def _inline_visible_text(
 
 def _span_for_typed_segment(
     block_id: str,
+    container_id: str,
     inlines: list[InlineNode],
     evidence: dict[str, EvidenceItem],
 ) -> tuple[DocPoint, DocPoint, str]:
@@ -887,12 +1679,14 @@ def _span_for_typed_segment(
     return (
         DocPoint(
             block_id=block_id,
+            container_id=container_id,
             leaf_id=start_leaf,
             utf8_offset=len(start_text[:start_local].encode("utf-8")),
             affinity="before",
         ),
         DocPoint(
             block_id=block_id,
+            container_id=container_id,
             leaf_id=end_leaf,
             utf8_offset=len(end_text[:end_local].encode("utf-8")),
             affinity="after",
@@ -932,8 +1726,12 @@ def _classify_claim(
     Literal["numeric", "qualitative", "comparative", "derived", "recommendation"],
     Literal["verifiable", "interpretive", "normative"],
 ]:
+    visible_quantities = parse_visible_quantities(text)
     if _RECOMMENDATION_RE.search(text):
-        return "recommendation", "normative"
+        return (
+            "recommendation",
+            "verifiable" if visible_quantities else "normative",
+        )
     if evidence and any(item.kind == "calculation" for item in evidence):
         return "derived", "verifiable"
     if _COMPARATIVE_RE.search(text):
@@ -942,6 +1740,8 @@ def _classify_claim(
         return "numeric", "verifiable"
     if evidence:
         return "qualitative", "verifiable"
+    if visible_quantities:
+        return "numeric", "verifiable"
     return "qualitative", "interpretive"
 
 
@@ -1006,16 +1806,12 @@ def _validate_document_mentions(
     claim_ids = {claim.claim_id for claim in graph.claims}
     mention_ids: set[str] = set()
     for inline in _iter_inlines(document.blocks):
-        if not isinstance(inline, EvidenceValueInline | CitationInline):
+        if not isinstance(inline, EvidenceValueInline):
             continue
         if inline.mention_id in mention_ids:
             raise AttributionContractError(f"Duplicate mention id {inline.mention_id}")
         mention_ids.add(inline.mention_id)
-        referenced = (
-            {inline.evidence_id}
-            if isinstance(inline, EvidenceValueInline)
-            else set(inline.evidence_ids)
-        )
+        referenced = {inline.evidence_id}
         if referenced - evidence_ids:
             raise AttributionContractError(
                 f"Mention {inline.mention_id} has orphan evidence"
@@ -1045,6 +1841,53 @@ def _build_metrics(
             value=coverage,
         ),
     )
+
+
+def _answer_graph_closure(
+    snapshot: AttributionRunSnapshot,
+    edges: list[ClaimEvidenceEdge],
+) -> tuple[
+    tuple[SourceRecord, ...],
+    tuple[EvidenceItem, ...],
+    tuple[EvidenceSpan, ...],
+    tuple[FormulaRecord, ...],
+]:
+    """Project the run corpus to the evidence closure used by this answer."""
+
+    evidence_ids = {binding.evidence_id for edge in edges for binding in edge.bindings}
+    formula_by_output = {
+        formula.output_evidence_id: formula for formula in snapshot.formulas
+    }
+    included_formula_ids: set[str] = set()
+    pending = list(evidence_ids)
+    while pending:
+        evidence_id = pending.pop()
+        formula = formula_by_output.get(evidence_id)
+        if formula is None or formula.formula_id in included_formula_ids:
+            continue
+        included_formula_ids.add(formula.formula_id)
+        for input_id in formula.input_evidence_ids:
+            if input_id not in evidence_ids:
+                evidence_ids.add(input_id)
+                pending.append(input_id)
+
+    graph_evidence = tuple(
+        item for item in snapshot.evidence if item.evidence_id in evidence_ids
+    )
+    span_ids = {span_id for item in graph_evidence for span_id in item.source_span_ids}
+    graph_spans = tuple(
+        span for span in snapshot.evidence_spans if span.span_id in span_ids
+    )
+    source_ids = {span.source_id for span in graph_spans}
+    graph_sources = tuple(
+        source for source in snapshot.sources if source.source_id in source_ids
+    )
+    graph_formulas = tuple(
+        formula
+        for formula in snapshot.formulas
+        if formula.formula_id in included_formula_ids
+    )
+    return graph_sources, graph_evidence, graph_spans, graph_formulas
 
 
 __all__ = ["AnswerAttributor", "AttributionContractError"]

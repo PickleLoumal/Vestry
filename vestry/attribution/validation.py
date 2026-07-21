@@ -27,7 +27,6 @@ from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     AttributionIssue,
     BlockquoteBlock,
-    CitationInline,
     EvidenceItem,
     EvidenceValueInline,
     FormulaRecord,
@@ -41,44 +40,27 @@ from vestry.attribution.contracts import (
     ParagraphBlock,
     SoftBreakInline,
     TableBlock,
+    TerminalCitationInline,
     TextInline,
 )
-from vestry.attribution.quantity_parser import parse_visible_quantities
+from vestry.attribution.quantity_parser import (
+    ParsedVisibleQuantity,
+    parse_visible_quantities,
+)
+from vestry.attribution.quantity_parser import (
+    normalize_visible_unit as _normalize_unit,
+)
 
 _VARIABLE_RE = re.compile(r"^x(?P<ordinal>[0-9]+)$")
-_DURATION_UNIT_ALIASES = {
-    "month": "month",
-    "months": "month",
-    "个月": "month",
-    "個月": "month",
-    "year": "year",
-    "years": "year",
-    "年": "year",
-    "day": "day",
-    "days": "day",
-    "天": "day",
-    "week": "week",
-    "weeks": "week",
-    "周": "week",
-    "週": "week",
-}
-_CURRENCY_UNIT_ALIASES = {
-    "HK$": "HKD",
-    "港元": "HKD",
-    "港幣": "HKD",
-    "港币": "HKD",
-    "US$": "USD",
-    "美元": "USD",
-    "美金": "USD",
-    "RMB": "CNY",
-    "人民币": "CNY",
-    "人民幣": "CNY",
-    "€": "EUR",
-    "£": "GBP",
-    "₹": "INR",
-    "日元": "JPY",
-    "日圓": "JPY",
-}
+_HEADING_ORDINAL_RE = re.compile(r"^\s*\d+\s*[.)、]")
+_HEADING_CJK_DATE_RE = re.compile(
+    r"(?<!\d)(?:(?:19|20)\d{2}\s*年\s*)?"
+    r"(?:1[0-2]|0?[1-9])\s*月"
+    r"(?:\s*(?:3[01]|[12]\d|0?[1-9])\s*日)?(?!\d)"
+)
+_HEADING_CJK_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}\s*年(?!\d)")
+# CanonicalQuantity stores percentages with canonical_unit "percent"; visible
+# prose renders them with the "%" sign.
 
 
 class AttributionValidationReport(BaseModel):
@@ -91,6 +73,7 @@ class AttributionValidationReport(BaseModel):
     checked_claim_count: int = Field(ge=0)
     checked_mention_count: int = Field(ge=0)
     checked_formula_count: int = Field(ge=0)
+    checked_citation_group_count: int = Field(ge=0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +88,7 @@ class _Mention:
 @dataclass(frozen=True, slots=True)
 class _Leaf:
     block_id: str
+    container_id: str
     ordinal: int
     inline: InlineNode
     visible_text: str
@@ -203,6 +187,18 @@ def validate_attribution(
         "DUPLICATE_ANSWER_SPAN_ID",
         issues,
     )
+    sentence_spans = _unique_index(
+        attribution.sentence_spans,
+        "span_id",
+        "DUPLICATE_SENTENCE_SPAN_ID",
+        issues,
+    )
+    citation_groups = _unique_index(
+        attribution.citation_groups,
+        "citation_group_id",
+        "DUPLICATE_CITATION_GROUP_ID",
+        issues,
+    )
     edges = _unique_index(
         attribution.edges,
         "edge_id",
@@ -216,7 +212,7 @@ def validate_attribution(
         issues,
     )
 
-    leaves, mentions = _document_index(document, evidence, issues)
+    leaves, mentions, terminal_citations = _document_index(document, evidence, issues)
     _validate_claim_span_closure(
         claims=claims,
         answer_spans=answer_spans,
@@ -231,10 +227,22 @@ def validate_attribution(
         edges=edges,
         issues=issues,
     )
+    _validate_citation_groups(
+        document=document,
+        groups=citation_groups,
+        sentence_spans=sentence_spans,
+        answer_spans=answer_spans,
+        terminal_citations=terminal_citations,
+        claims=claims,
+        edges=edges,
+        evidence=evidence,
+        leaves=leaves,
+        issues=issues,
+    )
     _validate_assessments(attribution, claims, edges, issues)
     _validate_sources(evidence, evidence_spans, sources, issues)
     _validate_quantities(evidence.values(), issues)
-    _validate_bare_quantities(leaves, answer_spans, issues)
+    _validate_bare_quantities(document, leaves, answer_spans, issues)
     _validate_formulas(
         formulas=tuple(formulas.values()),
         evidence=evidence,
@@ -249,6 +257,7 @@ def validate_attribution(
         checked_claim_count=len(claims),
         checked_mention_count=len(mentions),
         checked_formula_count=len(formulas),
+        checked_citation_group_count=len(citation_groups),
     )
 
 
@@ -310,6 +319,14 @@ def _block_inlines(block: AnswerBlock):
                 yield from cell.inlines
 
 
+def _block_inline_containers(block: AnswerBlock):
+    if isinstance(block, ParagraphBlock | HeadingBlock | NoticeBlock):
+        yield block.block_id, block.inlines
+    elif isinstance(block, TableBlock):
+        for cell in (*block.header, *(cell for row in block.rows for cell in row)):
+            yield cell.cell_id, cell.inlines
+
+
 def _visible_text(inline: InlineNode, evidence: dict[str, EvidenceItem]) -> str:
     if isinstance(inline, TextInline | LinkInline):
         return inline.text
@@ -327,56 +344,57 @@ def _document_index(document, evidence, issues):
     block_ids: set[str] = set()
     leaves: dict[str, _Leaf] = {}
     mentions: dict[str, _Mention] = {}
-    block_ordinal: defaultdict[str, int] = defaultdict(int)
+    terminal_citations: dict[str, str] = {}
+    container_ordinal: defaultdict[str, int] = defaultdict(int)
     for block in _walk_blocks(document.blocks):
         if block.block_id in block_ids:
             issues.add("DUPLICATE_BLOCK_ID", f"Duplicate block ID {block.block_id}.")
         block_ids.add(block.block_id)
-        for inline in _block_inlines(block):
-            ordinal = block_ordinal[block.block_id]
-            block_ordinal[block.block_id] += 1
-            if inline.node_id in leaves:
-                issues.add("DUPLICATE_LEAF_ID", f"Duplicate leaf ID {inline.node_id}.")
-            leaves.setdefault(
-                inline.node_id,
-                _Leaf(
-                    block_id=block.block_id,
-                    ordinal=ordinal,
-                    inline=inline,
-                    visible_text=_visible_text(inline, evidence),
-                ),
-            )
-            if not isinstance(inline, EvidenceValueInline | CitationInline):
-                continue
-            if isinstance(inline, CitationInline) and len(inline.evidence_ids) != len(
-                set(inline.evidence_ids)
-            ):
-                issues.add(
-                    "DUPLICATE_CITATION_EVIDENCE",
-                    f"Citation mention {inline.mention_id} repeats evidence.",
-                    claim_id=inline.claim_id,
+        for container_id, inlines in _block_inline_containers(block):
+            for inline in inlines:
+                ordinal = container_ordinal[container_id]
+                container_ordinal[container_id] += 1
+                if inline.node_id in leaves:
+                    issues.add(
+                        "DUPLICATE_LEAF_ID", f"Duplicate leaf ID {inline.node_id}."
+                    )
+                leaves.setdefault(
+                    inline.node_id,
+                    _Leaf(
+                        block_id=block.block_id,
+                        container_id=container_id,
+                        ordinal=ordinal,
+                        inline=inline,
+                        visible_text=_visible_text(inline, evidence),
+                    ),
+                )
+                if isinstance(inline, TerminalCitationInline):
+                    if inline.citation_group_id in terminal_citations:
+                        issues.add(
+                            "DUPLICATE_TERMINAL_CITATION",
+                            "A citation group is rendered more than once.",
+                        )
+                    terminal_citations.setdefault(
+                        inline.citation_group_id, inline.node_id
+                    )
+                    continue
+                if not isinstance(inline, EvidenceValueInline):
+                    continue
+                mention = _Mention(
                     mention_id=inline.mention_id,
+                    evidence_ids=frozenset((inline.evidence_id,)),
+                    claim_id=inline.claim_id,
+                    edge_id=inline.edge_id,
+                    node_id=inline.node_id,
                 )
-            evidence_ids = (
-                frozenset((inline.evidence_id,))
-                if isinstance(inline, EvidenceValueInline)
-                else frozenset(inline.evidence_ids)
-            )
-            mention = _Mention(
-                mention_id=inline.mention_id,
-                evidence_ids=evidence_ids,
-                claim_id=inline.claim_id,
-                edge_id=inline.edge_id,
-                node_id=inline.node_id,
-            )
-            if mention.mention_id in mentions:
-                issues.add(
-                    "DUPLICATE_MENTION_ID",
-                    f"Duplicate mention ID {mention.mention_id}.",
-                    mention_id=mention.mention_id,
-                )
-            mentions.setdefault(mention.mention_id, mention)
-    return leaves, mentions
+                if mention.mention_id in mentions:
+                    issues.add(
+                        "DUPLICATE_MENTION_ID",
+                        f"Duplicate mention ID {mention.mention_id}.",
+                        mention_id=mention.mention_id,
+                    )
+                mentions.setdefault(mention.mention_id, mention)
+    return leaves, mentions, terminal_citations
 
 
 def _validate_claim_span_closure(*, claims, answer_spans, leaves, issues):
@@ -444,6 +462,9 @@ def _validate_answer_span(span: AnswerSpan, leaves: dict[str, _Leaf], issues) ->
         start.block_id != span.start.block_id
         or end.block_id != span.end.block_id
         or start.block_id != end.block_id
+        or start.container_id != span.start.container_id
+        or end.container_id != span.end.container_id
+        or start.container_id != end.container_id
     ):
         issues.add(
             "SPAN_BLOCK_MISMATCH",
@@ -466,7 +487,7 @@ def _validate_answer_span(span: AnswerSpan, leaves: dict[str, _Leaf], issues) ->
         (
             leaf
             for leaf in leaves.values()
-            if leaf.block_id == start.block_id
+            if leaf.container_id == start.container_id
             and start.ordinal <= leaf.ordinal <= end.ordinal
         ),
         key=lambda leaf: leaf.ordinal,
@@ -510,9 +531,9 @@ def _validate_non_overlapping_spans(spans, leaves, issues) -> None:
     for span in spans:
         start = leaves.get(span.start.leaf_id)
         end = leaves.get(span.end.leaf_id)
-        if start is None or end is None or start.block_id != end.block_id:
+        if start is None or end is None or start.container_id != end.container_id:
             continue
-        ranges_by_block[start.block_id].append(
+        ranges_by_block[start.container_id].append(
             (
                 (start.ordinal, span.start.utf8_offset),
                 (end.ordinal, span.end.utf8_offset),
@@ -596,7 +617,7 @@ def _validate_mention_edge_closure(
                         claim_id=edge.claim_id,
                         evidence_id=binding.evidence_id,
                     )
-            for mention_id in binding.mention_ids:
+            for mention_id in binding.value_mention_ids:
                 bound_occurrences[mention_id].append(
                     (edge.edge_id, edge.claim_id, binding.evidence_id)
                 )
@@ -646,6 +667,169 @@ def _validate_mention_edge_closure(
                 f"Mention {mention_id} is repeated in an evidence binding.",
                 mention_id=mention_id,
             )
+
+
+def _validate_citation_groups(
+    *,
+    document,
+    groups,
+    sentence_spans,
+    answer_spans,
+    terminal_citations,
+    claims,
+    edges,
+    evidence,
+    leaves,
+    issues,
+):
+    ordinals = [group.ordinal for group in groups.values()]
+    if sorted(ordinals) != list(range(len(ordinals))):
+        issues.add(
+            "CITATION_GROUP_ORDINAL_GAP",
+            "Citation group ordinals must be unique and contiguous from zero.",
+        )
+    if set(groups) != set(terminal_citations):
+        issues.add(
+            "TERMINAL_CITATION_GROUP_MISMATCH",
+            "Terminal citation nodes and citation groups must match exactly.",
+        )
+
+    blocks = {block.block_id: block for block in _walk_blocks(document.blocks)}
+    for group in groups.values():
+        span = sentence_spans.get(group.sentence_span_id)
+        if span is None or span.citation_group_id != group.citation_group_id:
+            issues.add(
+                "ORPHAN_SENTENCE_SPAN",
+                f"Citation group {group.citation_group_id} has no reciprocal span.",
+            )
+            continue
+        terminal_leaf = leaves.get(terminal_citations.get(group.citation_group_id, ""))
+        start_leaf = leaves.get(span.start.leaf_id)
+        end_leaf = leaves.get(span.end.leaf_id)
+        if start_leaf is None or end_leaf is None or terminal_leaf is None:
+            issues.add(
+                "ORPHAN_SENTENCE_ANCHOR",
+                "Citation group "
+                f"{group.citation_group_id} has a missing document anchor.",
+            )
+            continue
+        if (
+            start_leaf.container_id != span.start.container_id
+            or end_leaf.container_id != span.end.container_id
+            or start_leaf.container_id != end_leaf.container_id
+            or terminal_leaf.container_id != end_leaf.container_id
+        ):
+            issues.add(
+                "SENTENCE_CONTAINER_MISMATCH",
+                "Citation group "
+                f"{group.citation_group_id} crosses an inline container.",
+            )
+        if terminal_leaf.ordinal != end_leaf.ordinal + 1:
+            issues.add(
+                "TERMINAL_CITATION_POSITION",
+                "A terminal citation must immediately follow its complete sentence.",
+            )
+        block = blocks.get(terminal_leaf.block_id)
+        if isinstance(block, HeadingBlock | TableBlock):
+            issues.add(
+                "TERMINAL_CITATION_CONTEXT",
+                "Headings and table cells cannot contain terminal citations.",
+            )
+
+        rendered = _render_span_quote(span, leaves)
+        if rendered != span.quote:
+            issues.add(
+                "SENTENCE_QUOTE_MISMATCH",
+                f"Sentence span {span.span_id} quote differs from the document.",
+                span_id=span.span_id,
+            )
+
+        group_edges = [edges[edge_id] for edge_id in group.edge_ids if edge_id in edges]
+        if len(group_edges) != len(group.edge_ids):
+            issues.add(
+                "ORPHAN_CITATION_GROUP_EDGE",
+                f"Citation group {group.citation_group_id} references a missing edge.",
+            )
+        if {edge.claim_id for edge in group_edges} - set(group.claim_ids):
+            issues.add(
+                "CITATION_GROUP_EDGE_CLAIM_MISMATCH",
+                "Citation group "
+                f"{group.citation_group_id} contains another claim's edge.",
+            )
+        if set(group.claim_ids) - set(claims):
+            issues.add(
+                "ORPHAN_CITATION_GROUP_CLAIM",
+                f"Citation group {group.citation_group_id} references a missing claim.",
+            )
+        bound_evidence = {
+            binding.evidence_id for edge in group_edges for binding in edge.bindings
+        }
+        if bound_evidence - set(evidence):
+            issues.add(
+                "ORPHAN_CITATION_GROUP_EVIDENCE",
+                f"Citation group {group.citation_group_id} resolves missing evidence.",
+            )
+
+        sentence_start = (start_leaf.ordinal, span.start.utf8_offset)
+        sentence_end = (end_leaf.ordinal, span.end.utf8_offset)
+        for claim_id in group.claim_ids:
+            claim = claims.get(claim_id)
+            if claim is None:
+                continue
+            claim_span = answer_spans.get(claim.answer_span_id)
+            if claim_span is None:
+                continue
+            claim_start_leaf = leaves.get(claim_span.start.leaf_id)
+            claim_end_leaf = leaves.get(claim_span.end.leaf_id)
+            if (
+                claim_start_leaf is None
+                or claim_end_leaf is None
+                or claim_start_leaf.container_id != start_leaf.container_id
+                or claim_end_leaf.container_id != start_leaf.container_id
+                or (
+                    claim_start_leaf.ordinal,
+                    claim_span.start.utf8_offset,
+                )
+                < sentence_start
+                or (
+                    claim_end_leaf.ordinal,
+                    claim_span.end.utf8_offset,
+                )
+                > sentence_end
+            ):
+                issues.add(
+                    "CITATION_GROUP_CLAIM_OUTSIDE_SENTENCE",
+                    f"Claim {claim_id} lies outside its citation sentence.",
+                    claim_id=claim_id,
+                )
+
+
+def _render_span_quote(span, leaves: dict[str, _Leaf]) -> str | None:
+    start = leaves.get(span.start.leaf_id)
+    end = leaves.get(span.end.leaf_id)
+    if start is None or end is None or start.container_id != end.container_id:
+        return None
+    start_offset = _decode_offset(start.visible_text, span.start.utf8_offset)
+    end_offset = _decode_offset(end.visible_text, span.end.utf8_offset)
+    if start_offset is None or end_offset is None or start.ordinal > end.ordinal:
+        return None
+    selected = sorted(
+        (
+            leaf
+            for leaf in leaves.values()
+            if leaf.container_id == start.container_id
+            and start.ordinal <= leaf.ordinal <= end.ordinal
+        ),
+        key=lambda leaf: leaf.ordinal,
+    )
+    parts: list[str] = []
+    for leaf in selected:
+        left = start_offset if leaf.ordinal == start.ordinal else 0
+        right = end_offset if leaf.ordinal == end.ordinal else len(leaf.visible_text)
+        if left > right:
+            return None
+        parts.append(leaf.visible_text[left:right])
+    return "".join(parts)
 
 
 def _validate_assessments(attribution, claims, edges, issues):
@@ -705,6 +889,21 @@ def _validate_assessments(attribution, claims, edges, issues):
                 f"Assessment {assessment.assessment_id} has no direct support edge.",
                 claim_id=assessment.claim_id,
             )
+        if assessment.status == "user_supplied" and not any(
+            edge.relation == "supports"
+            and edge.bindings
+            and all(
+                evidence_by_id.get(binding.evidence_id) is not None
+                and evidence_by_id[binding.evidence_id].source == "user"
+                for binding in edge.bindings
+            )
+            for edge in owned_edges
+        ):
+            issues.add(
+                "ASSESSMENT_STATUS_MISMATCH",
+                f"Assessment {assessment.assessment_id} has no user evidence edge.",
+                claim_id=assessment.claim_id,
+            )
         if assessment.status == "contradicted" and not any(
             edge.relation == "contradicts" for edge in owned_edges
         ):
@@ -728,7 +927,7 @@ def _validate_assessments(attribution, claims, edges, issues):
         if (
             assessment.status == "interpretive"
             and claim is not None
-            and claim.verifiability != "interpretive"
+            and claim.verifiability not in {"interpretive", "normative"}
         ):
             issues.add(
                 "ASSESSMENT_STATUS_MISMATCH",
@@ -876,7 +1075,16 @@ def _validate_quantities(items: Iterable[EvidenceItem], issues) -> None:
         expected_unit = (
             quantity.currency if quantity.dimension == "currency" else canonical_unit
         )
-        if visible_unit != expected_unit:
+        # ``canonical_unit`` is semantic identity, not necessarily literal
+        # display text. Count/share/ratio/scalar values are commonly rendered as
+        # a bare slot and inflected by the surrounding sentence ("5 次",
+        # "5 shares", "5x"). Reject a unit only when the display actually states
+        # a conflicting one. Currency remains explicit because an omitted or
+        # ambiguous currency changes the financial meaning of the value.
+        unit_is_required = quantity.dimension == "currency"
+        if (unit_is_required and visible_unit is None) or (
+            visible_unit is not None and visible_unit != expected_unit
+        ):
             issues.add(
                 "QUANTITY_UNIT_MISMATCH",
                 (
@@ -887,51 +1095,41 @@ def _validate_quantities(items: Iterable[EvidenceItem], issues) -> None:
             )
 
 
-def _normalize_unit(unit: str | None) -> str | None:
-    if unit is None:
-        return None
-    stripped = unit.strip()
-    upper = stripped.upper()
-    if upper in _CURRENCY_UNIT_ALIASES:
-        return _CURRENCY_UNIT_ALIASES[upper]
-    if stripped in _CURRENCY_UNIT_ALIASES:
-        return _CURRENCY_UNIT_ALIASES[stripped]
-    if upper in {
-        "HKD",
-        "USD",
-        "CNY",
-        "EUR",
-        "GBP",
-        "JPY",
-        "INR",
-        "SGD",
-        "TWD",
-        "AUD",
-        "CAD",
-    }:
-        return upper
-    lower = stripped.lower()
-    return _DURATION_UNIT_ALIASES.get(lower, stripped)
-
-
-def _validate_bare_quantities(leaves, answer_spans, issues):
+def _validate_bare_quantities(
+    document,
+    leaves,
+    answer_spans,
+    issues,
+):
+    heading_block_ids = {
+        block.block_id
+        for block in _walk_blocks(document.blocks)
+        if isinstance(block, HeadingBlock)
+    }
     claim_by_leaf: dict[str, str] = {}
     for span in answer_spans.values():
         start = leaves.get(span.start.leaf_id)
         end = leaves.get(span.end.leaf_id)
-        if start is None or end is None or start.block_id != end.block_id:
+        if start is None or end is None or start.container_id != end.container_id:
             continue
         for leaf in leaves.values():
             if (
-                leaf.block_id == start.block_id
+                leaf.container_id == start.container_id
                 and start.ordinal <= leaf.ordinal <= end.ordinal
             ):
                 claim_by_leaf.setdefault(leaf.inline.node_id, span.claim_id)
-    for leaf in sorted(leaves.values(), key=lambda item: (item.block_id, item.ordinal)):
+    for leaf in sorted(
+        leaves.values(), key=lambda item: (item.container_id, item.ordinal)
+    ):
         inline = leaf.inline
         if not isinstance(inline, TextInline | LinkInline) or "code" in inline.marks:
             continue
         for quantity in parse_visible_quantities(inline.text):
+            if leaf.block_id in heading_block_ids and _is_heading_structure_quantity(
+                inline.text,
+                quantity,
+            ):
+                continue
             issues.add(
                 "BARE_QUANTITY",
                 (
@@ -941,6 +1139,23 @@ def _validate_bare_quantities(leaves, answer_spans, issues):
                 severity="warning",
                 claim_id=claim_by_leaf.get(inline.node_id),
             )
+
+
+def _is_heading_structure_quantity(
+    text: str,
+    quantity: ParsedVisibleQuantity,
+) -> bool:
+    """Ignore only ordinals and calendar labels in otherwise factual headings."""
+
+    structural_spans = (
+        *(match.span() for match in _HEADING_ORDINAL_RE.finditer(text)),
+        *(match.span() for match in _HEADING_CJK_DATE_RE.finditer(text)),
+        *(match.span() for match in _HEADING_CJK_YEAR_RE.finditer(text)),
+    )
+    return any(
+        quantity.start < end and quantity.end > start
+        for start, end in structural_spans
+    )
 
 
 def _validate_formulas(*, formulas, evidence, edges, issues):
@@ -1022,23 +1237,56 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 ),
                 evidence_id=formula.output_evidence_id,
             )
-        if result != output.quantity.decimal_value:
+        # Tool evidence deliberately pins the canonical quantity to the
+        # precision rendered to the user. Re-evaluate at full Decimal precision,
+        # then quantize once with the formula's declared rounding mode before
+        # comparing exact identities. A wrong rounded value still fails closed.
+        output_value = output.quantity.decimal_value
+        exponent = output_value.as_tuple().exponent
+        rounding = getattr(decimal, formula.rounding_mode, decimal.ROUND_HALF_EVEN)
+        try:
+            quantum = Decimal(1).scaleb(exponent)
+            canonical_result = result.quantize(quantum, rounding=rounding)
+        except DecimalException:
+            canonical_result = result
+        if canonical_result != output_value:
             issues.add(
                 "FORMULA_RESULT_MISMATCH",
                 (
-                    f"Formula {formula.formula_id} result differs from its exact "
-                    "output quantity."
+                    f"Formula {formula.formula_id} result differs from its "
+                    "canonical rounded output quantity."
                 ),
                 evidence_id=formula.output_evidence_id,
             )
         if has_additive_operation:
-            signature = _quantity_signature(output)
-            if any(_quantity_signature(item) != signature for item in inputs if item):
+            input_signatures = tuple(
+                _quantity_signature(item) for item in inputs if item is not None
+            )
+            output_signature = _quantity_signature(output)
+            try:
+                inferred_signature = _infer_formula_quantity_signature(
+                    formula,
+                    input_signatures,
+                )
+            except ValueError as exc:
                 issues.add(
                     "FORMULA_QUANTITY_IDENTITY_MISMATCH",
-                    f"Additive formula {formula.formula_id} mixes quantity identities.",
+                    f"Formula {formula.formula_id} mixes quantity identities: {exc}.",
                     evidence_id=formula.output_evidence_id,
                 )
+            else:
+                if not _quantity_signatures_compatible(
+                    inferred_signature,
+                    output_signature,
+                ):
+                    issues.add(
+                        "FORMULA_QUANTITY_IDENTITY_MISMATCH",
+                        (
+                            f"Formula {formula.formula_id} output quantity identity "
+                            "does not match its dimensionally inferred result."
+                        ),
+                        evidence_id=formula.output_evidence_id,
+                    )
 
     _detect_formula_cycles(outputs, issues)
     for item in evidence.values():
@@ -1081,11 +1329,108 @@ def _quantity_signature(item: EvidenceItem):
         quantity.currency,
         quantity.per_unit,
         quantity.measure,
-        quantity.entity_scope,
-        quantity.temporal_scope,
-        quantity.aggregation,
-        quantity.scenario_id,
     )
+
+
+_SCALAR_QUANTITY_SIGNATURE = ("scalar", "1", None, None, None)
+_DIMENSIONLESS_QUANTITY_DIMENSIONS = frozenset(
+    {"scalar", "percentage", "ratio", "rate"}
+)
+
+
+def _quantity_signatures_compatible(left, right) -> bool:
+    if left == right:
+        return True
+    if left is None or right is None:
+        return False
+    return (
+        left[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
+        and right[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
+    )
+
+
+def _infer_formula_quantity_signature(
+    formula: FormulaRecord,
+    input_signatures: tuple[tuple[object, ...] | None, ...],
+):
+    """Infer expression dimensions while validating identities at each node.
+
+    Add/subtract require identical quantity identities at the operation itself.
+    Multiplication and division then propagate or cancel dimensionless values.
+    This permits valid growth formulas such as ``(currency - currency) /
+    currency * 100`` without allowing a raw currency difference to masquerade
+    as a percentage.
+    """
+
+    try:
+        tree = ast.parse(formula.expression, mode="eval")
+    except SyntaxError as exc:
+        raise ValueError("invalid expression syntax") from exc
+
+    def visit(node: ast.AST):
+        if isinstance(node, ast.Expression):
+            return visit(node.body)
+        if isinstance(node, ast.Name):
+            match = _VARIABLE_RE.fullmatch(node.id)
+            if match is None:
+                raise ValueError(f"unknown variable {node.id}")
+            ordinal = int(match.group("ordinal"))
+            if ordinal >= len(input_signatures):
+                raise ValueError(f"input x{ordinal} is not declared")
+            signature = input_signatures[ordinal]
+            if signature is None:
+                raise ValueError(f"input x{ordinal} has no canonical quantity")
+            return signature
+        if isinstance(node, ast.Constant) and type(node.value) in {int, float}:
+            return _SCALAR_QUANTITY_SIGNATURE
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+            return visit(node.operand)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "round"
+            and len(node.args) == 2
+            and not node.keywords
+        ):
+            return visit(node.args[0])
+        if isinstance(node, ast.BinOp):
+            left = visit(node.left)
+            right = visit(node.right)
+            if isinstance(node.op, (ast.Add, ast.Sub)):
+                if left != right:
+                    raise ValueError("additive operands have different identities")
+                return left
+            if isinstance(node.op, ast.Mult):
+                left_dimensionless = (
+                    left[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
+                )
+                right_dimensionless = (
+                    right[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
+                )
+                if left_dimensionless and right_dimensionless:
+                    return _SCALAR_QUANTITY_SIGNATURE
+                if left_dimensionless:
+                    return right
+                if right_dimensionless:
+                    return left
+                raise ValueError("multiplication requires a dimensionless operand")
+            if isinstance(node.op, ast.Div):
+                left_dimensionless = (
+                    left[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
+                )
+                right_dimensionless = (
+                    right[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
+                )
+                if left == right or (left_dimensionless and right_dimensionless):
+                    return _SCALAR_QUANTITY_SIGNATURE
+                if right_dimensionless:
+                    return left
+                raise ValueError(
+                    "division requires matching identities or a dimensionless divisor"
+                )
+        raise ValueError(f"unsupported expression node {type(node).__name__}")
+
+    return visit(tree)
 
 
 def _evaluate_formula(
@@ -1123,6 +1468,24 @@ def _evaluate_formula(
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
             value = visit(node.operand)
             return value if isinstance(node.op, ast.UAdd) else -value
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "round"
+            and len(node.args) == 2
+            and not node.keywords
+        ):
+            places_node = node.args[1]
+            if (
+                not isinstance(places_node, ast.Constant)
+                or type(places_node.value) is not int
+            ):
+                raise ValueError("round decimal places must be an integer literal")
+            places = places_node.value
+            if places < 0 or places > formula.precision:
+                raise ValueError("round decimal places are outside formula precision")
+            quantum = Decimal(1).scaleb(-places)
+            return visit(node.args[0]).quantize(quantum, rounding=rounding)
         if isinstance(node, ast.BinOp):
             left = visit(node.left)
             right = visit(node.right)

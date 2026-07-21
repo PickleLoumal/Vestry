@@ -37,7 +37,8 @@ def _compile(
         )[0]
         aliases.append(handle.alias)
     answer = AnswerAttributor.compile(
-        raw_markdown=markdown or f"Balance is [value:{aliases[0]}].",
+        raw_markdown=markdown
+        or "Values are " + ", ".join(f"[value:{alias}]" for alias in aliases) + ".",
         evidence=run.freeze(),
     )
     return answer, tuple(aliases)
@@ -69,10 +70,13 @@ def _replace_graph(
     values = graph.model_dump(exclude={"graph_hash"})
     values.update(updates)
     replacement = AttributionGraphSnapshot.create(**values)
-    return AttributedAnswer(document=answer.document, attribution=replacement)
+    return AttributedAnswer.model_construct(
+        document=answer.document,
+        attribution=replacement,
+    )
 
 
-def test_guardian_accepts_closed_attribution_and_counts_each_mention() -> None:
+def test_guardian_counts_value_mentions_and_sentence_citation_groups() -> None:
     answer, aliases = _compile(_draft())
     answer, _ = _compile(
         _draft(),
@@ -83,12 +87,13 @@ def test_guardian_accepts_closed_attribution_and_counts_each_mention() -> None:
 
     assert report.is_valid is True
     assert report.checked_mention_count == 2
+    assert report.checked_citation_group_count == 2
     assert report.checked_claim_count == 2
     assert report.checked_formula_count == 0
     assert [issue for issue in report.issues if issue.severity == "error"] == []
 
 
-def test_guardian_flags_every_bare_quantity_without_value_matching_shortcuts() -> None:
+def test_guardian_auto_binds_only_the_established_repeated_quantity() -> None:
     answer, aliases = _compile(_draft())
     answer, _ = _compile(
         _draft(),
@@ -102,9 +107,34 @@ def test_guardian_flags_every_bare_quantity_without_value_matching_shortcuts() -
 
     leaks = [issue for issue in report.issues if issue.code == "BARE_QUANTITY"]
     assert report.is_valid is True
-    assert len(leaks) == 2
-    assert "HKD 10.00" in leaks[0].message
-    assert "HKD 10.40" in leaks[1].message
+    assert len(leaks) == 1
+    assert {issue.severity for issue in leaks} == {"warning"}
+    assert "HKD 10.40" in leaks[0].message
+    assert report.checked_mention_count == 2
+
+
+def test_guardian_accepts_unitless_display_for_typed_count_evidence() -> None:
+    answer, _ = _compile(
+        EvidenceDraft(
+            source="ledger",
+            kind="fact",
+            label="Matched transaction count",
+            display_value="5",
+            quantity=CanonicalQuantity(
+                decimal_value=Decimal("5"),
+                dimension="count",
+                canonical_unit="count",
+                measure="transaction_count",
+            ),
+            source_revision="ledger-v7",
+            locator="transactions.matched_count",
+        )
+    )
+
+    report = GuardianAgent().validate(answer)
+
+    assert report.is_valid is True
+    assert "QUANTITY_UNIT_MISMATCH" not in {issue.code for issue in report.issues}
 
 
 def test_guardian_rejects_orphan_document_reference_in_constructed_payload() -> None:
@@ -219,6 +249,249 @@ def test_guardian_evaluates_formula_with_exact_decimal_arithmetic() -> None:
 
     assert mismatch_report.is_valid is False
     assert "FORMULA_RESULT_MISMATCH" in {issue.code for issue in mismatch_report.issues}
+
+
+def test_guardian_formula_rounds_decimal_results_explicitly() -> None:
+    answer, _ = _compile(
+        _draft("Budget", "20000.00"),
+        _draft("Days", "30.00"),
+        _draft("Daily budget", "666.67"),
+    )
+    budget_id, days_id, output_id = (
+        item.evidence_id for item in answer.attribution.evidence
+    )
+    formula = FormulaRecord(
+        formula_id="formula-rounded-division",
+        output_evidence_id=output_id,
+        input_evidence_ids=(budget_id, days_id),
+        expression="round(x0 / x1, 2)",
+        evaluator_version="decimal-expression-v1",
+    )
+    calculation_output = answer.attribution.evidence[2].model_copy(
+        update={"kind": "calculation"}
+    )
+    rounded = _replace_graph(
+        answer,
+        evidence=(*answer.attribution.evidence[:2], calculation_output),
+        formulas=(formula,),
+    )
+
+    report = GuardianAgent().validate(rounded)
+
+    assert report.is_valid is True
+
+
+def test_guardian_quantizes_formula_result_to_canonical_display_precision() -> None:
+    answer, _ = _compile(
+        _draft("Monthly dining", "4087.32"),
+        _draft("Daily dining", "194.63"),
+    )
+    input_id, output_id = (
+        item.evidence_id for item in answer.attribution.evidence
+    )
+    formula = FormulaRecord(
+        formula_id="formula-canonical-rounded-division",
+        output_evidence_id=output_id,
+        input_evidence_ids=(input_id,),
+        expression="x0 / 21",
+        evaluator_version="decimal-expression-v1",
+    )
+    calculation_output = answer.attribution.evidence[1].model_copy(
+        update={"kind": "calculation"}
+    )
+    rounded = _replace_graph(
+        answer,
+        evidence=(answer.attribution.evidence[0], calculation_output),
+        formulas=(formula,),
+    )
+
+    report = GuardianAgent().validate(rounded)
+
+    assert report.is_valid is True, report.issues
+
+    wrong_output = calculation_output.model_copy(
+        update={
+            "quantity": _quantity("194.62"),
+            "display_value": "HKD 194.62",
+        }
+    )
+    wrong = _replace_graph(
+        answer,
+        evidence=(answer.attribution.evidence[0], wrong_output),
+        formulas=(formula,),
+    )
+    wrong_report = GuardianAgent().validate(wrong)
+    assert "FORMULA_RESULT_MISMATCH" in {
+        issue.code for issue in wrong_report.issues
+    }
+
+
+def test_additive_formula_scope_is_not_confused_with_quantity_identity() -> None:
+    current_draft = _draft("Current month", "20.00")
+    current_draft = current_draft.model_copy(
+        update={
+            "quantity": current_draft.quantity.model_copy(
+                update={"temporal_scope": "2026-07"}
+            )
+        }
+    )
+    baseline_draft = _draft("Baseline month", "5.00")
+    baseline_draft = baseline_draft.model_copy(
+        update={
+            "quantity": baseline_draft.quantity.model_copy(
+                update={"temporal_scope": "2026-04/2026-06"}
+            )
+        }
+    )
+    output_draft = _draft("Difference", "15.00")
+    output_draft = output_draft.model_copy(
+        update={
+            "quantity": output_draft.quantity.model_copy(
+                update={"temporal_scope": "comparison"}
+            )
+        }
+    )
+    answer, _ = _compile(
+        current_draft,
+        baseline_draft,
+        output_draft,
+    )
+    current, baseline, output = answer.attribution.evidence
+    output = output.model_copy(
+        update={"kind": "calculation"}
+    )
+    formula = FormulaRecord(
+        formula_id="formula-cross-period-difference",
+        output_evidence_id=output.evidence_id,
+        input_evidence_ids=(current.evidence_id, baseline.evidence_id),
+        expression="x0 - x1",
+        evaluator_version="decimal-expression-v1",
+    )
+    scoped = _replace_graph(
+        answer,
+        evidence=(current, baseline, output),
+        formulas=(formula,),
+    )
+
+    report = GuardianAgent().validate(scoped)
+
+    assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" not in {
+        issue.code for issue in report.issues
+    }
+    assert report.is_valid is True, report.issues
+
+
+def test_growth_formula_allows_same_currency_difference_to_become_percentage() -> None:
+    answer, _ = _compile(
+        _draft("Q2 income", "143000.00"),
+        _draft("Q1 income", "126000.00"),
+        EvidenceDraft(
+            source="calc",
+            kind="fact",
+            label="Income growth",
+            display_value="13.49%",
+            quantity=CanonicalQuantity(
+                decimal_value=Decimal("13.49"),
+                dimension="percentage",
+                canonical_unit="percent",
+            ),
+            source_revision="calc-v1",
+            locator="results.0.computed",
+        ),
+    )
+    q2_income, q1_income, growth = answer.attribution.evidence
+    growth = growth.model_copy(update={"kind": "calculation"})
+    formula = FormulaRecord(
+        formula_id="formula-quarterly-income-growth",
+        output_evidence_id=growth.evidence_id,
+        input_evidence_ids=(q2_income.evidence_id, q1_income.evidence_id),
+        expression="(x0 - x1) / x1 * 100",
+        evaluator_version="decimal-expression-v1",
+    )
+    attributed = _replace_graph(
+        answer,
+        evidence=(q2_income, q1_income, growth),
+        formulas=(formula,),
+    )
+
+    report = GuardianAgent().validate(attributed)
+
+    assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" not in {
+        issue.code for issue in report.issues
+    }
+    assert report.is_valid is True, report.issues
+
+
+def test_formula_rejects_currency_difference_mislabeled_as_percentage() -> None:
+    answer, _ = _compile(
+        _draft("Q2 income", "143000.00"),
+        _draft("Q1 income", "126000.00"),
+        EvidenceDraft(
+            source="calc",
+            kind="fact",
+            label="Mislabeled difference",
+            display_value="17000.00%",
+            quantity=CanonicalQuantity(
+                decimal_value=Decimal("17000.00"),
+                dimension="percentage",
+                canonical_unit="percent",
+            ),
+            source_revision="calc-v1",
+            locator="results.0.computed",
+        ),
+    )
+    q2_income, q1_income, output = answer.attribution.evidence
+    output = output.model_copy(update={"kind": "calculation"})
+    attributed = _replace_graph(
+        answer,
+        evidence=(q2_income, q1_income, output),
+        formulas=(
+            FormulaRecord(
+                formula_id="formula-mislabeled-difference",
+                output_evidence_id=output.evidence_id,
+                input_evidence_ids=(q2_income.evidence_id, q1_income.evidence_id),
+                expression="x0 - x1",
+                evaluator_version="decimal-expression-v1",
+            ),
+        ),
+    )
+
+    report = GuardianAgent().validate(attributed)
+
+    assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" in {
+        issue.code for issue in report.issues
+    }
+
+
+def test_formula_rejects_addition_across_different_currencies() -> None:
+    usd = _draft("USD income", "126000.00", display_value="USD 126,000.00")
+    usd = usd.model_copy(update={"quantity": _quantity("126000.00", currency="USD")})
+    answer, _ = _compile(
+        _draft("HKD income", "143000.00"),
+        usd,
+        _draft("Invalid total", "269000.00"),
+    )
+    hkd_income, usd_income, output = answer.attribution.evidence
+    output = output.model_copy(update={"kind": "calculation"})
+    attributed = _replace_graph(
+        answer,
+        evidence=(hkd_income, usd_income, output),
+        formulas=(
+            FormulaRecord(
+                formula_id="formula-mixed-currency-total",
+                output_evidence_id=output.evidence_id,
+                input_evidence_ids=(hkd_income.evidence_id, usd_income.evidence_id),
+                expression="x0 + x1",
+                evaluator_version="decimal-expression-v1",
+            ),
+        ),
+    )
+
+    report = GuardianAgent().validate(attributed)
+
+    assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" in {
+        issue.code for issue in report.issues
+    }
 
 
 def test_guardian_rejects_formula_cycles_and_incomplete_input_use() -> None:

@@ -351,13 +351,10 @@ class EvidenceValueInline(AttributionModel):
     marks: tuple[TextMark, ...] = ()
 
 
-class CitationInline(AttributionModel):
-    type: Literal["citation"] = "citation"
+class TerminalCitationInline(AttributionModel):
+    type: Literal["terminal_citation"] = "terminal_citation"
     node_id: str = Field(min_length=1)
-    mention_id: str = Field(min_length=1)
-    evidence_ids: tuple[str, ...] = Field(min_length=1)
-    claim_id: str = Field(min_length=1)
-    edge_id: str = Field(min_length=1)
+    citation_group_id: str = Field(min_length=1)
 
 
 InlineNode = Annotated[
@@ -367,7 +364,7 @@ InlineNode = Annotated[
     | SoftBreakInline
     | HardBreakInline
     | EvidenceValueInline
-    | CitationInline,
+    | TerminalCitationInline,
     Field(discriminator="type"),
 ]
 
@@ -480,7 +477,7 @@ def _hash_payload(payload: object) -> str:
 
 
 class AnswerDocument(AttributionModel):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     document_id: str = Field(min_length=1)
     revision: int = Field(default=1, ge=1)
     visibility: Literal["user", "transient"] = "user"
@@ -498,20 +495,26 @@ class AnswerDocument(AttributionModel):
         blocks: tuple[AnswerBlock, ...],
         plain_text: str,
     ) -> AnswerDocument:
+        # AttributionModel strips surrounding string whitespace during
+        # validation. Hash that same canonical value so documents ending in a
+        # Markdown hard break or table newline cannot invalidate themselves
+        # between construction and replay validation.
+        canonical_document_id = document_id.strip()
+        canonical_plain_text = plain_text.strip()
         payload = {
-            "schema_version": 1,
-            "document_id": document_id,
+            "schema_version": 2,
+            "document_id": canonical_document_id,
             "revision": revision,
             "visibility": visibility,
             "blocks": [block.model_dump(mode="json") for block in blocks],
-            "plain_text": plain_text,
+            "plain_text": canonical_plain_text,
         }
         return cls(
-            document_id=document_id,
+            document_id=canonical_document_id,
             revision=revision,
             visibility=visibility,
             blocks=blocks,
-            plain_text=plain_text,
+            plain_text=canonical_plain_text,
             digest=_hash_payload(payload),
         )
 
@@ -527,6 +530,7 @@ class AnswerDocument(AttributionModel):
 
 class DocPoint(AttributionModel):
     block_id: str = Field(min_length=1)
+    container_id: str = Field(min_length=1)
     leaf_id: str = Field(min_length=1)
     utf8_offset: int = Field(ge=0)
     affinity: Literal["before", "after"]
@@ -546,7 +550,36 @@ class AnswerSpan(AttributionModel):
             raise ValueError("AnswerSpan quote_hash does not match quote")
         if self.start.block_id != self.end.block_id:
             raise ValueError("AnswerSpan must stay within one block")
+        if self.start.container_id != self.end.container_id:
+            raise ValueError("AnswerSpan must stay within one inline container")
         return self
+
+
+class SentenceSpan(AttributionModel):
+    span_id: str = Field(min_length=1)
+    citation_group_id: str = Field(min_length=1)
+    start: DocPoint
+    end: DocPoint
+    quote: str = Field(min_length=1)
+    quote_hash: str = Field(min_length=64, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_quote_hash(self) -> SentenceSpan:
+        if self.quote_hash != hashlib.sha256(self.quote.encode("utf-8")).hexdigest():
+            raise ValueError("SentenceSpan quote_hash does not match quote")
+        if self.start.block_id != self.end.block_id:
+            raise ValueError("SentenceSpan must stay within one block")
+        if self.start.container_id != self.end.container_id:
+            raise ValueError("SentenceSpan must stay within one inline container")
+        return self
+
+
+class SentenceCitationGroup(AttributionModel):
+    citation_group_id: str = Field(min_length=1)
+    ordinal: int = Field(ge=0)
+    sentence_span_id: str = Field(min_length=1)
+    claim_ids: tuple[str, ...] = Field(min_length=1)
+    edge_ids: tuple[str, ...] = Field(min_length=1)
 
 
 ClaimType = Literal[
@@ -569,7 +602,7 @@ class AtomicClaim(AttributionModel):
 
 class EvidenceBinding(AttributionModel):
     evidence_id: str = Field(min_length=1)
-    mention_ids: tuple[str, ...] = Field(min_length=1)
+    value_mention_ids: tuple[str, ...] = ()
     evidence_span_ids: tuple[str, ...] = Field(min_length=1)
     role: Literal["premise", "context", "counterevidence"] = "premise"
     necessity: Literal["necessary", "redundant", "unknown"] = "unknown"
@@ -603,6 +636,7 @@ ClaimStatus = Literal[
     "verified_direct",
     "verified_derived",
     "supported_external",
+    "user_supplied",
     "unsupported",
     "contradicted",
     "unverifiable",
@@ -642,7 +676,7 @@ class AttributionMetric(AttributionModel):
 
 
 class AttributionGraphSnapshot(AttributionModel):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     graph_id: str = Field(min_length=1)
     run_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
@@ -653,6 +687,8 @@ class AttributionGraphSnapshot(AttributionModel):
     evidence_spans: tuple[EvidenceSpan, ...] = ()
     claims: tuple[AtomicClaim, ...] = ()
     answer_spans: tuple[AnswerSpan, ...] = ()
+    sentence_spans: tuple[SentenceSpan, ...] = ()
+    citation_groups: tuple[SentenceCitationGroup, ...] = ()
     edges: tuple[ClaimEvidenceEdge, ...] = ()
     assessments: tuple[ClaimAssessment, ...] = ()
     formulas: tuple[FormulaRecord, ...] = ()
@@ -662,8 +698,27 @@ class AttributionGraphSnapshot(AttributionModel):
 
     @classmethod
     def create(cls, **values: Any) -> AttributionGraphSnapshot:
-        payload = {"schema_version": 1, **values}
-        return cls(**payload, graph_hash=_hash_payload(_jsonable(payload)))
+        payload = {"schema_version": 2, **values}
+        canonical = cls.model_construct(
+            **payload,
+            graph_hash="0" * 64,
+        ).model_dump(mode="json", exclude={"graph_hash"})
+        return cls(**payload, graph_hash=_hash_payload(canonical))
+
+    def with_issues(
+        self,
+        issues: tuple[AttributionIssue, ...],
+    ) -> AttributionGraphSnapshot:
+        """Rebuild the complete immutable graph with a new issue collection."""
+
+        if self.issues == issues:
+            return self
+        preserved = {
+            field_name: getattr(self, field_name)
+            for field_name in type(self).model_fields
+            if field_name not in {"schema_version", "graph_hash", "issues"}
+        }
+        return type(self).create(**preserved, issues=issues)
 
     @model_validator(mode="after")
     def validate_graph(self) -> AttributionGraphSnapshot:
@@ -676,6 +731,10 @@ class AttributionGraphSnapshot(AttributionModel):
         evidence_span_ids = _unique_ids(self.evidence_spans, "span_id", "evidence span")
         claim_ids = _unique_ids(self.claims, "claim_id", "claim")
         span_ids = _unique_ids(self.answer_spans, "span_id", "answer span")
+        sentence_span_ids = _unique_ids(self.sentence_spans, "span_id", "sentence span")
+        citation_group_ids = _unique_ids(
+            self.citation_groups, "citation_group_id", "citation group"
+        )
         edge_ids = _unique_ids(self.edges, "edge_id", "edge")
         assessment_ids = _unique_ids(self.assessments, "assessment_id", "assessment")
         del assessment_ids
@@ -708,6 +767,35 @@ class AttributionGraphSnapshot(AttributionModel):
             if span.claim_id not in claim_ids:
                 raise ValueError(
                     f"Answer span {span.span_id} references an unknown claim"
+                )
+        for sentence_span in self.sentence_spans:
+            if sentence_span.citation_group_id not in citation_group_ids:
+                raise ValueError(
+                    f"Sentence span {sentence_span.span_id} references an unknown "
+                    "citation group"
+                )
+        for group in self.citation_groups:
+            if group.sentence_span_id not in sentence_span_ids:
+                raise ValueError(
+                    f"Citation group {group.citation_group_id} references an unknown "
+                    "sentence span"
+                )
+            if set(group.claim_ids) - claim_ids:
+                raise ValueError(
+                    "Citation group "
+                    f"{group.citation_group_id} references unknown claims"
+                )
+            if set(group.edge_ids) - edge_ids:
+                raise ValueError(
+                    f"Citation group {group.citation_group_id} references unknown edges"
+                )
+            group_edges = [
+                edge for edge in self.edges if edge.edge_id in group.edge_ids
+            ]
+            if {edge.claim_id for edge in group_edges} - set(group.claim_ids):
+                raise ValueError(
+                    "Citation group "
+                    f"{group.citation_group_id} claim/edge closure mismatch"
                 )
         for edge in self.edges:
             if edge.claim_id not in claim_ids:
@@ -779,34 +867,40 @@ class AttributedAnswer(AttributionModel):
             raise ValueError("Document and attribution revision differ")
 
         block_ids: set[str] = set()
-        leaf_to_block: dict[str, str] = {}
-        block_leaves: dict[str, list[tuple[str, str]]] = {}
+        leaf_to_location: dict[str, tuple[str, str]] = {}
+        container_leaves: dict[str, list[tuple[str, str]]] = {}
         mentions: dict[str, tuple[set[str], str, str]] = {}
+        terminal_citations: dict[str, str] = {}
         evidence_index = {item.evidence_id: item for item in self.attribution.evidence}
         for block in _walk_blocks(self.document.blocks):
             if block.block_id in block_ids:
                 raise ValueError(f"Duplicate answer block id {block.block_id}")
             block_ids.add(block.block_id)
-            for inline in _block_inlines(block):
-                if inline.node_id in leaf_to_block:
-                    raise ValueError(f"Duplicate answer leaf id {inline.node_id}")
-                leaf_to_block[inline.node_id] = block.block_id
-                block_leaves.setdefault(block.block_id, []).append(
-                    (inline.node_id, _inline_text(inline, evidence_index))
-                )
-                if isinstance(inline, EvidenceValueInline | CitationInline):
-                    if inline.mention_id in mentions:
-                        raise ValueError(f"Duplicate mention id {inline.mention_id}")
-                    evidence_ids = (
-                        {inline.evidence_id}
-                        if isinstance(inline, EvidenceValueInline)
-                        else set(inline.evidence_ids)
+            for container_id, inlines in _block_inline_containers(block):
+                for inline in inlines:
+                    if inline.node_id in leaf_to_location:
+                        raise ValueError(f"Duplicate answer leaf id {inline.node_id}")
+                    leaf_to_location[inline.node_id] = (block.block_id, container_id)
+                    container_leaves.setdefault(container_id, []).append(
+                        (inline.node_id, _inline_text(inline, evidence_index))
                     )
-                    mentions[inline.mention_id] = (
-                        evidence_ids,
-                        inline.claim_id,
-                        inline.edge_id,
-                    )
+                    if isinstance(inline, EvidenceValueInline):
+                        if inline.mention_id in mentions:
+                            raise ValueError(
+                                f"Duplicate mention id {inline.mention_id}"
+                            )
+                        mentions[inline.mention_id] = (
+                            {inline.evidence_id},
+                            inline.claim_id,
+                            inline.edge_id,
+                        )
+                    elif isinstance(inline, TerminalCitationInline):
+                        if inline.citation_group_id in terminal_citations:
+                            raise ValueError(
+                                "Duplicate terminal citation for "
+                                f"{inline.citation_group_id}"
+                            )
+                        terminal_citations[inline.citation_group_id] = inline.node_id
 
         evidence_ids = {item.evidence_id for item in self.attribution.evidence}
         claim_ids = {claim.claim_id for claim in self.attribution.claims}
@@ -822,7 +916,7 @@ class AttributedAnswer(AttributionModel):
             bound_mentions = {
                 bound_mention
                 for binding in edge.bindings
-                for bound_mention in binding.mention_ids
+                for bound_mention in binding.value_mention_ids
             }
             if mention_id not in bound_mentions:
                 raise ValueError(
@@ -831,7 +925,7 @@ class AttributedAnswer(AttributionModel):
 
         for edge in self.attribution.edges:
             for binding in edge.bindings:
-                for mention_id in binding.mention_ids:
+                for mention_id in binding.value_mention_ids:
                     mention = mentions.get(mention_id)
                     if mention is None:
                         raise ValueError(
@@ -848,14 +942,24 @@ class AttributedAnswer(AttributionModel):
                             f"Edge {edge.edge_id} and mention {mention_id} disagree"
                         )
 
+        citation_groups = {
+            group.citation_group_id: group for group in self.attribution.citation_groups
+        }
+        if set(terminal_citations) != set(citation_groups):
+            raise ValueError("Terminal citation nodes and citation groups differ")
+
         claim_index = {claim.claim_id: claim for claim in self.attribution.claims}
         for span in self.attribution.answer_spans:
-            start_block = leaf_to_block.get(span.start.leaf_id)
-            end_block = leaf_to_block.get(span.end.leaf_id)
-            if start_block != span.start.block_id or end_block != span.end.block_id:
+            if leaf_to_location.get(span.start.leaf_id) != (
+                span.start.block_id,
+                span.start.container_id,
+            ) or leaf_to_location.get(span.end.leaf_id) != (
+                span.end.block_id,
+                span.end.container_id,
+            ):
                 raise ValueError(f"Answer span {span.span_id} points outside its block")
             rendered_quote = _slice_doc_span(
-                block_leaves.get(span.start.block_id, []),
+                container_leaves.get(span.start.container_id, []),
                 span.start,
                 span.end,
             )
@@ -867,6 +971,28 @@ class AttributedAnswer(AttributionModel):
             if claim.claim_text != span.quote:
                 raise ValueError(
                     f"Claim {claim.claim_id} text differs from its answer span"
+                )
+        sentence_span_index = {
+            span.span_id: span for span in self.attribution.sentence_spans
+        }
+        for group in self.attribution.citation_groups:
+            span = sentence_span_index[group.sentence_span_id]
+            if leaf_to_location.get(span.start.leaf_id) != (
+                span.start.block_id,
+                span.start.container_id,
+            ) or leaf_to_location.get(span.end.leaf_id) != (
+                span.end.block_id,
+                span.end.container_id,
+            ):
+                raise ValueError(
+                    f"Sentence span {span.span_id} points outside its block"
+                )
+            rendered_quote = _slice_doc_span(
+                container_leaves.get(span.start.container_id, []), span.start, span.end
+            )
+            if rendered_quote != span.quote:
+                raise ValueError(
+                    f"Sentence span {span.span_id} quote does not match document"
                 )
         return self
 
@@ -906,6 +1032,17 @@ def _block_inlines(block: AnswerBlock):
     elif isinstance(block, TableBlock):
         for cell in (*block.header, *(cell for row in block.rows for cell in row)):
             yield from cell.inlines
+
+
+def _block_inline_containers(
+    block: AnswerBlock,
+) -> tuple[tuple[str, tuple[InlineNode, ...]], ...]:
+    if isinstance(block, ParagraphBlock | HeadingBlock | NoticeBlock):
+        return ((block.block_id, block.inlines),)
+    if isinstance(block, TableBlock):
+        cells = (*block.header, *(cell for row in block.rows for cell in row))
+        return tuple((cell.cell_id, cell.inlines) for cell in cells)
+    return ()
 
 
 def _inline_text(
@@ -1021,7 +1158,6 @@ __all__ = [
     "AttributionRunSnapshot",
     "BlockquoteBlock",
     "CanonicalQuantity",
-    "CitationInline",
     "ClaimAssessment",
     "ClaimEvidenceEdge",
     "ClaimStatus",
@@ -1051,11 +1187,14 @@ __all__ = [
     "ParagraphBlock",
     "ProposalRefBlock",
     "QuantityDimension",
+    "SentenceCitationGroup",
+    "SentenceSpan",
     "SoftBreakInline",
     "SourceRecord",
     "StructuredEvidenceSpan",
     "TableBlock",
     "TableCell",
+    "TerminalCitationInline",
     "TextEvidenceSpan",
     "TextInline",
     "TextMark",
