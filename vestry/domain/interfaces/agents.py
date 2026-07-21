@@ -169,6 +169,7 @@ class IQuantAgent(Protocol):
         tag: str | None = None,
         overview_anchor_date: str | None = None,
         overview_range_start: str | None = None,
+        background_historical_drawdown: bool = False,
     ) -> QuantReport:
         """Execute a full financial health scan with currency normalization."""
         ...
