@@ -16,7 +16,7 @@ Architecture Note:
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends
 
@@ -56,6 +56,38 @@ logger = get_logger(__name__)
 # =====================================================
 # Agent Factories (Singletons via lru_cache)
 # =====================================================
+
+
+class _DeferredQuantAgent:
+    """Resolve the heavy Quant runtime only when a Quant handler executes."""
+
+    async def execute(self, directives: Any) -> Any:
+        return await get_quant_agent().execute(directives)
+
+    async def execute_with_health(self, directives: Any) -> Any:
+        return await get_quant_agent().execute_with_health(directives)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(get_quant_agent(), name)
+
+
+_DEFERRED_QUANT_AGENT = _DeferredQuantAgent()
+
+
+class _DeferredScoutAgent:
+    """Resolve Scout clients only when an external-intelligence tool executes."""
+
+    async def execute(self, directives: Any) -> Any:
+        return await get_scout_agent().execute(directives)
+
+    async def close(self) -> None:
+        await get_scout_agent().close()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(get_scout_agent(), name)
+
+
+_DEFERRED_SCOUT_AGENT = _DeferredScoutAgent()
 
 
 @lru_cache(maxsize=1)
@@ -400,8 +432,8 @@ def _get_tool_definition_registry():
     """Build the immutable tool definition registry once per process."""
     from vestry.orchestrator.tools import create_tool_registry
 
-    quant = get_quant_agent()
-    scout = get_scout_agent()
+    quant = _DEFERRED_QUANT_AGENT
+    scout = _DEFERRED_SCOUT_AGENT
     proposal = get_proposal_service()
     curated = get_curated_memory_service()
     dream_profile_service = get_dream_profile_service()
@@ -483,7 +515,9 @@ def get_bookkeeping_schema_provider():
         category_lines = [
             f"Category [{category_type}]: {path}"
             for category in categories
-            if isinstance((path := category.get("full_path") or category.get("name")), str)
+            if isinstance(
+                (path := category.get("full_path") or category.get("name")), str
+            )
             and path.strip()
             and isinstance((category_type := category.get("type") or "unknown"), str)
         ]
@@ -501,13 +535,13 @@ def get_graph_runtime_service() -> GraphRuntimeService:
     """
     Get the LangGraph runtime service for the new chat path.
     """
-    from vestry.orchestrator.langgraph.nodes import build_production_node_services
-    from vestry.orchestrator.prompts.system import build_unified_system_prompt
     from vestry.attribution.evaluation import ShadowEvaluationRunner
     from vestry.attribution.semantic_checker import LLMSemanticChecker
     from vestry.infrastructure.rag.attribution_evaluations import (
         RagAttributionEvaluationStore,
     )
+    from vestry.orchestrator.langgraph.nodes import build_production_node_services
+    from vestry.orchestrator.prompts.system import build_unified_system_prompt
     from vestry.runtime.graph_service import GraphRuntimeService
 
     retrieval_service = get_langgraph_retrieval_service()
@@ -710,4 +744,6 @@ def get_analysis_service(
 ScoutAgentDep = Annotated[IScoutAgent, Depends(get_scout_agent)]
 QuantAgentDep = Annotated[IQuantAgent, Depends(get_quant_agent)]
 GuardianAgentDep = Annotated[IGuardianAgent, Depends(get_guardian_agent)]
-LangGraphChatServiceDep = Annotated["LangGraphChatService", Depends(get_langgraph_chat_service)]
+LangGraphChatServiceDep = Annotated[
+    "LangGraphChatService", Depends(get_langgraph_chat_service)
+]

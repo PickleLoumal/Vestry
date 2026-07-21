@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -12,6 +13,7 @@ from ..types import (
     ResolvedProvider,
     normalize_optional_model,
 )
+
 
 @dataclass(frozen=True, slots=True)
 class ProviderDefaults:
@@ -46,7 +48,9 @@ class BaseProviderAdapter:
     ) -> None:
         normalized_default_model = normalize_optional_model(default_model)
         if normalized_default_model is None:
-            raise ValueError(f"Provider {provider.value!r} default model must not be blank")
+            raise ValueError(
+                f"Provider {provider.value!r} default model must not be blank"
+            )
         self._provider = provider
         self._client = client
         self._default_model = normalized_default_model
@@ -113,13 +117,37 @@ class ProviderRegistry:
         for adapter in self._adapters.values():
             await adapter.close()
 
-    def _coerce_provider_name(self, provider: ProviderName | str | None) -> ProviderName:
+    async def prewarm_transports(self) -> dict[str, str]:
+        """Best-effort DNS/TLS warmup for configured provider connection pools."""
+
+        async def _prewarm(provider: ProviderName) -> tuple[str, str]:
+            adapter = self._get_adapter(provider)
+            if not adapter.client.enabled:
+                return provider.value, "disabled"
+            warmer = getattr(adapter.client, "prewarm_transport", None)
+            if not callable(warmer):
+                return provider.value, "unsupported"
+            try:
+                await warmer()
+            except Exception as exc:
+                return provider.value, f"failed:{type(exc).__name__}"
+            return provider.value, "warmed"
+
+        results = await asyncio.gather(
+            *(_prewarm(provider) for provider in ProviderName)
+        )
+        return dict(results)
+
+    def _coerce_provider_name(
+        self, provider: ProviderName | str | None
+    ) -> ProviderName:
         if provider is None:
             provider = self._defaults.default_provider
         if provider is None:
             raise ValueError(
                 "No default provider configured for the LangGraph provider layer. "
-                "Pass an explicit provider or configure ProviderDefaults.default_provider."
+                "Pass an explicit provider or configure "
+                "ProviderDefaults.default_provider."
             )
         if isinstance(provider, ProviderName):
             return provider
@@ -146,7 +174,11 @@ class ProviderRegistry:
         if provider is ProviderName.GEMINI:
             from .gemini import GeminiProviderAdapter
 
-            client = self._gemini_factory() if self._gemini_factory is not None else None
+            client = (
+                self._gemini_factory()
+                if self._gemini_factory is not None
+                else None
+            )
             return GeminiProviderAdapter(
                 client=client,
                 default_model=self._defaults.gemini_model,

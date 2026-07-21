@@ -8,21 +8,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from vestry.agents.quant.tools import (
-    quant_account_snapshot_impl,
-    quant_analyze_drawdown_impl,
-    quant_deep_scan_impl,
-    quant_eval_formula_impl,
-    quant_get_accounts_impl,
-    quant_get_balance_impl,
-    quant_get_budget_diagnostics_impl,
-    quant_get_cashflow_impl,
-    quant_get_expenses_impl,
-    quant_get_goals_impl,
-    quant_get_income_impl,
-    quant_simulate_spending_impl,
-)
 from vestry.orchestrator.tools.evidence import _attach_evidence
+
+
+def _quant_tools():
+    from vestry.agents.quant import tools
+
+    return tools
+
+
+async def quant_deep_scan_impl(**kwargs: Any) -> Any:
+    """Compatibility seam that keeps the implementation import lazy."""
+
+    return await _quant_tools().quant_deep_scan_impl(**kwargs)
 
 
 def build_quant_handlers(quant_agent) -> dict[str, Any]:
@@ -35,54 +33,72 @@ def build_quant_handlers(quant_agent) -> dict[str, Any]:
         return _attach_evidence("quant_deep_scan", result)
 
     async def quant_get_balance(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_balance_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().quant_get_balance_impl(
+            agent=quant_agent, **arguments
+        )
         return _attach_evidence("quant_get_balance", result)
 
     async def quant_get_expenses(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_expenses_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().quant_get_expenses_impl(
+            agent=quant_agent, **arguments
+        )
         return _attach_evidence("quant_get_expenses", result)
 
     async def quant_get_income(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_income_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().quant_get_income_impl(
+            agent=quant_agent, **arguments
+        )
         return _attach_evidence("quant_get_income", result)
 
     async def quant_get_cashflow(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_cashflow_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().quant_get_cashflow_impl(
+            agent=quant_agent, **arguments
+        )
         return _attach_evidence("quant_get_cashflow", result)
 
     async def quant_get_budget_diagnostics(
         arguments: dict[str, Any],
     ) -> dict[str, Any]:
-        result = await quant_get_budget_diagnostics_impl(
+        result = await _quant_tools().quant_get_budget_diagnostics_impl(
             agent=quant_agent,
             **arguments,
         )
         return _attach_evidence("quant_get_budget_diagnostics", result)
 
     async def quant_simulate_spending(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_simulate_spending_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().quant_simulate_spending_impl(
+            agent=quant_agent, **arguments
+        )
         return _attach_evidence("quant_simulate_spending", result)
 
     async def quant_analyze_drawdown(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_analyze_drawdown_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().quant_analyze_drawdown_impl(
+            agent=quant_agent, **arguments
+        )
         if not isinstance(result, dict):
             result = {"result": result}
         return _attach_evidence("quant_analyze_drawdown", result)
 
     async def quant_get_accounts(_arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_accounts_impl(agent=quant_agent)
+        result = await _quant_tools().quant_get_accounts_impl(agent=quant_agent)
         return _attach_evidence("quant_get_accounts", result)
 
     async def quant_account_snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_account_snapshot_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().quant_account_snapshot_impl(
+            agent=quant_agent, **arguments
+        )
         return _attach_evidence("quant_account_snapshot", result)
 
     async def quant_get_goals(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_get_goals_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().quant_get_goals_impl(
+            agent=quant_agent, **arguments
+        )
         return _attach_evidence("quant_get_goals", result)
 
     async def quant_eval_formula(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await quant_eval_formula_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().quant_eval_formula_impl(
+            agent=quant_agent, **arguments
+        )
         return _attach_evidence("quant_eval_formula", result)
 
     return {

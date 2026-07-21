@@ -132,6 +132,8 @@ class GraphRunStatus(StrEnum):
 class ProviderClientProtocol(Protocol):
     enabled: bool
 
+    async def prewarm_transport(self) -> None: ...
+
     async def close(self) -> None: ...
 
     async def create(self, **kwargs: Any) -> Any: ...
@@ -283,6 +285,7 @@ class VerificationRecord:
     checked_claim_count: int = 0
     checked_mention_count: int = 0
     checked_formula_count: int = 0
+    checked_citation_group_count: int = 0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "issues", _coerce_tuple(self.issues))

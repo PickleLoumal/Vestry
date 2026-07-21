@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from vestry.agents.quant.tools import (
-    market_fx_rates_impl,
-    market_historical_returns_impl,
-    market_macro_indicators_impl,
-    market_quote_history_impl,
-)
 from vestry.orchestrator.tools.evidence import _attach_evidence
+
+
+def _quant_tools():
+    from vestry.agents.quant import tools
+
+    return tools
 
 # Fixed, number-free qualitative phrases. These become the model-visible summary
 # once these tools are projected to evidence-only, so they must contain no
@@ -50,7 +50,7 @@ def build_market_handlers(quant_agent) -> dict[str, Any]:
         # Keep the public quote-only contract while bypassing Scout/OpenBB's
         # slower provider chain. Quote and history tools now share the same
         # direct Yahoo request, cache, and single-flight mechanism.
-        result = await market_quote_history_impl(
+        result = await _quant_tools().market_quote_history_impl(
             agent=quant_agent,
             tickers=arguments.get("tickers", []),
             period="1mo",
@@ -64,13 +64,15 @@ def build_market_handlers(quant_agent) -> dict[str, Any]:
         return enriched
 
     async def market_fx_rates(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await market_fx_rates_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().market_fx_rates_impl(
+            agent=quant_agent, **arguments
+        )
         enriched = _attach_evidence("market_fx_rates", result)
         enriched["summary_text"] = _market_summary_text("market_fx_rates")
         return enriched
 
     async def market_macro_indicators(_arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await market_macro_indicators_impl(agent=quant_agent)
+        result = await _quant_tools().market_macro_indicators_impl(agent=quant_agent)
         if not isinstance(result, dict):
             result = {"result": result}
         enriched = _attach_evidence("market_macro_indicators", result)
@@ -80,7 +82,9 @@ def build_market_handlers(quant_agent) -> dict[str, Any]:
         return enriched
 
     async def market_quote_history(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await market_quote_history_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().market_quote_history_impl(
+            agent=quant_agent, **arguments
+        )
         if not isinstance(result, dict):
             result = {"market_data": result}
         enriched = _attach_evidence("market_quote_history", result)
@@ -90,7 +94,9 @@ def build_market_handlers(quant_agent) -> dict[str, Any]:
         return enriched
 
     async def market_historical_returns(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await market_historical_returns_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().market_historical_returns_impl(
+            agent=quant_agent, **arguments
+        )
         if not isinstance(result, dict):
             result = {"data": result}
         payload = {

@@ -27,11 +27,8 @@ Components:
     reports:
         Report builder. Transforms raw data into structured reports.
 
-    simulations:
-        Monte Carlo and scenario analysis:
-        - `run_monte_carlo()`: Future balance projections
-        - `simulate_runway()`: Emergency fund exhaustion timeline
-        - `simulate_shock()`: Impact of unexpected expenses
+    engines:
+        Canonical typed runway, spending simulation, and risk analysis.
 
 Data Health States:
     - `HEALTHY`: Full data available, all metrics computed
@@ -57,6 +54,19 @@ Example:
             logger.warning("Some metrics unavailable", issues=health.issues)
 """
 
-from .agent import QuantAgent
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .agent import QuantAgent
+
+
+def __getattr__(name: str) -> Any:
+    if name == "QuantAgent":
+        from .agent import QuantAgent
+
+        return QuantAgent
+    raise AttributeError(name)
 
 __all__ = ["QuantAgent"]

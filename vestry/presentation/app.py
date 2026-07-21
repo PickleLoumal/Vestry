@@ -125,6 +125,22 @@ USER_DATA_WRITE_PREFIXES = (
     "/subscriptions",
     "/transactions",
 )
+
+
+async def _prewarm_provider_transports() -> None:
+    """Warm configured provider pools without delaying application readiness."""
+
+    try:
+        from vestry.presentation.dependencies.providers import (
+            get_langgraph_provider_registry,
+        )
+
+        statuses = await get_langgraph_provider_registry().prewarm_transports()
+        logger.info("provider_transport_prewarm_complete", statuses=statuses)
+    except Exception as exc:
+        logger.warning("provider_transport_prewarm_failed", error=str(exc))
+
+
 USER_DATA_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -303,8 +319,12 @@ def create_app() -> FastAPI:
 
     @app.on_event("startup")
     async def startup_event():
-        """Pre-warm PostgreSQL ledger connection on startup."""
+        """Warm local services and start non-blocking provider transport prewarm."""
         logger.info("startup_prewarm_begin")
+        app.state.provider_transport_prewarm_task = asyncio.create_task(
+            _prewarm_provider_transports(),
+            name="provider-transport-prewarm",
+        )
         try:
             await initialize_ledger_engine()
             db_ok = await health_check_ledger_db()
@@ -363,6 +383,7 @@ def create_app() -> FastAPI:
                             "automation_scheduler_skipped",
                             reason="automation_service_unavailable",
                         )
+                    await session_manager.recover_durable_intents()
                 else:
                     logger.info(
                         "session_manager_skipped", reason="event_store_unavailable"
@@ -398,6 +419,14 @@ def create_app() -> FastAPI:
                 with contextlib.suppress(Exception):
                     await session_manager.shutdown()
 
+            provider_prewarm_task = getattr(
+                app.state, "provider_transport_prewarm_task", None
+            )
+            if provider_prewarm_task is not None and not provider_prewarm_task.done():
+                provider_prewarm_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await provider_prewarm_task
+
             # Drain in-flight chat-service background tasks (post-turn
             # memory extraction etc.) with a hard 30s ceiling so a stuck
             # task can't block process exit indefinitely.
@@ -415,6 +444,13 @@ def create_app() -> FastAPI:
                             "background_tasks_drain_timeout",
                             pending=len(pending),
                         )
+
+            from vestry.presentation.dependencies.providers import (
+                get_langgraph_provider_registry,
+            )
+
+            with contextlib.suppress(Exception):
+                await get_langgraph_provider_registry().close()
 
             await close_ledger_engine()
             logger.info("shutdown_cleanup_complete")

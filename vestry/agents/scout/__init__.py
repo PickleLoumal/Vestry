@@ -55,7 +55,24 @@ Example:
         )
 """
 
-from .agent import ScoutAgent
-from .models import ScoutTask
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .agent import ScoutAgent
+    from .models import ScoutTask
+
+
+def __getattr__(name: str) -> Any:
+    if name == "ScoutAgent":
+        from .agent import ScoutAgent
+
+        return ScoutAgent
+    if name == "ScoutTask":
+        from .models import ScoutTask
+
+        return ScoutTask
+    raise AttributeError(name)
 
 __all__ = ["ScoutAgent", "ScoutTask"]

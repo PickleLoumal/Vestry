@@ -8,15 +8,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from vestry.agents.travel.tools import (
-    travel_budget_affordability_table_impl,
-    travel_budget_builder_impl,
-    travel_destination_cost_search_impl,
-    travel_recovery_plan_impl,
-    travel_scenario_compare_impl,
-)
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.orchestrator.tools.evidence import _attach_evidence
+
+
+def _travel_tools():
+    from vestry.agents.travel import tools
+
+    return tools
 
 
 def build_travel_handlers(scout_agent) -> dict[str, Any]:
@@ -36,32 +35,32 @@ def build_travel_handlers(scout_agent) -> dict[str, Any]:
     async def travel_destination_cost_search(
         arguments: dict[str, Any],
     ) -> dict[str, Any]:
-        result = await travel_destination_cost_search_impl(
+        result = await _travel_tools().travel_destination_cost_search_impl(
             scout_agent=scout_agent,
             **(await with_reporting_currency(arguments)),
         )
         return _attach_evidence("travel_destination_cost_search", result)
 
     async def travel_budget_builder(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await travel_budget_builder_impl(
+        result = await _travel_tools().travel_budget_builder_impl(
             **(await with_reporting_currency(arguments))
         )
         return _attach_evidence("travel_budget_builder", result)
 
     async def travel_scenario_compare(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await travel_scenario_compare_impl(**arguments)
+        result = await _travel_tools().travel_scenario_compare_impl(**arguments)
         return _attach_evidence("travel_scenario_compare", result)
 
     async def travel_budget_affordability_table(
         arguments: dict[str, Any],
     ) -> dict[str, Any]:
-        result = await travel_budget_affordability_table_impl(
+        result = await _travel_tools().travel_budget_affordability_table_impl(
             **(await with_reporting_currency(arguments))
         )
         return _attach_evidence("travel_budget_affordability_table", result)
 
     async def travel_recovery_plan(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await travel_recovery_plan_impl(
+        result = await _travel_tools().travel_recovery_plan_impl(
             **(await with_reporting_currency(arguments))
         )
         return _attach_evidence("travel_recovery_plan", result)
