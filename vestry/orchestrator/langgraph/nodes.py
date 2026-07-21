@@ -19,6 +19,7 @@ from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     AttributionIssue,
     AttributionRunSnapshot,
+    EvidenceDraft,
     EvidenceHandle,
 )
 from vestry.attribution.run import AttributionRun
@@ -27,7 +28,10 @@ from vestry.attribution.tool_evidence import (
     observations_to_evidence,
     source_revision_for_tool_result,
 )
-from vestry.attribution.user_evidence import user_quantity_evidence
+from vestry.attribution.user_evidence import (
+    text_quantity_evidence,
+    user_quantity_evidence,
+)
 from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
@@ -818,6 +822,30 @@ def _format_selected_context(context: GraphNodeContext) -> str:
     return "\n".join(lines)
 
 
+def _retrieved_profile_quantity_evidence(
+    context: GraphNodeContext,
+) -> tuple[tuple[str, tuple[EvidenceDraft, ...]], ...]:
+    retrieval_state = _retrieval_state_from_context(context)
+    if retrieval_state is None:
+        return ()
+    results: list[tuple[str, tuple[EvidenceDraft, ...]]] = []
+    for item in retrieval_state.selected_context.items:
+        if item.source != "memory" or item.item_kind != "dream_financial_profile":
+            continue
+        content = item.content or item.snippet or ""
+        if not content.strip():
+            continue
+        drafts = text_quantity_evidence(
+            content,
+            input_kind="dream_financial_profile",
+            source_title=item.title,
+            locator_prefix=f"/retrieval/{item.provenance_id}/bytes",
+        )
+        if drafts:
+            results.append((item.provenance_id, drafts))
+    return tuple(results)
+
+
 class AvailableSourceRetrievalQueryRewriter:
     def __init__(
         self,
@@ -1158,6 +1186,15 @@ class SynthesisNodeService:
                     call_id="user-query",
                     tool_name="user_input",
                     drafts=user_evidence,
+                )
+
+            for provenance_id, profile_evidence in _retrieved_profile_quantity_evidence(
+                context
+            ):
+                attribution_run.ingest_tool_result(
+                    call_id=provenance_id,
+                    tool_name="dream_profile_context",
+                    drafts=profile_evidence,
                 )
 
             trigger_evidence = turn_context.automation_trigger_evidence()
@@ -2437,6 +2474,8 @@ _CLAIM_LOCAL_VALIDATION_CODES = frozenset(
     {
         "BARE_QUANTITY",
         "DETACHED_CITATION_MARKER",
+        "FORMULA_QUANTITY_IDENTITY_MISMATCH",
+        "FORMULA_RESULT_MISMATCH",
         "INVALID_CITATION_MARKER",
         "INVALID_VALUE_MARKER",
         "MALFORMED_ATTRIBUTION_MARKER",

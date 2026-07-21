@@ -99,6 +99,13 @@ from calculation evidence produced by the appropriate tool. Render that result
 with `[value:<calculation_alias>]`; its evidence record owns the formula and
 input dependencies.
 
+Dimensionful constants are not evidence. In particular, never subtract a raw
+numeric literal from a currency, duration, count, or other typed quantity. Pass
+the constant through `extra_context` with its current evidence alias. If a
+number appears only in retrieved memory or profile prose and has no alias, use
+an evidence-producing authoritative read, make the scenario explicitly
+conditional without claiming an exact verified result, or omit the number.
+
 For a simple exact sum, difference, or ratio of values already returned in this
 turn, state the result once and put every necessary input alias in one
 sentence-level `[cite:...]`. The compiler promotes it to calculation evidence

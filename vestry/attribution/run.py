@@ -66,9 +66,14 @@ class AttributionRun:
 
     def display_for_alias(self, alias: str) -> str | None:
         """Resolve a run-local synthesis alias to its evidence display value."""
-        for handle in self._handle_by_id.values():
+        item = self.evidence_for_alias(alias)
+        return item.display_value if item is not None else None
+
+    def evidence_for_alias(self, alias: str) -> EvidenceItem | None:
+        """Resolve a run-local alias to its canonical evidence item."""
+        for evidence_id, handle in self._handle_by_id.items():
             if handle.alias == alias:
-                return handle.display_value
+                return self._by_id[evidence_id]
         return None
 
     def ingest_tool_result(
@@ -190,7 +195,11 @@ class AttributionRun:
             SourceRecord(
                 source_id=source_id,
                 source_kind=draft.source,
-                title="User query" if draft.source == "user" else tool_name,
+                title=(
+                    str(draft.metadata.get("source_title") or "User query")
+                    if draft.source == "user"
+                    else tool_name
+                ),
                 source_revision=draft.source_revision,
                 captured_at=draft.captured_at,
                 uri=draft.metadata.get("url")

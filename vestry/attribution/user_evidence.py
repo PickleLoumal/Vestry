@@ -16,36 +16,47 @@ _CURRENCY_UNITS = frozenset(
 _DURATION_UNITS = frozenset({"day", "week", "month", "year"})
 
 
-def user_quantity_evidence(query: str) -> tuple[EvidenceDraft, ...]:
-    """Extract one immutable user evidence item per canonical quantity identity."""
+def text_quantity_evidence(
+    text: str,
+    *,
+    input_kind: str,
+    source_title: str,
+    locator_prefix: str,
+) -> tuple[EvidenceDraft, ...]:
+    """Extract immutable user-owned quantities from one authoritative text source."""
 
-    content_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()
+    content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
     revision = f"sha256:{content_hash}"
     drafts: list[EvidenceDraft] = []
     seen: set[tuple[object, str | None]] = set()
-    for quantity in parse_visible_quantities(query):
+    for quantity in parse_visible_quantities(text):
         unit = normalize_visible_unit(quantity.unit)
         identity = (quantity.decimal_value, unit)
         if identity in seen:
             continue
         seen.add(identity)
-        start_byte = len(query[: quantity.start].encode("utf-8"))
-        end_byte = len(query[: quantity.end].encode("utf-8"))
+        start_byte = len(text[: quantity.start].encode("utf-8"))
+        end_byte = len(text[: quantity.end].encode("utf-8"))
         drafts.append(
             EvidenceDraft(
                 source="user",
                 kind="fact",
-                label=_user_quantity_label(unit),
+                label=(
+                    _user_quantity_label(unit)
+                    if input_kind == "user_query"
+                    else _document_quantity_label(unit, source_title=source_title)
+                ),
                 display_value=quantity.surface,
                 quantity=_canonical_user_quantity(
                     value=quantity.decimal_value,
                     unit=unit,
                 ),
                 source_revision=revision,
-                locator=f"/user-query/bytes/{start_byte}:{end_byte}",
+                locator=f"{locator_prefix}/{start_byte}:{end_byte}",
                 confidence=1.0,
                 metadata={
-                    "input_kind": "user_query",
+                    "input_kind": input_kind,
+                    "source_title": source_title,
                     "source_content_hash": content_hash,
                     "source_quote": quantity.surface,
                     "source_start_byte": start_byte,
@@ -54,6 +65,17 @@ def user_quantity_evidence(query: str) -> tuple[EvidenceDraft, ...]:
             )
         )
     return tuple(drafts)
+
+
+def user_quantity_evidence(query: str) -> tuple[EvidenceDraft, ...]:
+    """Extract one immutable evidence item per quantity in the current query."""
+
+    return text_quantity_evidence(
+        query,
+        input_kind="user_query",
+        source_title="User query",
+        locator_prefix="/user-query/bytes",
+    )
 
 
 def _canonical_user_quantity(*, value, unit: str | None) -> CanonicalQuantity:
@@ -93,4 +115,16 @@ def _user_quantity_label(unit: str | None) -> str:
     return "User-provided quantity"
 
 
-__all__ = ["user_quantity_evidence"]
+def _document_quantity_label(unit: str | None, *, source_title: str) -> str:
+    if unit in _CURRENCY_UNITS:
+        kind = "amount"
+    elif unit == "percent":
+        kind = "percentage"
+    elif unit in _DURATION_UNITS:
+        kind = "duration"
+    else:
+        kind = "quantity"
+    return f"{source_title} {kind}"
+
+
+__all__ = ["text_quantity_evidence", "user_quantity_evidence"]

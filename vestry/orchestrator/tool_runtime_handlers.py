@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable
+from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
 from pydantic_core import to_jsonable_python
@@ -28,6 +29,38 @@ class RuntimeToolHandler(Protocol):
 
 
 ToolResultSnapshotSink = Callable[[ToolResultSnapshot], Awaitable[None]]
+
+
+def _formula_arguments_with_quantity_context(
+    arguments: dict[str, Any],
+    *,
+    attribution_run: AttributionRun,
+) -> dict[str, Any]:
+    extra_context = arguments.get("extra_context")
+    if not isinstance(extra_context, dict) or not extra_context:
+        return arguments
+    quantity_context: dict[str, dict[str, Any]] = {}
+    for name, raw in extra_context.items():
+        if not isinstance(raw, dict):
+            raise ValueError(f"Formula input {name!r} must be an object")
+        alias = raw.get("evidence_alias")
+        if not isinstance(alias, str) or not alias.strip():
+            raise ValueError(f"Formula input {name!r} requires evidence_alias")
+        evidence = attribution_run.evidence_for_alias(alias.strip())
+        if evidence is None:
+            raise ValueError(f"Formula input {name!r} references an unknown evidence alias")
+        if evidence.quantity is None:
+            raise ValueError(f"Formula input {name!r} has no canonical quantity identity")
+        try:
+            supplied = Decimal(str(raw.get("value")))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError(f"Formula input {name!r} is not an exact decimal") from exc
+        if supplied != evidence.quantity.decimal_value:
+            raise ValueError(
+                f"Formula input {name!r} value differs from its evidence alias"
+            )
+        quantity_context[str(name)] = evidence.quantity.model_dump(mode="json")
+    return {**arguments, "_quantity_context": quantity_context}
 
 
 def build_runtime_tool_handlers(
@@ -114,7 +147,15 @@ def build_runtime_tool_handlers(
                 output = decision.output
             else:
                 try:
-                    output = await _handler(arguments)
+                    handler_arguments = (
+                        _formula_arguments_with_quantity_context(
+                            arguments,
+                            attribution_run=attribution_run,
+                        )
+                        if _name == "quant_eval_formula"
+                        else arguments
+                    )
+                    output = await _handler(handler_arguments)
                     output = to_jsonable_python(
                         output,
                         temporal_mode="iso8601",

@@ -24,6 +24,13 @@ from vestry.agents.quant.calc import (
 )
 from vestry.agents.quant.engines.cashflow import validate_monte_carlo_controls
 from vestry.agents.quant.reports import build_report
+from vestry.attribution.contracts import CanonicalQuantity
+from vestry.attribution.formula_semantics import (
+    declared_quantity_signature,
+    infer_formula_quantity_signature,
+    quantity_signature,
+    quantity_signatures_compatible,
+)
 from vestry.domain.health import DataHealthReport
 from vestry.domain.financial_metrics import SavingsRate
 from vestry.ledger.business_date import ledger_business_date
@@ -1238,6 +1245,7 @@ async def quant_eval_formula_impl(
     agent: "QuantAgent",
     formulas: list[dict[str, Any]],
     extra_context: dict[str, Any] | None = None,
+    _quantity_context: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if extra_context is None:
         extra_context = {}
@@ -1263,6 +1271,10 @@ async def quant_eval_formula_impl(
 
     context: dict[str, Decimal] = {}
     input_metadata: dict[str, dict[str, Any]] = {}
+    canonical_quantity_context = {
+        name: CanonicalQuantity.model_validate(raw_quantity)
+        for name, raw_quantity in (_quantity_context or {}).items()
+    }
 
     def add_ledger_input(
         name: str,
@@ -1303,7 +1315,19 @@ async def quant_eval_formula_impl(
         if not isinstance(alias, str) or not alias.strip():
             raise ValueError(f"extra_context input {key!r} requires evidence_alias")
         context[key] = exact_decimal(value.get("value"), name=key)
-        input_metadata[key] = {"evidence_alias": alias.strip()}
+        canonical_quantity = canonical_quantity_context.get(key)
+        input_metadata[key] = {
+            "evidence_alias": alias.strip(),
+            **(
+                {
+                    "unit": canonical_quantity.dimension,
+                    "currency": canonical_quantity.currency,
+                    "quantity_identity": canonical_quantity.model_dump(mode="json"),
+                }
+                if canonical_quantity is not None
+                else {}
+            ),
+        }
 
     results: list[dict[str, Any]] = []
     for item in formulas:
@@ -1338,14 +1362,68 @@ async def quant_eval_formula_impl(
             )
             continue
 
+        input_signatures = []
+        for name in input_names:
+            metadata = input_metadata[name]
+            raw_quantity = metadata.get("quantity_identity")
+            if isinstance(raw_quantity, dict):
+                input_signatures.append(
+                    quantity_signature(CanonicalQuantity.model_validate(raw_quantity))
+                )
+                continue
+            if metadata.get("source") == "ledger":
+                input_signatures.append(
+                    declared_quantity_signature(
+                        unit=str(metadata.get("unit") or "scalar"),
+                        currency=(
+                            str(metadata["currency"])
+                            if metadata.get("currency")
+                            else None
+                        ),
+                    )
+                )
+                continue
+            input_signatures.append(None)
+
+        output_unit = str(item.get("unit") or "scalar").strip().lower()
+        output_currency = str(item.get("currency") or base_currency).strip().upper()
+        if all(signature is not None for signature in input_signatures):
+            try:
+                inferred_signature = infer_formula_quantity_signature(
+                    attribution_expression,
+                    tuple(input_signatures),
+                )
+                output_signature = declared_quantity_signature(
+                    unit=output_unit,
+                    currency=output_currency if output_unit == "currency" else None,
+                )
+                if not quantity_signatures_compatible(
+                    inferred_signature,
+                    output_signature,
+                ):
+                    raise ValueError(
+                        "declared output identity does not match the expression result"
+                    )
+            except ValueError as exc:
+                results.append(
+                    {
+                        "formula": formula_str,
+                        "label": label,
+                        "ok": False,
+                        "error_code": "formula_quantity_identity_mismatch",
+                        "error": str(exc),
+                    }
+                )
+                continue
+
         entry: dict[str, Any] = {
             "formula": formula_str,
             "attribution_expression": attribution_expression,
             "label": label,
             "ok": True,
             "computed": format(computed, "f"),
-            "unit": str(item.get("unit") or "scalar").strip().lower(),
-            "currency": str(item.get("currency") or base_currency).strip().upper(),
+            "unit": output_unit,
+            "currency": output_currency,
             "scope_relation": str(
                 item.get("scope_relation") or "same_scope"
             ).strip().lower(),

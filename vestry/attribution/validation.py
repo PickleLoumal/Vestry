@@ -43,6 +43,11 @@ from vestry.attribution.contracts import (
     TerminalCitationInline,
     TextInline,
 )
+from vestry.attribution.formula_semantics import (
+    infer_formula_quantity_signature,
+    quantity_signature,
+    quantity_signatures_compatible,
+)
 from vestry.attribution.quantity_parser import (
     ParsedVisibleQuantity,
     parse_visible_quantities,
@@ -1260,12 +1265,12 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
             )
         if has_additive_operation:
             input_signatures = tuple(
-                _quantity_signature(item) for item in inputs if item is not None
+                quantity_signature(item.quantity) for item in inputs if item is not None
             )
-            output_signature = _quantity_signature(output)
+            output_signature = quantity_signature(output.quantity)
             try:
-                inferred_signature = _infer_formula_quantity_signature(
-                    formula,
+                inferred_signature = infer_formula_quantity_signature(
+                    formula.expression,
                     input_signatures,
                 )
             except ValueError as exc:
@@ -1275,7 +1280,7 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                     evidence_id=formula.output_evidence_id,
                 )
             else:
-                if not _quantity_signatures_compatible(
+                if not quantity_signatures_compatible(
                     inferred_signature,
                     output_signature,
                 ):
@@ -1317,120 +1322,6 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 claim_id=edge.claim_id,
                 evidence_id=formula.output_evidence_id,
             )
-
-
-def _quantity_signature(item: EvidenceItem):
-    quantity = item.quantity
-    if quantity is None:
-        return None
-    return (
-        quantity.dimension,
-        _normalize_unit(quantity.canonical_unit),
-        quantity.currency,
-        quantity.per_unit,
-        quantity.measure,
-    )
-
-
-_SCALAR_QUANTITY_SIGNATURE = ("scalar", "1", None, None, None)
-_DIMENSIONLESS_QUANTITY_DIMENSIONS = frozenset(
-    {"scalar", "percentage", "ratio", "rate"}
-)
-
-
-def _quantity_signatures_compatible(left, right) -> bool:
-    if left == right:
-        return True
-    if left is None or right is None:
-        return False
-    return (
-        left[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
-        and right[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
-    )
-
-
-def _infer_formula_quantity_signature(
-    formula: FormulaRecord,
-    input_signatures: tuple[tuple[object, ...] | None, ...],
-):
-    """Infer expression dimensions while validating identities at each node.
-
-    Add/subtract require identical quantity identities at the operation itself.
-    Multiplication and division then propagate or cancel dimensionless values.
-    This permits valid growth formulas such as ``(currency - currency) /
-    currency * 100`` without allowing a raw currency difference to masquerade
-    as a percentage.
-    """
-
-    try:
-        tree = ast.parse(formula.expression, mode="eval")
-    except SyntaxError as exc:
-        raise ValueError("invalid expression syntax") from exc
-
-    def visit(node: ast.AST):
-        if isinstance(node, ast.Expression):
-            return visit(node.body)
-        if isinstance(node, ast.Name):
-            match = _VARIABLE_RE.fullmatch(node.id)
-            if match is None:
-                raise ValueError(f"unknown variable {node.id}")
-            ordinal = int(match.group("ordinal"))
-            if ordinal >= len(input_signatures):
-                raise ValueError(f"input x{ordinal} is not declared")
-            signature = input_signatures[ordinal]
-            if signature is None:
-                raise ValueError(f"input x{ordinal} has no canonical quantity")
-            return signature
-        if isinstance(node, ast.Constant) and type(node.value) in {int, float}:
-            return _SCALAR_QUANTITY_SIGNATURE
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-            return visit(node.operand)
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "round"
-            and len(node.args) == 2
-            and not node.keywords
-        ):
-            return visit(node.args[0])
-        if isinstance(node, ast.BinOp):
-            left = visit(node.left)
-            right = visit(node.right)
-            if isinstance(node.op, (ast.Add, ast.Sub)):
-                if left != right:
-                    raise ValueError("additive operands have different identities")
-                return left
-            if isinstance(node.op, ast.Mult):
-                left_dimensionless = (
-                    left[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
-                )
-                right_dimensionless = (
-                    right[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
-                )
-                if left_dimensionless and right_dimensionless:
-                    return _SCALAR_QUANTITY_SIGNATURE
-                if left_dimensionless:
-                    return right
-                if right_dimensionless:
-                    return left
-                raise ValueError("multiplication requires a dimensionless operand")
-            if isinstance(node.op, ast.Div):
-                left_dimensionless = (
-                    left[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
-                )
-                right_dimensionless = (
-                    right[0] in _DIMENSIONLESS_QUANTITY_DIMENSIONS
-                )
-                if left == right or (left_dimensionless and right_dimensionless):
-                    return _SCALAR_QUANTITY_SIGNATURE
-                if right_dimensionless:
-                    return left
-                raise ValueError(
-                    "division requires matching identities or a dimensionless divisor"
-                )
-        raise ValueError(f"unsupported expression node {type(node).__name__}")
-
-    return visit(tree)
 
 
 def _evaluate_formula(
