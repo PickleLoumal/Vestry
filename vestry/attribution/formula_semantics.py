@@ -151,8 +151,8 @@ def infer_formula_quantity_signature(
 
 __all__ = [
     "DIMENSIONLESS_QUANTITY_DIMENSIONS",
-    "QuantitySignature",
     "SCALAR_QUANTITY_SIGNATURE",
+    "QuantitySignature",
     "declared_quantity_signature",
     "infer_formula_quantity_signature",
     "quantity_signature",

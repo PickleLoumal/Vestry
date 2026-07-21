@@ -513,6 +513,74 @@ async def test_formula_tool_rejects_unattributed_extra_context_number() -> None:
         )
 
 
+@pytest.mark.asyncio
+async def test_formula_tool_withholds_dimensionally_invalid_result_evidence() -> None:
+    from vestry.agents.quant.tools import quant_eval_formula_impl
+
+    class _Repo:
+        async def get_net_worth(self, avg_monthly_expense: float = 0.0):
+            del avg_monthly_expense
+            return {
+                "net_worth": "100.00",
+                "total_assets": "100.00",
+                "total_liabilities": "0.00",
+                "reporting_currency": "HKD",
+                "financial_structure": {"liquid_assets": "100.00"},
+            }
+
+    payload = await quant_eval_formula_impl(
+        SimpleNamespace(sql_repo=_Repo()),
+        formulas=[
+            {
+                "label": "Invalid savings projection",
+                "formula": "expense / 21 * 31 - 16000",
+                "unit": "currency",
+                "currency": "HKD",
+            },
+            {
+                "label": "Evidence-backed savings projection",
+                "formula": "expense / 21 * 31 - budget",
+                "unit": "currency",
+                "currency": "HKD",
+            },
+        ],
+        extra_context={
+            "expense": {
+                "value": "900.00",
+                "evidence_alias": "e_11111111111111111111",
+            },
+            "budget": {
+                "value": "16000.00",
+                "evidence_alias": "e_22222222222222222222",
+            },
+        },
+        _quantity_context={
+            "expense": {
+                "decimal_value": Decimal("900.00"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+            },
+            "budget": {
+                "decimal_value": Decimal("16000.00"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+            },
+        },
+    )
+
+    assert payload["results"][0]["ok"] is False
+    assert (
+        payload["results"][0]["error_code"]
+        == "formula_quantity_identity_mismatch"
+    )
+    assert payload["results"][1]["ok"] is True
+    attached = _attach_evidence("quant_eval_formula", payload)
+    assert len(attached["evidence"]) == 1
+    assert attached["evidence"][0]["label"] == "Evidence-backed savings projection"
+
+
 def test_tool_extraction_publishes_only_drafts_with_deterministic_revision() -> None:
     payload = {"balance": {"currency": "HKD", "net_worth": "123.40"}}
 

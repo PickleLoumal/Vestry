@@ -31,6 +31,14 @@ An Attributed tool run owns tool calls, evidence aliases, formula derivations,
 and result projections for one actor-scoped analysis. Chat and the local tool
 playground are adapters over the same run semantics.
 
+## Quantity formula
+
+A Quantity formula combines exact evidence values while preserving each input's
+dimension, unit, and currency identity. Its producer must reject incompatible
+arithmetic before publishing calculation evidence. A rejected formula is local
+to that derived claim; it does not invalidate other evidence or results in the
+same Attributed tool run.
+
 ## Duplicate review group
 
 A Duplicate review group is a unique connected set of ledger transactions that

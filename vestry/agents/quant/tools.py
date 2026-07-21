@@ -1322,7 +1322,7 @@ async def quant_eval_formula_impl(
                 {
                     "unit": canonical_quantity.dimension,
                     "currency": canonical_quantity.currency,
-                    "quantity_identity": canonical_quantity.model_dump(mode="json"),
+                    "quantity_identity": canonical_quantity.model_dump(mode="python"),
                 }
                 if canonical_quantity is not None
                 else {}

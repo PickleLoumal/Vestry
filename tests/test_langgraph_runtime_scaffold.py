@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from decimal import Decimal
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
@@ -138,6 +139,59 @@ def test_verification_taxonomy_keeps_integrity_errors_fatal() -> None:
             evidence_id="evidence-1",
         )
     )
+    assert not _is_fatal_attribution_issue(
+        AttributionIssue(
+            code="FORMULA_QUANTITY_IDENTITY_MISMATCH",
+            severity="error",
+            message="One derived claim has incompatible quantity identities.",
+            evidence_id="evidence-formula",
+        )
+    )
+
+
+def test_dream_profile_quantities_become_current_run_evidence() -> None:
+    from vestry.orchestrator.langgraph.nodes import (
+        _retrieved_profile_quantity_evidence,
+    )
+    from vestry.orchestrator.langgraph.retrieval.types import (
+        RetrievalState,
+        SelectedContext,
+        SelectedContextItem,
+    )
+
+    retrieval = RetrievalState(
+        selected_context=SelectedContext(
+            query="project monthly spending",
+            sources=("memory",),
+            items=(
+                SelectedContextItem(
+                    item_id="dream-profile",
+                    source="memory",
+                    item_kind="dream_financial_profile",
+                    title="Dream financial profile",
+                    content="月度预算为 16,000 HKD, 目标储蓄率为 30%。",
+                    provenance_id="prov-dream-profile",
+                ),
+            ),
+        ),
+        retrieved_item_count=1,
+        selected_item_count=1,
+    )
+    context = SimpleNamespace(
+        context={"retrieval": retrieval.model_dump(mode="json")}
+    )
+
+    profile_evidence = _retrieved_profile_quantity_evidence(context)
+
+    assert len(profile_evidence) == 1
+    provenance_id, drafts = profile_evidence[0]
+    assert provenance_id == "prov-dream-profile"
+    assert [draft.quantity.dimension for draft in drafts] == [
+        "currency",
+        "percentage",
+    ]
+    assert drafts[0].quantity.decimal_value == Decimal("16000")
+    assert drafts[0].metadata["source_title"] == "Dream financial profile"
 
 
 class _DummyClient:

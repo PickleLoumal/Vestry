@@ -156,6 +156,74 @@ async def test_runtime_tool_output_crosses_the_json_event_boundary() -> None:
 
 
 @pytest.mark.asyncio
+async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> None:
+    from vestry.attribution.contracts import EvidenceDraft
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    run = AttributionRun.open(run_id="run-formula", session_id="session-formula")
+    handle = run.ingest_tool_result(
+        call_id="call-expense",
+        tool_name="quant_get_expenses",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Expense to date",
+                display_value="HKD 900.00",
+                quantity={
+                    "decimal_value": Decimal("900.00"),
+                    "dimension": "currency",
+                    "canonical_unit": "HKD",
+                    "currency": "HKD",
+                },
+                source_revision="expense-v1",
+                locator="expenses.total",
+            ),
+        ),
+    )[0]
+    received: list[dict[str, object]] = []
+
+    async def formula_handler(arguments: dict[str, object]) -> dict[str, object]:
+        received.append(arguments)
+        return {"results": []}
+
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"quant_eval_formula": formula_handler},
+        attribution_run=run,
+    )["quant_eval_formula"]
+
+    output = await handler(
+        {
+            "formulas": [{"formula": "expense / 30"}],
+            "extra_context": {
+                "expense": {"value": "900.00", "evidence_alias": handle.alias}
+            },
+        },
+        call_id="call-formula",
+    )
+    mismatch = await handler(
+        {
+            "formulas": [{"formula": "expense / 30"}],
+            "extra_context": {
+                "expense": {"value": "901.00", "evidence_alias": handle.alias}
+            },
+        },
+        call_id="call-mismatch",
+    )
+
+    assert output == {"results": []}
+    quantity_context = received[0]["_quantity_context"]
+    assert quantity_context["expense"]["decimal_value"] == Decimal("900.00")
+    assert quantity_context["expense"]["dimension"] == "currency"
+    assert quantity_context["expense"]["canonical_unit"] == "HKD"
+    assert quantity_context["expense"]["currency"] == "HKD"
+    assert mismatch["error"] is True
+    assert "differs from its evidence alias" in mismatch["error_message"]
+    assert len(received) == 1
+
+
+@pytest.mark.asyncio
 async def test_quant_deep_scan_handler_accepts_cashflow_months_alias(
     monkeypatch,
 ) -> None:

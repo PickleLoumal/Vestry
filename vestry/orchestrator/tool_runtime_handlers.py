@@ -48,9 +48,13 @@ def _formula_arguments_with_quantity_context(
             raise ValueError(f"Formula input {name!r} requires evidence_alias")
         evidence = attribution_run.evidence_for_alias(alias.strip())
         if evidence is None:
-            raise ValueError(f"Formula input {name!r} references an unknown evidence alias")
+            raise ValueError(
+                f"Formula input {name!r} references an unknown evidence alias"
+            )
         if evidence.quantity is None:
-            raise ValueError(f"Formula input {name!r} has no canonical quantity identity")
+            raise ValueError(
+                f"Formula input {name!r} has no canonical quantity identity"
+            )
         try:
             supplied = Decimal(str(raw.get("value")))
         except (InvalidOperation, TypeError, ValueError) as exc:
@@ -59,7 +63,7 @@ def _formula_arguments_with_quantity_context(
             raise ValueError(
                 f"Formula input {name!r} value differs from its evidence alias"
             )
-        quantity_context[str(name)] = evidence.quantity.model_dump(mode="json")
+        quantity_context[str(name)] = evidence.quantity.model_dump(mode="python")
     return {**arguments, "_quantity_context": quantity_context}
 
 
