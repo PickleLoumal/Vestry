@@ -19,7 +19,9 @@ import {
   invalidateChatSessionList,
   isChatSessionAttentionEvent,
 } from '@/features/chat/sessionListLifecycle'
+import { type TelemetryEventProperties, captureTelemetryEvent } from '@/lib/telemetry'
 import { ChatTranscriptStore } from '@/pages/ChatPage/chatTranscriptStore'
+import type { RuntimeStreamEvent } from '@/shared/api/streaming'
 import {
   type ChatClientOp,
   ChatWsClient,
@@ -37,6 +39,94 @@ import {
   useRef,
   useState,
 } from 'react'
+
+const monotonicNow = (): number =>
+  typeof performance === 'undefined' ? Date.now() : performance.now()
+
+const afterNextBrowserPaint = (callback: () => void): void => {
+  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    setTimeout(callback, 0)
+    return
+  }
+  // React's external-store update commits before the first callback. The
+  // browser paints that commit between the two animation frames.
+  window.requestAnimationFrame(() => window.requestAnimationFrame(callback))
+}
+
+const tokenTelemetryProperties = (
+  usage:
+    | {
+        input_tokens?: number
+        cached_input_tokens?: number
+        output_tokens?: number
+        reasoning_tokens?: number
+      }
+    | null
+    | undefined,
+  providerModel: string | null | undefined
+): TelemetryEventProperties => ({
+  ...(usage
+    ? {
+        input_tokens: usage.input_tokens ?? 0,
+        cached_input_tokens: usage.cached_input_tokens ?? 0,
+        output_tokens: usage.output_tokens ?? 0,
+        reasoning_tokens: usage.reasoning_tokens ?? 0,
+      }
+    : {}),
+  ...(providerModel ? { provider_model: providerModel } : {}),
+})
+
+const reportRunTelemetry = (
+  event: RuntimeStreamEvent,
+  {
+    historyReady,
+    reportedKeys,
+  }: {
+    historyReady: boolean
+    reportedKeys: Set<string>
+  }
+): void => {
+  if (!historyReady) return
+  if (
+    event.event !== 'run_started' &&
+    event.event !== 'run_completed' &&
+    event.event !== 'run_failed'
+  ) {
+    return
+  }
+
+  const key = `${event.run_id}:${event.event}`
+  if (reportedKeys.has(key)) return
+  reportedKeys.add(key)
+  if (reportedKeys.size > 2_048) {
+    const oldest = reportedKeys.values().next().value
+    if (oldest) reportedKeys.delete(oldest)
+  }
+
+  if (event.event === 'run_started') {
+    captureTelemetryEvent('chat_run_started')
+    return
+  }
+  if (event.event === 'run_completed') {
+    captureTelemetryEvent('chat_run_completed', {
+      result: 'completed',
+      ...tokenTelemetryProperties(event.output.usage, event.output.provider_model),
+    })
+    return
+  }
+
+  const cancelled = event.error.code === 'TURN_ABORTED'
+  const cancellationReason = event.error.details?.reason
+  captureTelemetryEvent(cancelled ? 'chat_run_cancelled' : 'chat_run_failed', {
+    result: cancelled
+      ? cancellationReason === 'interrupted'
+        ? 'user_cancelled'
+        : 'cancelled'
+      : 'failed',
+    error_code: event.error.code,
+    ...tokenTelemetryProperties(event.usage, event.provider_model),
+  })
+}
 
 export interface ChatStreamContextValue {
   status: ChatWsStatus
@@ -65,6 +155,12 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   const currentSessionIdRef = useRef<string | null>(null)
   const replayingSessionIdsRef = useRef<Set<string>>(new Set())
   const replayAttentionSessionIdsRef = useRef<Set<string>>(new Set())
+  const clientTurnTimingsRef = useRef<Map<string, { sessionId: string; startedAt: number }>>(
+    new Map()
+  )
+  const runClientTurnIdsRef = useRef<Map<string, string>>(new Map())
+  const scheduledPaintRunIdsRef = useRef<Set<string>>(new Set())
+  const reportedTelemetryKeysRef = useRef<Set<string>>(new Set())
   const [status, setStatus] = useState<ChatWsStatus>('idle')
 
   if (storeRef.current === null) {
@@ -93,6 +189,22 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       onEnvelope: (envelope) => {
         const activeStore = storeRef.current
         if (!activeStore) return
+        const wasHistoryReady = activeStore.getSnapshot(sessionId).historyReady
+        reportRunTelemetry(envelope.event, {
+          historyReady: wasHistoryReady,
+          reportedKeys: reportedTelemetryKeysRef.current,
+        })
+
+        if (envelope.event.event === 'run_started') {
+          const clientTurnId = envelope.event.metadata.client_turn_id
+          const timing =
+            typeof clientTurnId === 'string'
+              ? clientTurnTimingsRef.current.get(clientTurnId)
+              : undefined
+          if (timing?.sessionId === sessionId) {
+            runClientTurnIdsRef.current.set(envelope.event.run_id, clientTurnId)
+          }
+        }
 
         activeStore.ingestEnvelope(sessionId, envelope)
         if (isChatSessionAttentionEvent(envelope.event.event)) {
@@ -105,6 +217,11 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
 
         const terminal =
           envelope.event.event === 'run_completed' || envelope.event.event === 'run_failed'
+        if (terminal && !scheduledPaintRunIdsRef.current.has(envelope.event.run_id)) {
+          const clientTurnId = runClientTurnIdsRef.current.get(envelope.event.run_id)
+          if (clientTurnId) clientTurnTimingsRef.current.delete(clientTurnId)
+          runClientTurnIdsRef.current.delete(envelope.event.run_id)
+        }
         if (
           terminal &&
           currentSessionIdRef.current !== sessionId &&
@@ -114,6 +231,33 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           // The cursor remains on this client for a later incremental revisit.
           client.close()
         }
+      },
+      onTransientEvent: (event) => {
+        storeRef.current?.ingestTransientEvent(sessionId, event)
+        if (
+          event.event !== 'answer_preview_delta' ||
+          scheduledPaintRunIdsRef.current.has(event.run_id)
+        ) {
+          return
+        }
+        const clientTurnId = runClientTurnIdsRef.current.get(event.run_id)
+        const timing = clientTurnId ? clientTurnTimingsRef.current.get(clientTurnId) : undefined
+        if (!clientTurnId || !timing || timing.sessionId !== sessionId) return
+
+        scheduledPaintRunIdsRef.current.add(event.run_id)
+        afterNextBrowserPaint(() => {
+          const elapsedMs = Math.min(30 * 60 * 1000, monotonicNow() - timing.startedAt)
+          client.send({
+            op: 'latency_observation',
+            run_id: event.run_id,
+            client_turn_id: clientTurnId,
+            milestone: 'browser_first_preview_paint',
+            elapsed_ms: Math.max(0, Number(elapsedMs.toFixed(3))),
+          })
+          clientTurnTimingsRef.current.delete(clientTurnId)
+          runClientTurnIdsRef.current.delete(event.run_id)
+          scheduledPaintRunIdsRef.current.delete(event.run_id)
+        })
       },
       onReplayComplete: (seq, transcriptSource) => {
         const activeStore = storeRef.current
@@ -161,6 +305,10 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       activeClientRef.current = null
       replayingSessionIdsRef.current.clear()
       replayAttentionSessionIdsRef.current.clear()
+      clientTurnTimingsRef.current.clear()
+      runClientTurnIdsRef.current.clear()
+      scheduledPaintRunIdsRef.current.clear()
+      reportedTelemetryKeysRef.current.clear()
     }
   }, [])
 
@@ -208,7 +356,14 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   )
 
   const sendUserTurn = useCallback((op: Extract<ChatClientOp, { op: 'user_turn' }>) => {
-    activeClientRef.current?.send(op)
+    const client = activeClientRef.current
+    const sessionId = currentSessionIdRef.current
+    if (!client || !sessionId) return
+    clientTurnTimingsRef.current.set(op.client_turn_id, {
+      sessionId,
+      startedAt: monotonicNow(),
+    })
+    client.send({ ...op, client_sent_at_ms: Date.now() })
   }, [])
 
   const sendInterrupt = useCallback(() => {

@@ -126,6 +126,7 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
       session_id: 's1',
       after_seq: 0,
       access_token: 'tok',
+      capabilities: ['work_activity'],
     })
 
     // A non-zero afterSeq is honored only on the very first (cold) connect,
@@ -136,6 +137,7 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
       op: 'subscribe',
       session_id: 's9',
       after_seq: 3,
+      capabilities: ['work_activity'],
     })
   })
 
@@ -148,6 +150,7 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
       op: 'subscribe',
       session_id: 's-local',
       after_seq: 0,
+      capabilities: ['work_activity'],
     })
     expect(lastSubscribe(socket)).not.toHaveProperty('access_token')
   })
@@ -166,6 +169,30 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
         globalSeq: 5,
         event: expect.objectContaining({ event: 'run_started' }),
       })
+    )
+  })
+
+  it('dispatches live answer previews without advancing the replay cursor', async () => {
+    const onEnvelope = vi.fn()
+    const onTransientEvent = vi.fn()
+    const client = new ChatWsClient({ onEnvelope, onTransientEvent })
+    const socket = await drive(client, 's1')
+
+    socket.emit({
+      type: 'transient_event',
+      data: {
+        event: 'answer_preview_delta',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'synthesis',
+        delta: 'Hello',
+      },
+    })
+
+    expect(client.getLastSeq()).toBe(0)
+    expect(onEnvelope).not.toHaveBeenCalled()
+    expect(onTransientEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'answer_preview_delta', delta: 'Hello' })
     )
   })
 

@@ -11,6 +11,7 @@ import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { ProtocolViolation } from './attribution'
 import { getApiBaseUrl, isLocalAppMode } from './runtime'
 import {
+  type RealtimeRuntimeEvent,
   type RuntimeEnvelope,
   type RuntimeStreamEvent,
   type SseParserOptions,
@@ -18,16 +19,17 @@ import {
 } from './sse'
 
 export type ChatClientOp =
-  | { op: 'subscribe'; session_id: string; after_seq?: number; access_token?: string }
+  | {
+      op: 'subscribe'
+      session_id: string
+      after_seq?: number
+      access_token?: string
+      capabilities?: ['work_activity']
+    }
   | {
       op: 'user_turn'
       query: string
-      provider?: string | null
-      provider_model?: string | null
-      provider_options?: {
-        thinking?: boolean
-        reasoning_effort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-      } | null
+      model_profile_id: string
       current_route?: string | null
       active_ledger_id?: string | null
       enable_web_search?: boolean
@@ -35,6 +37,15 @@ export type ChatClientOp =
       expected_active_tip_interaction_id?: string | null
       mode?: 'new' | 'edit' | 'regenerate'
       interaction_id?: string | null
+      client_turn_id: string
+      client_sent_at_ms?: number
+    }
+  | {
+      op: 'latency_observation'
+      run_id: string
+      client_turn_id: string
+      milestone: 'browser_first_preview_paint'
+      elapsed_ms: number
     }
   | { op: 'interrupt' }
   | { op: 'tool_permission'; call_id: string; approved: boolean; answers?: Record<string, string> }
@@ -57,6 +68,8 @@ export interface ChatWsHandlers extends SseParserOptions {
    * per-type `on*` handlers.
    */
   onEnvelope?: (envelope: RuntimeEnvelope) => void
+  /** Live-first state; durable reasoning copies follow with a replay cursor. */
+  onTransientEvent?: (event: RealtimeRuntimeEvent) => void
   /**
    * Highest persisted seq replayed completed; live tail follows.
    * `transcriptSource` distinguishes event-sourced sessions (`events`) from
@@ -117,6 +130,9 @@ const dispatchRuntimeEvent = (
     case 'work_update':
       handlers.onWorkUpdate?.(event)
       break
+    case 'work_activity':
+      handlers.onWorkActivity?.(event)
+      break
     case 'retrieval':
       handlers.onRetrieval?.(event)
       break
@@ -135,11 +151,14 @@ const dispatchRuntimeEvent = (
     case 'verification':
       handlers.onVerification?.(event)
       break
+    case 'reasoning_window_started':
+      handlers.onReasoningWindowStarted?.(event)
+      break
     case 'reasoning_delta':
       handlers.onReasoningDelta?.(event)
       break
-    case 'reasoning':
-      handlers.onReasoning?.(event)
+    case 'reasoning_window_completed':
+      handlers.onReasoningWindowCompleted?.(event)
       break
     case 'assistant_message_started':
       handlers.onAssistantMessageStarted?.(event)
@@ -149,6 +168,15 @@ const dispatchRuntimeEvent = (
       break
     case 'assistant_message':
       handlers.onAssistantMessage?.(event)
+      break
+    case 'answer_preview_delta':
+      handlers.onAnswerPreviewDelta?.(event)
+      break
+    case 'answer_preview_retract':
+      handlers.onAnswerPreviewRetract?.(event)
+      break
+    case 'answer_preview_reset':
+      handlers.onAnswerPreviewReset?.(event)
       break
     case 'answer_document':
       handlers.onAnswerDocument?.(event)
@@ -288,6 +316,7 @@ export class ChatWsClient {
           op: 'subscribe',
           session_id: this.sessionId as string,
           after_seq: this.lastSeq,
+          capabilities: ['work_activity'],
           ...(token ? { access_token: token } : {}),
         })
         for (const op of this.pendingOps.splice(0)) {
@@ -347,6 +376,40 @@ export class ChatWsClient {
           this.lastSeqBySession.set(this.sessionId, this.lastSeq)
         }
         dispatchRuntimeEvent(parsed.data, this.handlers, seq)
+        break
+      }
+      case 'transient_event': {
+        const parsed = safeParseRuntimeStreamEvent(message.data)
+        if (!parsed.success) {
+          const rawEvent =
+            message.data && typeof message.data === 'object' && !Array.isArray(message.data)
+              ? (message.data as Record<string, unknown>)
+              : null
+          this.handlers.onProtocolViolation?.(
+            new ProtocolViolation('Invalid transient runtime event contract', parsed.error.issues),
+            typeof rawEvent?.run_id === 'string' ? rawEvent.run_id : null,
+            this.lastSeq
+          )
+          return
+        }
+        if (
+          ![
+            'answer_preview_delta',
+            'answer_preview_retract',
+            'answer_preview_reset',
+            'reasoning_window_started',
+            'reasoning_delta',
+            'reasoning_window_completed',
+          ].includes(parsed.data.event)
+        ) {
+          this.handlers.onProtocolViolation?.(
+            new ProtocolViolation('Non-realtime event sent through transient channel'),
+            parsed.data.run_id,
+            this.lastSeq
+          )
+          return
+        }
+        this.handlers.onTransientEvent?.(parsed.data)
         break
       }
       case 'replay_complete': {

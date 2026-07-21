@@ -270,7 +270,7 @@ describe('stream parsers', () => {
       new Response(
         [
           'event: run_failed',
-          'data: {"event":"run_failed","run_id":"run_123","sequence":8,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"Synthesis returned no answer text.","retryable":false,"details":{"phase":"synthesis"}}}',
+          'data: {"event":"run_failed","run_id":"run_123","sequence":8,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"Synthesis returned no answer text.","retryable":false,"details":{"phase":"synthesis"}},"usage":{"input_tokens":120,"cached_input_tokens":80,"output_tokens":40,"reasoning_tokens":10},"provider_model":"glm-5.2"}',
           '',
         ].join('\n'),
         {
@@ -292,6 +292,13 @@ describe('stream parsers', () => {
         message: 'Synthesis returned no answer text.',
         retryable: false,
       },
+      usage: {
+        input_tokens: 120,
+        cached_input_tokens: 80,
+        output_tokens: 40,
+        reasoning_tokens: 10,
+      },
+      provider_model: 'glm-5.2',
     })
   })
 
@@ -476,10 +483,10 @@ describe('stream parsers', () => {
       new Response(
         [
           'event: reasoning_delta',
-          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":1,"node":"synthesis","delta":"I need to check"}',
+          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":1,"node":"synthesis","window_id":"run_123:reasoning:0","provider_turn":0,"chunk_seq":0,"delta":"I need to check"}',
           '',
           'event: reasoning_delta',
-          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":2,"node":"synthesis","delta":" the ledger first."}',
+          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":2,"node":"synthesis","window_id":"run_123:reasoning:0","provider_turn":0,"chunk_seq":1,"delta":" the ledger first."}',
           '',
           'event: run_failed',
           'data: {"event":"run_failed","run_id":"run_123","sequence":3,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
@@ -504,15 +511,15 @@ describe('stream parsers', () => {
     expect(deltas).toEqual(['I need to check', ' the ledger first.'])
   })
 
-  it('parses reasoning events and delivers token count to onReasoning', async () => {
+  it('parses reasoning completion with duration, status, and token count', async () => {
     let tokenCount = 0
     const seenEvents: string[] = []
 
     await parseSseResponse(
       new Response(
         [
-          'event: reasoning',
-          'data: {"event":"reasoning","run_id":"run_123","sequence":1,"node":"synthesis","reasoning_tokens":512}',
+          'event: reasoning_window_completed',
+          'data: {"event":"reasoning_window_completed","run_id":"run_123","sequence":1,"node":"synthesis","window_id":"run_123:reasoning:0","provider_turn":0,"provider_response_id":"resp_1","duration_ms":420,"reasoning_tokens":512,"finish_reason":"stop","status":"completed"}',
           '',
           'event: run_failed',
           'data: {"event":"run_failed","run_id":"run_123","sequence":2,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
@@ -524,7 +531,7 @@ describe('stream parsers', () => {
         }
       ),
       {
-        onReasoning: (payload) => {
+        onReasoningWindowCompleted: (payload) => {
           tokenCount = payload.reasoning_tokens
         },
         onEvent: (event) => {
@@ -533,7 +540,7 @@ describe('stream parsers', () => {
       }
     )
 
-    expect(seenEvents).toEqual(['reasoning', 'run_failed'])
+    expect(seenEvents).toEqual(['reasoning_window_completed', 'run_failed'])
     expect(tokenCount).toBe(512)
   })
 

@@ -151,6 +151,23 @@ export const WorkUpdateEventSchema = RuntimeEventBaseSchema.extend({
   source: z.literal('runtime_policy').default('runtime_policy'),
 })
 
+export const WorkActivityEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('work_activity'),
+  item_id: z.string().min(1),
+  activity_key: z.enum([
+    'preparing',
+    'reviewing_context',
+    'matching_capabilities',
+    'assembling_context',
+    'preparing_verification',
+    'starting_analysis',
+  ]),
+  status: z.enum(['started', 'completed']),
+  duration_ms: z.number().int().min(0).nullable().optional().default(null),
+  metadata: JsonObjectSchema.optional().default({}),
+  source: z.literal('orchestrator').default('orchestrator'),
+})
+
 export const RetrievalEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('retrieval'),
   source: z.enum([
@@ -298,15 +315,34 @@ export const VerificationEventSchema = RuntimeEventBaseSchema.extend({
   checked_formula_count: z.number().int().min(0),
 })
 
-export const ReasoningDeltaEventSchema = RuntimeEventBaseSchema.extend({
-  event: z.literal('reasoning_delta'),
-  delta: z.string(),
-  elapsed_ms: z.number().int().min(0).optional(),
+export const ReasoningWindowStartedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('reasoning_window_started'),
+  window_id: z.string().min(1),
+  provider_turn: z.number().int().min(0),
+  provider_response_id: z.string().min(1).nullable().optional().default(null),
+  requested_effort: z.string().min(1).nullable().optional().default(null),
+  effective_effort: z.string().min(1).nullable().optional().default(null),
 })
 
-export const ReasoningEventSchema = RuntimeEventBaseSchema.extend({
-  event: z.literal('reasoning'),
-  reasoning_tokens: z.number().int().min(0),
+export const ReasoningDeltaEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('reasoning_delta'),
+  window_id: z.string().min(1),
+  provider_turn: z.number().int().min(0),
+  provider_response_id: z.string().min(1).nullable().optional().default(null),
+  chunk_seq: z.number().int().min(0),
+  delta: z.string(),
+  elapsed_ms: z.number().int().min(0).nullable().optional().default(null),
+})
+
+export const ReasoningWindowCompletedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('reasoning_window_completed'),
+  window_id: z.string().min(1),
+  provider_turn: z.number().int().min(0),
+  provider_response_id: z.string().min(1).nullable().optional().default(null),
+  duration_ms: z.number().int().min(0),
+  reasoning_tokens: z.number().int().min(0).default(0),
+  finish_reason: z.string().min(1).nullable().optional().default(null),
+  status: z.enum(['completed', 'truncated', 'error', 'cancelled']),
 })
 
 /** Lifecycle start for one user-visible commentary item. */
@@ -335,6 +371,20 @@ export const AssistantMessageEventSchema = RuntimeEventBaseSchema.extend({
   text: NonBlankStringSchema,
 })
 
+export const AnswerPreviewDeltaEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('answer_preview_delta'),
+  delta: z.string().min(1),
+})
+
+export const AnswerPreviewRetractEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('answer_preview_retract'),
+  chars: z.number().int().positive(),
+})
+
+export const AnswerPreviewResetEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('answer_preview_reset'),
+})
+
 export const AnswerDocumentEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('answer_document'),
   document: AnswerDocumentSchema,
@@ -354,23 +404,30 @@ export const RunCompletedEventSchema = RuntimeEventBaseSchema.extend({
 export const RunFailedEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('run_failed'),
   error: RunErrorSchema,
+  usage: TokenUsageSchema.nullable().optional().default(null),
+  provider_model: z.string().nullable().optional().default(null),
 })
 
 export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   RunStartedEventSchema,
   PhaseEventSchema,
   WorkUpdateEventSchema,
+  WorkActivityEventSchema,
   RetrievalEventSchema,
   ToolCallEventSchema,
   ToolPermissionRequestEventSchema,
   ToolPermissionResolvedEventSchema,
   ToolResultEventSchema,
   VerificationEventSchema,
+  ReasoningWindowStartedEventSchema,
   ReasoningDeltaEventSchema,
-  ReasoningEventSchema,
+  ReasoningWindowCompletedEventSchema,
   AssistantMessageStartedEventSchema,
   AssistantMessageDeltaEventSchema,
   AssistantMessageEventSchema,
+  AnswerPreviewDeltaEventSchema,
+  AnswerPreviewRetractEventSchema,
+  AnswerPreviewResetEventSchema,
   AnswerDocumentEventSchema,
   ArtifactEventSchema,
   RunCompletedEventSchema,
@@ -439,17 +496,31 @@ export const parseRuntimeStreamEvent = (value: unknown): RuntimeStreamEvent => {
 export type RunStartedEvent = z.infer<typeof RunStartedEventSchema>
 export type PhaseEvent = z.infer<typeof PhaseEventSchema>
 export type WorkUpdateEvent = z.infer<typeof WorkUpdateEventSchema>
+export type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>
 export type RetrievalEvent = z.infer<typeof RetrievalEventSchema>
 export type ToolCallEvent = z.infer<typeof ToolCallEventSchema>
 export type ToolPermissionRequestEvent = z.infer<typeof ToolPermissionRequestEventSchema>
 export type ToolPermissionResolvedEvent = z.infer<typeof ToolPermissionResolvedEventSchema>
 export type ToolResultEvent = z.infer<typeof ToolResultEventSchema>
 export type VerificationEvent = z.infer<typeof VerificationEventSchema>
+export type ReasoningWindowStartedEvent = z.infer<typeof ReasoningWindowStartedEventSchema>
 export type ReasoningDeltaEvent = z.infer<typeof ReasoningDeltaEventSchema>
-export type ReasoningEvent = z.infer<typeof ReasoningEventSchema>
+export type ReasoningWindowCompletedEvent = z.infer<typeof ReasoningWindowCompletedEventSchema>
 export type AssistantMessageStartedEvent = z.infer<typeof AssistantMessageStartedEventSchema>
 export type AssistantMessageDeltaEvent = z.infer<typeof AssistantMessageDeltaEventSchema>
 export type AssistantMessageEvent = z.infer<typeof AssistantMessageEventSchema>
+export type AnswerPreviewDeltaEvent = z.infer<typeof AnswerPreviewDeltaEventSchema>
+export type AnswerPreviewRetractEvent = z.infer<typeof AnswerPreviewRetractEventSchema>
+export type AnswerPreviewResetEvent = z.infer<typeof AnswerPreviewResetEventSchema>
+export type AnswerPreviewEvent =
+  | AnswerPreviewDeltaEvent
+  | AnswerPreviewRetractEvent
+  | AnswerPreviewResetEvent
+export type RealtimeRuntimeEvent =
+  | AnswerPreviewEvent
+  | ReasoningWindowStartedEvent
+  | ReasoningDeltaEvent
+  | ReasoningWindowCompletedEvent
 export type AnswerDocumentEvent = z.infer<typeof AnswerDocumentEventSchema>
 export type ArtifactEvent = z.infer<typeof ArtifactEventSchema>
 export type RunCompletedEvent = z.infer<typeof RunCompletedEventSchema>
@@ -484,19 +555,23 @@ export interface SseParserOptions {
   onRunStarted?: (payload: RunStartedEvent) => void
   onPhase?: (payload: PhaseEvent) => void
   onWorkUpdate?: (payload: WorkUpdateEvent) => void
+  onWorkActivity?: (payload: WorkActivityEvent) => void
   onRetrieval?: (payload: RetrievalEvent) => void
   onToolCall?: (payload: ToolCallEvent) => void
   onToolPermissionRequest?: (payload: ToolPermissionRequestEvent) => void
   onToolPermissionResolved?: (payload: ToolPermissionResolvedEvent) => void
   onToolResult?: (payload: ToolResultEvent) => void
   onVerification?: (payload: VerificationEvent) => void
+  onReasoningWindowStarted?: (payload: ReasoningWindowStartedEvent) => void
   /** Incremental reasoning text delta from LangGraph raw reasoning rollout */
   onReasoningDelta?: (payload: ReasoningDeltaEvent) => void
-  /** Reasoning summary event carrying total token count (no delta text) */
-  onReasoning?: (payload: ReasoningEvent) => void
+  onReasoningWindowCompleted?: (payload: ReasoningWindowCompletedEvent) => void
   onAssistantMessageStarted?: (payload: AssistantMessageStartedEvent) => void
   onAssistantMessageDelta?: (payload: AssistantMessageDeltaEvent) => void
   onAssistantMessage?: (payload: AssistantMessageEvent) => void
+  onAnswerPreviewDelta?: (payload: AnswerPreviewDeltaEvent) => void
+  onAnswerPreviewRetract?: (payload: AnswerPreviewRetractEvent) => void
+  onAnswerPreviewReset?: (payload: AnswerPreviewResetEvent) => void
   onAnswerDocument?: (payload: AnswerDocumentEvent) => void
   onArtifact?: (payload: ArtifactEvent) => void
   onRunCompleted?: (payload: RunCompletedEvent) => void
@@ -627,6 +702,9 @@ function processFrame(
     case 'work_update':
       options.onWorkUpdate?.(parsedEvent)
       break
+    case 'work_activity':
+      options.onWorkActivity?.(parsedEvent)
+      break
     case 'retrieval':
       options.onRetrieval?.(parsedEvent)
       break
@@ -645,11 +723,14 @@ function processFrame(
     case 'verification':
       options.onVerification?.(parsedEvent)
       break
+    case 'reasoning_window_started':
+      options.onReasoningWindowStarted?.(parsedEvent)
+      break
     case 'reasoning_delta':
       options.onReasoningDelta?.(parsedEvent)
       break
-    case 'reasoning':
-      options.onReasoning?.(parsedEvent)
+    case 'reasoning_window_completed':
+      options.onReasoningWindowCompleted?.(parsedEvent)
       break
     case 'assistant_message_started':
       options.onAssistantMessageStarted?.(parsedEvent)
@@ -659,6 +740,15 @@ function processFrame(
       break
     case 'assistant_message':
       options.onAssistantMessage?.(parsedEvent)
+      break
+    case 'answer_preview_delta':
+      options.onAnswerPreviewDelta?.(parsedEvent)
+      break
+    case 'answer_preview_retract':
+      options.onAnswerPreviewRetract?.(parsedEvent)
+      break
+    case 'answer_preview_reset':
+      options.onAnswerPreviewReset?.(parsedEvent)
       break
     case 'answer_document':
       options.onAnswerDocument?.(parsedEvent)

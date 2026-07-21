@@ -102,11 +102,19 @@ export type {
   AssistantMessageEvent,
   AssistantMessageStartedEvent,
   AnswerDocumentEvent,
+  AnswerPreviewDeltaEvent,
+  AnswerPreviewEvent,
+  AnswerPreviewResetEvent,
+  AnswerPreviewRetractEvent,
   ArtifactEvent,
   ArtifactPayload,
   PhaseEvent,
   ProvenanceLocator,
   ProvenanceRecord,
+  RealtimeRuntimeEvent,
+  ReasoningDeltaEvent,
+  ReasoningWindowCompletedEvent,
+  ReasoningWindowStartedEvent,
   RetrievalEvent,
   RetrievalItem,
   RunCompletedEvent,
@@ -129,6 +137,7 @@ export type {
   ToolSurface,
   VerificationEvent,
   WorkUpdateEvent,
+  WorkActivityEvent,
 } from './sse'
 
 // Runtime consumers need these schemas/functions as ESM values, not only their

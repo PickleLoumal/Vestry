@@ -20,7 +20,14 @@ import { useAgentAnalyzeStream } from '../useAgentAnalyzeStream'
 
 vi.mock('../chatModelSelection', () => ({
   getModelById: (modelId: string) => ({
-    id: modelId,
+    id:
+      modelId === 'glm'
+        ? 'glm-5.2-effort-none'
+        : modelId === 'glm-thinking'
+          ? 'glm-5.2-effort-high'
+          : modelId === 'glm-thinking-max'
+            ? 'glm-5.2-effort-max'
+            : modelId,
     provider: modelId.startsWith('gemini') ? 'gemini' : modelId.startsWith('glm') ? 'glm' : 'xai',
     providerModel: modelId.startsWith('gemini')
       ? 'gemini-3-flash-preview'
@@ -30,31 +37,6 @@ vi.mock('../chatModelSelection', () => ({
           ? 'glm-5.2'
           : 'grok-4.3-latest',
   }),
-  providerOptionsForChatModel: (modelId: string) => {
-    if (!modelId.startsWith('glm')) return undefined
-    if (modelId.startsWith('glm-5.1')) {
-      return { thinking: modelId === 'glm-5.1-thinking' }
-    }
-    if (
-      modelId === 'glm-thinking-max' ||
-      modelId === 'glm-5.2-effort-max' ||
-      modelId.endsWith('-max')
-    ) {
-      return { thinking: true, reasoning_effort: 'max' as const }
-    }
-    if (
-      modelId === 'glm-thinking' ||
-      modelId === 'glm-5.2-effort-high' ||
-      modelId.includes('effort-high')
-    ) {
-      return { thinking: true, reasoning_effort: 'high' as const }
-    }
-    if (modelId.includes('effort-') && !modelId.endsWith('-none') && !modelId.endsWith('-minimal')) {
-      const effort = modelId.split('effort-')[1]
-      return { thinking: true, reasoning_effort: effort as 'high' }
-    }
-    return { thinking: false }
-  },
 }))
 
 vi.mock('../utils', () => ({ getTimeCode: () => '10:00:00' }))
@@ -173,7 +155,7 @@ describe('useAgentAnalyzeStream — send', () => {
       op: 'user_turn',
       query: 'hello world',
       mode: 'new',
-      provider: 'xai',
+      model_profile_id: 'reasoning',
       enable_web_search: true,
     })
     expect(setInput).toHaveBeenCalledWith('')
@@ -196,7 +178,7 @@ describe('useAgentAnalyzeStream — send', () => {
     })
   })
 
-  it('sends GLM fast mode with thinking disabled', async () => {
+  it('sends the canonical GLM off profile', async () => {
     const { result } = renderHook(
       () => useHarness({ input: 'hello glm', modelPreference: 'glm' }),
       { wrapper }
@@ -209,13 +191,11 @@ describe('useAgentAnalyzeStream — send', () => {
     expect(lastOp()).toMatchObject({
       op: 'user_turn',
       query: 'hello glm',
-      provider: 'glm',
-      provider_model: 'glm-5.2',
-      provider_options: { thinking: false },
+      model_profile_id: 'glm-5.2-effort-none',
     })
   })
 
-  it('sends GLM thinking mode with thinking enabled', async () => {
+  it('sends the canonical GLM high profile', async () => {
     const { result } = renderHook(
       () => useHarness({ input: 'hello glm thinking', modelPreference: 'glm-thinking' }),
       { wrapper }
@@ -228,13 +208,11 @@ describe('useAgentAnalyzeStream — send', () => {
     expect(lastOp()).toMatchObject({
       op: 'user_turn',
       query: 'hello glm thinking',
-      provider: 'glm',
-      provider_model: 'glm-5.2',
-      provider_options: { thinking: true, reasoning_effort: 'high' },
+      model_profile_id: 'glm-5.2-effort-high',
     })
   })
 
-  it('sends GLM max reasoning effort for glm-thinking-max', async () => {
+  it('sends the canonical GLM max profile', async () => {
     const { result } = renderHook(
       () => useHarness({ input: 'hello glm max', modelPreference: 'glm-thinking-max' }),
       { wrapper }
@@ -246,9 +224,7 @@ describe('useAgentAnalyzeStream — send', () => {
 
     expect(lastOp()).toMatchObject({
       op: 'user_turn',
-      provider: 'glm',
-      provider_model: 'glm-5.2',
-      provider_options: { thinking: true, reasoning_effort: 'max' },
+      model_profile_id: 'glm-5.2-effort-max',
     })
   })
 
