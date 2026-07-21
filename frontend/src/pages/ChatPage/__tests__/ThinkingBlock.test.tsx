@@ -50,6 +50,7 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 }))
 
 import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
+import { ThinkingTimelineRow } from '../ThinkingTimelineRow'
 
 describe('ThinkingBlock', () => {
   it('expands a resolved question row into read-only question and stable-id answer details', async () => {
@@ -427,6 +428,60 @@ describe('ThinkingBlock', () => {
     expect(screen.getByRole('region', { name: 'Work timeline' })).toHaveTextContent(
       'Matched 1 skill'
     )
+  })
+
+  it('moves the only shimmer from stale preparation to an empty streaming thought', () => {
+    shimmerMountCount = 0
+    render(
+      <ThinkingBlock
+        steps={[]}
+        runTimeline={[
+          {
+            kind: 'work_activity',
+            itemId: 'work:run-1:preparing',
+            activityKey: 'preparing',
+            status: 'started',
+            durationMs: null,
+            metadata: {},
+          },
+          {
+            kind: 'thinking',
+            itemId: 'thinking-1',
+            text: '',
+            status: 'streaming',
+          },
+        ]}
+        messageScopeId="message-latest-thinking"
+        startTime={0}
+        isComplete={false}
+        renderRunItem={(item, context) => {
+          if (item.kind === 'work_activity') {
+            return (
+              <ToolActivityRow
+                isActive={context.isActive && item.status === 'started'}
+                step={{
+                  type: 'log',
+                  agent: 'orchestrator',
+                  action: 'Preparing your request',
+                }}
+              />
+            )
+          }
+          if (item.kind === 'thinking') {
+            return <ThinkingTimelineRow item={item} isActive={context.isActive} />
+          }
+          return null
+        }}
+      />
+    )
+
+    expect(screen.getByText('Preparing your request')).not.toHaveAttribute(
+      'data-testid',
+      'thinking-shimmer'
+    )
+    expect(screen.getAllByTestId('thinking-shimmer')).toHaveLength(1)
+    expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Thinking')
+    expect(shimmerMountCount).toBe(1)
   })
 
   it('keeps asking count inline after the verb without a fixed verb column', () => {

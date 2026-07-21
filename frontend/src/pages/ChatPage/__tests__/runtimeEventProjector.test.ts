@@ -1,10 +1,7 @@
 import type { RuntimeStreamEvent } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { describe, expect, it } from 'vitest'
-import {
-  createRuntimeEventProjectionState,
-  projectRuntimeEvent,
-} from '../runtimeEventProjector'
+import { createRuntimeEventProjectionState, projectRuntimeEvent } from '../runtimeEventProjector'
 
 const runtimeEvent = (value: object): RuntimeStreamEvent => value as RuntimeStreamEvent
 
@@ -26,6 +23,92 @@ const toolDisplay = (state: 'running' | 'success', hidden = false) => ({
 })
 
 describe('runtimeEventProjector', () => {
+  it('starts a durable preparation row at admission and completes it in place', () => {
+    const started = projectRuntimeEvent(
+      runtimeEvent({
+        event: 'run_started',
+        run_id: 'run-work',
+        sequence: 0,
+        graph: 'vestry_langgraph',
+        input: 'Analyze spending',
+        metadata: {},
+      }),
+      createRuntimeEventProjectionState()
+    )
+    const completed = projectRuntimeEvent(
+      runtimeEvent({
+        event: 'work_activity',
+        run_id: 'run-work',
+        sequence: 1,
+        item_id: 'work:run-work:preparing',
+        activity_key: 'preparing',
+        status: 'completed',
+        duration_ms: 42,
+        metadata: {},
+        source: 'orchestrator',
+      }),
+      started.state
+    )
+
+    expect(started.effects).toContainEqual({
+      type: 'run_timeline_item',
+      item: {
+        kind: 'work_activity',
+        itemId: 'work:run-work:preparing',
+        activityKey: 'preparing',
+        status: 'started',
+        durationMs: null,
+        metadata: {},
+      },
+    })
+    expect(completed.effects).toContainEqual({
+      type: 'run_timeline_item',
+      item: {
+        kind: 'work_activity',
+        itemId: 'work:run-work:preparing',
+        activityKey: 'preparing',
+        status: 'completed',
+        durationMs: 42,
+        metadata: {},
+      },
+    })
+
+    const matching = projectRuntimeEvent(
+      runtimeEvent({
+        event: 'work_activity',
+        run_id: 'run-work',
+        sequence: 2,
+        item_id: 'work:run-work:matching-capabilities',
+        activity_key: 'matching_capabilities',
+        status: 'completed',
+        metadata: { match_count: 1 },
+        source: 'orchestrator',
+      }),
+      completed.state
+    )
+    const legacySkillVisibility = projectRuntimeEvent(
+      runtimeEvent({
+        event: 'retrieval',
+        run_id: 'run-work',
+        sequence: 3,
+        source: 'skill',
+        query: 'Analyze spending',
+        items: [
+          {
+            provenance: {
+              provenance_id: 'skill:financial-modeling',
+              source_kind: 'system',
+              title: 'financial-modeling',
+              metadata: {},
+            },
+          },
+        ],
+      }),
+      matching.state
+    )
+    expect(legacySkillVisibility.effects).toEqual([])
+  })
+
   it('projects commentary deltas into one stable item and lets the completed item win', () => {
     const events = [
       runtimeEvent({
@@ -279,11 +362,12 @@ describe('runtimeEventProjector', () => {
           kind: 'verification',
           status: 'failed',
           step: {
-            action: 'Verification failed',
+            action: 'Verification failed after checking 4 evidence references',
             metadata: {
               checked_claim_count: 3,
               checked_mention_count: 4,
               checked_formula_count: 1,
+              checked_citation_group_count: 0,
             },
           },
         },
@@ -309,6 +393,111 @@ describe('runtimeEventProjector', () => {
       { type: 'run_failed', errorMessage: 'Provider unavailable.' },
     ])
     expect(projection.terminal).toBe('failed')
+  })
+
+  it('dedupes durable reasoning copies after live-first window events', () => {
+    const started = runtimeEvent({
+      event: 'reasoning_window_started',
+      run_id: 'run-thinking',
+      sequence: 0,
+      window_id: 'run-thinking:reasoning:0',
+      provider_turn: 0,
+      requested_effort: 'max',
+      effective_effort: 'max',
+    })
+    const delta = runtimeEvent({
+      event: 'reasoning_delta',
+      run_id: 'run-thinking',
+      sequence: 1,
+      window_id: 'run-thinking:reasoning:0',
+      provider_turn: 0,
+      chunk_seq: 0,
+      delta: 'raw thought',
+      elapsed_ms: 125,
+    })
+    const completed = runtimeEvent({
+      event: 'reasoning_window_completed',
+      run_id: 'run-thinking',
+      sequence: 2,
+      window_id: 'run-thinking:reasoning:0',
+      provider_turn: 0,
+      provider_response_id: 'response-1',
+      duration_ms: 250,
+      reasoning_tokens: 4,
+      finish_reason: 'stop',
+      status: 'completed',
+    })
+
+    const liveStart = projectRuntimeEvent(started, createRuntimeEventProjectionState())
+    const liveDelta = projectRuntimeEvent(delta, liveStart.state)
+    const liveCompleted = projectRuntimeEvent(completed, liveDelta.state)
+    expect(liveStart.effects).toMatchObject([
+      {
+        type: 'run_timeline_item',
+        item: {
+          kind: 'thinking',
+          itemId: 'run-thinking:reasoning:0',
+          text: '',
+          status: 'streaming',
+        },
+      },
+    ])
+    expect(liveDelta.effects).toMatchObject([
+      { type: 'run_timeline_item', item: { kind: 'thinking', text: 'raw thought' } },
+    ])
+    expect(liveCompleted.effects).toMatchObject([
+      {
+        type: 'run_timeline_item',
+        item: { kind: 'thinking', status: 'completed', durationMs: 250 },
+      },
+    ])
+
+    const durableStart = projectRuntimeEvent(started, liveCompleted.state, { globalSeq: 1 })
+    const durableDelta = projectRuntimeEvent(delta, durableStart.state, { globalSeq: 2 })
+    const durableCompleted = projectRuntimeEvent(completed, durableDelta.state, { globalSeq: 3 })
+    expect(durableStart.effects).toEqual([])
+    expect(durableDelta.effects).toEqual([])
+    expect(durableCompleted.effects).toEqual([])
+    expect(durableCompleted.state.maxSeenGlobalSeq).toBe(3)
+  })
+
+  it('seals an empty reasoning window so its shimmer cannot remain active', () => {
+    const started = runtimeEvent({
+      event: 'reasoning_window_started',
+      run_id: 'run-empty-thinking',
+      sequence: 0,
+      window_id: 'run-empty-thinking:reasoning:0',
+      provider_turn: 0,
+      requested_effort: null,
+      effective_effort: null,
+    })
+    const completed = runtimeEvent({
+      event: 'reasoning_window_completed',
+      run_id: 'run-empty-thinking',
+      sequence: 1,
+      window_id: 'run-empty-thinking:reasoning:0',
+      provider_turn: 0,
+      provider_response_id: 'response-empty',
+      duration_ms: 80,
+      reasoning_tokens: 0,
+      finish_reason: 'tool_calls',
+      status: 'completed',
+    })
+
+    const liveStart = projectRuntimeEvent(started, createRuntimeEventProjectionState())
+    const liveCompleted = projectRuntimeEvent(completed, liveStart.state)
+
+    expect(liveCompleted.effects).toMatchObject([
+      {
+        type: 'run_timeline_item',
+        item: {
+          kind: 'thinking',
+          itemId: 'run-empty-thinking:reasoning:0',
+          text: '',
+          status: 'completed',
+        },
+      },
+    ])
   })
 })
 

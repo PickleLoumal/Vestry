@@ -6,7 +6,7 @@ import type { LogChunk, NormalizedToolDisplay, UsageSummary } from '@/shared/api
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { RunActivityTimeline } from './RunActivityTimeline'
+import { hasActiveRunTimelineCandidate, RunActivityTimeline } from './RunActivityTimeline'
 import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
 import type { ReasoningDeltaEvent, RunTimelineItem, ThinkingTimelineEvent } from './types'
 import { syncAnchorTailSpacerDom } from './useChatScroll'
@@ -738,8 +738,31 @@ const extractToolDisplayData = (
 
   const fmtCur = (currency: string) => (v: number) =>
     `${currency} ${formatNumber(v, { maximumFractionDigits: 0 })}`
-  const fmtRunwayMo = (v: number) =>
-    v >= 9999 ? 'not depleting' : `${formatNumber(v, { maximumFractionDigits: 1 })} months`
+  const fmtRunwayMo = (v: number) => `${formatNumber(v, { maximumFractionDigits: 1 })} months`
+
+  const pushRunway = (
+    obj: Record<string, unknown>,
+    monthsKey: string,
+    stateKey: string,
+    label: string,
+    horizonKey = 'projection_horizon_months'
+  ) => {
+    const state = obj[stateKey]
+    if (state === 'not_depleting') {
+      out.indicatorValues.push({ indicator: label, value: 'not depleting' })
+      return
+    }
+    if (state === 'beyond_horizon') {
+      const horizon = obj[horizonKey]
+      const value =
+        typeof horizon === 'number' && Number.isFinite(horizon)
+          ? `more than ${formatNumber(horizon, { maximumFractionDigits: 0 })} months`
+          : 'beyond projection horizon'
+      out.indicatorValues.push({ indicator: label, value })
+      return
+    }
+    pushNum(obj, monthsKey, label, fmtRunwayMo)
+  }
 
   // ── quant_get_balance ──
   if (prefix === 'quant_get_balance') {
@@ -861,13 +884,19 @@ const extractToolDisplayData = (
       const runwayMonths =
         typeof s.net_burn_runway_months === 'number' ? s.net_burn_runway_months : s.runway_months
       const mo = typeof runwayMonths === 'number' ? runwayMonths : null
-      if (mo != null && Number.isFinite(mo)) {
+      const runwayState =
+        typeof s.net_burn_runway_state === 'string' ? s.net_burn_runway_state : null
+      if (runwayState === 'not_depleting') {
+        out.indicatorValues.push({ indicator: 'Net-Burn Runway', value: 'not depleting' })
+      } else if (runwayState === 'beyond_horizon') {
         out.indicatorValues.push({
           indicator: 'Net-Burn Runway',
-          value:
-            mo >= 9999
-              ? 'not depleting'
-              : `${formatNumber(mo, { maximumFractionDigits: 0 })} months`,
+          value: 'beyond projection horizon',
+        })
+      } else if (mo != null && Number.isFinite(mo)) {
+        out.indicatorValues.push({
+          indicator: 'Net-Burn Runway',
+          value: `${formatNumber(mo, { maximumFractionDigits: 0 })} months`,
         })
       }
       const runwayStatus =
@@ -875,10 +904,11 @@ const extractToolDisplayData = (
       if (typeof runwayStatus === 'string') {
         out.indicatorValues.push({ indicator: 'Net-Burn Status', value: runwayStatus })
       }
-      if (typeof s.savings_rate === 'number' && Number.isFinite(s.savings_rate as number)) {
+      const savingsRate = s.savings_rate_percent
+      if (typeof savingsRate === 'number' && Number.isFinite(savingsRate)) {
         out.indicatorValues.push({
           indicator: 'Savings Rate',
-          value: `${formatNumber(s.savings_rate as number, { maximumFractionDigits: 1 })}%`,
+          value: `${formatNumber(savingsRate, { maximumFractionDigits: 1 })}%`,
         })
       }
       pushNum(s, 'shock_net', 'Shock Net', f)
@@ -918,20 +948,25 @@ const extractToolDisplayData = (
     const report = asRecord(meta.report)
     const sim = asRecord(meta.simulation) ?? asRecord(report?.simulation)
     if (sim) {
-      pushNum(
+      pushRunway(
         sim,
         'emergency_coverage_post_months',
-        'Zero-Income Coverage After Spend',
-        fmtRunwayMo
+        'emergency_coverage_post_state',
+        'Zero-Income Coverage After Spend'
       )
-      pushNum(sim, 'net_burn_runway_post_months', 'Net-Burn Runway After Spend', fmtRunwayMo)
+      pushRunway(
+        sim,
+        'net_burn_runway_post_months',
+        'net_burn_runway_post_state',
+        'Net-Burn Runway After Spend'
+      )
       pushNum(sim, 'recovery_months_to_restore_spend', 'Recovery To Restore Spend', fmtRunwayMo)
     }
   }
 
   // ── cashflow_project_runway ──
   if (prefix === 'cashflow_project_runway') {
-    pushNum(meta, 'base_scenario_months', 'Income-Stable Runway', fmtRunwayMo)
+    pushRunway(meta, 'base_scenario_months', 'base_scenario_state', 'Income-Stable Runway')
     const bp = meta.bankruptcy_probability
     if (typeof bp === 'number' && Number.isFinite(bp)) {
       out.indicatorValues.push({
@@ -2505,14 +2540,7 @@ const ThinkingBlockComponent = ({
   }, [steps])
 
   const hasContent = interleaved.length > 0 || runTimeline.length > 0
-  const hasActiveRunTimelineItem = runTimeline.some(
-    (item) =>
-      item.kind === 'activity' ||
-      item.kind === 'tool' ||
-      item.kind === 'ask_question' ||
-      item.kind === 'proposal' ||
-      item.kind === 'verification'
-  )
+  const hasActiveRunTimelineItem = hasActiveRunTimelineCandidate(runTimeline)
   const activeInterleavedIndex =
     !isComplete && !hasActiveRunTimelineItem ? interleaved.length - 1 : -1
 

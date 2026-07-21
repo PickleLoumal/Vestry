@@ -1,3 +1,4 @@
+import { Shimmer } from '@/components/ai-elements/shimmer'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { NormalizedToolDisplay } from '@/shared/api/streaming'
@@ -65,6 +66,32 @@ const isToolTerminal = (item: ToolTimelineItem): boolean => {
   )
 }
 
+const isActiveTimelineCandidate = (item: RunTimelineItem): boolean => {
+  switch (item.kind) {
+    case 'work_activity':
+      return item.status === 'started'
+    case 'tool':
+      return !isToolTerminal(item)
+    case 'thinking':
+      return item.status === 'streaming'
+    case 'ask_question':
+    case 'permission':
+      return item.permission.status === 'pending'
+    case 'proposal':
+      return item.proposalGroup.status === 'pending'
+    default:
+      return false
+  }
+}
+
+export const hasActiveRunTimelineCandidate = (items: RunTimelineItem[]): boolean =>
+  items.some(isActiveTimelineCandidate)
+
+const isParallelToolGroupRunning = (
+  segment: Extract<TimelineSegment, { kind: 'parallel_tool_group' }>
+): boolean =>
+  segment.tools.length < segment.size || segment.tools.some((item) => !isToolTerminal(item))
+
 const capabilitySummaryPart = (
   capability: ToolCapability,
   count: number,
@@ -116,9 +143,11 @@ const parallelSummaryLabel = (parts: CapabilitySummaryPart[]): string =>
 const ParallelToolSummaryText = ({
   parts,
   chevron,
+  isActive,
 }: {
   parts: CapabilitySummaryPart[]
   chevron: ReactNode
+  isActive: boolean
 }) => {
   if (parts.length === 0) return null
   return (
@@ -128,12 +157,20 @@ const ParallelToolSummaryText = ({
           <Fragment key={`${part.verb}-${part.unit}-${index}`}>
             {index > 0 ? <span className="text-zinc-400">,</span> : null}
             {index > 0 ? ' ' : null}
-            <span
-              className={index > 0 ? 'ml-1 font-normal text-zinc-400' : 'font-normal text-zinc-400'}
-              {...(index === 0 ? { 'data-tool-group-summary-verb': '' } : {})}
-            >
-              {part.verb}
-            </span>{' '}
+            {isActive && index === 0 ? (
+              <Shimmer as="span" className="font-normal text-zinc-400" textSwapOnChange={false}>
+                {part.verb}
+              </Shimmer>
+            ) : (
+              <span
+                className={
+                  index > 0 ? 'ml-1 font-normal text-zinc-400' : 'font-normal text-zinc-400'
+                }
+                {...(index === 0 ? { 'data-tool-group-summary-verb': '' } : {})}
+              >
+                {part.verb}
+              </span>
+            )}{' '}
             <span className="text-zinc-700">{part.count}</span>{' '}
             <span className="text-zinc-500">{part.unit}</span>
           </Fragment>
@@ -206,9 +243,9 @@ const ParallelToolGroup = ({
 }) => {
   const panelId = useId()
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
-  const active = tools.length < size || tools.some((item) => !isToolTerminal(item))
-  const expanded = userExpanded ?? active
-  const summaryParts = summarizeParallelTools(tools, size, active)
+  const groupRunning = tools.length < size || tools.some((item) => !isToolTerminal(item))
+  const expanded = userExpanded ?? groupRunning
+  const summaryParts = summarizeParallelTools(tools, size, groupRunning)
   const summaryLabel = parallelSummaryLabel(summaryParts)
 
   return (
@@ -224,10 +261,11 @@ const ParallelToolGroup = ({
         aria-expanded={expanded}
         aria-controls={panelId}
         aria-label={summaryLabel}
-        onClick={() => setUserExpanded((current) => !(current ?? active))}
+        onClick={() => setUserExpanded((current) => !(current ?? groupRunning))}
       >
         <ParallelToolSummaryText
           parts={summaryParts}
+          isActive={isActive && groupRunning}
           chevron={
             <span
               aria-hidden="true"
@@ -241,14 +279,14 @@ const ParallelToolGroup = ({
 
       {/* Same gap-2 as header→first row; do not add a second mt-* here. */}
       <div id={panelId} hidden={!expanded} className="flex flex-col gap-2">
-        {tools.map((item, index) => (
+        {tools.map((item) => (
           <div
             key={item.callId}
             className="min-w-0"
             data-run-timeline-item="tool"
             data-call-id={item.callId}
           >
-            {renderItem(item, { isActive: isActive && index === tools.length - 1 })}
+            {renderItem(item, { isActive: false })}
           </div>
         ))}
       </div>
@@ -276,14 +314,11 @@ export const RunActivityTimeline = ({
   if (active) {
     for (let index = segments.length - 1; index >= 0; index -= 1) {
       const segment = segments[index]
-      if (
-        segment.kind === 'parallel_tool_group' ||
-        segment.item.kind === 'activity' ||
-        segment.item.kind === 'tool' ||
-        segment.item.kind === 'ask_question' ||
-        segment.item.kind === 'proposal' ||
-        segment.item.kind === 'verification'
-      ) {
+      const segmentIsActive =
+        segment.kind === 'parallel_tool_group'
+          ? isParallelToolGroupRunning(segment)
+          : isActiveTimelineCandidate(segment.item)
+      if (segmentIsActive) {
         activeSegmentIndex = index
         break
       }

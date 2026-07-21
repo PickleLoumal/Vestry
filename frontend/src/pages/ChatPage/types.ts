@@ -33,6 +33,20 @@ export type ThinkingTimelineEvent = LogChunk | ReasoningDeltaEvent
 /** Ordered, replayable user-visible items produced while a run is in progress. */
 export type RunTimelineItem =
   | {
+      kind: 'work_activity'
+      itemId: string
+      activityKey:
+        | 'preparing'
+        | 'reviewing_context'
+        | 'matching_capabilities'
+        | 'assembling_context'
+        | 'preparing_verification'
+        | 'starting_analysis'
+      status: 'started' | 'completed'
+      durationMs?: number | null
+      metadata: Record<string, unknown>
+    }
+  | {
       kind: 'work_update'
       itemId: string
       providerTurn: number
@@ -51,6 +65,17 @@ export type RunTimelineItem =
       kind: 'activity'
       itemId: string
       step: LogChunk
+    }
+  | {
+      /** Raw model reasoning window, collapsible, peer of tool rows. */
+      kind: 'thinking'
+      itemId: string
+      text: string
+      status: 'streaming' | 'completed' | 'truncated' | 'error' | 'cancelled'
+      /** Request-to-window-completion duration supplied by the server. */
+      durationMs?: number | null
+      finishReason?: string | null
+      reasoningTokens?: number
     }
   | {
       kind: 'tool'
@@ -142,6 +167,8 @@ export interface ChatMessage {
   runTimeline?: RunTimelineItem[]
   /** Canonical final-answer document. This is the sole answer rendering contract. */
   document?: AnswerDocument | null
+  /** Live-only answer text shown in the same region until the canonical document arrives. */
+  answerPreview?: string
   /** Claim-to-evidence graph bound to {@link document}. */
   attribution?: AttributionGraphSnapshot | null
   /** Renderable artifacts referenced inline by the answer document. */

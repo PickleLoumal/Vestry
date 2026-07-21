@@ -3,14 +3,13 @@ import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
-import { captureTelemetryEvent } from '@/lib/telemetry'
 import { ApiError, customFetch } from '@/shared/api'
 import type { SessionReadStateUpdate } from '@/shared/api/generated/model'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { DEFAULT_CHAT_MODEL_ID, isAllowedChatModelId } from './chatModelSelection'
+import { DEFAULT_CHAT_MODEL_ID, getModelById, isAllowedChatModelId } from './chatModelSelection'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   MODEL_STORAGE_KEY,
@@ -122,7 +121,7 @@ export function useChatPageController({
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
     const stored = getStorageItem(MODEL_STORAGE_KEY)
-    return stored && isAllowedChatModelId(stored) ? stored : DEFAULT_MODEL
+    return stored && isAllowedChatModelId(stored) ? getModelById(stored).id : DEFAULT_MODEL
   })
   const initialSessionId = useMemo(() => {
     return (
@@ -145,14 +144,6 @@ export function useChatPageController({
   const isProcessing = snapshot.isProcessing
   const historyReady = snapshot.historyReady
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
-  const lastRunOutcome = snapshot.lastRunOutcome
-  const completedRunUsage = useMemo(() => {
-    for (let index = chatHistory.length - 1; index >= 0; index -= 1) {
-      const message = chatHistory[index]
-      if (message.role === 'strategist') return message.usage ?? null
-    }
-    return null
-  }, [chatHistory])
   const isSessionHistoryLoading = !historyReady
   const submittedReadCursorsRef = useRef(new Map<string, number>())
 
@@ -340,10 +331,7 @@ export function useChatPageController({
     didBindInitialRef.current = true
     const newId = crypto.randomUUID()
     invalidateHistoryLoads()
-    setStorageItem(
-      draftStorageKey(newId, userId),
-      JSON.stringify({ input: prefill, mentions: [] })
-    )
+    setStorageItem(draftStorageKey(newId, userId), JSON.stringify({ input: prefill, mentions: [] }))
     setActiveSession(newId)
     bindSession(newId, { fresh: true })
     setInput(prefill)
@@ -462,30 +450,13 @@ export function useChatPageController({
       invalidateHistoryLoads()
       requestScrollToActiveMessage()
       setSessionRefreshTrigger((p) => p + 1)
-      captureTelemetryEvent('chat_run_started')
     } else if (previous.isProcessing && !isProcessing) {
       setSessionRefreshTrigger((p) => p + 1)
-      if (lastRunOutcome === 'completed') {
-        captureTelemetryEvent('chat_run_completed', {
-          result: 'completed',
-          ...(completedRunUsage
-            ? {
-                input_tokens: completedRunUsage.input_tokens ?? 0,
-                output_tokens: completedRunUsage.output_tokens ?? 0,
-                reasoning_tokens: completedRunUsage.reasoning_tokens ?? 0,
-              }
-            : {}),
-        })
-      } else if (lastRunOutcome === 'failed') {
-        captureTelemetryEvent('chat_run_failed', { result: 'failed' })
-      }
       onSessionSettled?.()
     }
   }, [
-    completedRunUsage,
     isProcessing,
     invalidateHistoryLoads,
-    lastRunOutcome,
     onSessionSettled,
     requestScrollToActiveMessage,
     sessionId,
@@ -534,7 +505,6 @@ export function useChatPageController({
   )
 
   const handleStopGeneration = useCallback(() => {
-    captureTelemetryEvent('chat_run_cancelled', { result: 'user_cancelled' })
     interruptActiveRun({ restorePromptIfNoThinking: true })
     setComposerFocusKey((prev) => prev + 1)
   }, [interruptActiveRun])

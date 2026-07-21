@@ -131,6 +131,9 @@ export const buildChatHistoryFromEvents = (
       if (event.event === 'reasoning_delta' && typeof event.elapsed_ms === 'number') {
         maxElapsed = Math.max(maxElapsed, event.elapsed_ms)
       }
+      if (event.event === 'reasoning_window_completed') {
+        maxElapsed = Math.max(maxElapsed, event.duration_ms)
+      }
     }
     const thinkingStartTime = Date.now() - maxElapsed
 
@@ -154,6 +157,9 @@ export const buildChatHistoryFromEvents = (
     for (const { globalSeq, event } of group.envelopes) {
       if (event.event === 'reasoning_delta' && typeof event.elapsed_ms === 'number') {
         runningElapsed = event.elapsed_ms
+      }
+      if (event.event === 'reasoning_window_completed') {
+        runningElapsed = event.duration_ms
       }
       const result = projectRuntimeEvent(event, projection, {
         globalSeq,

@@ -25,7 +25,6 @@ import {
   normalizeThinkingTimeline,
   proposalGroupFromToolOutput,
   reasoningDeltaToTimelineEvent,
-  reasoningTokensFromEvent,
   resolveLlmPricingTier,
   resolveTimelineToolPermission,
   runtimeEventToThinkingTimeline,
@@ -106,6 +105,100 @@ afterEach(() => {
 })
 
 describe('runtime timeline projection', () => {
+  it('parses the typed work activity transport contract', () => {
+    expect(
+      parseRuntimeStreamEvent({
+        event: 'work_activity',
+        run_id: 'run-1',
+        sequence: 2,
+        item_id: 'work:run-1:reviewing-context',
+        activity_key: 'reviewing_context',
+        status: 'completed',
+        duration_ms: 120,
+        metadata: { item_count: 12 },
+        source: 'orchestrator',
+      })
+    ).toMatchObject({
+      event: 'work_activity',
+      activity_key: 'reviewing_context',
+      status: 'completed',
+      metadata: { item_count: 12 },
+    })
+  })
+
+  it('completes a provisional work activity in place without duplicating the row', () => {
+    const merged = mergeRunTimelineItems(
+      [
+        {
+          kind: 'work_activity',
+          itemId: 'work:run-1:preparing',
+          activityKey: 'preparing',
+          status: 'started',
+          durationMs: null,
+          metadata: {},
+        },
+        {
+          kind: 'commentary',
+          itemId: 'message-1',
+          phase: 'commentary',
+          text: 'Still working.',
+        },
+      ],
+      [
+        {
+          kind: 'work_activity',
+          itemId: 'work:run-1:initial:preparing',
+          activityKey: 'preparing',
+          status: 'completed',
+          durationMs: 120,
+          metadata: { item_count: 12 },
+        },
+      ]
+    )
+
+    expect(merged).toMatchObject([
+      {
+        kind: 'work_activity',
+        itemId: 'work:run-1:preparing',
+        status: 'completed',
+        durationMs: 120,
+        metadata: { item_count: 12 },
+      },
+      { kind: 'commentary', itemId: 'message-1' },
+    ])
+  })
+
+  it('keeps repeated activities from separate intent frontiers distinct', () => {
+    const merged = mergeRunTimelineItems(
+      [
+        {
+          kind: 'work_activity',
+          itemId: 'work:run-1:initial-a1:reviewing-context',
+          activityKey: 'reviewing_context',
+          status: 'completed',
+          durationMs: 80,
+          metadata: {},
+        },
+      ],
+      [
+        {
+          kind: 'work_activity',
+          itemId: 'work:run-1:frontier-2-b2:reviewing-context',
+          activityKey: 'reviewing_context',
+          status: 'started',
+          durationMs: null,
+          metadata: {},
+        },
+      ]
+    )
+
+    expect(merged).toHaveLength(2)
+    expect(merged.map((item) => ('itemId' in item ? item.itemId : null))).toEqual([
+      'work:run-1:initial-a1:reviewing-context',
+      'work:run-1:frontier-2-b2:reviewing-context',
+    ])
+  })
+
   it('keeps a completed tool in its first-seen slot and preserves call arguments', () => {
     const existing: RunTimelineItem[] = [
       {
@@ -165,6 +258,61 @@ describe('runtime timeline projection', () => {
         },
       },
       { kind: 'verification', itemId: 'verification-1' },
+    ])
+  })
+
+  it('does not reopen a completed tool when a delayed call event is replayed', () => {
+    const completed: RunTimelineItem = {
+      kind: 'tool',
+      callId: 'call-late',
+      toolName: 'ledger_read',
+      display: { ...display, state: 'success', label: 'Ledger loaded' },
+      step: {
+        type: 'log',
+        agent: 'orchestrator',
+        action: 'Completed ledger_read',
+        metadata: {
+          tool: 'ledger_read',
+          call_id: 'call-late',
+          status: 'success',
+          display: { ...display, state: 'success', label: 'Ledger loaded' },
+        },
+      },
+    }
+    const delayedCall: RunTimelineItem = {
+      kind: 'tool',
+      callId: 'call-late',
+      toolName: 'ledger_read',
+      display,
+      executionGroup: { id: 'parallel-late', mode: 'parallel', index: 0, size: 2 },
+      step: {
+        type: 'log',
+        agent: 'orchestrator',
+        action: 'Calling ledger_read',
+        metadata: {
+          tool: 'ledger_read',
+          call_id: 'call-late',
+          arguments: { months: 3 },
+          display,
+        },
+      },
+    }
+
+    expect(mergeRunTimelineItems([completed], [delayedCall])).toMatchObject([
+      {
+        kind: 'tool',
+        callId: 'call-late',
+        executionGroup: { id: 'parallel-late' },
+        display: { state: 'success', label: 'Ledger loaded' },
+        step: {
+          action: 'Completed ledger_read',
+          metadata: {
+            status: 'success',
+            arguments: { months: 3 },
+            display: { state: 'success', label: 'Ledger loaded' },
+          },
+        },
+      },
     ])
   })
 
@@ -241,12 +389,13 @@ describe('runtime timeline projection', () => {
     })
     expect(runtimeEventToThinkingTimeline(verification)[0]).toMatchObject({
       agent: 'guardian',
-      action: 'Verification passed',
+      action: 'Verified 1 evidence reference',
       metadata: {
         graph_hash: HASH,
         checked_claim_count: 1,
         checked_mention_count: 1,
         checked_formula_count: 0,
+        checked_citation_group_count: 0,
       },
     })
     expect(runtimeEventToThinkingTimeline(artifactEvent)[0]).toMatchObject({
@@ -262,19 +411,27 @@ describe('runtime timeline projection', () => {
     })
   })
 
-  it('keeps provider reasoning out of the visible timeline', () => {
+  it('keeps provider reasoning out of the generic activity-log timeline', () => {
     const delta = parseRuntimeStreamEvent({
       event: 'reasoning_delta',
       run_id: 'run-1',
       sequence: 1,
+      window_id: 'run-1:reasoning:0',
+      provider_turn: 0,
+      chunk_seq: 0,
       delta: 'private reasoning',
       elapsed_ms: 12,
     })
     const summary = parseRuntimeStreamEvent({
-      event: 'reasoning',
+      event: 'reasoning_window_completed',
       run_id: 'run-1',
       sequence: 2,
+      window_id: 'run-1:reasoning:0',
+      provider_turn: 0,
+      duration_ms: 20,
       reasoning_tokens: 30,
+      finish_reason: 'stop',
+      status: 'completed',
     })
 
     expect(runtimeEventToThinkingTimeline(delta)).toEqual([])
@@ -697,22 +854,18 @@ describe('streaming utilities', () => {
     expect(retained.at(-1)).toMatchObject({ action: `step-${MAX_THINKING_STEPS + 1}` })
   })
 
-  it('maps reasoning helpers without putting the result on the visible timeline', () => {
+  it('maps reasoning deltas to the aggregate timeline helper', () => {
     const delta = parseRuntimeStreamEvent({
       event: 'reasoning_delta',
       run_id: 'run-1',
       sequence: 1,
+      window_id: 'run-1:reasoning:0',
+      provider_turn: 0,
+      chunk_seq: 0,
       delta: 'chunk',
       elapsed_ms: 12,
     })
-    const summary = parseRuntimeStreamEvent({
-      event: 'reasoning',
-      run_id: 'run-1',
-      sequence: 2,
-      reasoning_tokens: 345,
-    })
     if (delta.event !== 'reasoning_delta') throw new Error('Expected reasoning delta')
-    if (summary.event !== 'reasoning') throw new Error('Expected reasoning summary')
 
     expect(reasoningDeltaToTimelineEvent(delta, { timestamp: 100 })).toEqual({
       type: 'reasoning_delta',
@@ -720,7 +873,6 @@ describe('streaming utilities', () => {
       timestamp: 100,
       elapsed_ms: 12,
     })
-    expect(reasoningTokensFromEvent(summary)).toBe(345)
   })
 
   it('builds optimistic user and loading rows with typed-answer placeholders', () => {

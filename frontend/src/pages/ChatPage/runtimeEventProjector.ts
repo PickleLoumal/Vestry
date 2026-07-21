@@ -27,6 +27,18 @@ export interface RuntimeEventProjectionState {
   >
   collectedArtifacts: ArtifactPayload[]
   collectedProposalGroups: ProposalGroupView[]
+  /** Typed work activity supersedes the legacy skill-retrieval visibility row. */
+  hasMatchingCapabilitiesActivity: boolean
+  /** Open raw-thinking window identified by the server lifecycle protocol. */
+  activeThinking: {
+    windowId: string
+    itemId: string
+    text: string
+    elapsedMs: number | null
+    explicitLifecycle: boolean
+  } | null
+  /** Idempotency state for live-first events followed by their durable copy. */
+  reasoningWindows: Record<string, { lastChunkSeq: number; completed: boolean }>
   /**
    * Highest `global_seq` already folded into this projection (VES-168). Used
    * to make projection idempotent across the replay→live boundary: a live
@@ -42,6 +54,9 @@ export type RuntimeEventProjectionEffect =
   | { type: 'proposal_group'; group: ProposalGroupView }
   | { type: 'artifacts'; artifacts: ArtifactPayload[] }
   | { type: 'run_timeline_item'; item: RunTimelineItem }
+  | { type: 'answer_preview_delta'; delta: string }
+  | { type: 'answer_preview_retract'; chars: number }
+  | { type: 'answer_preview_reset' }
   | {
       type: 'answer_document'
       document: AnswerDocument
@@ -86,6 +101,9 @@ export const createRuntimeEventProjectionState = (): RuntimeEventProjectionState
   assistantMessageItems: {},
   collectedArtifacts: [],
   collectedProposalGroups: [],
+  hasMatchingCapabilitiesActivity: false,
+  activeThinking: null,
+  reasoningWindows: {},
   maxSeenGlobalSeq: 0,
 })
 
@@ -225,6 +243,18 @@ export const applyProjectionEffects = (
         )
         break
 
+      case 'answer_preview_delta':
+        dispatch(chatPageActions.appendAnswerPreview(loadingMessageId, effect.delta))
+        break
+
+      case 'answer_preview_retract':
+        dispatch(chatPageActions.retractAnswerPreview(loadingMessageId, effect.chars))
+        break
+
+      case 'answer_preview_reset':
+        dispatch(chatPageActions.resetAnswerPreview(loadingMessageId))
+        break
+
       case 'reasoning_text':
         if (effect.text) {
           dispatch(chatPageActions.appendReasoningText(loadingMessageId, effect.text))
@@ -277,6 +307,29 @@ export const projectRuntimeEvent = (
     return NOOP_PROJECTION(state)
   }
 
+  const reasoningWindowId =
+    event.event === 'reasoning_window_started' ||
+    event.event === 'reasoning_delta' ||
+    event.event === 'reasoning_window_completed'
+      ? event.window_id
+      : null
+  const reasoningProgress = reasoningWindowId
+    ? state.reasoningWindows[reasoningWindowId]
+    : undefined
+  const isReasoningDuplicate =
+    (event.event === 'reasoning_window_started' && reasoningProgress !== undefined) ||
+    (event.event === 'reasoning_delta' &&
+      reasoningProgress !== undefined &&
+      event.chunk_seq <= reasoningProgress.lastChunkSeq) ||
+    (event.event === 'reasoning_window_completed' && reasoningProgress?.completed === true)
+  if (isReasoningDuplicate) {
+    const nextState =
+      options.globalSeq !== undefined && options.globalSeq > state.maxSeenGlobalSeq
+        ? { ...state, maxSeenGlobalSeq: options.globalSeq }
+        : state
+    return NOOP_PROJECTION(nextState)
+  }
+
   let nextState = state
   const effects: RuntimeEventProjectionEffect[] = []
   let terminal: RuntimeEventProjection['terminal'] = null
@@ -286,15 +339,22 @@ export const projectRuntimeEvent = (
     elapsedMs: options.elapsedMs,
   })
   const isToolTimelineEvent = event.event === 'tool_call' || event.event === 'tool_result'
-  const isOrderedActivityEvent = event.event === 'retrieval'
+  const isRetrievalEvent = event.event === 'retrieval'
+  const isOrderedActivityEvent =
+    isRetrievalEvent && !(event.source === 'skill' && state.hasMatchingCapabilitiesActivity)
   const isDedicatedTimelineEvent =
-    isOrderedActivityEvent ||
+    isRetrievalEvent ||
+    event.event === 'run_started' ||
     event.event === 'work_update' ||
+    event.event === 'work_activity' ||
     event.event === 'tool_permission_request' ||
     event.event === 'tool_permission_resolved' ||
     event.event === 'assistant_message_started' ||
     event.event === 'assistant_message_delta' ||
     event.event === 'assistant_message' ||
+    event.event === 'answer_preview_delta' ||
+    event.event === 'answer_preview_retract' ||
+    event.event === 'answer_preview_reset' ||
     event.event === 'answer_document' ||
     event.event === 'verification' ||
     event.event === 'artifact' ||
@@ -302,6 +362,23 @@ export const projectRuntimeEvent = (
     event.event === 'run_failed'
   if (thinkingChunks.length > 0 && !isToolTimelineEvent && !isDedicatedTimelineEvent) {
     effects.push({ type: 'thinking_chunks', chunks: thinkingChunks })
+  }
+
+  // Explicit lifecycle events own window boundaries. Terminal events retain
+  // only a fallback seal for interrupted/non-conforming providers.
+  const sealsThinkingWindow = event.event === 'run_completed' || event.event === 'run_failed'
+  if (nextState.activeThinking && sealsThinkingWindow) {
+    effects.push({
+      type: 'run_timeline_item',
+      item: {
+        kind: 'thinking',
+        itemId: nextState.activeThinking.itemId,
+        text: nextState.activeThinking.text,
+        status: 'completed',
+        durationMs: nextState.activeThinking.elapsedMs,
+      },
+    })
+    nextState = { ...nextState, activeThinking: null }
   }
 
   if (isOrderedActivityEvent) {
@@ -357,6 +434,77 @@ export const projectRuntimeEvent = (
   }
 
   switch (event.event) {
+    case 'run_started':
+      effects.push({
+        type: 'run_timeline_item',
+        item: {
+          kind: 'work_activity',
+          itemId: `work:${event.run_id}:preparing`,
+          activityKey: 'preparing',
+          status: 'started',
+          durationMs: null,
+          metadata: {},
+        },
+      })
+      break
+
+    case 'work_activity':
+      if (event.activity_key === 'matching_capabilities') {
+        nextState = { ...nextState, hasMatchingCapabilitiesActivity: true }
+      }
+      effects.push({
+        type: 'run_timeline_item',
+        item: {
+          kind: 'work_activity',
+          itemId: event.item_id,
+          activityKey: event.activity_key,
+          status: event.status,
+          durationMs: event.duration_ms,
+          metadata: { ...event.metadata },
+        },
+      })
+      break
+
+    case 'reasoning_window_started': {
+      nextState = {
+        ...nextState,
+        reasoningWindows: {
+          ...nextState.reasoningWindows,
+          [event.window_id]: { lastChunkSeq: -1, completed: false },
+        },
+        activeThinking: {
+          windowId: event.window_id,
+          itemId: event.window_id,
+          text: '',
+          elapsedMs: null,
+          explicitLifecycle: true,
+        },
+      }
+      effects.push({
+        type: 'run_timeline_item',
+        item: {
+          kind: 'thinking',
+          itemId: event.window_id,
+          text: '',
+          status: 'streaming',
+          durationMs: null,
+        },
+      })
+      break
+    }
+
+    case 'answer_preview_delta':
+      effects.push({ type: 'answer_preview_delta', delta: event.delta })
+      break
+
+    case 'answer_preview_retract':
+      effects.push({ type: 'answer_preview_retract', chars: event.chars })
+      break
+
+    case 'answer_preview_reset':
+      effects.push({ type: 'answer_preview_reset' })
+      break
+
     case 'work_update':
       effects.push({
         type: 'run_timeline_item',
@@ -530,11 +678,72 @@ export const projectRuntimeEvent = (
       }
       break
 
-    case 'reasoning_delta':
+    case 'reasoning_delta': {
+      if (!event.delta) {
+        break
+      }
+      const active = nextState.activeThinking ?? {
+        windowId: event.window_id,
+        itemId: event.window_id,
+        text: '',
+        elapsedMs: null,
+        explicitLifecycle: true,
+      }
+      const opened = {
+        ...active,
+        text: `${active.text}${event.delta}`,
+        elapsedMs: typeof event.elapsed_ms === 'number' ? event.elapsed_ms : active.elapsedMs,
+      }
+      nextState = {
+        ...nextState,
+        activeThinking: opened,
+        reasoningWindows: {
+          ...nextState.reasoningWindows,
+          [event.window_id]: { lastChunkSeq: event.chunk_seq, completed: false },
+        },
+      }
+      effects.push({
+        type: 'run_timeline_item',
+        item: {
+          kind: 'thinking',
+          itemId: opened.itemId,
+          text: opened.text,
+          status: 'streaming',
+          durationMs: opened.elapsedMs,
+        },
+      })
       break
+    }
 
-    case 'reasoning':
+    case 'reasoning_window_completed': {
+      const active = nextState.activeThinking
+      if (active?.windowId === event.window_id) {
+        effects.push({
+          type: 'run_timeline_item',
+          item: {
+            kind: 'thinking',
+            itemId: active.itemId,
+            text: active.text,
+            status: event.status,
+            durationMs: event.duration_ms,
+            finishReason: event.finish_reason,
+            reasoningTokens: event.reasoning_tokens,
+          },
+        })
+      }
+      nextState = {
+        ...nextState,
+        activeThinking: active?.windowId === event.window_id ? null : active,
+        reasoningWindows: {
+          ...nextState.reasoningWindows,
+          [event.window_id]: {
+            lastChunkSeq: nextState.reasoningWindows[event.window_id]?.lastChunkSeq ?? -1,
+            completed: true,
+          },
+        },
+      }
       break
+    }
 
     case 'artifact':
       nextState = withArtifacts(nextState, [event.artifact], effects)
@@ -636,10 +845,16 @@ export const projectRuntimeEvent = (
 
   const startedThinking =
     thinkingChunks.length > 0 ||
+    event.event === 'run_started' ||
     event.event === 'work_update' ||
+    event.event === 'work_activity' ||
+    event.event === 'reasoning_window_started' ||
+    event.event === 'reasoning_delta' ||
+    event.event === 'reasoning_window_completed' ||
     event.event === 'assistant_message_started' ||
     event.event === 'assistant_message_delta' ||
     event.event === 'assistant_message' ||
+    event.event === 'answer_preview_delta' ||
     event.event === 'answer_document' ||
     event.event === 'run_completed' ||
     event.event === 'run_failed'

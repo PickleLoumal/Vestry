@@ -204,6 +204,7 @@ describe('buildChatHistoryFromEvents', () => {
     )
 
     expect(result.messages[1]?.runTimeline).toMatchObject([
+      { kind: 'work_activity', activityKey: 'preparing' },
       {
         kind: 'commentary',
         itemId: 'commentary-1',
@@ -264,6 +265,7 @@ describe('buildChatHistoryFromEvents', () => {
     )
 
     expect(result.messages[1]?.runTimeline).toMatchObject([
+      { kind: 'work_activity', activityKey: 'preparing' },
       { kind: 'commentary', itemId: 'message-1', text: 'I’ll inspect the ledger.' },
       {
         kind: 'tool',
@@ -407,6 +409,7 @@ describe('buildChatHistoryFromEvents', () => {
 
     const timeline = result.messages[1]?.runTimeline ?? []
     expect(timeline.map((item) => item.kind)).toEqual([
+      'work_activity',
       'commentary',
       'ask_question',
       'tool',
@@ -415,6 +418,7 @@ describe('buildChatHistoryFromEvents', () => {
       'final_answer',
     ])
     expect(timeline).toMatchObject([
+      { kind: 'work_activity', activityKey: 'preparing' },
       { kind: 'commentary', itemId: 'commentary-1' },
       {
         kind: 'ask_question',
@@ -466,6 +470,7 @@ describe('buildChatHistoryFromEvents', () => {
       interactionId: 'run-resumed',
       content: 'Memory saved.',
       runTimeline: [
+        { kind: 'work_activity', activityKey: 'preparing' },
         { kind: 'commentary', itemId: 'message-1' },
         { kind: 'tool', callId: 'call-1' },
         { kind: 'final_answer', itemId: 'answer:run-resumed', status: 'completed' },

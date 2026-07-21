@@ -3,7 +3,7 @@ import {
   type AttributionGraphSnapshot,
   parseAttributedAnswer,
 } from '@/shared/api/attribution'
-import type { ReasoningDeltaEvent, ReasoningEvent } from '@/shared/api/sse'
+import type { ReasoningDeltaEvent } from '@/shared/api/sse'
 import {
   type ArtifactPayload,
   type LogChunk,
@@ -412,6 +412,9 @@ export const runtimeEventToThinkingTimeline = (
       ]
     }
 
+    case 'work_activity':
+      return []
+
     case 'retrieval': {
       // Skill discovery (Layer 3) surfaces as a "Matched N skills" step — the
       // classifier's recommendations, not actual loads. Real loads render as
@@ -511,14 +514,30 @@ export const runtimeEventToThinkingTimeline = (
         ),
       ]
 
-    case 'verification':
+    case 'verification': {
+      const evidenceCount = event.checked_mention_count
+      const citationCount = event.checked_citation_group_count ?? 0
+      const checkedSummary =
+        evidenceCount > 0
+          ? `${evidenceCount} evidence ${evidenceCount === 1 ? 'reference' : 'references'}${
+              citationCount > 0
+                ? ` across ${citationCount} citation ${citationCount === 1 ? 'group' : 'groups'}`
+                : ''
+            }`
+          : null
       return [
         buildRuntimeLog(
           event.status === 'passed'
-            ? 'Verification passed'
+            ? checkedSummary
+              ? `Verified ${checkedSummary}`
+              : 'Verification passed'
             : event.status === 'failed'
-              ? 'Verification failed'
-              : 'Verification flagged',
+              ? checkedSummary
+                ? `Verification failed after checking ${checkedSummary}`
+                : 'Verification failed'
+              : checkedSummary
+                ? `Verification flagged after checking ${checkedSummary}`
+                : 'Verification flagged',
           'guardian',
           context,
           {
@@ -530,9 +549,11 @@ export const runtimeEventToThinkingTimeline = (
             checked_claim_count: event.checked_claim_count,
             checked_mention_count: event.checked_mention_count,
             checked_formula_count: event.checked_formula_count,
+            checked_citation_group_count: citationCount,
           }
         ),
       ]
+    }
 
     case 'artifact':
       return [
@@ -563,10 +584,13 @@ export const runtimeEventToThinkingTimeline = (
         }),
       ]
 
+    case 'reasoning_window_started':
+      return []
+
     case 'reasoning_delta':
       return []
 
-    case 'reasoning':
+    case 'reasoning_window_completed':
       return []
 
     case 'assistant_message_started':
@@ -587,8 +611,8 @@ export const runtimeEventToThinkingTimeline = (
 
 /**
  * Maps a wire `reasoning_delta` SSE event to the internal `ReasoningDeltaEvent` timeline shape.
- * Kept only for compatibility with older direct tests/helpers; visible timeline projection drops
- * reasoning deltas so provider reasoning text is not shown or replayed in the chat UI.
+ * The ordered run-timeline projector renders raw reasoning; this helper keeps
+ * the older aggregate thinking timeline shape available to history utilities.
  */
 export const reasoningDeltaToTimelineEvent = (
   event: ReasoningDeltaEvent,
@@ -604,13 +628,6 @@ export const reasoningDeltaToTimelineEvent = (
     elapsed_ms: fromServer !== undefined ? fromServer : (context.elapsedMs ?? 0),
   }
 }
-
-/**
- * Returns the reasoning token count from a wire `reasoning` event, or 0 if absent/undefined.
- * UI projection intentionally does not turn this into visible thinking text.
- */
-export const reasoningTokensFromEvent = (event: ReasoningEvent): number =>
-  event.reasoning_tokens ?? 0
 
 export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent[] => {
   if (!Array.isArray(value)) {
@@ -1095,6 +1112,36 @@ const mergeToolRunTimelineItem = (
   const nextMetadata = isPlainRecord(next.step.metadata) ? next.step.metadata : {}
   const previousDisplay = previous.display ?? normalizeToolDisplay(previousMetadata.display)
   const nextDisplay = next.display ?? normalizeToolDisplay(nextMetadata.display)
+  const previousTerminal =
+    previousMetadata.status === 'success' ||
+    previousMetadata.status === 'error' ||
+    previousDisplay?.state === 'success' ||
+    previousDisplay?.state === 'error'
+  const nextTerminal =
+    nextMetadata.status === 'success' ||
+    nextMetadata.status === 'error' ||
+    nextDisplay?.state === 'success' ||
+    nextDisplay?.state === 'error'
+
+  // Replay/live races can deliver a duplicate call after its result. Preserve
+  // useful call metadata without reopening a terminal tool lifecycle.
+  if (previousTerminal && !nextTerminal) {
+    return {
+      ...next,
+      ...previous,
+      display: previousDisplay,
+      step: {
+        ...next.step,
+        ...previous.step,
+        metadata: {
+          ...nextMetadata,
+          ...previousMetadata,
+          ...(previousDisplay ? { display: previousDisplay } : {}),
+        },
+      },
+    }
+  }
+
   const resultStatus =
     nextMetadata.status === 'success' || nextMetadata.status === 'error'
       ? nextMetadata.status
@@ -1135,7 +1182,20 @@ export const mergeRunTimelineItems = (
   let merged = [...(existing ?? [])]
   for (const nextItem of next ?? []) {
     const key = runTimelineItemKey(nextItem)
-    const index = merged.findIndex((item) => runTimelineItemKey(item) === key)
+    let index = merged.findIndex((item) => runTimelineItemKey(item) === key)
+    if (index < 0 && nextItem.kind === 'work_activity' && nextItem.status === 'completed') {
+      for (let candidate = merged.length - 1; candidate >= 0; candidate -= 1) {
+        const item = merged[candidate]
+        if (
+          item.kind === 'work_activity' &&
+          item.activityKey === nextItem.activityKey &&
+          item.status === 'started'
+        ) {
+          index = candidate
+          break
+        }
+      }
+    }
     if (index < 0) {
       merged = [...merged, nextItem]
       continue
@@ -1144,6 +1204,16 @@ export const mergeRunTimelineItems = (
     let replacement = nextItem
     if (previousItem.kind === 'tool' && nextItem.kind === 'tool') {
       replacement = mergeToolRunTimelineItem(previousItem, nextItem)
+    } else if (previousItem.kind === 'work_activity' && nextItem.kind === 'work_activity') {
+      replacement =
+        previousItem.status === 'completed' && nextItem.status === 'started'
+          ? previousItem
+          : {
+              ...previousItem,
+              ...nextItem,
+              itemId: previousItem.itemId,
+              metadata: { ...previousItem.metadata, ...nextItem.metadata },
+            }
     } else if (
       (previousItem.kind === 'permission' || previousItem.kind === 'ask_question') &&
       previousItem.kind === nextItem.kind

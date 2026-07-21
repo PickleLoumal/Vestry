@@ -58,6 +58,15 @@ const answerDelta = (runId: string, delta: string, sequence = 2): Record<string,
   ...attributedFor(runId, delta),
 })
 
+const answerPreview = (runId: string, delta: string, sequence = 1): RuntimeStreamEvent =>
+  event({
+    event: 'answer_preview_delta',
+    run_id: runId,
+    sequence,
+    node: 'synthesis',
+    delta,
+  })
+
 const runCompleted = (runId: string, text: string, sequence = 3): Record<string, unknown> => ({
   event: 'run_completed',
   run_id: runId,
@@ -220,6 +229,78 @@ describe('ChatTranscriptStore — live ingest', () => {
     expect(store.peekActiveRun('sess-1')).toBeNull()
   })
 
+  it('renders transient answer text in place and replaces it with the canonical document', () => {
+    vi.useFakeTimers()
+    try {
+      store.startLocalTurn('sess-1', { requestId: 'req-preview', query: 'Prompt' })
+      store.ingestEnvelope('sess-1', envelope(1, runStarted('run-preview', { input: 'Prompt' })))
+
+      store.ingestTransientEvent('sess-1', answerPreview('run-preview', 'Hel'))
+      store.ingestTransientEvent('sess-1', answerPreview('run-preview', 'lo', 2))
+
+      let strategist = strategistRow(store.getSnapshot('sess-1').messages)
+      expect(strategist?.answerPreview).toBe('Hel')
+      expect(strategist?.document).toBeNull()
+
+      store.ingestTransientEvent(
+        'sess-1',
+        event({
+          event: 'answer_preview_retract',
+          run_id: 'run-preview',
+          sequence: 3,
+          node: 'synthesis',
+          chars: 2,
+        })
+      )
+      strategist = strategistRow(store.getSnapshot('sess-1').messages)
+      expect(strategist?.answerPreview).toBe('Hel')
+
+      store.ingestTransientEvent(
+        'sess-1',
+        event({
+          event: 'answer_preview_reset',
+          run_id: 'run-preview',
+          sequence: 4,
+          node: 'synthesis',
+        })
+      )
+      vi.advanceTimersByTime(40)
+      strategist = strategistRow(store.getSnapshot('sess-1').messages)
+      expect(strategist?.answerPreview).toBeUndefined()
+
+      store.ingestEnvelope('sess-1', envelope(2, answerDelta('run-preview', 'Canonical answer')))
+      strategist = strategistRow(store.getSnapshot('sess-1').messages)
+      expect(strategist?.answerPreview).toBeUndefined()
+      expect(strategist?.document?.plain_text).toBe('Canonical answer')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows the first preview delta immediately and batches later deltas for at most 40ms', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(1_000))
+    try {
+      store.startLocalTurn('sess-1', { requestId: 'req-preview', query: 'Prompt' })
+      store.ingestEnvelope('sess-1', envelope(1, runStarted('run-preview', { input: 'Prompt' })))
+
+      store.ingestTransientEvent('sess-1', answerPreview('run-preview', 'Hello'))
+      expect(strategistRow(store.getSnapshot('sess-1').messages)?.answerPreview).toBe('Hello')
+
+      store.ingestTransientEvent('sess-1', answerPreview('run-preview', ' ', 2))
+      store.ingestTransientEvent('sess-1', answerPreview('run-preview', 'world', 3))
+      expect(strategistRow(store.getSnapshot('sess-1').messages)?.answerPreview).toBe('Hello')
+
+      vi.advanceTimersByTime(39)
+      expect(strategistRow(store.getSnapshot('sess-1').messages)?.answerPreview).toBe('Hello')
+
+      vi.advanceTimersByTime(1)
+      expect(strategistRow(store.getSnapshot('sess-1').messages)?.answerPreview).toBe('Hello world')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('records a failed terminal outcome separately from completion', () => {
     store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
     store.ingestEnvelope('sess-1', envelope(1, runStarted('run-failed', { input: 'Prompt' })))
@@ -235,6 +316,8 @@ describe('ChatTranscriptStore — live ingest', () => {
   it('commits a visible terminal error and quarantines a run after a protocol violation', () => {
     store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
     store.ingestEnvelope('sess-1', envelope(1, runStarted('run-corrupt', { input: 'Prompt' })))
+    store.ingestTransientEvent('sess-1', answerPreview('run-corrupt', 'draft'))
+    store.ingestTransientEvent('sess-1', answerPreview('run-corrupt', ' tail', 2))
 
     store.reportProtocolViolation('sess-1', 'run-corrupt', 'Invalid runtime event contract')
     store.ingestEnvelope('sess-1', envelope(2, runCompleted('run-corrupt', 'Must not render')))
@@ -247,6 +330,7 @@ describe('ChatTranscriptStore — live ingest', () => {
       sseComplete: true,
       document: null,
       attribution: null,
+      answerPreview: undefined,
     })
   })
 
@@ -580,6 +664,7 @@ describe('ChatTranscriptStore — cancelActiveRun', () => {
         arguments: {},
       })
     )
+    store.ingestTransientEvent('sess-1', answerPreview('run-stop', 'partial answer'))
     store.cancelActiveRun('sess-1')
 
     const snapshot = store.getSnapshot('sess-1')
@@ -588,16 +673,19 @@ describe('ChatTranscriptStore — cancelActiveRun', () => {
     const strategist = strategistRow(snapshot.messages)
     expect(strategist?.isLoading).toBe(false)
     expect(strategist?.sseComplete).toBe(true)
-    expect(strategist?.runTimeline).toMatchObject([
-      {
-        kind: 'tool',
-        callId: 'call-running',
-        step: {
-          action: 'Failed ledger_read: Stopped by user',
-          metadata: { status: 'error', summary: 'Stopped by user' },
-        },
-      },
-    ])
+    expect(strategist?.answerPreview).toBeUndefined()
+    expect(strategist?.runTimeline).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'tool',
+          callId: 'call-running',
+          step: expect.objectContaining({
+            action: 'Failed ledger_read: Stopped by user',
+            metadata: expect.objectContaining({ status: 'error', summary: 'Stopped by user' }),
+          }),
+        }),
+      ])
+    )
     expect(store.peekActiveRun('sess-1')).toBeNull()
   })
 })

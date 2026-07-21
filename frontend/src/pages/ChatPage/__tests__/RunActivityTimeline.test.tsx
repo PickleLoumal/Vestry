@@ -72,39 +72,85 @@ const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' 
   ) : null
 
 describe('RunActivityTimeline parallel tool groups', () => {
-  it('marks only the latest visible tool as active while the run is live', () => {
-    const activityByCallId = new Map<string, boolean>()
-    const first = tool({
-      callId: 'first',
-      label: 'First tool',
+  it('marks only the latest running item active and ignores stale or terminal rows', () => {
+    const activityById = new Map<string, boolean>()
+    const preparing: RunTimelineItem = {
+      kind: 'work_activity',
+      itemId: 'work:run-1:preparing',
+      activityKey: 'preparing',
+      status: 'started',
+      durationMs: null,
+      metadata: {},
+    }
+    const completedTool = tool({
+      callId: 'completed',
+      label: 'Completed tool',
       collapseKind: 'default',
     })
-    const latest = tool({
-      callId: 'latest',
-      label: 'Latest tool',
-      collapseKind: 'default',
-    })
+    const thinking: RunTimelineItem = {
+      kind: 'thinking',
+      itemId: 'thinking-1',
+      text: '',
+      status: 'streaming',
+    }
 
     render(
       <RunActivityTimeline
         active
-        messageScopeId="message-active-tool"
-        items={[first, latest]}
+        messageScopeId="message-active-item"
+        items={[preparing, completedTool, thinking]}
         renderItem={(item, context) => {
-          if (item.kind === 'tool') {
-            activityByCallId.set(item.callId, context.isActive)
-          }
+          const id = item.kind === 'tool' ? item.callId : 'itemId' in item ? item.itemId : item.kind
+          activityById.set(id, context.isActive)
           return null
         }}
       />
     )
 
-    expect(activityByCallId).toEqual(
+    expect(activityById).toEqual(
       new Map([
-        ['first', false],
-        ['latest', true],
+        ['work:run-1:preparing', false],
+        ['completed', false],
+        ['thinking-1', true],
       ])
     )
+  })
+
+  it('moves activity past a completed parallel group to the latest streaming thought', () => {
+    const activityById = new Map<string, boolean>()
+    const first = tool({
+      callId: 'parallel-first',
+      label: 'First parallel tool',
+      collapseKind: 'default',
+      executionGroup: { id: 'group-1', mode: 'parallel', size: 2, index: 0 },
+    })
+    const second = tool({
+      callId: 'parallel-second',
+      label: 'Second parallel tool',
+      collapseKind: 'default',
+      executionGroup: { id: 'group-1', mode: 'parallel', size: 2, index: 1 },
+    })
+    const thinking: RunTimelineItem = {
+      kind: 'thinking',
+      itemId: 'thinking-after-tools',
+      text: '',
+      status: 'streaming',
+    }
+
+    render(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-completed-parallel-tools"
+        items={[first, second, thinking]}
+        renderItem={(item, context) => {
+          const id = item.kind === 'tool' ? item.callId : 'itemId' in item ? item.itemId : item.kind
+          activityById.set(id, context.isActive)
+          return null
+        }}
+      />
+    )
+
+    expect(activityById.get('thinking-after-tools')).toBe(true)
   })
 
   it('renders a homogeneous typed skill batch as learned skills even when legacy presentation hints disagree', async () => {
