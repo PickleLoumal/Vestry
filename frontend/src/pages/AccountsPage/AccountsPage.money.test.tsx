@@ -9,6 +9,14 @@ import { AccountsSummaryKpiRow } from '@/components/accounts/AccountsSummaryKpiR
 
 import { AccountForm } from './index'
 
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ currency: 'HKD', ledger: null, isLoading: false, isError: false }),
+}))
+
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
 function renderCreateForm(onSubmit = vi.fn()) {
   render(<AccountForm account={null} accounts={[]} onSubmit={onSubmit} onCancel={vi.fn()} />)
   return onSubmit
@@ -16,7 +24,7 @@ function renderCreateForm(onSubmit = vi.fn()) {
 
 async function selectOption(label: string, option: string) {
   await userEvent.click(screen.getByLabelText(label))
-  await userEvent.click(screen.getByRole('option', { name: option }))
+  await userEvent.click(screen.getByRole('button', { name: option }))
 }
 
 describe('AccountForm currency precision', () => {

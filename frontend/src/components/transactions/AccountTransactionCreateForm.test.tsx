@@ -724,9 +724,10 @@ describe('AccountTransactionCreateForm', () => {
           'data-matching',
           'true'
         )
+        expect(screen.getByTestId('quick-suggestions-bulb-pulse')).toBeInTheDocument()
         expect(
-          screen.getByTestId('vestry-intelligence-logo').querySelector('.vestry-thinking-mark')
-        ).not.toBeNull()
+          screen.getByTestId('quick-suggestions-bulb-pulse').querySelectorAll('path')
+        ).toHaveLength(4)
         expect(screen.getByTestId('vestry-intelligence-logo')).not.toHaveClass('animate-spin')
         expect(screen.getByText('Quick suggestions')).toHaveClass('bg-clip-text', 'text-[13px]')
       },

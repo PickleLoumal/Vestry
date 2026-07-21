@@ -1,10 +1,8 @@
 import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
 import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
+import { AccountIdentityMenuContent } from '@/components/accounts/AccountIdentityPicker'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
-import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { Shimmer } from '@/components/ai-elements/shimmer'
-import { VestryLogo } from '@/components/brand/VestryLogo'
-import { VestryThinkingLogo } from '@/components/brand/VestryThinkingLogo'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import {
@@ -49,12 +47,13 @@ import {
 import currencyCodes from '@/shared/currency-codes.json'
 import {
   Alert02Icon,
+  BulbChargingIcon,
   Calendar03Icon,
   Cancel01Icon,
-  TransactionIcon,
-  Layers01Icon,
   HashtagIcon,
+  Layers01Icon,
   Tick02Icon,
+  TransactionIcon,
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -590,50 +589,18 @@ export function AccountPicker({
           ) : null}
         </AttributeChip>
       </PopoverTrigger>
-      <VestrySelectionMenuContent
-        align="start"
-        side="bottom"
-        sideOffset={8}
-        className="z-[60] w-[210px] overflow-hidden pt-1 pb-1"
-        onWheelCapture={(event) => event.stopPropagation()}
-        onTouchMoveCapture={(event) => event.stopPropagation()}
-      >
-        {/*
-          Same scrollport pattern as CategoryPicker: bleed to shell edges (-mx-3)
-          then re-pad (px-1). Options use mx-0 w-full so overflow-y does not clip
-          the row hover wash against the rounded card sides.
-        */}
-        <div className="relative flex max-h-72 flex-col">
-          <div
-            data-testid="account-picker-list"
-            className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide"
-          >
-            {accounts.length === 0 ? (
-              <p className="px-0.5 py-1.5 text-center text-[12px] text-zinc-400">
-                No accounts found.
-              </p>
-            ) : (
-              accounts.map((account) => {
-                const accountDisabled = account.id === disabledAccountId
-                return (
-                  <AccountVestrySelectionOption
-                    key={account.id}
-                    account={account}
-                    className="mx-0 w-full"
-                    disabled={accountDisabled}
-                    title={accountDisabled ? 'Already selected as source' : undefined}
-                    selected={account.id === value}
-                    onSelect={() => {
-                      onValueChange(account.id)
-                      setOpen(false)
-                    }}
-                  />
-                )
-              })
-            )}
-          </div>
-        </div>
-      </VestrySelectionMenuContent>
+      <AccountIdentityMenuContent
+        open={open}
+        value={value}
+        accounts={accounts}
+        disabledAccountId={disabledAccountId}
+        className="z-[60]"
+        listTestId="account-picker-list"
+        onSelect={(account) => {
+          onValueChange(account.id)
+          setOpen(false)
+        }}
+      />
     </Popover>
   )
 }
@@ -1863,7 +1830,7 @@ export function AccountTransactionCreateForm({
               onClick={onCancel}
               aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
               disabled={transactionPending}
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex size-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
             </button>
@@ -1957,25 +1924,39 @@ export function AccountTransactionCreateForm({
           </div>
 
           <div className="shrink-0 pt-4">
-            <div className="mb-3 flex min-h-[26px] flex-wrap items-center gap-2 text-[12px]">
+            <div className="mb-3 flex min-h-[26px] flex-wrap items-center gap-1.5 text-[12px]">
               <span
                 data-testid="vestry-intelligence-logo"
                 data-matching={suggestionsMatching ? 'true' : 'false'}
-                className="inline-flex size-[14px] shrink-0 items-center justify-center overflow-visible text-zinc-400"
+                className="relative inline-flex size-4 shrink-0 items-center justify-center overflow-visible text-zinc-400"
                 aria-hidden
               >
-                {suggestionsMatching ? (
-                  <VestryThinkingLogo
-                    className="size-[20px] max-w-none shrink-0 text-zinc-300"
-                    ariaLabel="Quick suggestions matching"
-                  />
-                ) : (
-                  <VestryLogo
-                    variant="muted"
-                    className="size-full"
-                    imageClassName="origin-center -translate-x-[3%] scale-[1.42]"
-                  />
-                )}
+                <HugeiconsIcon
+                  icon={BulbChargingIcon}
+                  size={16}
+                  strokeWidth={1.7}
+                  className="text-zinc-400"
+                />
+                {suggestionsMatching && !prefersReducedMotion ? (
+                  <motion.span
+                    data-testid="quick-suggestions-bulb-pulse"
+                    className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: [0, 1, 0] }}
+                    transition={{
+                      duration: 1.15,
+                      ease: 'easeInOut',
+                      repeat: Number.POSITIVE_INFINITY,
+                    }}
+                  >
+                    <HugeiconsIcon
+                      icon={BulbChargingIcon}
+                      size={16}
+                      strokeWidth={1.7}
+                      className="text-zinc-800 [&_path:first-child]:opacity-0"
+                    />
+                  </motion.span>
+                ) : null}
               </span>
               {suggestionsMatching ? (
                 <Shimmer

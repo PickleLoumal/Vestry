@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { customFetch } from '@/shared/api'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { customFetch } from '@/shared/api'
 
 import { AccountDetailPage } from './AccountDetailPage'
 
@@ -114,7 +114,7 @@ describe('AccountDetailPage', () => {
     expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
   })
 
-  it('opens the reconcile balance dialog without entering an update loop', async () => {
+  it('opens the reconcile balance dialog and prefills the current balance', async () => {
     renderAccountDetailPage()
 
     const reconcileButton = screen.getByRole('button', { name: 'Reconcile balance' })
@@ -125,6 +125,8 @@ describe('AccountDetailPage', () => {
     const dialogHeader = dialog.querySelector('header')
     expect(dialogHeader).not.toBeNull()
     expect(within(dialogHeader as HTMLElement).getByText('Reconcile')).toBeInTheDocument()
+    const accountHeaderPill = dialogHeader?.querySelector('[data-slot="vestry-account-pill"]')
+    expect(accountHeaderPill).toHaveTextContent('Cash account')
     expect(
       within(dialog).getByRole('heading', { name: 'Reconcile current balance' })
     ).toBeInTheDocument()
@@ -178,18 +180,19 @@ describe('AccountDetailPage', () => {
     )
   })
 
-  it('shows the original balance struck through and previews the adjustment difference', async () => {
+  it('shows one muted original balance and previews the adjustment difference', async () => {
     renderAccountDetailPage()
     await userEvent.click(screen.getByRole('button', { name: 'Reconcile balance' }))
 
     const dialog = screen.getByRole('dialog')
-    const originalBalance = within(dialog).getByLabelText('Current balance 1234.56 HKD')
-    expect(originalBalance).toHaveClass('relative')
-    expect(originalBalance.closest('[data-currency-amount-input]')).not.toBeNull()
-
     const targetInput = within(dialog).getByRole('textbox', { name: 'New balance' })
+    expect(targetInput).toHaveValue('1234.56')
+    expect(targetInput).toHaveClass('text-zinc-400')
+    expect(within(dialog).queryByLabelText(/Current balance/)).not.toBeInTheDocument()
+
     await userEvent.clear(targetInput)
     await userEvent.type(targetInput, '1500')
+    expect(targetInput).not.toHaveClass('text-zinc-400')
 
     const adjustmentPill = within(dialog).getByLabelText('Increase adjustment of 265.44 HKD')
     expect(adjustmentPill.closest('footer')).not.toBeNull()
