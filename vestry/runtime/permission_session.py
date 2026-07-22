@@ -9,7 +9,6 @@ from uuid import uuid4
 
 from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.logging import get_logger
-from vestry.orchestrator.langgraph.types import thaw_json_object
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
     PendingToolInvocation,
@@ -21,6 +20,7 @@ from vestry.runtime.contracts import (
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
 )
+from vestry.runtime.json_types import thaw_json_object
 
 logger = get_logger(__name__)
 

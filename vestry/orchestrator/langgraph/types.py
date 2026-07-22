@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from types import MappingProxyType
 from typing import Any, Literal, Protocol
 
 from vestry.attribution.contracts import (
@@ -22,58 +21,16 @@ from vestry.runtime import (
     TokenUsage,
 )
 from vestry.runtime.contracts import RetrievalSourceKind
-
-_IMMUTABLE_SCALARS = (str, int, float, bool, type(None))
+from vestry.runtime.json_types import (
+    freeze_json_object,
+    freeze_json_value,
+    thaw_json_object,
+    thaw_json_value,
+)
 
 
 def _coerce_tuple(value: object) -> tuple[Any, ...]:
     return tuple(value)  # type: ignore[arg-type]
-
-
-def freeze_json_value(
-    value: object,
-) -> JsonValue | Mapping[str, JsonValue] | tuple[object, ...]:
-    if isinstance(value, _IMMUTABLE_SCALARS):
-        return value
-    if isinstance(value, Mapping):
-        frozen_object: dict[str, JsonValue] = {}
-        for key, item in value.items():
-            if not isinstance(key, str):
-                raise TypeError("JSON object keys must be strings")
-            frozen_object[key] = freeze_json_value(item)  # type: ignore[assignment]
-        return MappingProxyType(frozen_object)
-    if isinstance(value, tuple):
-        return tuple(freeze_json_value(item) for item in value)
-    if isinstance(value, list):
-        return tuple(freeze_json_value(item) for item in value)
-    raise TypeError(f"{value!r} is not a valid JSON value")
-
-
-def freeze_json_object(value: Mapping[str, object] | None) -> Mapping[str, JsonValue]:
-    if value is None:
-        return MappingProxyType({})
-    frozen = freeze_json_value(value)
-    if not isinstance(frozen, Mapping):
-        raise TypeError("Expected a JSON object mapping")
-    return frozen
-
-
-def thaw_json_value(value: object) -> JsonValue | dict[str, JsonValue] | list[object]:
-    if isinstance(value, Mapping):
-        return {
-            key: thaw_json_value(item)  # type: ignore[dict-item]
-            for key, item in value.items()
-        }
-    if isinstance(value, tuple):
-        return [thaw_json_value(item) for item in value]
-    return value  # type: ignore[return-value]
-
-
-def thaw_json_object(value: Mapping[str, object]) -> dict[str, JsonValue]:
-    thawed = thaw_json_value(value)
-    if not isinstance(thawed, dict):
-        raise TypeError("Expected a thawed JSON object")
-    return thawed
 
 
 def normalize_optional_model(model: str | None) -> str | None:

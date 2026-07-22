@@ -20,7 +20,6 @@ from vestry.orchestrator.langgraph.types import (
     GraphRunResult,
     GraphRunStatus,
     ResolvedProvider,
-    freeze_json_object,
 )
 from vestry.runtime import (
     JsonValue,
@@ -30,6 +29,7 @@ from vestry.runtime import (
     RuntimeStreamEvent,
 )
 from vestry.runtime.contracts import RuntimeEventBase
+from vestry.runtime.json_types import freeze_json_object
 from vestry.runtime.run_usage import run_usage_registry
 
 _RUNTIME_STREAM_EVENT_ADAPTER = TypeAdapter(RuntimeStreamEvent)

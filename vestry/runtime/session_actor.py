@@ -50,6 +50,7 @@ from vestry.runtime.durable_intent import (
     IntentFrontierCheckpoint,
     NullDurableIntentCheckpointStore,
 )
+from vestry.runtime.json_types import thaw_json_object
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.transcript_items import (
@@ -1467,7 +1468,7 @@ class SessionActor:
                 if claim is None:
                     continue
                 checkpoint = claim.checkpoint
-                metadata = dict(checkpoint.runtime_metadata)
+                metadata = thaw_json_object(checkpoint.runtime_metadata)
                 metadata["intent_lease_id"] = claim.lease_id
                 raw_mentions = metadata.get("mentions")
                 mentions = tuple(
@@ -1492,7 +1493,7 @@ class SessionActor:
                         provider=checkpoint.provider,
                         provider_model=checkpoint.provider_model,
                         provider_options=(
-                            dict(checkpoint.provider_options)
+                            thaw_json_object(checkpoint.provider_options)
                             if checkpoint.provider_options is not None
                             else None
                         ),

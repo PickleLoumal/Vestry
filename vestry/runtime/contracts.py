@@ -24,6 +24,11 @@ from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     AttributionIssue,
 )
+from vestry.runtime.json_types import (
+    freeze_json_value,
+    normalize_json_input,
+    thaw_json_value,
+)
 
 RUNTIME_MODEL_CONFIG = ConfigDict(
     strict=True,
@@ -105,24 +110,6 @@ class RuntimeModel(BaseModel):
     model_config = RUNTIME_MODEL_CONFIG
 
 
-def _freeze_json(value: object) -> object:
-    if isinstance(value, dict):
-        return MappingProxyType(
-            {key: _freeze_json(item) for key, item in value.items()}
-        )
-    if isinstance(value, list):
-        return tuple(_freeze_json(item) for item in value)
-    return value
-
-
-def _thaw_json(value: object) -> object:
-    if isinstance(value, MappingProxyType):
-        return {key: _thaw_json(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return [_thaw_json(item) for item in value]
-    return value
-
-
 def _empty_frozen_object() -> MappingProxyType:
     return MappingProxyType({})
 
@@ -135,13 +122,15 @@ def _coerce_tuple(value: object) -> object:
 
 FrozenJsonValue = Annotated[
     JsonValue,
-    AfterValidator(_freeze_json),
-    PlainSerializer(_thaw_json, return_type=JsonValue),
+    BeforeValidator(normalize_json_input),
+    AfterValidator(freeze_json_value),
+    PlainSerializer(thaw_json_value, return_type=JsonValue),
 ]
 FrozenJsonObject = Annotated[
     dict[str, JsonValue],
-    AfterValidator(_freeze_json),
-    PlainSerializer(_thaw_json, return_type=dict[str, JsonValue]),
+    BeforeValidator(normalize_json_input),
+    AfterValidator(freeze_json_value),
+    PlainSerializer(thaw_json_value, return_type=dict[str, JsonValue]),
 ]
 StringTuple = Annotated[tuple[str, ...], BeforeValidator(_coerce_tuple)]
 ArtifactTuple = Annotated[

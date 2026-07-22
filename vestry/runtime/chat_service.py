@@ -27,8 +27,6 @@ from vestry.orchestrator.langgraph.types import (
     GraphRunStatus,
     ProviderName,
     ResolvedProvider,
-    thaw_json_object,
-    thaw_json_value,
 )
 from vestry.orchestrator.onboarding_runtime import (
     fail_closed_onboarding_turn_context,
@@ -90,6 +88,7 @@ from vestry.runtime import (
     WorkActivityEvent,
 )
 from vestry.runtime.graph_service import GraphRuntimeService
+from vestry.runtime.json_types import thaw_json_object, thaw_json_value
 from vestry.runtime.model_routing import (
     UserModelPreferences,
     load_user_model_preferences,
@@ -721,7 +720,7 @@ class LangGraphChatService:
             if _preparation_started_at_ns is not None
             else time.monotonic_ns()
         )
-        start_metadata = dict(_runtime_metadata or {})
+        start_metadata = thaw_json_object(_runtime_metadata or {})
         if mentions:
             start_metadata["mentions"] = [dict(mention) for mention in mentions]
         started_event = RunStartedEvent(

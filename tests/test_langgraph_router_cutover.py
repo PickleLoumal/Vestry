@@ -20,6 +20,7 @@ from vestry.orchestrator.langgraph.types import (
     ProviderCapabilities,
     ProviderName,
     ResolvedProvider,
+    freeze_json_object,
     thaw_json_value,
 )
 from vestry.presentation.dependencies import CurrentUser, get_current_user
@@ -332,7 +333,6 @@ async def test_chat_service_threads_route_mentions_and_ledger_into_metadata() ->
             "id": "11111111-1111-4111-8111-111111111111",
             "label_snapshot": "HSBC One",
             "account_type": "asset",
-            "subtype": "checking",
             "currency_code": "HKD",
         }
     ]
@@ -362,6 +362,52 @@ async def test_chat_service_threads_route_mentions_and_ledger_into_metadata() ->
     assert thaw_json_value(metadata["mentioned_account_ids"]) == [
         "11111111-1111-4111-8111-111111111111"
     ]
+
+
+@pytest.mark.asyncio
+async def test_chat_service_thaws_durable_automation_metadata_for_run_started() -> None:
+    service = LangGraphChatService(
+        runtime_service=_FakeRuntimeService(_completed_result),
+        memory_service=None,
+    )
+    frozen_metadata = freeze_json_object(
+        {
+            "automation_skill_ids": [],
+            "automation_enabled_tool_names": ["quant_get_balance"],
+            "automation_grants": [
+                {
+                    "tool_name": "quant_get_balance",
+                    "resource_scope": {"scope": "user_financial"},
+                }
+            ],
+            "automation_trigger_evidence": [],
+        }
+    )
+
+    stream = service.stream(
+        query="生成每日财务简报。",
+        session_id="automation-session",
+        provider="xai",
+        provider_model="grok-test",
+        actor="tenant-1",
+        _runtime_metadata=frozen_metadata,
+        _intent_resume={"restart_from_admission": True},
+    )
+    started = await anext(stream)
+    await stream.aclose()
+
+    assert isinstance(started, RunStartedEvent)
+    assert started.model_dump(mode="json")["metadata"] == {
+        "automation_skill_ids": [],
+        "automation_enabled_tool_names": ["quant_get_balance"],
+        "automation_grants": [
+            {
+                "tool_name": "quant_get_balance",
+                "resource_scope": {"scope": "user_financial"},
+            }
+        ],
+        "automation_trigger_evidence": [],
+    }
 
 
 @pytest.mark.asyncio

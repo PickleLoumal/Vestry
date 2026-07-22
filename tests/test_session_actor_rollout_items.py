@@ -339,7 +339,7 @@ class _PendingPermissionChatService:
             run_id=run_id,
             sequence=1,
             call_id="call-dream-pending",
-            tool_name="dream_profile_write",
+            tool_name="dream_profile_commit",
             arguments={},
             reason="Approval required.",
         )
@@ -974,9 +974,9 @@ async def test_session_actor_forwards_automation_identity_and_runtime_metadata()
             runtime_metadata={
                 "automation_id": "automation-1",
                 "automation_run_id": "occurrence-1",
-                "automation_enabled_tool_names": ["dream_profile_write"],
+                "automation_enabled_tool_names": ["dream_profile_commit"],
                 "automation_grants": [
-                    {"tool_name": "dream_profile_write", "resource_scope": {}}
+                    {"tool_name": "dream_profile_commit", "resource_scope": {}}
                 ],
             },
         )
@@ -987,9 +987,9 @@ async def test_session_actor_forwards_automation_identity_and_runtime_metadata()
     assert chat_service.calls[0]["_runtime_metadata"] == {
         "automation_id": "automation-1",
         "automation_run_id": "occurrence-1",
-        "automation_enabled_tool_names": ["dream_profile_write"],
+        "automation_enabled_tool_names": ["dream_profile_commit"],
         "automation_grants": [
-            {"tool_name": "dream_profile_write", "resource_scope": {}}
+            {"tool_name": "dream_profile_commit", "resource_scope": {}}
         ],
     }
 
@@ -1103,7 +1103,7 @@ async def test_reconcile_preserves_run_with_unresolved_tool_permission() -> None
                 run_id=run_id,
                 sequence=1,
                 call_id="call-dream-1",
-                tool_name="dream_profile_write",
+                tool_name="dream_profile_commit",
                 arguments={},
                 reason="Approval required.",
             ),
@@ -1185,7 +1185,16 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
         query="继续完成本月异常支出分析",
         provider="glm",
         provider_model="glm-5.2",
-        runtime_metadata={},
+        provider_options={"routing": {"regions": ["HK", "SG"]}},
+        runtime_metadata={
+            "mentions": [
+                {
+                    "type": "account",
+                    "id": "account-hsbc-one",
+                    "label_snapshot": "HSBC One",
+                }
+            ]
+        },
         frontier_index=1,
         previous_response_id="resp-before-restart",
         continuation_state={"conversation_id": "conv-1"},
@@ -1298,6 +1307,16 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
             "output": '{"ok":true}',
         }
     ]
+    assert chat_service.calls[0]["mentions"] == [
+        {
+            "type": "account",
+            "id": "account-hsbc-one",
+            "label_snapshot": "HSBC One",
+        }
+    ]
+    assert chat_service.calls[0]["provider_options"] == {
+        "routing": {"regions": ["HK", "SG"]}
+    }
     assert intent_store.completed == [(run_id, lease_id)]
     assert not any(
         event.event == "run_failed"

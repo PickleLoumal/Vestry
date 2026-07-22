@@ -14,6 +14,7 @@ from vestry.attribution import (
     CanonicalQuantity,
     EvidenceDraft,
 )
+from vestry.orchestrator.langgraph.types import freeze_json_object
 from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -191,6 +192,24 @@ def test_work_activity_is_typed_replayable_and_carries_safe_counts() -> None:
             },
             strict=True,
         )
+
+
+def test_runtime_json_contracts_accept_durable_frozen_values() -> None:
+    frozen = freeze_json_object({"items": [{"nested": ["value"]}]})
+
+    error = RunError(message="Frozen failure", details=frozen)
+    result = ToolResultEvent(
+        run_id="run-frozen",
+        sequence=0,
+        call_id="call-frozen",
+        tool_name="frozen_tool",
+        status="success",
+        output=frozen,
+    )
+
+    expected = {"items": [{"nested": ["value"]}]}
+    assert error.model_dump(mode="json")["details"] == expected
+    assert result.model_dump(mode="json")["output"] == expected
 
 
 def test_answer_and_artifact_events_are_typed_and_round_trip() -> None:

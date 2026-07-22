@@ -19,7 +19,7 @@ from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
     prepare_tool_result,
-    project_model_output,
+    project_tool_model_output,
 )
 from vestry.orchestrator.tool_runtime_context import (
     reset_active_tool_runtime_state,
@@ -556,9 +556,9 @@ class ToolSchedulerV2:
             and self._tool_result_store is not None
             and len(
                 json.dumps(
-                    project_model_output(
+                    project_tool_model_output(
                         raw_result.output,
-                        results.model_view if results is not None else "full",
+                        raw_result.call.tool_def,
                     ),
                     ensure_ascii=False,
                     separators=(",", ":"),
