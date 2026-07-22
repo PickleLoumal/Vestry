@@ -14,7 +14,6 @@ const accountHooks = vi.hoisted(() => {
     ['id', 'acct_cash'],
     ['name', 'Cash account'],
     ['type', 'asset'],
-    ['subtype', null],
     ['currency_code', 'HKD'],
     ['current_balance', 1234.56],
     ['include_net_worth', true],
@@ -111,7 +110,6 @@ describe('AccountDetailPage', () => {
       id: 'acct_cash',
       name: 'Cash account',
       type: 'asset',
-      subtype: null,
       currency_code: 'HKD',
       current_balance: 1234.56,
       account_role: 'asset',
@@ -218,8 +216,7 @@ describe('AccountDetailPage', () => {
   it('disables statement carry forward from the statement detail hover', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -268,8 +265,7 @@ describe('AccountDetailPage', () => {
   it('restores disabled statement carry forward without confirmation', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -320,8 +316,7 @@ describe('AccountDetailPage', () => {
   it('shows an empty open cycle as open and preserves overdue history', async () => {
     Object.assign(accountHooks.account, {
       name: 'Alipay Huabei',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'CNY',
       current_balance: -1723.48,
       account_role: 'liability',
@@ -371,8 +366,7 @@ describe('AccountDetailPage', () => {
   it('does not offer manual close for an expired historical statement', async () => {
     Object.assign(accountHooks.account, {
       name: 'Alipay Huabei',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'CNY',
       current_balance: -1723.48,
       account_role: 'liability',
@@ -412,8 +406,7 @@ describe('AccountDetailPage', () => {
   it('manually closes a statement from statement details', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -462,8 +455,7 @@ describe('AccountDetailPage', () => {
   it('keeps post-closing charges in the next statement when a prior statement is manually closed later', async () => {
     Object.assign(accountHooks.account, {
       name: 'Visa Gold',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -5847.9,
       account_role: 'liability',
@@ -529,8 +521,7 @@ describe('AccountDetailPage', () => {
   it('edits credit card last 4 digits from card setup', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -566,8 +557,6 @@ describe('AccountDetailPage', () => {
     expect(accountHooks.updateAccount.mutateAsync).toHaveBeenCalledWith({
       accountId: 'acct_cash',
       data: expect.objectContaining({
-        account_role: 'liability',
-        subtype: 'credit_card',
         card_network: 'visa',
         card_last4: '1234',
       }),
@@ -577,8 +566,7 @@ describe('AccountDetailPage', () => {
   it('edits the account card name from card setup', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -615,17 +603,42 @@ describe('AccountDetailPage', () => {
       accountId: 'acct_cash',
       data: expect.objectContaining({
         name: 'HSBC Pulse',
-        account_role: 'liability',
-        subtype: 'credit_card',
       }),
     })
+  })
+
+  it('changes card brand without sending structural account fields', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'HSBC One',
+      type: 'asset',
+      currency_code: 'HKD',
+      account_role: 'asset',
+      card_network: 'mastercard',
+      card_last4: null,
+      credit_card: null,
+    })
+
+    renderAccountDetailPage()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Card brand' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Amex' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save setup' }))
+
+    const update = accountHooks.updateAccount.mutateAsync.mock.calls[0]?.[0]
+    expect(update).toEqual({
+      accountId: 'acct_cash',
+      data: expect.objectContaining({ card_network: 'amex' }),
+    })
+    expect(update?.data).not.toHaveProperty('subtype')
+    expect(update?.data).not.toHaveProperty('account_type')
+    expect(update?.data).not.toHaveProperty('currency_code')
   })
 
   it('rejects a zero fixed minimum before saving card setup', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -653,8 +666,7 @@ describe('AccountDetailPage', () => {
   it('offers asset accounts in every currency for statement payment', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -700,8 +712,7 @@ describe('AccountDetailPage', () => {
   it('posts a cross-currency custom repayment through the shared transfer UI', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC CNY',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'CNY',
       current_balance: -1500,
       account_role: 'liability',
@@ -771,8 +782,7 @@ describe('AccountDetailPage', () => {
   it('shows only the unpaid portion of the minimum after a partial payment', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1800,
       account_role: 'liability',
@@ -817,8 +827,7 @@ describe('AccountDetailPage', () => {
   it('describes the full-balance minimum fallback truthfully', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -845,8 +854,7 @@ describe('AccountDetailPage', () => {
   it('reuses one idempotency key when a statement payment is retried', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',

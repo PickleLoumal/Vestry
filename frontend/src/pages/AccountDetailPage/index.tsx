@@ -35,8 +35,8 @@ import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { AccountTransactionDetailSidebar } from '@/components/transactions/AccountTransactionDetailSidebar'
-import { AccountTransactionQueue } from '@/components/transactions/AccountTransactionQueue'
 import { TransactionReviewDetailEmpty } from '@/components/transactions/review-detail'
+import { TransactionActivityTable } from '@/components/transactions/TransactionActivityTable'
 import { invalidateLedgerDerivedQueries, useTransactionsList } from '@/components/transactions/api'
 import { splitCategoryPath } from '@/components/transactions/categoryUi'
 import {
@@ -224,7 +224,8 @@ type CreditCardProfileUpdatePayload = NonNullable<AccountUpdateRequest['credit_c
   default_funding_account_id?: string
 }
 
-type AccountSettingsUpdatePayload = AccountUpdateRequest & {
+type AccountSettingsUpdatePayload = Omit<AccountUpdateRequest, 'account_type'> & {
+  account_type?: 'asset' | 'liability' | 'credit_card'
   credit_card?: CreditCardProfileUpdatePayload | null
 }
 
@@ -1074,7 +1075,7 @@ export function AccountDetailPage() {
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [metadataAccountName, setMetadataAccountName] = useState('')
   const [metadataCurrencyCode, setMetadataCurrencyCode] = useState('')
-  const [metadataRole, setMetadataRole] = useState('asset')
+  const [metadataRole, setMetadataRole] = useState<'asset' | 'liability'>('asset')
   const [cardMode, setCardMode] = useState<CardModeOption>('standard')
   const [metadataCardNetwork, setMetadataCardNetwork] = useState<CardNetworkOption>('generic')
   const [metadataCardLast4, setMetadataCardLast4] = useState('')
@@ -1174,7 +1175,7 @@ export function AccountDetailPage() {
 
   const account = useMemo(() => accounts.find((a) => a.id === id), [accounts, id])
   const accountId = account?.id ?? null
-  const isCreditCardAccount = account?.subtype === 'credit_card'
+  const isCreditCardAccount = account?.type === 'credit_card'
 
   const [page, setPage] = useState(1)
   const pageSize = 50
@@ -1355,7 +1356,7 @@ export function AccountDetailPage() {
     const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
     const installmentOutstanding = Math.max(creditCard?.installment_outstanding_amount ?? 0, 0)
     if (
-      account.subtype === 'credit_card' &&
+      account.type === 'credit_card' &&
       installmentOutstanding > currencyTolerance(account.currency_code)
     ) {
       return { pct: null as number | null, label: 'MoM' as const }
@@ -1386,7 +1387,7 @@ export function AccountDetailPage() {
     )
   }
 
-  const isCreditCard = account.subtype === 'credit_card'
+  const isCreditCard = account.type === 'credit_card'
   const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
   const accountMoneyTolerance = currencyTolerance(account.currency_code)
   const accountInputStep = currencyInputStep(account.currency_code)
@@ -1419,8 +1420,10 @@ export function AccountDetailPage() {
     if (!account) return
     setMetadataAccountName(account.name)
     setMetadataCurrencyCode(account.currency_code)
-    setMetadataRole(account.type)
-    setCardMode(account.subtype === 'credit_card' ? 'credit_card' : 'standard')
+    setMetadataRole(
+      account.type === 'liability' || account.type === 'credit_card' ? 'liability' : 'asset'
+    )
+    setCardMode(account.type === 'credit_card' ? 'credit_card' : 'standard')
     setMetadataCardNetwork(
       isCardNetworkOption(account.card_network) ? account.card_network : 'generic'
     )
@@ -1494,11 +1497,13 @@ export function AccountDetailPage() {
     }
     setSettingsBusy(true)
     try {
+      const nextAccountType = cardMode === 'credit_card' ? 'credit_card' : metadataRole
       const updatePayload: AccountSettingsUpdatePayload = {
         name: metadataAccountName.trim(),
-        account_role: cardMode === 'credit_card' ? 'liability' : metadataRole,
-        subtype: cardMode === 'credit_card' ? 'credit_card' : null,
-        currency_code: settingsCurrency,
+        ...(nextAccountType !== account.type ? { account_type: nextAccountType } : {}),
+        ...(settingsCurrency !== account.currency_code
+          ? { currency_code: settingsCurrency }
+          : {}),
         card_network: metadataCardNetwork,
         card_last4: metadataCardLast4.trim() || null,
         credit_card:
@@ -1876,7 +1881,7 @@ export function AccountDetailPage() {
           <div className="flex shrink-0 flex-col gap-1 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex flex-col">
               <h2 className="text-sm font-medium tracking-[-0.02em] text-zinc-950">
-                {isCreditCard ? 'Statement activity' : 'Recent Transactions'}
+                {isCreditCard ? 'Statement activity' : 'Recent transactions'}
               </h2>
             </div>
 
@@ -2396,7 +2401,7 @@ export function AccountDetailPage() {
           ) : (
             // Same bleed pattern as Categories, tighter gutters for account detail density.
             <div className="scrollbar-hide -mx-10 h-full min-h-0 w-[calc(100%+5rem)] min-w-0 flex-1 overflow-auto px-10 pb-28 pt-1">
-              <AccountTransactionQueue
+              <TransactionActivityTable
                 transactions={paginatedTransactions}
                 activeTransactionId={activeTransaction?.id ?? null}
                 selectedIds={checkedTransactionIds}
@@ -2413,6 +2418,7 @@ export function AccountDetailPage() {
                 onToggleSelect={toggleCheckedTransaction}
                 onToggleSelectAll={toggleCheckedAllVisible}
                 buttonRefs={queueButtonRefs}
+                edgeBleed
               />
             </div>
           )}

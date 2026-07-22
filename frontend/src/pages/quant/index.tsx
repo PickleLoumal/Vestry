@@ -13,6 +13,7 @@ import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { useMemo, useState } from 'react'
 import { OverviewBudgetPaceCard } from './OverviewBudgetPaceCard'
 import { OverviewKpiRow } from './OverviewKpiRow'
+import { OverviewRecentActivity } from './OverviewRecentActivity'
 import { OverviewSidebar } from './OverviewSidebar'
 import { OverviewSpendingPanel, OverviewWealthTrendPanel } from './OverviewWealthSpendPanel'
 
@@ -107,6 +108,8 @@ export function QuantPage() {
                   isLoading={quantLoading}
                   baseCurrency={reportingCurrency}
                 />
+
+                <OverviewRecentActivity startDate={startDate} endDate={endDate} />
               </div>
             </div>
           </section>
