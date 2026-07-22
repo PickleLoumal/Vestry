@@ -4,8 +4,10 @@ Memory-backed session/history access for the LangGraph chat runtime.
 
 from __future__ import annotations
 
+import inspect
 from typing import TYPE_CHECKING, Any, Protocol
 
+from vestry.attribution.posthoc_verification import POSTHOC_ALGORITHM_VERSION
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
@@ -93,8 +95,12 @@ class SessionHistoryBackend(Protocol):
         ...
 
 
-def _interaction_to_history_row(interaction: Interaction) -> dict[str, Any]:
-    return {
+def _interaction_to_history_row(
+    interaction: Interaction,
+    *,
+    posthoc_verification: Any | None = None,
+) -> dict[str, Any]:
+    row = {
         "id": interaction.interaction_id,
         "parent_interaction_id": interaction.parent_interaction_id,
         "branch_id": interaction.branch_id,
@@ -124,6 +130,12 @@ def _interaction_to_history_row(interaction: Interaction) -> dict[str, Any]:
         "feedback_vote": interaction.feedback_vote,
         "created_at": interaction.created_at.isoformat(),
     }
+    row["posthoc_verification"] = (
+        posthoc_verification.model_dump(mode="json")
+        if posthoc_verification is not None
+        else None
+    )
+    return row
 
 
 class MemorySessionHistoryBackend:
@@ -210,9 +222,36 @@ class MemorySessionHistoryBackend:
                 limit=limit,
                 user_id=user_id,
             )
+            ordered_interactions = list(reversed(interactions))
+            verifications: dict[str, Any] = {}
+            verification_lookup = getattr(
+                self._memory, "get_posthoc_verifications", None
+            )
+            if inspect.iscoroutinefunction(verification_lookup):
+                try:
+                    verifications = await verification_lookup(
+                        session_id=session_id,
+                        interaction_ids=[
+                            interaction.interaction_id
+                            for interaction in ordered_interactions
+                        ],
+                        user_id=user_id,
+                        algorithm_version=POSTHOC_ALGORITHM_VERSION,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "session_posthoc_verification_hydration_failed",
+                        error=str(exc),
+                        session_id=session_id,
+                    )
             return [
-                _interaction_to_history_row(interaction)
-                for interaction in reversed(interactions)
+                _interaction_to_history_row(
+                    interaction,
+                    posthoc_verification=verifications.get(
+                        interaction.interaction_id
+                    ),
+                )
+                for interaction in ordered_interactions
             ]
         except Exception as exc:
             logger.warning(

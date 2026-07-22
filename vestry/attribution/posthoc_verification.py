@@ -25,7 +25,7 @@ from vestry.attribution.source_locator import (
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.validation import validate_attribution
 
-POSTHOC_ALGORITHM_VERSION = "snapshot-source-v4"
+POSTHOC_ALGORITHM_VERSION = "snapshot-source-v5"
 
 VerificationStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
 CheckStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
@@ -120,6 +120,35 @@ def _period_check(
         temporal_scope = (
             item.quantity.temporal_scope if item.quantity is not None else None
         ) or item.metadata.get("period")
+        temporal_source_field = item.metadata.get("temporal_source_field")
+        if (
+            temporal_scope not in (None, "")
+            and isinstance(temporal_source_field, str)
+            and temporal_source_field
+        ):
+            if source_record is None:
+                return _check(
+                    "TEMPORAL_SOURCE_RECORD_MISSING",
+                    "unverifiable",
+                    "The captured temporal scope has no bound source record.",
+                )
+            raw_source_date = source_record.get(temporal_source_field)
+            if raw_source_date in (None, ""):
+                return _check(
+                    "TEMPORAL_SOURCE_FIELD_MISSING",
+                    "failed",
+                    "The bound source record has no canonical temporal field.",
+                )
+            temporal_matches = str(temporal_scope) == str(raw_source_date)[:10]
+            return _check(
+                "TEMPORAL_SCOPE_RECOMPUTED"
+                if temporal_matches
+                else "TEMPORAL_SCOPE_MISMATCH",
+                "passed" if temporal_matches else "failed",
+                "The temporal scope matches the bound source record."
+                if temporal_matches
+                else "The temporal scope does not match the bound source record.",
+            )
         if temporal_scope not in (None, ""):
             return _check(
                 "TEMPORAL_SCOPE_CAPTURED",
@@ -183,7 +212,20 @@ def _period_check(
     )
 
 
-def _raw_fields_check(item: EvidenceItem) -> PostHocVerificationCheck:
+def _canonical_json(value: Any) -> str:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
+def _raw_fields_check(
+    item: EvidenceItem,
+    *,
+    source_record: Mapping[str, Any] | None,
+) -> PostHocVerificationCheck:
     raw_fields = item.metadata.get("raw_fields")
     if raw_fields in (None, "", [], {}):
         return _check(
@@ -192,19 +234,112 @@ def _raw_fields_check(item: EvidenceItem) -> PostHocVerificationCheck:
             "No separate raw-field projection was captured.",
         )
     try:
-        json.dumps(
-            raw_fields, ensure_ascii=False, separators=(",", ":"), sort_keys=True
-        )
+        raw_fields_json = _canonical_json(raw_fields)
     except (TypeError, ValueError):
         return _check(
             "RAW_FIELDS_INVALID",
             "failed",
             "The generation-time raw fields are not canonical JSON.",
         )
+    if item.metadata.get("raw_fields_binding") == "source_record":
+        if source_record is None:
+            return _check(
+                "RAW_FIELDS_SOURCE_MISSING",
+                "unverifiable",
+                "The raw-field projection has no bound canonical source record.",
+            )
+        source_record_matches = raw_fields_json == _canonical_json(source_record)
+        return _check(
+            "RAW_FIELDS_RECOMPUTED"
+            if source_record_matches
+            else "RAW_FIELDS_MISMATCH",
+            "passed" if source_record_matches else "failed",
+            "The raw fields exactly match the bound canonical source record."
+            if source_record_matches
+            else "The raw fields differ from the bound canonical source record.",
+        )
     return _check(
         "RAW_FIELDS_CAPTURED",
         "passed",
         "The generation-time raw-field projection is deterministic JSON.",
+    )
+
+
+def _scope_check(
+    item: EvidenceItem,
+    *,
+    snapshot: ToolResultSnapshot | None,
+    source_record: Mapping[str, Any] | None,
+) -> PostHocVerificationCheck:
+    if item.metadata.get("scope_kind") != "obligation_query":
+        return _check(
+            "SCOPE_RECOMPUTE_NOT_APPLICABLE",
+            "not_applicable",
+            "This evidence does not declare a recomputable obligation scope.",
+        )
+    if snapshot is None:
+        return _check(
+            "SCOPE_SOURCE_SNAPSHOT_MISSING",
+            "unverifiable",
+            "The obligation scope has no generation-time tool snapshot.",
+        )
+    stored_scope = item.metadata.get("scope_payload")
+    source_scope = snapshot.canonical_payload.get("query_scope")
+    if not isinstance(stored_scope, Mapping) or not isinstance(source_scope, Mapping):
+        return _check(
+            "SCOPE_PAYLOAD_MISSING",
+            "failed",
+            "The obligation scope payload is incomplete.",
+        )
+    source_scope_payload = {
+        key: value for key, value in source_scope.items() if key != "scope_fingerprint"
+    }
+    try:
+        recomputed = hashlib.sha256(
+            json.dumps(
+                dict(stored_scope),
+                ensure_ascii=True,
+                separators=(",", ":"),
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()[:24]
+    except (TypeError, ValueError):
+        return _check(
+            "SCOPE_PAYLOAD_INVALID",
+            "failed",
+            "The obligation scope is not canonical JSON.",
+        )
+    expected = str(source_scope.get("scope_fingerprint") or "")
+    evidence_fingerprint = str(item.metadata.get("scope_fingerprint") or "")
+    record_fingerprint = (
+        str(source_record.get("scope_fingerprint") or "")
+        if source_record is not None
+        else ""
+    )
+    query_entity_scope = str(source_scope_payload.get("entity_scope") or "")
+    snapshot_ledger_scope = (
+        f"ledger:{snapshot.ledger_id}" if snapshot.ledger_id is not None else ""
+    )
+    ledger_scope_matches = (
+        not snapshot_ledger_scope or snapshot_ledger_scope == query_entity_scope
+    )
+    scope_matches = (
+        dict(stored_scope) == source_scope_payload
+        and bool(expected)
+        and recomputed == expected == evidence_fingerprint
+        and (not record_fingerprint or record_fingerprint == expected)
+        and ledger_scope_matches
+    )
+    return _check(
+        "OBLIGATION_SCOPE_RECOMPUTED"
+        if scope_matches
+        else "OBLIGATION_SCOPE_MISMATCH",
+        "passed" if scope_matches else "failed",
+        "The obligation scope, ledger identity, and fingerprint were reproduced "
+        "from the snapshot."
+        if scope_matches
+        else "The obligation scope, ledger identity, or fingerprint is inconsistent "
+        "with its snapshot.",
     )
 
 
@@ -566,17 +701,27 @@ def verify_answer_snapshot(
                 )
             )
             source_record = None
+            source_snapshot = None
         else:
+            source_snapshot = snapshots_by_call.get(item.origin_call_id)
             source_checks, source_record = _source_checks(
                 item=item,
-                snapshot=snapshots_by_call.get(item.origin_call_id),
+                snapshot=source_snapshot,
                 expected_session_id=graph.session_id,
                 sources_by_id=sources_by_id,
                 spans_by_id=spans_by_id,
             )
             checks.extend(source_checks)
         checks.extend(
-            (_raw_fields_check(item), _period_check(item, source_record=source_record))
+            (
+                _raw_fields_check(item, source_record=source_record),
+                _period_check(item, source_record=source_record),
+                _scope_check(
+                    item,
+                    snapshot=source_snapshot,
+                    source_record=source_record,
+                ),
+            )
         )
 
         formula = formulas_by_output.get(evidence_id)

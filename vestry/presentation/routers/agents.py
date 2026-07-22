@@ -55,8 +55,8 @@ from vestry.presentation.dependencies import (
     get_session_read_state_service,
     get_tool_definition_registry,
 )
-from vestry.presentation.dependencies.auth import USER_SESSION_COOKIE_NAME
 from vestry.presentation.dependencies.auth import (
+    USER_SESSION_COOKIE_NAME,
     issue_tool_attribution_token,
     verify_tool_attribution_token,
 )
@@ -402,9 +402,9 @@ async def _build_ws_session_state(
     """Build the ``session_state`` sidecar + transcript_source (VES-168 A).
 
     Returns ``(session_state_message, transcript_source)``. Mutable metadata
-    (active tip, feedback votes, hydrated proposal status) is sourced from the
+    (active tip, feedback, proposals, and post-hoc verification) is sourced from the
     same active-chain history read + hydration the REST ``/history`` endpoint
-    uses, so the event-sourced client renders identical proposal/vote state.
+    uses, so the event-sourced client renders identical mutable answer state.
 
     ``transcript_source`` is ``"legacy"`` only for a fresh subscribe that found
     no ``chat_run_events`` but does have REST history (a pre-event-sourcing
@@ -452,12 +452,14 @@ async def _build_ws_session_state(
             feedback_votes[interaction_id] = int(vote)
         groups = row.get("proposal_groups") or []
         approvals = row.get("approvals") or []
-        if groups or approvals:
+        posthoc_verification = row.get("posthoc_verification")
+        if groups or approvals or posthoc_verification is not None:
             interactions.append(
                 {
                     "interaction_id": interaction_id,
                     "proposal_groups": groups,
                     "approvals": approvals,
+                    "posthoc_verification": posthoc_verification,
                 }
             )
 

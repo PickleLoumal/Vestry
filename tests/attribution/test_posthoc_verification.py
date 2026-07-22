@@ -7,10 +7,24 @@ from decimal import Decimal
 from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
+from vestry.attribution.source_locator import source_record_identifier
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import tool_result_payload_hash
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.ledger.payment_obligations import obligation_scope_fingerprint
 from vestry.orchestrator.tools.evidence import _attach_evidence
+
+
+def test_source_record_identifier_prefers_exact_payment_occurrence() -> None:
+    assert (
+        source_record_identifier(
+            {
+                "source_id": "sub-spotify",
+                "occurrence_key": "subscription:sub-spotify:2026-08-10",
+            }
+        )
+        == "subscription:sub-spotify:2026-08-10"
+    )
 
 
 def _answer(*, as_table: bool = False):
@@ -247,6 +261,100 @@ def test_posthoc_fails_when_transaction_record_binding_changes() -> None:
 
     assert result.status == "failed"
     assert "SOURCE_RECORD_KEY_MISMATCH" in result.evidence[0].reason_codes
+
+
+def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
+    scope_payload = {
+        "entity_scope": "ledger:ledger-test",
+        "as_of": "2026-07-22",
+        "horizon_start": "2026-07-22",
+        "horizon_date": "2026-08-21",
+        "timezone": "Asia/Hong_Kong",
+        "include_overdue": True,
+        "source_types": ["subscription"],
+    }
+    scope_fingerprint = obligation_scope_fingerprint(scope_payload)
+    payload = {
+        "obligations": [
+            {
+                "source_type": "subscription",
+                "source_id": "sub-spotify",
+                "occurrence_key": "subscription:sub-spotify:2026-08-10",
+                "name": "Spotify Premium",
+                "amount": 19.41,
+                "currency": "CNY",
+                "due_date": "2026-08-10",
+                "account_id": "card-cny",
+                "account_name": "HSBC Pulse CNY",
+                "status": "upcoming",
+                "scope_fingerprint": scope_fingerprint,
+                "detail_snapshot": {
+                    "source_status": "active",
+                    "frequency": "monthly",
+                },
+            }
+        ],
+        "summary": [],
+        "query_scope": {**scope_payload, "scope_fingerprint": scope_fingerprint},
+    }
+    attached = _attach_evidence("ledger_upcoming_payments_read", payload)
+    draft = EvidenceDraft.model_validate_json(json.dumps(attached["evidence"][0]))
+    run = AttributionRun.open(run_id="run-upcoming", session_id="session-upcoming")
+    handle = run.ingest_tool_result(
+        call_id="call-upcoming",
+        tool_name="ledger_upcoming_payments_read",
+        drafts=(draft,),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Spotify is due [value:{handle.alias}].",
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-upcoming",
+        user_id="user-upcoming",
+        session_id="session-upcoming",
+        run_id="run-upcoming",
+        call_id="call-upcoming",
+        tool_name="ledger_upcoming_payments_read",
+        arguments={"horizon_days": 30},
+        payload=payload,
+        ledger_id="ledger-test",
+    )
+
+    result = verify_answer_snapshot(
+        answer,
+        interaction_id="run-upcoming",
+        source_snapshots=(snapshot,),
+    )
+
+    assert result.status == "passed"
+    assert "SOURCE_RECORD_KEY_BOUND" in {
+        check.code for check in result.evidence[0].checks
+    }
+    assert "SOURCE_PAYLOAD_HASH_BOUND" in {
+        check.code for check in result.evidence[0].checks
+    }
+    assert "RAW_FIELDS_RECOMPUTED" in {
+        check.code for check in result.evidence[0].checks
+    }
+    assert "TEMPORAL_SCOPE_RECOMPUTED" in {
+        check.code for check in result.evidence[0].checks
+    }
+    assert "OBLIGATION_SCOPE_RECOMPUTED" in {
+        check.code for check in result.evidence[0].checks
+    }
+
+    wrong_ledger_result = verify_answer_snapshot(
+        answer,
+        interaction_id="run-upcoming",
+        source_snapshots=(
+            snapshot.model_copy(update={"ledger_id": "ledger-other"}),
+        ),
+    )
+    assert wrong_ledger_result.status == "failed"
+    assert "OBLIGATION_SCOPE_MISMATCH" in {
+        check.code for check in wrong_ledger_result.evidence[0].checks
+    }
 
 
 def test_posthoc_replays_income_share_from_stored_decimal_formula() -> None:

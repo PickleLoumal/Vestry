@@ -205,6 +205,7 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "reasoning_text": item.get("reasoning_text"),
         "document": document,
         "attribution": attribution,
+        "posthoc_verification": item.get("posthoc_verification"),
         "interaction_kind": interaction_kind,
         "interaction_metadata": item.get("interaction_metadata"),
         "approvals": item.get("approvals") or [],

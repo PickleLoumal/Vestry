@@ -77,7 +77,7 @@ export interface ChatWsHandlers extends SseParserOptions {
    * the REST `/history` rendering path for the latter.
    */
   onReplayComplete?: (seq: number, transcriptSource?: 'events' | 'legacy') => void
-  /** Session-state sidecar (active tip + feedback votes + proposal hydration). */
+  /** Session-state sidecar (active tip + mutable answer-state hydration). */
   onSessionState?: (message: SessionStateMessage) => void
   /** Proposal approve/reject result broadcast by the actor (B4). */
   onProposalDecision?: (message: ProposalDecisionMessage) => void
@@ -91,12 +91,13 @@ export interface SessionStateInteraction {
   interaction_id: string
   proposal_groups?: unknown[]
   approvals?: unknown[]
+  posthoc_verification?: unknown
 }
 
 /**
  * Sidecar frame (VES-168 a-session-state). Sent right after `replay_complete`,
  * carrying mutable metadata that does not live in the append-only event log:
- * the active branch tip, feedback votes, and hydrated proposal status.
+ * the active branch tip, feedback votes, hydrated proposals, and verification.
  */
 export interface SessionStateMessage {
   session_id: string

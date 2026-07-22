@@ -68,6 +68,31 @@ def test_history_projects_only_canonical_attributed_answer() -> None:
     }.intersection(row)
 
 
+def test_history_preserves_hydrated_posthoc_verification() -> None:
+    document, attribution = _answer_payloads()
+    verification = {
+        "result": {
+            "verification_id": "verification-history",
+            "interaction_id": "interaction-history",
+            "graph_hash": attribution["graph_hash"],
+        },
+        "verified_at": "2026-07-20T00:01:00+00:00",
+    }
+
+    row = _normalize_session_history_item(
+        {
+            "id": "interaction-history",
+            "query": "Question",
+            "document": document,
+            "attribution": attribution,
+            "posthoc_verification": verification,
+            "success": True,
+        }
+    )
+
+    assert row["posthoc_verification"] == verification
+
+
 @pytest.mark.parametrize("missing", ["document", "attribution"])
 def test_history_rejects_partial_attributed_answer(missing: str) -> None:
     document, attribution = _answer_payloads()

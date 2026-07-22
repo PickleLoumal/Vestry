@@ -9,6 +9,7 @@ import pytest
 
 from vestry.application.services.session_history import MemorySessionHistoryBackend
 from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
+from vestry.attribution.posthoc_verification import POSTHOC_ALGORITHM_VERSION
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
 from vestry.orchestrator.langgraph.types import (
@@ -240,6 +241,34 @@ async def test_session_history_backend_reads_active_branch_chain() -> None:
     assert [row["id"] for row in rows] == ["turn-1", "turn-2"]
     assert rows[1]["parent_interaction_id"] == "turn-1"
     assert rows[1]["branch_id"] == "branch-main"
+
+
+@pytest.mark.asyncio
+async def test_session_history_backend_batch_hydrates_posthoc_verifications() -> None:
+    turn = _interaction("turn-1")
+    verification = MagicMock()
+    verification.model_dump.return_value = {
+        "result": {"verification_id": "verification-1"},
+        "verified_at": "2026-07-22T00:00:00+00:00",
+    }
+    memory = MagicMock()
+    memory.get_active_session_history = AsyncMock(return_value=[turn])
+    memory.retrieve_session_history = AsyncMock(return_value=[])
+    memory.get_posthoc_verifications = AsyncMock(
+        return_value={"turn-1": verification}
+    )
+
+    rows = await MemorySessionHistoryBackend(memory).get_session_history(
+        "session-1", user_id="user-1"
+    )
+
+    memory.get_posthoc_verifications.assert_awaited_once_with(
+        session_id="session-1",
+        interaction_ids=["turn-1"],
+        user_id="user-1",
+        algorithm_version=POSTHOC_ALGORITHM_VERSION,
+    )
+    assert rows[0]["posthoc_verification"] == verification.model_dump.return_value
 
 
 @pytest.mark.asyncio
@@ -532,7 +561,6 @@ async def test_regenerate_stream_reuses_query_and_branches_from_target_parent() 
         "id": "acc-pluse",
         "label_snapshot": "Pluse HKD",
         "account_type": "liability",
-        "subtype": "credit_card",
         "currency_code": "HKD",
         "card_network": "unionpay",
         "card_last4": "1785",

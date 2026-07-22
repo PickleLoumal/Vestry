@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping
 from typing import Any
 
@@ -12,6 +13,7 @@ def source_record_identifier(value: Mapping[str, Any]) -> str | None:
 
     for key in (
         "transaction_id",
+        "occurrence_key",
         "statement_id",
         "source_id",
         "id",
@@ -58,12 +60,22 @@ def resolve_source_locator(
             if token.isdigit():
                 current = current[int(token)]
             else:
+                canonical_token = unicodedata.normalize("NFC", token).casefold()
                 match = next(
                     (
                         entry
                         for entry in current
                         if isinstance(entry, Mapping)
-                        and source_record_identifier(entry) == token
+                        and (
+                            source_record_identifier(entry) == token
+                            or (
+                                entry.get("tag") not in (None, "")
+                                and unicodedata.normalize(
+                                    "NFC", str(entry["tag"]).strip()
+                                ).casefold()
+                                == canonical_token
+                            )
+                        )
                     ),
                     None,
                 )

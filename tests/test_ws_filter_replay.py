@@ -923,6 +923,15 @@ async def test_session_state_events_when_not_fresh_subscribe(
 async def test_session_state_votes_and_proposal_sidecar_filtering(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    posthoc_verification = {
+        "result": {
+            "verification_id": "verification-i4",
+            "interaction_id": "i4",
+            "graph_hash": "a" * 64,
+            "status": "passed",
+        },
+        "verified_at": "2026-07-22T03:00:00+00:00",
+    }
     rows = [
         {
             "id": "i1",
@@ -937,7 +946,13 @@ async def test_session_state_votes_and_proposal_sidecar_filtering(
             "proposal_groups": [],
             "approvals": [{"call_id": "c1"}],
         },
-        {"id": "i4", "feedback_vote": 0, "proposal_groups": [], "approvals": []},
+        {
+            "id": "i4",
+            "feedback_vote": 0,
+            "proposal_groups": [],
+            "approvals": [],
+            "posthoc_verification": posthoc_verification,
+        },
     ]
     _patch_session_state_deps(monkeypatch, rows=rows, active_tip="tip-xyz")
 
@@ -950,9 +965,10 @@ async def test_session_state_votes_and_proposal_sidecar_filtering(
 
     # Only 1 / -1 votes are recorded; 0 and None are dropped.
     assert message["feedback_votes"] == {"i1": 1, "i2": -1}
-    # interactions carry proposal_groups/approvals only for rows that have them.
+    # Interactions carry every mutable answer-side state needed after event replay.
     by_id = {item["interaction_id"]: item for item in message["interactions"]}
-    assert set(by_id) == {"i1", "i3"}
+    assert set(by_id) == {"i1", "i3", "i4"}
     assert by_id["i1"]["proposal_groups"] == [{"group_id": "g1"}]
     assert by_id["i3"]["approvals"] == [{"call_id": "c1"}]
+    assert by_id["i4"]["posthoc_verification"] == posthoc_verification
     assert message["active_tip_interaction_id"] == "tip-xyz"
