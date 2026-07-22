@@ -17,15 +17,17 @@ from vestry.orchestrator.langgraph.types import (
     GraphRunRequest,
     JsonValue,
     ProviderName,
-    freeze_json_object,
-    thaw_json_object,
-    thaw_json_value,
 )
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
 )
 from vestry.orchestrator.tools_automation import AUTOMATION_MEMORY_APPEND_TOOL_NAME
+from vestry.runtime.json_types import (
+    freeze_json_object,
+    thaw_json_object,
+    thaw_json_value,
+)
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 from vestry.runtime.skills.context import skill_invocation_scope
 
@@ -77,7 +79,6 @@ def _sanitize_chat_mentions(
         }
         for key in (
             "account_type",
-            "subtype",
             "currency_code",
             "card_network",
             "card_last4",
@@ -578,6 +579,9 @@ class RuntimeTurnContext:
                 run_id=self.run_id,
                 automation_id=_normalize_optional_str(
                     self.extra_metadata.get("automation_id")
+                ),
+                automation_run_id=_normalize_optional_str(
+                    self.extra_metadata.get("automation_run_id")
                 ),
                 automation_attempt_id=_normalize_optional_str(
                     self.extra_metadata.get("automation_attempt_id")

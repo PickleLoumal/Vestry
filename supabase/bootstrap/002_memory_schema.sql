@@ -304,6 +304,7 @@ create table if not exists rag_dream_profile_blocks (
     user_id text not null unique,
     title text not null,
     current_revision_id uuid,
+    current_revision_no bigint,
     content_markdown text not null default '',
     source text,
     created_at timestamptz not null default now(),
@@ -313,12 +314,130 @@ create table if not exists rag_dream_profile_blocks (
 create table if not exists rag_dream_profile_revisions (
     id uuid primary key default gen_random_uuid(),
     user_id text not null,
+    revision_no bigint not null,
     source text not null,
     title text not null,
+    title_before text not null,
     base_revision_id uuid,
     content_before text not null default '',
     content_after text not null default '',
+    evaluation_id uuid,
     created_at timestamptz not null default now()
+);
+
+create unique index if not exists idx_dream_profile_revisions_owner_id
+on rag_dream_profile_revisions (user_id, id);
+
+create unique index if not exists idx_dream_profile_revisions_owner_no
+on rag_dream_profile_revisions (user_id, revision_no);
+
+create table if not exists rag_dream_profile_evaluations (
+    id uuid primary key default gen_random_uuid(),
+    user_id text not null,
+    base_revision_id uuid,
+    base_revision_no bigint not null check (base_revision_no >= 0),
+    decision text not null check (decision in ('update', 'no_change', 'blocked')),
+    status text not null check (status in ('planned', 'recorded', 'committed')),
+    candidate_title text,
+    candidate_content_markdown text,
+    evaluated_claims jsonb not null default '[]'::jsonb,
+    conflicts jsonb not null default '[]'::jsonb,
+    stale_claims jsonb not null default '[]'::jsonb,
+    evidence_refs jsonb not null default '[]'::jsonb,
+    context_snapshot jsonb not null default '{}'::jsonb,
+    snapshot_id text,
+    change_set_hash text,
+    operations jsonb not null default '[]'::jsonb,
+    automation_id text,
+    automation_run_id text,
+    automation_attempt_id text,
+    committed_revision_id uuid,
+    created_at timestamptz not null default now(),
+    committed_at timestamptz,
+    check (jsonb_typeof(evaluated_claims) = 'array'),
+    check (jsonb_typeof(conflicts) = 'array'),
+    check (jsonb_typeof(stale_claims) = 'array'),
+    check (jsonb_typeof(evidence_refs) = 'array'),
+    check (jsonb_typeof(context_snapshot) = 'object'),
+    constraint dream_profile_evaluations_operations_array
+        check (jsonb_typeof(operations) = 'array'),
+    check (
+        (decision = 'update' and candidate_title is not null
+            and candidate_content_markdown is not null)
+        or decision in ('no_change', 'blocked')
+    ),
+    constraint dream_profile_evaluations_base_revision_fkey
+        foreign key (user_id, base_revision_id)
+        references rag_dream_profile_revisions (user_id, id)
+);
+
+create unique index if not exists idx_dream_profile_evaluations_owner_id
+on rag_dream_profile_evaluations (user_id, id);
+
+create index if not exists idx_dream_profile_evaluations_owner_created
+on rag_dream_profile_evaluations (user_id, created_at desc);
+
+create unique index if not exists idx_dream_profile_evaluations_change_set
+on rag_dream_profile_evaluations (user_id, change_set_hash)
+where change_set_hash is not null;
+
+do $$
+begin
+    if not exists (
+        select 1 from pg_constraint
+        where conname = 'dream_profile_blocks_current_revision_fkey'
+          and conrelid = 'rag_dream_profile_blocks'::regclass
+    ) then
+        alter table rag_dream_profile_blocks
+            add constraint dream_profile_blocks_current_revision_fkey
+            foreign key (user_id, current_revision_id)
+            references rag_dream_profile_revisions (user_id, id);
+    end if;
+
+    if not exists (
+        select 1 from pg_constraint
+        where conname = 'dream_profile_revisions_base_revision_fkey'
+          and conrelid = 'rag_dream_profile_revisions'::regclass
+    ) then
+        alter table rag_dream_profile_revisions
+            add constraint dream_profile_revisions_base_revision_fkey
+            foreign key (user_id, base_revision_id)
+            references rag_dream_profile_revisions (user_id, id);
+    end if;
+
+    if not exists (
+        select 1 from pg_constraint
+        where conname = 'dream_profile_revisions_evaluation_fkey'
+          and conrelid = 'rag_dream_profile_revisions'::regclass
+    ) then
+        alter table rag_dream_profile_revisions
+            add constraint dream_profile_revisions_evaluation_fkey
+            foreign key (user_id, evaluation_id)
+            references rag_dream_profile_evaluations (user_id, id);
+    end if;
+
+    if not exists (
+        select 1 from pg_constraint
+        where conname = 'dream_profile_evaluations_committed_revision_fkey'
+          and conrelid = 'rag_dream_profile_evaluations'::regclass
+    ) then
+        alter table rag_dream_profile_evaluations
+            add constraint dream_profile_evaluations_committed_revision_fkey
+            foreign key (user_id, committed_revision_id)
+            references rag_dream_profile_revisions (user_id, id);
+    end if;
+end
+$$;
+
+create table if not exists rag_dream_profile_read_cursors (
+    user_id text primary key,
+    last_seen_revision_id uuid not null,
+    last_seen_revision_no bigint not null check (last_seen_revision_no > 0),
+    updated_at timestamptz not null default now(),
+    constraint dream_profile_read_cursors_revision_fkey
+        foreign key (user_id, last_seen_revision_id)
+        references rag_dream_profile_revisions (user_id, id)
+        on delete cascade
 );
 
 create table if not exists rag_interaction_feedback (
@@ -535,6 +654,8 @@ begin
         'automation_event_deliveries',
         'rag_dream_profile_blocks',
         'rag_dream_profile_revisions',
+        'rag_dream_profile_evaluations',
+        'rag_dream_profile_read_cursors',
         'rag_interaction_feedback',
         'chat_run_events',
         'rag_memory_curated'
@@ -651,6 +772,14 @@ for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
 create policy rag_dream_profile_revisions_owner_all on rag_dream_profile_revisions
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy rag_dream_profile_evaluations_owner_all on rag_dream_profile_evaluations
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy rag_dream_profile_read_cursors_owner_all on rag_dream_profile_read_cursors
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 

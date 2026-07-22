@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from vestry.application.services.dream_consolidation import DreamConsolidationService
 from vestry.application.services.use_case_context import UseCaseContext
 from vestry.infrastructure.rag.dream_profile import DreamProfileService
 
@@ -38,6 +39,50 @@ class MemoryDreamFacade:
             user_id=ctx.subject_user_id,
         )
 
+    async def get_dream_profile_status(self, ctx: UseCaseContext) -> Any:
+        return await DreamProfileService(memory_service=self._memory).get_status(
+            user_id=ctx.subject_user_id,
+        )
+
+    async def mark_dream_profile_seen(
+        self,
+        ctx: UseCaseContext,
+        *,
+        revision_id: UUID,
+    ) -> Any:
+        return await DreamProfileService(memory_service=self._memory).mark_seen(
+            user_id=ctx.subject_user_id,
+            revision_id=revision_id,
+        )
+
+    async def compare_dream_profile(
+        self,
+        ctx: UseCaseContext,
+        *,
+        head_revision_id: UUID,
+        base_revision_id: UUID | None,
+    ) -> Any:
+        return await DreamProfileService(memory_service=self._memory).compare(
+            user_id=ctx.subject_user_id,
+            head_revision_id=head_revision_id,
+            base_revision_id=base_revision_id,
+        )
+
+    async def get_dream_profile_evaluation(
+        self,
+        ctx: UseCaseContext,
+        *,
+        evaluation_id: UUID,
+    ) -> Any:
+        profiles = DreamProfileService(memory_service=self._memory)
+        return await DreamConsolidationService(
+            memory_service=self._memory,
+            profile_service=profiles,
+        ).get_evaluation(
+            user_id=ctx.subject_user_id,
+            evaluation_id=evaluation_id,
+        )
+
     async def write_dream_profile(
         self,
         ctx: UseCaseContext,
@@ -51,6 +96,7 @@ class MemoryDreamFacade:
             title=title,
             base_revision_id=base_revision_id,
             content_markdown=content_markdown,
+            mark_seen=True,
         )
 
     async def create_curated(

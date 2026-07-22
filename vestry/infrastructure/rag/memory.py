@@ -782,6 +782,7 @@ class MemoryService:
                 user_id TEXT NOT NULL UNIQUE,
                 title TEXT NOT NULL,
                 current_revision_id UUID,
+                current_revision_no BIGINT,
                 content_markdown TEXT NOT NULL DEFAULT '',
                 source TEXT,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -792,11 +793,14 @@ class MemoryService:
             CREATE TABLE IF NOT EXISTS rag_dream_profile_revisions (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                 user_id TEXT NOT NULL,
+                revision_no BIGINT,
                 source TEXT NOT NULL,
                 title TEXT NOT NULL,
+                title_before TEXT,
                 base_revision_id UUID,
                 content_before TEXT NOT NULL DEFAULT '',
                 content_after TEXT NOT NULL DEFAULT '',
+                evaluation_id UUID,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
@@ -851,11 +855,189 @@ class MemoryService:
             $$;
 
             ALTER TABLE rag_dream_profile_blocks
-                DROP COLUMN IF EXISTS sections;
+                DROP COLUMN IF EXISTS sections,
+                ADD COLUMN IF NOT EXISTS current_revision_no BIGINT;
             ALTER TABLE rag_dream_profile_revisions
                 DROP COLUMN IF EXISTS sections_before,
                 DROP COLUMN IF EXISTS sections_after,
-                DROP COLUMN IF EXISTS patches;
+                DROP COLUMN IF EXISTS patches,
+                ADD COLUMN IF NOT EXISTS revision_no BIGINT,
+                ADD COLUMN IF NOT EXISTS title_before TEXT,
+                ADD COLUMN IF NOT EXISTS evaluation_id UUID;
+        """)
+        await conn.execute("""
+            WITH ranked AS (
+                SELECT id,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY user_id ORDER BY created_at, id
+                       ) AS revision_no
+                FROM rag_dream_profile_revisions
+            )
+            UPDATE rag_dream_profile_revisions AS revision
+            SET revision_no = ranked.revision_no
+            FROM ranked
+            WHERE revision.id = ranked.id
+              AND revision.revision_no IS NULL
+        """)
+        await conn.execute("""
+            UPDATE rag_dream_profile_revisions AS revision
+            SET title_before = COALESCE(base.title, 'Dream financial profile')
+            FROM rag_dream_profile_revisions AS candidate
+            LEFT JOIN rag_dream_profile_revisions AS base
+              ON base.user_id = candidate.user_id
+             AND base.id = candidate.base_revision_id
+            WHERE revision.id = candidate.id
+              AND revision.title_before IS NULL
+        """)
+        await conn.execute("""
+            UPDATE rag_dream_profile_blocks AS block
+            SET current_revision_no = revision.revision_no
+            FROM rag_dream_profile_revisions AS revision
+            WHERE revision.user_id = block.user_id
+              AND revision.id = block.current_revision_id
+              AND block.current_revision_no IS NULL
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_dream_profile_revisions
+                ALTER COLUMN revision_no SET NOT NULL,
+                ALTER COLUMN title_before SET NOT NULL
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_dream_profile_revisions_owner_id
+            ON rag_dream_profile_revisions (user_id, id)
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_dream_profile_revisions_owner_no
+            ON rag_dream_profile_revisions (user_id, revision_no)
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_dream_profile_evaluations (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id TEXT NOT NULL,
+                base_revision_id UUID,
+                base_revision_no BIGINT NOT NULL CHECK (base_revision_no >= 0),
+                decision TEXT NOT NULL CHECK (
+                    decision IN ('update', 'no_change', 'blocked')
+                ),
+                status TEXT NOT NULL CHECK (
+                    status IN ('planned', 'recorded', 'committed')
+                ),
+                candidate_title TEXT,
+                candidate_content_markdown TEXT,
+                evaluated_claims JSONB NOT NULL DEFAULT '[]'::jsonb,
+                conflicts JSONB NOT NULL DEFAULT '[]'::jsonb,
+                stale_claims JSONB NOT NULL DEFAULT '[]'::jsonb,
+                evidence_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
+                context_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+                snapshot_id TEXT,
+                change_set_hash TEXT,
+                operations JSONB NOT NULL DEFAULT '[]'::jsonb,
+                automation_id TEXT,
+                automation_run_id TEXT,
+                automation_attempt_id TEXT,
+                committed_revision_id UUID,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                committed_at TIMESTAMPTZ,
+                CHECK (jsonb_typeof(evaluated_claims) = 'array'),
+                CHECK (jsonb_typeof(conflicts) = 'array'),
+                CHECK (jsonb_typeof(stale_claims) = 'array'),
+                CHECK (jsonb_typeof(evidence_refs) = 'array'),
+                CHECK (jsonb_typeof(context_snapshot) = 'object'),
+                CONSTRAINT dream_profile_evaluations_operations_array
+                    CHECK (jsonb_typeof(operations) = 'array'),
+                CHECK (
+                    (decision = 'update' AND candidate_title IS NOT NULL
+                        AND candidate_content_markdown IS NOT NULL)
+                    OR decision IN ('no_change', 'blocked')
+                ),
+                CONSTRAINT dream_profile_evaluations_base_revision_fkey
+                    FOREIGN KEY (user_id, base_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id)
+            )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_dream_profile_evaluations
+                ADD COLUMN IF NOT EXISTS snapshot_id TEXT,
+                ADD COLUMN IF NOT EXISTS change_set_hash TEXT,
+                ADD COLUMN IF NOT EXISTS operations JSONB NOT NULL DEFAULT '[]'::jsonb
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_dream_profile_evaluations_owner_id
+            ON rag_dream_profile_evaluations (user_id, id)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_dream_profile_evaluations_owner_created
+            ON rag_dream_profile_evaluations (user_id, created_at DESC)
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_dream_profile_evaluations_change_set
+            ON rag_dream_profile_evaluations (user_id, change_set_hash)
+            WHERE change_set_hash IS NOT NULL
+        """)
+        await conn.execute("""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_evaluations_operations_array'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_evaluations
+                    ADD CONSTRAINT dream_profile_evaluations_operations_array
+                    CHECK (jsonb_typeof(operations) = 'array');
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_blocks_current_revision_fkey'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_blocks
+                    ADD CONSTRAINT dream_profile_blocks_current_revision_fkey
+                    FOREIGN KEY (user_id, current_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id);
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_revisions_base_revision_fkey'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_revisions
+                    ADD CONSTRAINT dream_profile_revisions_base_revision_fkey
+                    FOREIGN KEY (user_id, base_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id);
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_revisions_evaluation_fkey'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_revisions
+                    ADD CONSTRAINT dream_profile_revisions_evaluation_fkey
+                    FOREIGN KEY (user_id, evaluation_id)
+                    REFERENCES rag_dream_profile_evaluations (user_id, id);
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_evaluations_committed_revision_fkey'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_evaluations
+                    ADD CONSTRAINT dream_profile_evaluations_committed_revision_fkey
+                    FOREIGN KEY (user_id, committed_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id);
+                END IF;
+            END
+            $$
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_dream_profile_read_cursors (
+                user_id TEXT PRIMARY KEY,
+                last_seen_revision_id UUID NOT NULL,
+                last_seen_revision_no BIGINT NOT NULL CHECK (last_seen_revision_no > 0),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CONSTRAINT dream_profile_read_cursors_revision_fkey
+                    FOREIGN KEY (user_id, last_seen_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id)
+                    ON DELETE CASCADE
+            )
         """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_dream_profile_revisions_user_created
@@ -1683,6 +1865,53 @@ class MemoryService:
         if row is None:
             return None
         return self._posthoc_verification_record_from_row(row)
+
+    async def get_posthoc_verifications(
+        self,
+        *,
+        session_id: str,
+        interaction_ids: list[str],
+        user_id: str | None = None,
+        algorithm_version: str | None = None,
+    ) -> dict[str, PostHocVerificationRecord]:
+        """Batch-load the newest compatible verification for history turns."""
+
+        if not interaction_ids:
+            return {}
+        owner = user_id or self._default_user_id
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT DISTINCT ON (verification.interaction_id)
+                    verification.interaction_id,
+                    verification.payload,
+                    verification.verified_at
+                FROM rag_posthoc_verifications AS verification
+                JOIN rag_conversations AS interaction
+                  ON interaction.id = verification.interaction_id
+                 AND interaction.session_id = verification.session_id
+                WHERE verification.session_id = $1
+                  AND verification.interaction_id = ANY($2::text[])
+                  AND verification.user_id = $3
+                  AND interaction.user_id = $3
+                  AND verification.graph_hash = interaction.attribution->>'graph_hash'
+                  AND ($4::text IS NULL OR verification.algorithm_version = $4)
+                ORDER BY
+                    verification.interaction_id,
+                    verification.verified_at DESC,
+                    verification.verification_id DESC
+                """,
+                session_id,
+                interaction_ids,
+                owner,
+                algorithm_version,
+            )
+        return {
+            str(row["interaction_id"]): self._posthoc_verification_record_from_row(
+                row
+            )
+            for row in rows
+        }
 
     async def save_attribution_evaluation(
         self,

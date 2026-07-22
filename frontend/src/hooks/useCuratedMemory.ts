@@ -11,7 +11,9 @@ import type {
   CreateCuratedResponse,
   CuratedMemoryListResponse,
   CuratedMemoryUsersResponse,
+  DreamProfileReadStateUpdate,
   DreamProfileResponse,
+  DreamProfileStatusResponse,
   DreamProfileWriteRequest,
   EditCuratedRequest,
   EditCuratedResponse,
@@ -37,6 +39,8 @@ export const curatedKeys = {
   dream: () => [...curatedKeys.all, 'dream'] as const,
   dreamProfile: (userId?: string | null) =>
     [...curatedKeys.dream(), 'profile', userId ?? null] as const,
+  dreamStatus: (userId?: string | null) =>
+    [...curatedKeys.dream(), 'status', userId ?? null] as const,
   profileSignals: (params: { limit?: number }) =>
     [...curatedKeys.all, 'profile-signals', params.limit ?? null] as const,
 }
@@ -92,6 +96,36 @@ export function useDreamProfile(userId: string | null, options?: { enabled?: boo
     queryFn: () => userClient.get<DreamProfileResponse>(`${MEMORY_BASE}/dream/profile`),
     enabled: (options?.enabled ?? true) && Boolean(userId),
     staleTime: 10_000,
+    refetchOnMount: 'always',
+  })
+}
+
+export function useDreamProfileStatus(
+  userId: string | null,
+  options?: { enabled?: boolean; refetchInterval?: number | false }
+) {
+  return useQuery({
+    queryKey: curatedKeys.dreamStatus(userId),
+    queryFn: () =>
+      userClient.get<DreamProfileStatusResponse>(`${MEMORY_BASE}/dream/profile/status`),
+    enabled: (options?.enabled ?? true) && Boolean(userId),
+    staleTime: 10_000,
+    refetchInterval: options?.refetchInterval ?? 15_000,
+    refetchOnWindowFocus: true,
+  })
+}
+
+export function useMarkDreamProfileSeen(userId: string | null) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: DreamProfileReadStateUpdate) =>
+      userFetch<DreamProfileStatusResponse>(`${MEMORY_BASE}/dream/profile/read-state`, {
+        method: 'PUT',
+        body: payload,
+      }),
+    onSuccess: (status) => {
+      qc.setQueryData(curatedKeys.dreamStatus(userId), status)
+    },
   })
 }
 

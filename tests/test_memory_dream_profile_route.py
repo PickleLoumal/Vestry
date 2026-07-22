@@ -97,7 +97,7 @@ def test_patch_dream_profile_replaces_the_revisioned_markdown_document(
     service = SimpleNamespace()
 
     async def write_document(
-        *, user_id: str, title: str, base_revision_id, content_markdown
+        *, user_id: str, title: str, base_revision_id, content_markdown, mark_seen: bool
     ):
         write_calls.append(
             {
@@ -105,6 +105,7 @@ def test_patch_dream_profile_replaces_the_revisioned_markdown_document(
                 "title": title,
                 "base_revision_id": base_revision_id,
                 "content_markdown": content_markdown,
+                "mark_seen": mark_seen,
             }
         )
         profile = _profile(user_id)
@@ -151,5 +152,6 @@ def test_patch_dream_profile_replaces_the_revisioned_markdown_document(
             "title": "Edited Dream profile",
             "base_revision_id": base_revision_id,
             "content_markdown": "# Any template\nNew profile.",
+            "mark_seen": True,
         }
     ]

@@ -1,3 +1,4 @@
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -8,6 +9,7 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useUnreadAutomationRuns } from '@/features/automations/hooks'
+import { useDreamProfileStatus } from '@/hooks/useCuratedMemory'
 import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
@@ -22,26 +24,23 @@ import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
+  BookOpen02Icon,
   Calendar03Icon,
-  DashboardSpeed01Icon,
   CreditCardChangeIcon,
+  DashboardSpeed01Icon,
   Home03Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
   LogoutSquare01Icon,
-  TransactionIcon,
   Menu01Icon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
   Settings02Icon,
   Target02Icon,
-  BookOpen02Icon,
+  TransactionIcon,
   WalletCardsIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
-import {
-  ArrowDown01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow from '@number-flow/react'
 import type {
@@ -338,6 +337,9 @@ function SidebarProfileFooter({
 }) {
   const { me, logout, status } = useUserAuth()
   const navigate = useNavigate()
+  const dreamStatus = useDreamProfileStatus(me?.id ?? null, {
+    enabled: status !== 'loading' && Boolean(me?.authenticated && me.id),
+  })
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
 
@@ -413,7 +415,13 @@ function SidebarProfileFooter({
         }}
       >
         <HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} aria-hidden />
-        Dream
+        <span className="min-w-0 flex-1 truncate">Dream</span>
+        {dreamStatus.data?.has_unseen_changes ? (
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px] font-normal text-blue-600">
+            <span className="size-1.5 rounded-full bg-blue-500" aria-hidden />
+            Updated
+          </span>
+        ) : null}
       </Link>
       <Link
         to="/settings/budgeting"
@@ -986,10 +994,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const navigate = useNavigate()
   const profileTimezone = useProfileTimezone()
   const currentDateKey = useLocalDateKey(profileTimezone)
-  const currentDate = useMemo(
-    () => formatLongLocalDateKey(currentDateKey),
-    [currentDateKey]
-  )
+  const currentDate = useMemo(() => formatLongLocalDateKey(currentDateKey), [currentDateKey])
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
   const isDesktopShell =

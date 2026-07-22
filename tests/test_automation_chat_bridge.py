@@ -65,7 +65,7 @@ async def test_tool_error_is_activity_until_the_chat_reports_terminal_status() -
         item_kind="emitted_event",
         event={
             "event": "tool_result",
-            "tool_name": "dream_profile_write",
+            "tool_name": "dream_profile_commit",
             "status": "error",
             "summary": "Internal provider details that must not be persisted here.",
         },
@@ -185,10 +185,13 @@ async def test_session_manager_translates_dispatch_request_into_background_turn(
         options={"thinking": True},
         web_search=False,
         skill_ids=("dream-profile",),
-        enabled_tool_names=("dream_profile_write",),
+        enabled_tool_names=(
+            "dream_profile_snapshot_read",
+            "dream_profile_commit",
+        ),
         grant_snapshot=(
             {
-                "tool_name": "dream_profile_write",
+                "tool_name": "dream_profile_commit",
                 "scope": {"user_id": "tenant-1"},
             },
         ),

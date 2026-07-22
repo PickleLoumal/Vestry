@@ -218,7 +218,7 @@ def test_create_rejects_grants_without_the_invoke_action() -> None:
             },
             "grants": [
                 {
-                    "tool_name": "dream_profile_write",
+                    "tool_name": "dream_profile_commit",
                     "actions": [],
                     "scope": {},
                 }

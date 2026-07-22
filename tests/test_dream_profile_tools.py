@@ -1,57 +1,190 @@
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
 
+from vestry.attribution.run import AttributionRun
+from vestry.orchestrator.tool_result_store import (
+    FileToolResultStore,
+    prepare_tool_result,
+)
+from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
 
 
 @pytest.mark.asyncio
-async def test_profile_tools_read_and_write_through_the_runtime_user_scope() -> None:
+async def test_profile_tools_expose_snapshot_and_structured_commit_only(
+    tmp_path: Path,
+) -> None:
     revision_id = UUID("00000000-0000-0000-0000-000000000901")
-    service = SimpleNamespace(
-        get_current=AsyncMock(
-            return_value=SimpleNamespace(
-                title="Dream financial profile",
-                current_revision_id=revision_id,
-                content_markdown="## My custom template\nOld\n",
-                exists=True,
-            )
+    snapshot_payload = {
+        "schema_version": 2,
+        "snapshot_id": "a" * 64,
+        "availability": "available",
+        "profile": {
+            "title": "Dream financial profile",
+            "title_hash": "b" * 64,
+            "current_revision_id": str(revision_id),
+            "current_revision_no": 1,
+            "exists": True,
+            "document_hash": "c" * 64,
+            "blocks": [
+                {
+                    "block_id": "block:abc:0",
+                    "content_hash": "d" * 64,
+                    "markdown": "## Current\nProfile",
+                }
+            ],
+        },
+        "context": {
+            "as_of": "2026-07-22",
+            "observed_at": "2026-07-22T00:00:00+00:00",
+            "sections": {
+                "financial_position": {
+                    "key": "financial_position",
+                    "availability": "available",
+                    "source": "ledger.analytics",
+                    "as_of": "2026-07-22",
+                    "observed_at": "2026-07-22T00:00:00+00:00",
+                    "value": {
+                        "reporting_currency": "HKD",
+                        "liquid_assets": 10000.0,
+                    },
+                    "reason": None,
+                }
+            },
+        },
+        "context_fingerprint": "e" * 64,
+    }
+    result_payload = {
+        "decision": "update",
+        "created_revision": True,
+        "evaluation_id": "00000000-0000-0000-0000-000000000902",
+        "committed_revision_id": "00000000-0000-0000-0000-000000000903",
+        "conflicts": [],
+        "profile": {
+            "title": "Dream financial profile",
+            "current_revision_id": "00000000-0000-0000-0000-000000000903",
+            "current_revision_no": 2,
+            "document_hash": "f" * 64,
+            "exists": True,
+        },
+    }
+    consolidation = SimpleNamespace(
+        snapshot=AsyncMock(
+            return_value=SimpleNamespace(to_dict=lambda: snapshot_payload)
         ),
-        write_document=AsyncMock(
-            return_value=SimpleNamespace(
-                title="Dream financial profile",
-                current_revision_id=UUID(
-                    "00000000-0000-0000-0000-000000000902"
-                ),
-                content_markdown="## A completely new template\nUpdated\n",
-                exists=True,
-            )
+        commit=AsyncMock(
+            return_value=SimpleNamespace(to_dict=lambda: result_payload)
         ),
-    )
-    read, write = make_dream_profile_tool_defs(
-        service, user_id_resolver=lambda: "user-1"
     )
 
-    current = await read.custom_handler({})
-    updated = await write.custom_handler(
+    tools = make_dream_profile_tool_defs(
+        consolidation,
+        user_id_resolver=lambda: "user-1",
+    )
+    by_name = {tool.name: tool for tool in tools}
+
+    assert set(by_name) == {
+        "dream_profile_snapshot_read",
+        "dream_profile_commit",
+    }
+    snapshot = await by_name["dream_profile_snapshot_read"].custom_handler({})
+    result = await by_name["dream_profile_commit"].custom_handler(
         {
-            "title": "Dream financial profile",
+            "snapshot_id": "a" * 64,
             "base_revision_id": str(revision_id),
-            "content_markdown": "## A completely new template\nUpdated\n",
+            "operations": [
+                {
+                    "op": "replace_block",
+                    "block_id": "block:abc:0",
+                    "expected_content_hash": "d" * 64,
+                    "markdown": "## Current\nUpdated",
+                }
+            ],
+            "evidence_refs": ["financial_position.liquid_assets"],
         }
     )
 
-    assert current["current_revision_id"] == str(revision_id)
-    assert current["content_markdown"] == "## My custom template\nOld\n"
-    assert updated["current_revision_id"].endswith("0902")
-    service.write_document.assert_awaited_once_with(
-        user_id="user-1",
-        title="Dream financial profile",
-        base_revision_id=revision_id,
-        content_markdown="## A completely new template\nUpdated\n",
-        source="automation",
+    assert snapshot == snapshot_payload
+    assert result == result_payload
+    commit_schema = by_name["dream_profile_commit"].input_schema
+    assert "candidate_content_markdown" not in commit_schema["properties"]
+    consolidation.commit.assert_awaited_once()
+    assert consolidation.commit.await_args.kwargs["user_id"] == "user-1"
+
+    snapshot_tool = by_name["dream_profile_snapshot_read"]
+    assert snapshot_tool.evidence.extractors
+    assert snapshot_tool.results.never_persist is True
+    assert snapshot_tool.results.fetch_tool_name is None
+    assert snapshot_tool.results.model_projector is not None
+
+    source_snapshots = []
+
+    async def capture_source_snapshot(source_snapshot) -> None:
+        source_snapshots.append(source_snapshot)
+
+    runtime_handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={
+            snapshot_tool.name: snapshot_tool.custom_handler,
+        },
+        tool_defs=(snapshot_tool,),
+        attribution_run=AttributionRun.open(
+            run_id="dream-run",
+            session_id="dream-session",
+        ),
+        source_snapshot_sink=capture_source_snapshot,
+        snapshot_user_id="user-1",
     )
-    assert read.semantics.is_read_only(None) is True
-    assert write.semantics.is_read_only(None) is False
+    materialized_snapshot = await runtime_handlers[snapshot_tool.name](
+        {},
+        call_id="dream-call",
+    )
+    assert materialized_snapshot["evidence"][0]["handle"]["alias"].startswith("e_")
+    assert any(
+        item["item"]["locator"]
+        == "context.sections.financial_position.value.liquid_assets"
+        for item in materialized_snapshot["evidence"]
+    )
+    assert len(source_snapshots) == 1
+    assert source_snapshots[0].canonical_payload["snapshot_id"] == "a" * 64
+
+    projected = snapshot_tool.results.model_projector(materialized_snapshot)
+    assert projected["projection"]["state"] == "complete"
+    assert len(json.dumps(projected, ensure_ascii=False)) <= 48_000
+    prepared = prepare_tool_result(
+        call_id="dream-call",
+        tool_name=snapshot_tool.name,
+        output=materialized_snapshot,
+        tool_def=snapshot_tool,
+        tool_result_store=FileToolResultStore(base_dir=tmp_path),
+        tool_runtime_state=None,
+        session_id="dream-session",
+        current_turn_chars=59_000,
+        aggregate_budget_chars=60_000,
+        summary="Dream snapshot",
+    )
+    assert prepared.reference is None
+    assert prepared.model_output == projected
+
+    oversized = dict(snapshot)
+    oversized["profile"] = {
+        **snapshot["profile"],
+        "blocks": [
+            {
+                "block_id": "block:large:0",
+                "content_hash": "d" * 64,
+                "markdown": "x" * 60_000,
+            }
+        ],
+    }
+    unavailable = snapshot_tool.results.model_projector(oversized)
+    assert unavailable["projection"] == {
+        "state": "unavailable",
+        "reason": "model_projection_limit_exceeded",
+        "max_chars": 48_000,
+    }
+    assert "snapshot_id" not in unavailable

@@ -6,6 +6,7 @@ import {
   type DreamProfileResponse,
   useDreamProfile,
   useDreamProfileWrite,
+  useMarkDreamProfileSeen,
 } from '@/hooks/useCuratedMemory'
 import { UserApiError } from '@/lib/userClient'
 import { WorkflowCircle06Icon } from '@hugeicons/core-free-icons'
@@ -56,6 +57,7 @@ function ProfileEditor({
   error: unknown
 }) {
   const writeProfile = useDreamProfileWrite()
+  const { mutateAsync: markProfileSeen } = useMarkDreamProfileSeen(profile?.user_id ?? null)
   const [title, setTitle] = useState(DEFAULT_PROFILE_TITLE)
   const [body, setBody] = useState('')
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -64,6 +66,18 @@ function ProfileEditor({
   )
   const lastAutosavedDraftRef = useRef<string | null>(null)
   const lastSavedProfileRef = useRef<ProfileBaseline | null>(null)
+  const lastSeenRevisionRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    const revisionId = profile?.current_revision_id ?? null
+    if (isLoading || error || !revisionId || lastSeenRevisionRef.current === revisionId) return
+    lastSeenRevisionRef.current = revisionId
+    void markProfileSeen({ through_revision_id: revisionId }).catch(() => {
+      if (lastSeenRevisionRef.current === revisionId) {
+        lastSeenRevisionRef.current = null
+      }
+    })
+  }, [error, isLoading, markProfileSeen, profile?.current_revision_id])
 
   useEffect(() => {
     const incoming = profileBaselineFromDream(profile)

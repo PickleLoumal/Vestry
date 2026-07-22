@@ -4,6 +4,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "supabase/migrations/20260710000100_automation_runtime.sql"
+DREAM_V2_MIGRATION = (
+    ROOT / "supabase/migrations/20260722040000_dream_structured_commit.sql"
+)
 
 
 def test_automation_runtime_migration_is_owner_scoped_and_claim_safe() -> None:
@@ -88,3 +91,19 @@ def test_automation_runtime_has_no_dream_specific_bootstrap() -> None:
         assert "template_id" not in source
         assert "triggers jsonb not null" in source
         assert "'scheduled', 'event', 'manual'" in source
+
+
+def test_dream_v2_migration_terminalizes_retired_inflight_contracts() -> None:
+    migration = DREAM_V2_MIGRATION.read_text().lower()
+    local_bootstrap = (ROOT / "vestry/automation/schema.py").read_text().lower()
+
+    for source in (migration, local_bootstrap):
+        assert "contains_retired_dream_tool" in source
+        assert "update memory.rag_tool_continuations" in source
+        assert "status = 'completed'" in source
+        assert "update memory.rag_intent_checkpoints" in source
+        assert "status = 'abandoned'" in source
+        assert "update memory.automation_run_attempts" in source
+        assert "dream_tool_contract_retired" in source
+        assert "status in ('running', 'needs_approval')" in source
+        assert "aliases" not in source

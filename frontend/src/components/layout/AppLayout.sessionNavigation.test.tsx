@@ -6,8 +6,20 @@ import { AppLayout } from './AppLayout'
 
 vi.mock('@/contexts/UserAuthContext', () => ({
   useUserAuth: () => ({
-    me: { id: 'user-1', username: 'jiajun', displayName: 'JIAJUN', isAdmin: false },
+    me: {
+      authenticated: true,
+      id: 'user-1',
+      username: 'jiajun',
+      displayName: 'JIAJUN',
+      isAdmin: false,
+      timezone: 'Asia/Hong_Kong',
+    },
+    status: 'authed',
   }),
+}))
+
+vi.mock('@/hooks/useCuratedMemory', () => ({
+  useDreamProfileStatus: () => ({ data: null }),
 }))
 
 vi.mock('@/features/automations/hooks', () => ({

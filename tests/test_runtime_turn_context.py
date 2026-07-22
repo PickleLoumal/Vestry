@@ -24,7 +24,6 @@ def test_chat_stream_context_round_trips_graph_metadata_shape() -> None:
             "id": "acc-1",
             "label_snapshot": "HSBC One",
             "account_type": "asset",
-            "subtype": "checking",
             "currency_code": "HKD",
             "card_network": "unionpay",
             "card_last4": "1785",
@@ -82,7 +81,6 @@ def test_chat_stream_context_round_trips_graph_metadata_shape() -> None:
                 "id": "acc-1",
                 "label_snapshot": "HSBC One",
                 "account_type": "asset",
-                "subtype": "checking",
                 "currency_code": "HKD",
                 "card_network": "unionpay",
                 "card_last4": "1785",
@@ -320,7 +318,8 @@ def test_turn_context_helpers_build_tool_pool_and_skill_activation_scope() -> No
 def test_automation_context_scopes_tools_skills_and_grants() -> None:
     grants = [
         {
-            "tool_name": "dream_profile_write",
+            "tool_name": "dream_profile_commit",
+            "actions": ["invoke"],
             "resource_scope": {},
         }
     ]
@@ -334,9 +333,10 @@ def test_automation_context_scopes_tools_skills_and_grants() -> None:
         extra_metadata={
             "automation_id": "automation-1",
             "automation_run_id": "occurrence-1",
-            "automation_skill_ids": ["dream"],
+            "automation_skill_ids": ["dream-profile"],
             "automation_enabled_tool_names": [
-                "dream_profile_write",
+                "dream_profile_snapshot_read",
+                "dream_profile_commit",
             ],
             "automation_grants": grants,
             "automation_trigger_evidence": [
@@ -357,7 +357,7 @@ def test_automation_context_scopes_tools_skills_and_grants() -> None:
 
     restored = RuntimeTurnContext.from_graph_request(context.to_graph_request())
 
-    assert restored.automation_skill_ids() == ("dream",)
+    assert restored.automation_skill_ids() == ("dream-profile",)
     observation = restored.automation_trigger_evidence()[0]
     assert observation.numeric_value == Decimal("400.00")
     assert observation.scope == "user_financial"
@@ -367,7 +367,12 @@ def test_automation_context_scopes_tools_skills_and_grants() -> None:
         route="langgraph",
         mode="automation",
         enabled_tool_names=frozenset(
-            {"Skill", "automation_memory_append", "dream_profile_write"}
+            {
+                "Skill",
+                "automation_memory_append",
+                "dream_profile_snapshot_read",
+                "dream_profile_commit",
+            }
         ),
         automation_id="automation-1",
         automation_user_id="tenant-1",

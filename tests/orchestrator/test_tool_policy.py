@@ -112,7 +112,7 @@ def _automation_context(
 
 def test_automation_policy_allows_matching_mutating_grant() -> None:
     tool = ToolDef(
-        name="dream_profile_write",
+        name="dream_profile_commit",
         input_schema={"type": "object", "properties": {}},
         handler=_noop_handler,
         semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),

@@ -20,6 +20,9 @@ class _NoOpDocumentConn:
         self.content = "## A user-defined structure\nExisting profile"
         self.queries: list[str] = []
 
+    async def execute(self, query: str, *_args):
+        self.queries.append(query)
+
     async def fetchrow(self, query: str, *_args):
         self.queries.append(query)
         if "FROM rag_dream_profile_blocks" in query and "FOR UPDATE" in query:
@@ -53,7 +56,7 @@ async def test_write_document_accepts_any_markdown_and_skips_unchanged_revision(
 
     assert block.current_revision_id == conn.revision_id
     assert block.content_markdown == conn.content
-    assert len(conn.queries) == 1
+    assert len(conn.queries) == 2
 
 
 @pytest.mark.asyncio

@@ -274,6 +274,23 @@ def get_dream_profile_service():
 
 
 @lru_cache(maxsize=1)
+def get_dream_consolidation_service():
+    """Return the single evidence/evaluation/commit Dream application service."""
+    from vestry.application.services.dream_consolidation import (
+        DreamConsolidationService,
+    )
+
+    memory = get_memory_service()
+    profiles = get_dream_profile_service()
+    if memory is None or profiles is None:
+        return None
+    return DreamConsolidationService(
+        memory_service=memory,
+        profile_service=profiles,
+    )
+
+
+@lru_cache(maxsize=1)
 def get_memory_extractor() -> MemoryExtractorNodeService | None:
     """Provider for the post-turn ``MemoryExtractorNodeService`` (PR3).
 
@@ -436,14 +453,14 @@ def _get_tool_definition_registry():
     scout = _DEFERRED_SCOUT_AGENT
     proposal = get_proposal_service()
     curated = get_curated_memory_service()
-    dream_profile_service = get_dream_profile_service()
+    dream_consolidation_service = get_dream_consolidation_service()
     automation_service = get_automation_service()
     return create_tool_registry(
         quant_agent=quant,
         scout_agent=scout,
         proposal_service=proposal,
         curated=curated,
-        dream_profile_service=dream_profile_service,
+        dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
     )
 
