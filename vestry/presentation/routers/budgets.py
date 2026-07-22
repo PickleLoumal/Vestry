@@ -10,12 +10,16 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException, Path, Query
 
+from vestry.application.services.budget_plan import (
+    BudgetPlanAvailable,
+    BudgetPlanReadResult,
+    BudgetPlanService,
+)
 from vestry.presentation.dependencies.ledger import BudgetRepositoryDep
 from vestry.presentation.schemas.budgets import (
     BudgetComparisonResponse,
     BudgetDeleteResponse,
     BudgetListResponse,
-    BudgetPlanResponse,
     BudgetPlanSaveRequest,
     BudgetResponse,
     BudgetUpsertRequest,
@@ -65,31 +69,33 @@ async def upsert_budget(
 
 @router.get(
     "/plan",
-    response_model=BudgetPlanResponse,
+    response_model=BudgetPlanReadResult,
 )
 async def get_budget_plan(
     repo: BudgetRepositoryDep,
     month: str = Query(..., description="Budget month in YYYY-MM format"),
-    as_of_date: date | None = Query(
-        default=None,
+    as_of_date: date = Query(
+        ...,
         description="User-local date used for pacing and spend cut-off",
     ),
-) -> BudgetPlanResponse:
+) -> BudgetPlanReadResult:
     try:
-        payload = await repo.get_plan(month=month, as_of_date=as_of_date)
+        return await BudgetPlanService(repo).get_plan(
+            month=month,
+            as_of_date=as_of_date,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return BudgetPlanResponse.model_validate(payload)
 
 
 @router.put(
     "/plan",
-    response_model=BudgetPlanResponse,
+    response_model=BudgetPlanAvailable,
 )
 async def save_budget_plan(
     request: BudgetPlanSaveRequest,
     repo: BudgetRepositoryDep,
-) -> BudgetPlanResponse:
+) -> BudgetPlanAvailable:
     try:
         payload = await repo.save_plan(
             scope=request.scope,
@@ -103,7 +109,13 @@ async def save_budget_plan(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return BudgetPlanResponse.model_validate(payload)
+    validated = BudgetPlanService.validate(payload)
+    if not isinstance(validated, BudgetPlanAvailable):
+        raise HTTPException(
+            status_code=500,
+            detail="Saved budget plan did not resolve as available",
+        )
+    return validated
 
 
 @router.get(

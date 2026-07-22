@@ -688,10 +688,15 @@ async def quant_get_cashflow_impl(
 async def quant_get_budget_diagnostics_impl(
     agent: "QuantAgent",
     months: int = 3,
+    as_of: str | date | None = None,
 ) -> dict[str, Any]:
     month_count = max(1, int(months or 3))
+    analysis_date = (
+        date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
+    ) or ledger_business_date()
     diagnostics = await agent.sql_repo.get_budget_category_diagnostics(
-        months=month_count
+        months=month_count,
+        as_of=analysis_date,
     )
     diagnostic_months = [
         str(month).strip()
@@ -701,7 +706,7 @@ async def quant_get_budget_diagnostics_impl(
     window = CashFlowWindow.resolve(
         mode=CashFlowWindowMode.COMPLETE_MONTHS,
         months=month_count,
-        as_of=ledger_business_date(),
+        as_of=analysis_date,
     )
     cash_flow = await agent.sql_repo.get_monthly_cashflow(window=window)
     if diagnostic_months and set(diagnostic_months) != set(window.periods):
@@ -1563,9 +1568,16 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         return await quant_get_cashflow_impl(agent=agent, months=months)
 
     @tool
-    async def quant_get_budget_diagnostics(months: int = 3) -> dict[str, Any]:
+    async def quant_get_budget_diagnostics(
+        months: int = 3,
+        as_of: str | None = None,
+    ) -> dict[str, Any]:
         """Get budget-fit diagnostics for recent complete months."""
-        return await quant_get_budget_diagnostics_impl(agent=agent, months=months)
+        return await quant_get_budget_diagnostics_impl(
+            agent=agent,
+            months=months,
+            as_of=as_of,
+        )
 
     @tool
     async def quant_simulate_spending(

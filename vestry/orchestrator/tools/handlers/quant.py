@@ -59,9 +59,12 @@ def build_quant_handlers(quant_agent) -> dict[str, Any]:
     async def quant_get_budget_diagnostics(
         arguments: dict[str, Any],
     ) -> dict[str, Any]:
+        raw_as_of = str(arguments.get("as_of") or "").strip()
+        if not raw_as_of:
+            raise ValueError("as_of is required and must use YYYY-MM-DD")
         result = await _quant_tools().quant_get_budget_diagnostics_impl(
             agent=quant_agent,
-            **arguments,
+            **{**arguments, "as_of": raw_as_of},
         )
         return _attach_evidence("quant_get_budget_diagnostics", result)
 

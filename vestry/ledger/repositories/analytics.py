@@ -118,10 +118,10 @@ def _split_net_worth_balance(
     zero = Decimal("0")
     normalized_type = (account_type or "").lower()
 
-    if normalized_type in {"asset", "cash"}:
+    if normalized_type == "asset":
         return (balance, zero) if balance >= 0 else (zero, abs(balance))
 
-    if normalized_type == "liability":
+    if normalized_type in {"liability", "credit_card"}:
         return (balance, zero) if balance > 0 else (zero, abs(balance))
 
     return zero, zero
@@ -628,7 +628,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 if asset_amount > 0:
                     total_assets += asset_amount
                     breakdown_name = account.name
-                    if account_type == "liability":
+                    if account_type in {"liability", "credit_card"}:
                         breakdown_name = f"{account.name} (credit balance)"
                     breakdown.append(
                         {
@@ -638,12 +638,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         }
                     )
                     is_illiquid = any(word in name_lower for word in illiquid_keywords)
-                    if account_type in {"asset", "cash"} and not is_illiquid:
+                    if account_type == "asset" and not is_illiquid:
                         liquid_assets += asset_amount
 
                 if liability_amount > 0:
                     total_liabilities += liability_amount
-                    if account_type == "liability" and any(
+                    if account_type in {"liability", "credit_card"} and any(
                         word in name_lower for word in mortgage_keywords
                     ):
                         mortgage_debt += liability_amount
@@ -1728,14 +1728,26 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             list_key="sources",
         )
 
-    async def get_budget_category_diagnostics(self, months: int = 3) -> dict[str, Any]:
+    async def get_budget_category_diagnostics(
+        self,
+        months: int = 3,
+        as_of: date | None = None,
+    ) -> dict[str, Any]:
         month_count = max(1, int(months or 3))
         period = f"last_{month_count}_complete_months"
-        start_bound, end_bound, period_label = self._resolve_period_bounds(
-            period=period,
-            start_date=None,
-            end_date=None,
-        )
+        if as_of is None:
+            start_bound, end_bound, period_label = self._resolve_period_bounds(
+                period=period,
+                start_date=None,
+                end_date=None,
+            )
+        else:
+            start_of_as_of_month = date(as_of.year, as_of.month, 1)
+            end_bound = start_of_as_of_month - timedelta(days=1)
+            start_bound = self._start_of_month(
+                self._shift_months(end_bound, month_count - 1)
+            )
+            period_label = period
         month_labels = self._month_labels(start_bound, end_bound)
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)

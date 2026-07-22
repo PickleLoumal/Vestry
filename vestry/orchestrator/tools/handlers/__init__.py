@@ -6,6 +6,7 @@ schema domain; the registry composes them into the full handler dict.
 
 from __future__ import annotations
 
+from vestry.orchestrator.tools.handlers.budget import build_budget_handlers
 from vestry.orchestrator.tools.handlers.cashflow import build_cashflow_handlers
 from vestry.orchestrator.tools.handlers.ledger_reads import build_ledger_read_handlers
 from vestry.orchestrator.tools.handlers.market import build_market_handlers
@@ -17,6 +18,7 @@ from vestry.orchestrator.tools.handlers.travel import build_travel_handlers
 from vestry.orchestrator.tools.handlers.valuation import build_valuation_handlers
 
 __all__ = [
+    "build_budget_handlers",
     "build_cashflow_handlers",
     "build_ledger_read_handlers",
     "build_market_handlers",

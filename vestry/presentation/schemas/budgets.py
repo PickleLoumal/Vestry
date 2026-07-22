@@ -8,11 +8,27 @@ from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vestry.application.services.budget_plan import (
+    BudgetPlanAvailable as _BudgetPlanAvailable,
+)
+from vestry.application.services.budget_plan import (
+    BudgetPlanCategoryItem as _BudgetPlanCategoryItem,
+)
+from vestry.application.services.budget_plan import (
+    BudgetPlanPace as _BudgetPlanPace,
+)
+from vestry.application.services.budget_plan import (
+    BudgetPlanTagItem as _BudgetPlanTagItem,
+)
 from vestry.ledger.currencies import normalize_currency_code
 
 BudgetScopeType = Literal["total", "category", "tag"]
 BudgetPlanSaveScope = Literal["this_month", "from_month"]
 TBudgetScopeModel = TypeVar("TBudgetScopeModel", bound=BaseModel)
+BudgetPlanCategoryItem = _BudgetPlanCategoryItem
+BudgetPlanPace = _BudgetPlanPace
+BudgetPlanResponse = _BudgetPlanAvailable
+BudgetPlanTagItem = _BudgetPlanTagItem
 
 
 def _normalize_budget_scope_payload(data: Any) -> Any:
@@ -237,102 +253,6 @@ class BudgetPlanTagAllocation(BaseModel):
 
     tag: str
     amount: float = Field(ge=0)
-
-
-class BudgetPlanCategoryItem(BaseModel):
-    """Resolved category row for the MPVP budget plan."""
-
-    model_config = ConfigDict(strict=True)
-
-    category_id: str
-    category_name: str
-    allocated_amount: float
-    spent: float
-    remaining: float
-    utilization_pct: float
-    allocation_pct: float
-    period_daily_budget_amount: float
-    daily_budget_amount: float
-
-
-class BudgetPlanTagItem(BaseModel):
-    """Resolved tag row for the MPVP budget plan."""
-
-    model_config = ConfigDict(strict=True)
-
-    tag: str
-    allocated_amount: float
-    spent: float
-    remaining: float
-    utilization_pct: float
-    allocation_pct: float
-    period_daily_budget_amount: float
-    daily_budget_amount: float
-
-
-class BudgetPlanPace(BaseModel):
-    """Dynamic monthly budget pacing and historical run-out risk."""
-
-    model_config = ConfigDict(strict=True)
-
-    status: Literal["on_pace", "reserve", "deficit", "past", "future", "no_budget"]
-    expected_amount: float
-    expected_pct: float
-    actual_pct: float
-    delta_pct: float
-    reserve_amount: float
-    deficit_amount: float
-    expected_basis: Literal["planned", "historical_blend"]
-    historical_blend_weight: float
-    projected_month_end_amount: float | None = None
-    projected_remaining_spend: float
-    headroom_ratio: float | None = None
-    eta_date: str | None = None
-    eta_status: str
-    eta_basis: Literal["actual", "historical", "current_rate", "none"]
-    projection_method: Literal["historical", "current_rate"]
-    historical_risk_pct: float | None = None
-    historical_risk_band: Literal["low", "watch", "high", "critical"] | None = None
-    historical_sample_count: int
-    historical_expected_sample_count: int
-    historical_expected_required_sample_count: int
-    historical_required_sample_count: int
-    historical_effective_sample_count: float
-    historical_window_months: int
-    historical_projected_p25_amount: float | None = None
-    historical_projected_p50_amount: float | None = None
-    historical_projected_p75_amount: float | None = None
-    historical_eta_date: str | None = None
-    historical_unavailable_reason: str | None = None
-
-
-class BudgetPlanResponse(BaseModel):
-    """Resolved monthly global budget plan."""
-
-    model_config = ConfigDict(strict=True)
-
-    month: str
-    source_type: Literal["override", "template", "empty"]
-    effective_month: str | None = None
-    total_amount: float
-    currency: str
-    allocated_amount: float
-    tag_allocated_amount: float = 0.0
-    unallocated_amount: float
-    spent: float
-    remaining: float
-    utilization_pct: float
-    period_start: str
-    period_end: str
-    as_of_date: str
-    period_day_count: int
-    elapsed_day_count: int
-    remaining_day_count: int
-    period_daily_budget_amount: float
-    daily_budget_amount: float
-    pace: BudgetPlanPace
-    categories: list[BudgetPlanCategoryItem]
-    tags: list[BudgetPlanTagItem]
 
 
 class BudgetPlanSaveRequest(BaseModel):

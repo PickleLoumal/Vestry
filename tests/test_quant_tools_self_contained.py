@@ -51,8 +51,8 @@ class _StubSqlRepo:
             },
         }
 
-    async def get_budget_category_diagnostics(self, months: int = 3):
-        _ = months
+    async def get_budget_category_diagnostics(self, months: int = 3, as_of=None):
+        _ = months, as_of
         return {
             "period": "last_3_complete_months",
             "months": ["2026-02", "2026-03", "2026-04"],

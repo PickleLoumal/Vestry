@@ -959,59 +959,6 @@ def _budget_plan_baseline_from_plan(plan: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _merge_budget_plan_snapshot_with_baseline(
-    snapshot: dict[str, Any],
-    baseline: dict[str, Any],
-) -> dict[str, Any]:
-    merged = dict(snapshot)
-
-    baseline_allocations = [
-        row
-        for row in baseline.get("allocations") or []
-        if isinstance(row, dict) and str(row.get("category_id") or "").strip()
-    ]
-    scenario_allocations = {
-        str(row.get("category_id") or "").strip(): row
-        for row in snapshot.get("allocations") or []
-        if isinstance(row, dict) and str(row.get("category_id") or "").strip()
-    }
-    baseline_category_ids = {
-        str(row.get("category_id") or "").strip() for row in baseline_allocations
-    }
-    merged["allocations"] = [
-        scenario_allocations.get(str(row.get("category_id") or "").strip(), row)
-        for row in baseline_allocations
-    ] + [
-        row
-        for key, row in scenario_allocations.items()
-        if key and key not in baseline_category_ids
-    ]
-
-    baseline_tag_allocations = [
-        row
-        for row in baseline.get("tag_allocations") or []
-        if isinstance(row, dict) and str(row.get("tag") or "").strip()
-    ]
-    scenario_tag_allocations = {
-        str(row.get("tag") or "").strip(): row
-        for row in snapshot.get("tag_allocations") or []
-        if isinstance(row, dict) and str(row.get("tag") or "").strip()
-    }
-    baseline_tags = {
-        str(row.get("tag") or "").strip() for row in baseline_tag_allocations
-    }
-    merged["tag_allocations"] = [
-        scenario_tag_allocations.get(str(row.get("tag") or "").strip(), row)
-        for row in baseline_tag_allocations
-    ] + [
-        row
-        for key, row in scenario_tag_allocations.items()
-        if key and key not in baseline_tags
-    ]
-
-    return _normalize_budget_plan_snapshot(merged)
-
-
 def _budget_plan_display_content(
     payload: dict[str, Any],
     *,
@@ -1728,6 +1675,10 @@ async def _normalize_budget_plan_payload(payload: dict[str, Any]) -> dict[str, A
     if scope not in {"this_month", "from_month"}:
         raise ValueError("scope is required before approving a budget plan")
     normalized["scope"] = scope
+    for key in ("_base_source_revision", "_scope_fingerprint", "_as_of"):
+        value = str(payload.get(key) or "").strip()
+        if value:
+            normalized[key] = value
     return normalized
 
 
@@ -2349,11 +2300,21 @@ def create_default_proposal_service() -> ProposalService:
 
     async def _save_budget_plan(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerBudgetRepository()
-        return await repo.save_plan(
+        source_revision = str(payload.get("_base_source_revision") or "").strip()
+        scope_fingerprint = str(payload.get("_scope_fingerprint") or "").strip()
+        raw_as_of = str(payload.get("_as_of") or "").strip()
+        if not source_revision or not scope_fingerprint or not raw_as_of:
+            raise ValueError(
+                "legacy budget proposal lacks source provenance; create a fresh proposal"
+            )
+        return await repo.save_plan_if_revision(
             scope=str(payload["scope"]),
             month=str(payload["month"]),
             total_amount=float(payload["total_amount"]),
             currency=str(payload.get("currency") or ""),
+            expected_source_revision=source_revision,
+            expected_scope_fingerprint=scope_fingerprint,
+            as_of_date=date.fromisoformat(raw_as_of),
             allocations=list(payload.get("allocations") or []),
             tag_allocations=list(payload.get("tag_allocations") or []),
         )
@@ -3097,14 +3058,16 @@ def create_ledger_proposal_tools(
             },
         ),
         _function_tool(
-            name="budget_get_plan",
+            name="propose_budget_plan",
             description=(
-                "Read-only: fetch the effective monthly global budget plan before proposing any budget change. "
-                "Returns total, category allocations, required budget-tag allocations, spent, remaining, "
-                "source type, effective source month, and fixed_category_suggestions. Use this to build "
-                "complete target snapshots. If fixed_category_suggestions contains housing/住房, treat that "
-                "category as fixed and use its suggested_amount directly in scenarios unless the user "
-                "explicitly asks to change housing."
+                "Create 1-3 approval-gated complete replacement snapshots for an existing "
+                "effective monthly budget plan. Each scenario must include every root "
+                "category and every "
+                "budget tag returned by budget_get_plan, including unchanged and zero "
+                "allocations. Pass the source revision and scope fingerprint from that "
+                "read so stale or cross-scope proposals are rejected. This tool validates "
+                "snapshots; it does not calculate targets, classify fixed spending, fill "
+                "missing allocations, or mutate the ledger before approval."
             ),
             parameters={
                 "type": "object",
@@ -3113,39 +3076,17 @@ def create_ledger_proposal_tools(
                         "type": "string",
                         "description": "Target month in YYYY-MM format.",
                     },
-                },
-                "required": ["month"],
-                "additionalProperties": False,
-            },
-        ),
-        _function_tool(
-            name="propose_budget_plan",
-            description=(
-                "Prepare 1-3 complete budget plan scenarios that require explicit user approval before execution. "
-                "Call budget_get_plan first and use quant_get_budget_diagnostics when changing category amounts, "
-                "then submit each scenario as a full target snapshot: total_amount, complete root-category "
-                "allocations, and complete required budget-tag allocations. Do not ask the "
-                "user whether the change applies only this month or from this month onward; the approval card forces "
-                "that scope choice before posting. Category allocations and tag allocations are independent caps: "
-                "each sum must be <= total_amount, but they do not need to equal each other. Category-only changes "
-                "should preserve tag_allocations unless the user explicitly asks to change tags. For relative "
-                "category adjustments like moving budget from shopping to dining, preserve every current "
-                "category allocation returned by budget_get_plan except the explicitly named source/target "
-                "categories; never set untargeted categories to 0. Housing/住房 is a fixed category: when "
-                "budget_get_plan returns fixed_category_suggestions for it, copy that suggested_amount into "
-                "every scenario instead of re-estimating or reducing housing. For flexible categories, use "
-                "history distribution semantics: P75 is the suggested target for normal recurring spend, P90 is "
-                "the reserve-planning bound, and P95 is tail-risk evidence rather than the default target. Use "
-                "SD/CV to separate stable categories from volatile ones; volatile categories should usually "
-                "place excess need into buffer instead of permanently raising the target. Explain reserve_hint "
-                "= P90 - P75 and buffer_need = max(0, P90 - target) when the diagnostics support it."
-            ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "month": {
+                    "as_of": {
                         "type": "string",
-                        "description": "Target month in YYYY-MM format.",
+                        "description": "Same YYYY-MM-DD cut-off used by budget_get_plan.",
+                    },
+                    "base_source_revision": {
+                        "type": "string",
+                        "description": "source_revision returned by budget_get_plan.",
+                    },
+                    "scope_fingerprint": {
+                        "type": "string",
+                        "description": "scope_fingerprint returned by budget_get_plan.",
                     },
                     "memo": {
                         "type": "string",
@@ -3197,7 +3138,13 @@ def create_ledger_proposal_tools(
                         },
                     },
                 },
-                "required": ["month", "scenarios"],
+                "required": [
+                    "month",
+                    "as_of",
+                    "base_source_revision",
+                    "scope_fingerprint",
+                    "scenarios",
+                ],
                 "additionalProperties": False,
             },
         ),
@@ -3553,20 +3500,6 @@ def create_ledger_proposal_tools(
             summary="Create transaction proposal",
         )
 
-    async def budget_get_plan(
-        arguments: dict[str, Any],
-        *,
-        session_id: str | None = None,
-        actor: str | None = None,
-    ) -> dict[str, Any]:
-        _ = session_id, actor
-        month = str(arguments.get("month") or "").strip()
-        if not re.fullmatch(r"\d{4}-\d{2}", month):
-            raise ValueError("month must use YYYY-MM")
-        date.fromisoformat(f"{month}-01")
-        repo = LedgerBudgetRepository()
-        return await repo.get_plan(month=month)
-
     async def propose_budget_plan(
         arguments: dict[str, Any],
         *,
@@ -3594,6 +3527,10 @@ def create_ledger_proposal_tools(
                     allow_missing_currency=True,
                 )
             )
+        raw_as_of = str(arguments.get("as_of") or "").strip()
+        if not raw_as_of:
+            raise ValueError("as_of is required and must use YYYY-MM-DD")
+        as_of = date.fromisoformat(raw_as_of)
         if any(not scenario["currency"] for scenario in scenarios):
             reporting_currency = await _settings_reporting_currency()
             for scenario in scenarios:
@@ -3602,8 +3539,35 @@ def create_ledger_proposal_tools(
 
         entries: list[dict[str, Any]] = []
         repo = LedgerBudgetRepository()
-        current_plan = await repo.get_plan(month=month)
+        current_plan = await repo.get_plan(month=month, as_of_date=as_of)
+        if current_plan.get("availability") != "available":
+            raise ValueError(
+                "no effective budget plan exists; create an initial plan before "
+                "proposing a reallocation"
+            )
+        expected_revision = str(current_plan.get("source_revision") or "").strip()
+        expected_scope = str(current_plan.get("scope_fingerprint") or "").strip()
+        if not expected_revision or not expected_scope:
+            raise ValueError("budget plan provenance is incomplete; call budget_get_plan again")
+        provided_revision = str(arguments.get("base_source_revision") or "").strip()
+        provided_scope = str(arguments.get("scope_fingerprint") or "").strip()
+        if provided_revision != expected_revision:
+            raise ValueError(
+                "budget plan source revision is stale; call budget_get_plan again"
+            )
+        if provided_scope != expected_scope:
+            raise ValueError(
+                "budget plan scope fingerprint does not match; call budget_get_plan again"
+            )
         baseline = _budget_plan_baseline_from_plan(current_plan)
+        required_category_ids = {
+            str(row.get("category_id") or "").strip()
+            for row in baseline["allocations"]
+        }
+        required_tags = {
+            str(row.get("tag") or "").strip()
+            for row in baseline["tag_allocations"]
+        }
         recent_averages: dict[str, Any] = {}
         recent_stats: dict[str, Any] = {}
         get_recent_allocation_averages = getattr(
@@ -3621,7 +3585,25 @@ def create_ledger_proposal_tools(
                 months=6,
             )
         for scenario in scenarios:
-            scenario = _merge_budget_plan_snapshot_with_baseline(scenario, baseline)
+            scenario_category_ids = {
+                str(row.get("category_id") or "").strip()
+                for row in scenario["allocations"]
+            }
+            scenario_tags = {
+                str(row.get("tag") or "").strip()
+                for row in scenario["tag_allocations"]
+            }
+            if scenario_category_ids != required_category_ids:
+                raise ValueError(
+                    "each scenario must contain the complete root-category snapshot"
+                )
+            if scenario_tags != required_tags:
+                raise ValueError(
+                    "each scenario must contain the complete budget-tag snapshot"
+                )
+            scenario["_base_source_revision"] = expected_revision
+            scenario["_scope_fingerprint"] = expected_scope
+            scenario["_as_of"] = as_of.isoformat()
             details, impact = _budget_plan_display_content(
                 scenario,
                 baseline=baseline,
@@ -4144,7 +4126,6 @@ def create_ledger_proposal_tools(
 
     return tools, {
         "bookkeeping_suggest_defaults": bookkeeping_suggest_defaults,
-        "budget_get_plan": budget_get_plan,
         "propose_transactions": propose_transactions,
         "propose_transaction": propose_transaction,
         "propose_budget_plan": propose_budget_plan,

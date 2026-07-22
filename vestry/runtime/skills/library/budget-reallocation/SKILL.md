@@ -52,14 +52,14 @@ For a full budget recommendation, read `workflow.md`, `fit-framework.md`, `alloc
 
 ## Mandatory summary
 
-1. Call `budget_get_plan` for the target month.
+1. Call `budget_get_plan` for the target month with an explicit `as_of` date. Stop if `availability` is not `available`; do not treat unavailable values as zero facts.
 2. Call `quant_get_budget_diagnostics` for 3 recent complete months.
 3. Use P75/P90/P95, SD, CV, reserve_hint, and buffer_need when diagnostics include them.
 4. If the primary budget goal is missing, the **next tool call must be `ask_user_question`**. Never ask this in a plain-text chat reply.
 5. Present three total-budget tiers: loose, balanced, tight.
 6. The total-budget tier choice must be collected with **`ask_user_question`**. Never ask the user to type the tier choice in chat.
 7. Sparse categories and `fixed_candidate` confirmations must be collected with **`ask_user_question`** before zeroing, cutting, or fixed treatment.
-8. Only call `propose_budget_plan` after the validation checklist passes. `propose_budget_plan` is a searchable capability: resolve its schema with `tool_search` (`exact: "propose_budget_plan"`) — ideally in parallel with the diagnostic reads — and invoke it through `use_tool`.
+8. Only call `propose_budget_plan` after the validation checklist passes. Copy `source_revision` and `scope_fingerprint` from the same `budget_get_plan` result and submit complete replacement snapshots. `propose_budget_plan` is a searchable capability: resolve its schema with `tool_search` (`exact: "propose_budget_plan"`) — ideally in parallel with the diagnostic reads — and invoke it through `use_tool`.
 
 Do not call `propose_budget_plan` directly from a fresh reallocation request unless the user already selected a goal, selected a total-budget tier, and resolved sparse necessary-category questions in the same context.
 

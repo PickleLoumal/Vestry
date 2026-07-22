@@ -2,7 +2,8 @@
 
 Run this checklist before `propose_budget_plan`:
 
-- The target month was fetched with `budget_get_plan`.
+- The target month was fetched with `budget_get_plan` at an explicit `as_of`, and `availability` is `available`.
+- The proposal carries the same `source_revision` and `scope_fingerprint` returned by that plan read.
 - Recent diagnostics used complete months and include category monthly amounts.
 - Distribution metrics were used when available: P75 for suggested targets, P90 for reserve planning, P95 for tail-risk context.
 - SD/CV volatility was considered before permanently raising a flexible category target.
@@ -15,6 +16,6 @@ Run this checklist before `propose_budget_plan`:
 - Variable category targets do not exceed the default historical average buffer unless explicitly approved.
 - Periodic or exceptional categories have a buffer or cycle rationale.
 - Category allocations are complete root-category snapshots.
-- Tag allocations are complete when changed and preserved when not changed.
+- Tag allocations are complete replacement snapshots, including unchanged and zero rows.
 - Category and tag allocation sums are independently within `total_amount`.
-- Housing follows fixed-category suggestions unless the user explicitly changed it.
+- No category was treated as fixed from its name; every fixed candidate was confirmed from diagnostic evidence and user input.
