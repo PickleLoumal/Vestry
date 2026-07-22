@@ -766,18 +766,18 @@
       "catalog": {
         "contract_version": "1",
         "exposure": "direct",
-        "namespace": "proposal_lookup",
+        "namespace": "budget",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:b760ddbd6ab1fb79012f4495e79a7d1dda3320c7ba2c2625e436792fe9309e02",
+        "schema_digest": "sha256:5e7cb2b81aba8c1c62d07a4c7e39cc85f8e374142d83ca0320b24d29395ccd1d",
         "tool_ref": "budget_get_plan@1"
       },
       "display": {
         "activity_surface": "work",
         "capability_kind": "read",
-        "collapse_kind": "read",
-        "group": "proposal_lookup",
+        "collapse_kind": "default",
+        "group": "budget",
         "interaction_kind": "none",
         "result_kind": "text",
         "result_surface": "work",
@@ -800,24 +800,29 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: fetch the effective monthly global budget plan before proposing any budget change. Returns total, category allocations, required budget-tag allocations, spent, remaining, source type, effective source month, and fixed_category_suggestions. Use this to build complete target snapshots. If fixed_category_suggestions contains housing/住房, treat that category as fixed and use its suggested_amount directly in scenarios unless the user explicitly asks to change housing.",
+        "description": "Read the canonical effective monthly budget plan and its execution state from the ledger at a stated as-of date. Returns source identity, query scope, complete category and budget-tag allocations, spend, remaining budget, pace, and ETA. This tool does not infer historical targets or create changes; use quant_get_budget_diagnostics for historical fit and propose_budget_plan for approval-gated replacement snapshots.",
         "name": "budget_get_plan",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required inclusive user-local cut-off date in YYYY-MM-DD.",
+              "type": "string"
+            },
             "month": {
               "description": "Target month in YYYY-MM format.",
               "type": "string"
             }
           },
           "required": [
-            "month"
+            "month",
+            "as_of"
           ],
           "type": "object"
         },
@@ -1390,7 +1395,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:8431edb9acd2d5e1850ed8db286b675e0369769e7319b1d813540807ff118897",
+        "schema_digest": "sha256:a2b8e9f0969a03e7e47269b25eae846646cba7d0566eb062002cc9dbd4622474",
         "tool_ref": "ledger_upcoming_payments_read@1"
       },
       "display": {
@@ -1426,7 +1431,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: aggregate upcoming and overdue obligations from installments, subscriptions, and actionable finalized credit-card statements. Open-cycle forecasts, settled statements, and statements explicitly reminder-suppressed by manual close or disabled carry-forward are excluded. Never infer an overdue recommendation for an excluded statement. Defaults to overdue plus the next 7 days. Use this for 'what payments are due in the next 7 days'.",
+        "description": "Read-only query over canonical upcoming obligations projected from installments, subscriptions, and actionable finalized credit-card statements. It filters and sorts source-owned records, preserves each source and occurrence identity, and returns attributable totals by source type and currency. Open-cycle forecasts, settled statements, and statements explicitly reminder-suppressed by manual close or disabled carry-forward are excluded. Never infer an overdue recommendation for an excluded statement. Defaults to overdue plus the next 7 days. Use this for 'what payments are due in the next 7 days'.",
         "name": "ledger_upcoming_payments_read",
         "parameters": {
           "additionalProperties": false,
@@ -1440,6 +1445,18 @@
             "include_overdue": {
               "default": true,
               "type": "boolean"
+            },
+            "source_types": {
+              "description": "Optional source filter. Omit to query all canonical obligation sources.",
+              "items": {
+                "enum": [
+                  "subscription",
+                  "installment",
+                  "card_statement"
+                ],
+                "type": "string"
+              },
+              "type": "array"
             }
           },
           "type": "object"
@@ -2796,7 +2813,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:12b067f8fce5f601531f82ef453e1438b089af2b309a73193ee91625e9f1d2b5",
+        "schema_digest": "sha256:0a8e4343fcf90c650066004e5d2bb9075b7ce04a308a275285ea9550adc69f4e",
         "tool_ref": "propose_budget_plan@1"
       },
       "display": {
@@ -2830,11 +2847,19 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare 1-3 complete budget plan scenarios that require explicit user approval before execution. Call budget_get_plan first and use quant_get_budget_diagnostics when changing category amounts, then submit each scenario as a full target snapshot: total_amount, complete root-category allocations, and complete required budget-tag allocations. Do not ask the user whether the change applies only this month or from this month onward; the approval card forces that scope choice before posting. Category allocations and tag allocations are independent caps: each sum must be <= total_amount, but they do not need to equal each other. Category-only changes should preserve tag_allocations unless the user explicitly asks to change tags. For relative category adjustments like moving budget from shopping to dining, preserve every current category allocation returned by budget_get_plan except the explicitly named source/target categories; never set untargeted categories to 0. Housing/住房 is a fixed category: when budget_get_plan returns fixed_category_suggestions for it, copy that suggested_amount into every scenario instead of re-estimating or reducing housing. For flexible categories, use history distribution semantics: P75 is the suggested target for normal recurring spend, P90 is the reserve-planning bound, and P95 is tail-risk evidence rather than the default target. Use SD/CV to separate stable categories from volatile ones; volatile categories should usually place excess need into buffer instead of permanently raising the target. Explain reserve_hint = P90 - P75 and buffer_need = max(0, P90 - target) when the diagnostics support it.",
+        "description": "Create 1-3 approval-gated complete replacement snapshots for an existing effective monthly budget plan. Each scenario must include every root category and every budget tag returned by budget_get_plan, including unchanged and zero allocations. Pass the source revision and scope fingerprint from that read so stale or cross-scope proposals are rejected. This tool validates snapshots; it does not calculate targets, classify fixed spending, fill missing allocations, or mutate the ledger before approval.",
         "name": "propose_budget_plan",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Same YYYY-MM-DD cut-off used by budget_get_plan.",
+              "type": "string"
+            },
+            "base_source_revision": {
+              "description": "source_revision returned by budget_get_plan.",
+              "type": "string"
+            },
             "memo": {
               "description": "Short rationale for the proposal group memo.",
               "type": "string"
@@ -2909,10 +2934,17 @@
               "maxItems": 3,
               "minItems": 1,
               "type": "array"
+            },
+            "scope_fingerprint": {
+              "description": "scope_fingerprint returned by budget_get_plan.",
+              "type": "string"
             }
           },
           "required": [
             "month",
+            "as_of",
+            "base_source_revision",
+            "scope_fingerprint",
             "scenarios"
           ],
           "type": "object"
@@ -3969,7 +4001,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "evidence_only",
+        "model_view": "analysis",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4034,7 +4066,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:e71a5b9ba6ca1ff6a5e6d90daf44d0e03c5e890b3c0971bce5f74007c0d1a0c3",
+        "schema_digest": "sha256:88a0b7f0f4240b50fa89a4bf91faf5aa79f38e575604153476125c2ebe61b969",
         "tool_ref": "quant_eval_formula@1"
       },
       "display": {
@@ -4070,7 +4102,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total). Evaluates expressions over the live ledger snapshot (net_worth, liquid_assets, total_assets, total_liabilities, …) plus attributed inputs passed in extra_context. Each ad hoc input must include its current-turn evidence alias. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals.",
+        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total). Evaluates expressions over the live ledger snapshot (net_worth, liquid_assets, total_assets, total_liabilities, …) plus attributed inputs passed in extra_context. Each ad hoc input must include its current-turn evidence alias. Inputs and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals.",
         "name": "quant_eval_formula",
         "parameters": {
           "additionalProperties": false,
@@ -4115,6 +4147,15 @@
                   },
                   "label": {
                     "description": "Optional display name for the result row.",
+                    "type": "string"
+                  },
+                  "scope_relation": {
+                    "default": "same_scope",
+                    "description": "Declare comparison only when formula inputs intentionally come from different analysis scopes.",
+                    "enum": [
+                      "same_scope",
+                      "comparison"
+                    ],
                     "type": "string"
                   },
                   "unit": {
@@ -4275,7 +4316,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:b4e0b8c23f7bbd64710236b77f9bcea1defcd1b39e132bd6a7f19c2248c9fb79",
+        "schema_digest": "sha256:95be9788362c00b0b7ad535e577f53a0929ff6a3363705673416276d7b63bb18",
         "tool_ref": "quant_get_budget_diagnostics@1"
       },
       "display": {
@@ -4311,11 +4352,15 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Budget-fit diagnostics for recent complete months. Returns root-category monthly amounts, average, median, max, SD, CV, P75/P90/P95, reserve_hint, active/zero months, sparse flags, data-driven category type, confirmation requirements, cash-flow summary, savings rate, fixed-candidate share, and liquidity coverage. Use before proposing budget reallocations. For budget targets, treat P75 as the suggested target for normal recurring spend, P90 as the reserve-planning bound, and P95 as tail-risk evidence rather than the default target. Use SD/CV to distinguish stable categories from volatile ones; volatile categories should usually push excess into buffer instead of permanently raising the target. Derive reserve_hint = P90 - P75 and buffer_need = max(0, P90 - target) when explaining the plan.",
+        "description": "Analyze historical budget fit over recent complete months ending before an explicit as-of date. Returns root-category distributions, volatility, sparsity, fixed candidates, cash-flow summary, savings rate, and liquidity coverage. This is diagnostic evidence, not the canonical current plan and not a mutation tool; use budget_get_plan for current plan execution state.",
         "name": "quant_get_budget_diagnostics",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "User-local YYYY-MM-DD analysis cut-off.",
+              "type": "string"
+            },
             "months": {
               "default": 3,
               "description": "Number of recent complete calendar months to diagnose. Default 3; excludes the current partial month.",
@@ -4324,6 +4369,9 @@
               "type": "integer"
             }
           },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -4584,7 +4632,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:4022c1c61b55f92c7d79b2c22918e8372e592f76f7967114f1884aa9019996a4",
+        "schema_digest": "sha256:f086632bbc3e7ff239b1035dfcbec50d60788a1c0a2b686601e7d80b1863efda",
         "tool_ref": "quant_get_income@1"
       },
       "display": {
@@ -4625,9 +4673,59 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "categories": {
+              "description": "Include only these income category names or paths.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "category_match": {
+              "default": "exact",
+              "description": "exact matches a full path; root includes descendants.",
+              "enum": [
+                "exact",
+                "root"
+              ],
+              "type": "string"
+            },
+            "compare_to": {
+              "description": "Comparison baseline: yoy for the prior-year window, or prior_period for the immediately preceding equal-length window.",
+              "type": "string"
+            },
+            "end_date": {
+              "description": "Inclusive range end (YYYY-MM-DD).",
+              "type": "string"
+            },
+            "exclude_categories": {
+              "description": "Exclude these income category names or paths.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "group_by": {
+              "default": "category",
+              "description": "category | day | week | month.",
+              "type": "string"
+            },
+            "include_transactions": {
+              "default": false,
+              "description": "Include up to 100 sampled income transactions.",
+              "type": "boolean"
+            },
             "period": {
               "default": "last_month",
               "description": "Relative window: last_month, this_month, ytd, last_3_months, last_year, all_time (matching quant_get_expenses).",
+              "type": "string"
+            },
+            "sort_by": {
+              "default": "amount",
+              "description": "amount (descending) or name (alphabetical).",
+              "type": "string"
+            },
+            "start_date": {
+              "description": "Inclusive range start (YYYY-MM-DD); use with end_date.",
               "type": "string"
             },
             "top_n": {

@@ -212,6 +212,38 @@ _SKILL_TOOL: dict[str, Any] = _function_tool(
 )
 
 
+_BUDGET_TOOLS: list[dict[str, Any]] = [
+    _function_tool(
+        name="budget_get_plan",
+        description=(
+            "Read the canonical effective monthly budget plan and its execution state "
+            "from the ledger at a stated as-of date. Returns source identity, query "
+            "scope, complete category and budget-tag allocations, spend, remaining "
+            "budget, pace, and ETA. This tool does not infer historical targets or "
+            "create changes; use quant_get_budget_diagnostics for historical fit and "
+            "propose_budget_plan for approval-gated replacement snapshots."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "month": {
+                    "type": "string",
+                    "description": "Target month in YYYY-MM format.",
+                },
+                "as_of": {
+                    "type": "string",
+                    "description": (
+                        "Required inclusive user-local cut-off date in YYYY-MM-DD."
+                    ),
+                },
+            },
+            "required": ["month", "as_of"],
+            "additionalProperties": False,
+        },
+    )
+]
+
+
 _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="ledger_recent_spending_read",
@@ -319,12 +351,15 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="ledger_upcoming_payments_read",
         description=(
-            "Read-only: aggregate upcoming and overdue obligations from installments, "
-            "subscriptions, and actionable finalized credit-card statements. Open-cycle "
-            "forecasts, settled statements, and statements explicitly reminder-suppressed "
-            "by manual close or disabled carry-forward are excluded. Never infer an "
-            "overdue recommendation for an excluded statement. Defaults to overdue plus "
-            "the next 7 days. Use this for 'what payments are due in the next 7 days'."
+            "Read-only query over canonical upcoming obligations projected from "
+            "installments, subscriptions, and actionable finalized credit-card "
+            "statements. It filters and sorts source-owned records, preserves each "
+            "source and occurrence identity, and returns attributable totals by source "
+            "type and currency. Open-cycle forecasts, settled statements, and statements "
+            "explicitly reminder-suppressed by manual close or disabled carry-forward "
+            "are excluded. Never infer an overdue recommendation for an excluded "
+            "statement. Defaults to overdue plus the next 7 days. Use this for 'what "
+            "payments are due in the next 7 days'."
         ),
         parameters={
             "type": "object",
@@ -336,6 +371,21 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                     "default": 7,
                 },
                 "include_overdue": {"type": "boolean", "default": True},
+                "source_types": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "subscription",
+                            "installment",
+                            "card_statement",
+                        ],
+                    },
+                    "description": (
+                        "Optional source filter. Omit to query all canonical "
+                        "obligation sources."
+                    ),
+                },
             },
             "additionalProperties": False,
         },
@@ -604,17 +654,11 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_get_budget_diagnostics",
         description=(
-            "Budget-fit diagnostics for recent complete months. Returns root-category "
-            "monthly amounts, average, median, max, SD, CV, P75/P90/P95, reserve_hint, "
-            "active/zero months, sparse flags, data-driven category type, confirmation "
-            "requirements, cash-flow summary, savings rate, fixed-candidate share, and "
-            "liquidity coverage. Use before proposing budget reallocations. For budget targets, "
-            "treat P75 as the suggested target for normal recurring spend, P90 as the "
-            "reserve-planning bound, and P95 as tail-risk evidence rather than the "
-            "default target. Use SD/CV to distinguish stable categories from volatile "
-            "ones; volatile categories should usually push excess into buffer instead "
-            "of permanently raising the target. Derive reserve_hint = P90 - P75 and "
-            "buffer_need = max(0, P90 - target) when explaining the plan."
+            "Analyze historical budget fit over recent complete months ending before "
+            "an explicit as-of date. Returns root-category distributions, volatility, "
+            "sparsity, fixed candidates, cash-flow summary, savings rate, and liquidity "
+            "coverage. This is diagnostic evidence, not the canonical current plan and "
+            "not a mutation tool; use budget_get_plan for current plan execution state."
         ),
         parameters={
             "type": "object",
@@ -629,7 +673,12 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "Default 3; excludes the current partial month."
                     ),
                 },
+                "as_of": {
+                    "type": "string",
+                    "description": "User-local YYYY-MM-DD analysis cut-off.",
+                },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -1608,6 +1657,7 @@ _INLINE_ARTIFACT_TOOL_NAMES = frozenset({"travel_budget_affordability_table"})
 
 _CUSTOM_GROUP_CAPABILITY: dict[str, ToolCapabilityKind] = {
     "skills": "skill",
+    "budget": "read",
     "quant": "analysis",
     "cashflow": "analysis",
     "risk": "analysis",
@@ -1622,12 +1672,12 @@ _CUSTOM_GROUP_CAPABILITY: dict[str, ToolCapabilityKind] = {
 # the registry branch on an authored contract instead of a name prefix or the
 # Python list that happened to contain the schema.
 _PROPOSAL_LOOKUP_CAPABILITIES: dict[str, ToolCapabilityKind] = {
-    "budget_get_plan": "read",
     "subscription_search": "search",
 }
 
 _EVIDENCE_ONLY_TOOL_NAMES = frozenset(
     {
+        "budget_get_plan",
         "quant_deep_scan",
         "quant_get_balance",
         "quant_get_expenses",
@@ -1645,6 +1695,7 @@ _EVIDENCE_ONLY_TOOL_NAMES = frozenset(
 _NO_PERSIST_FINANCIAL_TOOL_NAMES = frozenset(
     str(tool["name"])
     for tool_group in (
+        _BUDGET_TOOLS,
         _QUANT_TOOLS,
         _CASHFLOW_TOOLS,
         _RISK_TOOLS,

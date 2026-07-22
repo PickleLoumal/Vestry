@@ -34,6 +34,7 @@ from vestry.orchestrator.tool_search import (
     build_tool_search_handler,
 )
 from vestry.orchestrator.tools.handlers import (
+    build_budget_handlers,
     build_cashflow_handlers,
     build_ledger_read_handlers,
     build_market_handlers,
@@ -46,6 +47,7 @@ from vestry.orchestrator.tools.handlers import (
 )
 from vestry.orchestrator.tools.spec import (
     _ASK_USER_QUESTION_TOOL,
+    _BUDGET_TOOLS,
     _CASHFLOW_TOOLS,
     _LEDGER_READ_TOOLS,
     _MARKET_TOOLS,
@@ -80,9 +82,11 @@ from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
     from vestry.agents.scout import ScoutAgent
+    from vestry.application.services.dream_consolidation import (
+        DreamConsolidationService,
+    )
     from vestry.automation.service import AutomationService
     from vestry.infrastructure.rag.curated import CuratedMemoryService
-    from vestry.infrastructure.rag.dream_profile import DreamProfileService
     from vestry.orchestrator.onboarding_runtime import OnboardingFacadeFactory
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
@@ -143,7 +147,7 @@ def create_tool_registry(
     *,
     include_runtime_skill_tool: bool = True,
     curated: CuratedMemoryService | None = None,
-    dream_profile_service: DreamProfileService | None = None,
+    dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ToolRegistry:
@@ -157,6 +161,7 @@ def create_tool_registry(
 
     custom_tool_handlers: dict[str, ToolHandler] = {
         "tool_result_fetch": _tool_result_fetch_unavailable,
+        **build_budget_handlers(),
         **build_quant_handlers(quant_agent),
         **build_cashflow_handlers(quant_agent),
         **build_risk_handlers(quant_agent),
@@ -170,6 +175,7 @@ def create_tool_registry(
     }
 
     custom_tool_groups = (
+        ("budget", _BUDGET_TOOLS),
         ("quant", _QUANT_TOOLS),
         ("cashflow", _CASHFLOW_TOOLS),
         ("risk", _RISK_TOOLS),
@@ -274,8 +280,8 @@ def create_tool_registry(
             remember_handler = make_remember_handler(curated)
             custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
             tool_defs.append(_remember_tool_def(handler=remember_handler))
-    if dream_profile_service is not None:
-        profile_tools = make_dream_profile_tool_defs(dream_profile_service)
+    if dream_consolidation_service is not None:
+        profile_tools = make_dream_profile_tool_defs(dream_consolidation_service)
         tool_defs.extend(profile_tools)
         for tool_def in profile_tools:
             if tool_def.custom_handler is not None:
@@ -306,7 +312,7 @@ def create_request_tool_pool(
     request_ctx: ToolPoolRequest | None = None,
     *,
     include_runtime_skill_tool: bool = True,
-    dream_profile_service: DreamProfileService | None = None,
+    dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> RequestScopedToolPool:
@@ -315,7 +321,7 @@ def create_request_tool_pool(
         scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
-        dream_profile_service=dream_profile_service,
+        dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
         onboarding_facade_factory=onboarding_facade_factory,
     )
@@ -329,7 +335,7 @@ def create_all_tools(
     request_ctx: ToolPoolRequest | None = None,
     *,
     include_runtime_skill_tool: bool = True,
-    dream_profile_service: DreamProfileService | None = None,
+    dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ResponseToolRegistry:
@@ -338,7 +344,7 @@ def create_all_tools(
         scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
-        dream_profile_service=dream_profile_service,
+        dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
         onboarding_facade_factory=onboarding_facade_factory,
     )

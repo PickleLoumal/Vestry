@@ -189,10 +189,19 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     by_name = {tool.name: tool.render_tool() for tool in registry.tool_defs}
 
     upcoming_description = by_name["ledger_upcoming_payments_read"]["description"]
+    upcoming_parameters = by_name["ledger_upcoming_payments_read"]["parameters"]
     preview_description = by_name["ledger_card_statement_read"]["description"]
     accounts_description = by_name["ledger_accounts_read"]["description"]
 
     assert "explicitly reminder-suppressed" in upcoming_description
     assert "Never infer an overdue recommendation" in upcoming_description
+    assert "canonical upcoming obligations" in upcoming_description
+    assert "source and occurrence identity" in upcoming_description
+    assert "attributable totals" in upcoming_description
+    assert upcoming_parameters["properties"]["source_types"]["items"]["enum"] == [
+        "subscription",
+        "installment",
+        "card_statement",
+    ]
     assert "manual close or disabled carry-forward" in preview_description
     assert "never an amount currently due or overdue" in accounts_description
