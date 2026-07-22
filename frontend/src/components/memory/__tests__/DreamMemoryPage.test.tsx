@@ -14,6 +14,7 @@ const USER = {
   display_name: 'Alice',
   avatar_url: null,
   is_admin: false,
+  timezone: 'Asia/Hong_Kong',
 }
 
 const DREAM_PROFILE = {
@@ -21,6 +22,7 @@ const DREAM_PROFILE = {
   user_id: USER.id,
   title: 'Alice financial profile',
   current_revision_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  current_revision_no: 3,
   exists: true,
   content_markdown:
     '## Cashflow Profile\nPrefers conservative cash buffers.\n\n## Spending Pattern\n\n## Risk/Constraint Profile\n\n## Goals & Upcoming Events\n\n## Evidence Boundary\n',
@@ -44,6 +46,21 @@ function baseRoutes(extra: Parameters<typeof makeFetchRouter>[0] = []) {
     {
       match: (url: string) => url.endsWith('/auth/me'),
       handler: () => jsonResponse(200, USER),
+    },
+    {
+      match: (url: string, init?: RequestInit) =>
+        url.includes('/memory/dream/profile/read-state') && init?.method === 'PUT',
+      handler: () =>
+        jsonResponse(200, {
+          user_id: USER.id,
+          exists: true,
+          current_revision_id: DREAM_PROFILE.current_revision_id,
+          current_revision_no: DREAM_PROFILE.current_revision_no,
+          last_seen_revision_id: DREAM_PROFILE.current_revision_id,
+          last_seen_revision_no: DREAM_PROFILE.current_revision_no,
+          has_unseen_changes: false,
+          updated_at: DREAM_PROFILE.updated_at,
+        }),
     },
     ...extra,
   ]

@@ -19,7 +19,7 @@ export function SettingsRowTitle({
   return (
     <Component
       className={cn(
-        'inline-flex items-center gap-1 text-sm font-medium tracking-[-0.02em] text-zinc-950',
+        'inline-flex items-center gap-1 text-sm font-normal tracking-[-0.02em] text-zinc-950',
         className
       )}
       {...props}

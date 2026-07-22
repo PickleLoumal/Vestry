@@ -124,7 +124,7 @@ export function DesktopApiKeysCard({
           return (
             <div key={field.name} className="grid gap-2">
               <label
-                className="text-sm font-medium text-zinc-900"
+                className="text-sm font-normal text-zinc-900"
                 htmlFor={`desktop-key-${field.name}`}
               >
                 {field.label}

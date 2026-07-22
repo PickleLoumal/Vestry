@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { automationScheduleLabel } from './AutomationCard'
+import { automationKeys } from './hooks'
 import type { Automation } from './types'
 
 vi.mock('@/hooks/useProfileTimezone', () => ({
@@ -100,10 +101,11 @@ function renderPage() {
   )
 }
 
-function renderDetailPage() {
+function renderDetailPage({ seedList = false }: { seedList?: boolean } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+  if (seedList) queryClient.setQueryData(automationKeys.list(), [AUTOMATION])
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/automations/automation-1']}>
@@ -294,6 +296,16 @@ describe('AutomationsPage', () => {
       )
     })
     expect(screen.queryByRole('heading', { name: 'Edit automation' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the detail shell mounted while cached list data refreshes', async () => {
+    renderDetailPage({ seedList: true })
+
+    expect(screen.queryByText('Loading automation…')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: AUTOMATION.name })).toBeInTheDocument()
+    expect(
+      await screen.findByText('ledger.transaction.created: description contains Apple')
+    ).toBeInTheDocument()
   })
 
   it('renders Automation memory entries as a visible bulleted list', async () => {

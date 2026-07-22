@@ -22,7 +22,7 @@ import {
   runAutomationNow,
   updateAutomation,
 } from './api'
-import type { AutomationGrantInferenceInput, AutomationUpsertInput } from './types'
+import type { Automation, AutomationGrantInferenceInput, AutomationUpsertInput } from './types'
 
 export const automationKeys = {
   all: ['automations'] as const,
@@ -62,10 +62,15 @@ export function useAutomations() {
 }
 
 export function useAutomation(automationId: string) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: automationKeys.detail(automationId),
     queryFn: () => getAutomation(automationId),
     enabled: Boolean(automationId),
+    placeholderData: () =>
+      queryClient
+        .getQueryData<Automation[]>(automationKeys.list())
+        ?.find((automation) => automation.id === automationId),
   })
 }
 

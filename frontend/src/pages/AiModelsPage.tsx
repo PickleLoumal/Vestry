@@ -204,8 +204,9 @@ export function AiModelsPage() {
                       className="grid min-h-20 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8"
                     >
                       <div>
-                        <SettingsRowTitle as="h3">{slot.title}</SettingsRowTitle>
-                        <p className="mt-1 text-sm leading-6 text-zinc-500">{slot.description}</p>
+                        <SettingsRowTitle as="h3" description={slot.description}>
+                          {slot.title}
+                        </SettingsRowTitle>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-3">
                         {slot.hasEnableFlag ? (

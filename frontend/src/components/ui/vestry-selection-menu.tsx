@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   type CSSProperties,
   type ComponentProps,
+  type MouseEventHandler,
   type ReactNode,
   useId,
   useLayoutEffect,
@@ -140,10 +141,10 @@ export function VestrySelectionMenuOption({
   value?: ReactNode
   /** Mentions omit the checkmark column. */
   showCheck?: boolean
-  onSelect: () => void
+  onSelect: MouseEventHandler<HTMLButtonElement>
   onMouseEnter?: ComponentProps<'button'>['onMouseEnter']
   className?: string
-} & Omit<ComponentProps<'button'>, 'type' | 'onClick' | 'children' | 'onMouseEnter'>) {
+} & Omit<ComponentProps<'button'>, 'type' | 'onClick' | 'onSelect' | 'children' | 'onMouseEnter'>) {
   return (
     <button
       type="button"
@@ -369,6 +370,7 @@ export function VestrySelectionMenuCascade({
    * Keep L2/L3 in sync when a deeper column is open so they flip together.
    */
   reserveColumns,
+  anchorElement,
   'aria-label': ariaLabel,
   ...divProps
 }: {
@@ -381,6 +383,8 @@ export function VestrySelectionMenuCascade({
   viewportMargin?: number
   stackIndex?: number
   reserveColumns?: number
+  /** Option row this flyout belongs to. Keeps the panel aligned while the root scrolls. */
+  anchorElement?: HTMLElement | null
   'aria-label'?: string
 } & Omit<ComponentProps<'div'>, 'className' | 'children' | 'style'>) {
   const ref = useRef<HTMLDivElement>(null)
@@ -425,7 +429,9 @@ export function VestrySelectionMenuCascade({
         if (parentRect.right + flipReachPx <= vw - margin) nextSide = 'right'
       }
 
-      let viewportTop = parentRect.top + preferredTop
+      // A selection-owned flyout follows the actual option row. `style.top`
+      // remains the fallback for static cascades whose rows have fixed offsets.
+      let viewportTop = anchorElement?.getBoundingClientRect().top ?? parentRect.top + preferredTop
       if (viewportTop + height > vh - margin) {
         viewportTop = vh - margin - height
       }
@@ -440,6 +446,7 @@ export function VestrySelectionMenuCascade({
     reposition()
     const resizeObserver = new ResizeObserver(reposition)
     resizeObserver.observe(el)
+    if (anchorElement) resizeObserver.observe(anchorElement)
     window.addEventListener('resize', reposition)
     window.addEventListener('scroll', reposition, true)
     return () => {
@@ -449,7 +456,7 @@ export function VestrySelectionMenuCascade({
     }
     // Prefer ResizeObserver over `children` so parent re-renders (new element
     // identities) do not rebind listeners or force side-state updates.
-  }, [flipReachPx, preferredTop, side, viewportMargin])
+  }, [anchorElement, flipReachPx, preferredTop, side, viewportMargin])
 
   const { top: StyleTop, maxHeight: StyleMaxHeight, ...restStyle } = style ?? {}
   void StyleTop

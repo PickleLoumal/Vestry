@@ -350,7 +350,7 @@ export function ProfilePage() {
               <div className="w-full divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200">
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <label
-                    className="text-sm font-medium text-zinc-900"
+                    className="text-sm font-normal text-zinc-900"
                     htmlFor="profile-display-name"
                   >
                     Display name
@@ -361,15 +361,15 @@ export function ProfilePage() {
                     onChange={(event) => setDisplayName(event.target.value)}
                     maxLength={120}
                     placeholder="Optional"
-                    className="h-8 rounded-[9px] px-2.5 py-0 text-[13px] focus-visible:border-zinc-200 focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-0 sm:w-auto sm:min-w-40 sm:max-w-full sm:justify-self-end sm:[field-sizing:content] md:text-[13px]"
+                    className="h-8 w-full rounded-[9px] px-2.5 py-0 text-right text-[13px] focus-visible:border-zinc-200 focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-0 sm:w-60 sm:max-w-full sm:justify-self-end md:text-[13px]"
                   />
                 </div>
 
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
-                  <label className="text-sm font-medium text-zinc-900" htmlFor="profile-username">
+                  <label className="text-sm font-normal text-zinc-900" htmlFor="profile-username">
                     Username
                   </label>
-                  <div className="relative sm:w-fit sm:max-w-full sm:justify-self-end">
+                  <div className="relative w-full sm:w-60 sm:max-w-full sm:justify-self-end">
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-zinc-400"
@@ -383,25 +383,25 @@ export function ProfilePage() {
                       required
                       minLength={1}
                       maxLength={80}
-                      className="h-8 rounded-[9px] py-0 pl-7 pr-2.5 text-[13px] focus-visible:border-zinc-200 focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-0 sm:w-auto sm:min-w-40 sm:max-w-full sm:[field-sizing:content] md:text-[13px]"
+                      className="h-8 w-full rounded-[9px] py-0 pl-7 pr-2.5 text-right text-[13px] focus-visible:border-zinc-200 focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-0 md:text-[13px]"
                     />
                   </div>
                 </div>
 
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <div>
-                    <label className="text-sm font-medium text-zinc-900" htmlFor="profile-timezone">
+                    <label className="text-sm font-normal text-zinc-900" htmlFor="profile-timezone">
                       Timezone
                     </label>
                   </div>
-                  <div className="sm:w-fit sm:max-w-full sm:justify-self-end">
+                  <div className="w-full sm:w-60 sm:max-w-full sm:justify-self-end">
                     <button
                       type="button"
                       id="profile-timezone"
                       onClick={() => setTimezonePickerOpen(true)}
-                      className="flex h-8 w-full items-center justify-between gap-2 rounded-[9px] border border-zinc-200 bg-white px-2.5 text-left text-[13px] text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 sm:w-auto sm:min-w-40 sm:max-w-full"
+                      className="flex h-8 w-full items-center justify-end gap-2 rounded-[9px] border border-zinc-200 bg-white px-2.5 text-right text-[13px] text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
                     >
-                      <span className="flex min-w-0 items-center gap-2 leading-4">
+                      <span className="ml-auto flex min-w-0 items-center justify-end gap-2 leading-4">
                         <span className="shrink-0 tabular-nums text-zinc-400">
                           {timezoneDisplay.offset}
                         </span>
