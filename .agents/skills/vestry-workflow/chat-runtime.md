@@ -1,0 +1,243 @@
+# Vestry Chat Runtime
+
+Use this module for Chat, WebSocket/SSE transport, session actors, Responses
+loops, permissions, progress events, context compaction, and long-running
+financial analysis.
+
+## Contents
+
+1. [One user turn is one durable intent](#one-user-turn-is-one-durable-intent)
+2. [Preparation is user-visible work](#preparation-is-user-visible-work)
+3. [Event contract and transport parity](#event-contract-and-transport-parity)
+4. [Frozen JSON checkpoints and events](#frozen-json-checkpoints-and-events)
+5. [First delta and stream batching](#first-delta-and-stream-batching)
+6. [Answer preview and completion](#answer-preview-and-completion)
+7. [Context compaction](#context-compaction)
+8. [Tool and Working row invariants](#tool-and-working-row-invariants)
+9. [Runtime validation](#runtime-validation)
+
+## One User Turn Is One Durable Intent
+
+A user request is one logical intent even when it contains many provider turns,
+tool calls, permission pauses, verification passes, revisions, or context
+compactions.
+
+```text
+admission
+  -> preparation
+  -> provider/tool frontier loop
+  -> source verification
+  -> answer finalization
+  -> durable completion
+```
+
+Do not model each stage as a new conversation. The run owns one stable intent
+identity, event stream, answer surface, evidence catalog, cancellation state,
+and completion barrier.
+
+### Durable frontier contract
+
+At every recoverable provider/tool frontier persist enough state to continue
+without replaying already committed side effects:
+
+- exact user intent and actor/ledger context;
+- model/profile and provider continuation state;
+- prior response ID or equivalent provider cursor;
+- next provider input, including tool outputs already committed;
+- tool-call IDs and idempotency state;
+- context-compaction replacement history;
+- evidence catalog/source snapshots needed by later verification;
+- runtime metadata required to reconstruct the same UI run.
+
+Persist the checkpoint before exposing a resumable completion or releasing the
+frontier. Use a lease/claim so only one worker resumes it. Seal, complete, or
+retire the checkpoint on terminal success, cancellation, or unrecoverable
+failure.
+
+Never pop/delete continuation state before the next provider request has been
+safely accepted. A transient provider failure must not erase the only resume
+cursor.
+
+### Retry and idempotency
+
+- Classify provider errors into retryable transport/rate failures versus
+  terminal request/contract failures.
+- Use bounded backoff and preserve the same frontier state across a retry.
+- Do not repeat a tool whose output was durably committed.
+- Tool permission continuation resumes the same logical run; repeated
+  `run_started` or tool rows must collapse to the existing identity.
+- Serialize multiple recoverable continuations for one session. Do not allow
+  concurrent resumes to race the actor or duplicate side effects.
+
+## Preparation Is User-Visible Work
+
+The first visible Chat state should not wait for model reasoning. Project real
+pre-provider stages into the Working timeline when they occur:
+
+- request/admission preparation;
+- memory hydration;
+- relevant capability/skill discovery;
+- context assembly and compaction;
+- source-verification preparation;
+- provider request start;
+- tool execution and permission waits;
+- deterministic and model verification;
+- finalization.
+
+Do not fabricate progress stages and do not expose internal secrets or raw
+prompts. Use concise user-facing labels backed by actual runtime events.
+
+Every stage has a stable key and lifecycle:
+
+```text
+queued -> active -> completed | failed | interrupted | continuation_required
+```
+
+Terminalize or remove replaced stages. An actor-busy rejection, cancellation,
+route error, or failed continuation must close its latency trace and stop its
+shimmer.
+
+## Event Contract And Transport Parity
+
+For every changed event verify both active transports and restoration:
+
+```text
+LangGraph / Responses loop
+  -> runtime event contract
+  -> durable event store
+  -> WebSocket and/or SSE projection
+  -> client projector/reducer
+  -> transcript store
+  -> history hydration
+  -> renderer
+```
+
+- Identify whether the current app uses the WebSocket/session path or SSE.
+- Live projection and history hydration must converge to the same state.
+- Event payloads contain JSON values at the wire/persistence seam.
+- Stable IDs, not labels or array positions, merge repeated lifecycle updates.
+- A detached permission continuation does not create a second answer or
+  Working block.
+- Unknown/new events degrade safely without corrupting the transcript.
+
+## Frozen JSON Checkpoints And Events
+
+Durable checkpoints and LangGraph state use deeply immutable JSON snapshots;
+runtime events, persistence rows, and transports use JSON-compatible
+objects/arrays. These are two representations of the same data, not two
+different contracts.
+
+Use one canonical, dependency-neutral JSON snapshot module for recursive
+normalize, freeze, and thaw behavior. Runtime contracts and LangGraph state
+must share that implementation. A legacy LangGraph import may re-export the
+canonical functions for compatibility, but it must not maintain a second
+implementation.
+
+At every checkpoint or permission-resume seam:
+
+1. Thaw the full metadata, provider-options, arguments, or continuation object.
+2. Only then interpret nested fields such as `mentions`, automation grants,
+   trigger evidence, tool state, and prepared outputs.
+3. Treat JSON objects as `Mapping` while inspecting potentially frozen state;
+   do not require concrete `dict` before normalization.
+4. Pass ordinary JSON containers into runtime events and persistence adapters.
+
+Never use `dict(frozen_snapshot)` as a recursive conversion. It copies only the
+outer object and leaves nested tuple/`mappingproxy` values frozen. This can
+either fail visibly when constructing `RunStartedEvent`, `PhaseEvent`,
+`ToolCallEvent`, or `RunError`, or silently drop data when a recovery filter
+checks only for `dict`.
+
+The minimum regression coverage is two seams, not a test per event class:
+
+- one runtime-contract test proving canonical frozen input serializes back to
+  the same JSON value;
+- one durable-resume test proving live and restored nested context agree,
+  especially mentions, provider options, grants, and trigger evidence.
+
+Large tool outputs and artifacts make JSON traversal non-trivial. Preserve
+ordinary containers when no branch changes and copy only converted branches;
+benchmark this only when profiling identifies event construction as a real
+hot path. Do not trade checkpoint/event correctness for speculative speed.
+
+## First Delta And Stream Batching
+
+Measure these boundaries separately:
+
+- user action -> admission;
+- admission -> provider request sent;
+- provider request -> first upstream byte/text/reasoning delta;
+- upstream delta -> runtime event;
+- runtime event -> client reducer;
+- reducer -> paint;
+- last provider output -> verified final answer.
+
+Deliver the first meaningful preview/reasoning delta immediately. Coalesce
+later tiny deltas on a short bounded cadence (roughly the 20-40ms class) so one
+analysis does not create thousands of database writes, WebSocket messages, and
+React updates.
+
+- Do not delay the first visible delta to fill a batch.
+- Batch subsequent deltas without changing text order.
+- Persist bounded batches through the actor instead of synchronously writing
+  every token-sized fragment.
+- Keep final state/replay semantics; batching is not permission to drop the
+  terminal answer or verification events.
+- Preserve reduced event pressure across live and restored transcripts.
+
+## Answer Preview And Completion
+
+The live preview is the in-progress form of the same answer, not a parallel
+message branch. It may stream before final verification, then be replaced or
+reconciled with the finalized answer through one stable answer identity.
+
+- Never clear the whole visible draft merely because one claim is uncertain.
+- Do not leave a preview mounted after the final answer arrives.
+- Finalization owns exactly one answer completion event.
+- A failed critic/verification dependency must not leave the run permanently
+  active; apply the fail-soft policy in `citation-provenance.md`.
+
+## Context Compaction
+
+Compaction is part of the durable intent, not a new user turn.
+
+- Build the checkpoint from the completed response-item history and current
+  frontier, not from a lossy UI transcript.
+- Persist replacement history before pruning earlier events.
+- Carry forward the user objective, completed-work summary, unresolved work,
+  evidence catalog, tool/permission state, and provider continuation.
+- A resumed provider receives one coherent continuation input; do not duplicate
+  the original request or already-consumed tool result.
+- Test mid-turn compaction with a provider/tool loop, not only a text-only turn.
+
+## Tool And Working Row Invariants
+
+- One logical tool call renders one row from preparation through result.
+- Permission, continuation, retry, and hydration merge into that row.
+- The newest active row is visible and animated; completed rows do not shimmer.
+- Ordering follows causal event order, not asynchronous response arrival alone.
+- A result cannot attach to the preceding tool because indexes shifted.
+- Repeated preparation labels collapse by stable stage identity.
+- Failure copy is attached to the owning row and the run can still finalize
+  when the failure is non-fatal.
+
+## Runtime Validation
+
+For a runtime change, cover the smallest relevant set:
+
+- frontier checkpoint round trip;
+- retry without duplicate tool execution;
+- provider continuation preservation;
+- permission continuation on the same run;
+- actor rejection/cancellation trace cleanup;
+- first-delta immediate delivery and bounded later batching;
+- event JSON serialization;
+- frozen checkpoint metadata restores mentions, provider options, grants, and
+  trigger evidence without tuple/`mappingproxy` leakage;
+- WS/SSE projection when both are supported;
+- live transcript versus history hydration parity;
+- preview-to-final replacement;
+- terminalization on verifier/provider failure.
+
+Finish with a real or fixture-backed long analysis replay and inspect event
+counts, answer quality, evidence coverage, row lifecycle, and restored output.

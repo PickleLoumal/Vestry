@@ -39,8 +39,36 @@ arithmetic before publishing calculation evidence. A rejected formula is local
 to that derived claim; it does not invalidate other evidence or results in the
 same Attributed tool run.
 
+## Payment obligation
+
+A Payment obligation is the canonical read-only projection of one amount that
+is due or overdue. Its source remains a subscription, installment, or finalized
+credit-card statement; the projection does not become a new source of truth.
+Every obligation carries a stable source identity, occurrence identity, due
+date, account identity, exact currency quantity, and a source-specific detail
+snapshot. A future obligation has no transaction ID until it is posted.
+
+## Obligation query scope
+
+An Obligation query scope is the immutable identity of one upcoming-payments
+read: ledger/entity identity, actor time zone, as-of date, horizon start/end,
+overdue policy, and source filters. Its scope fingerprint travels with every
+obligation and summary so results from different ledgers or windows cannot be
+combined or verified against each other. Ordering is deterministic by due date
+and stable obligation identity. Projection failures are explicit `partial` or
+`unavailable` states and never silently become complete numeric totals.
+
 ## Duplicate review group
 
 A Duplicate review group is a unique connected set of ledger transactions that
 may represent the same economic event. Pair matches are internal evidence;
 review groups are the public analysis result.
+
+## Dream profile evaluation
+
+A Dream profile evaluation is the durable result of one profile consolidation
+attempt. It records the exact current-fact snapshot, evaluated claims,
+conflicts, stale claims, evidence references, automation provenance, and the
+decision to either create a candidate update or make no change. A no-change
+evaluation is an auditable outcome but never creates a Dream profile revision.
+Only a committed update evaluation may create a revision.

@@ -28,6 +28,13 @@ docs/
 .agents/skills/vestry-workflow/*
 !.agents/skills/vestry-workflow/SKILL.md
 !.agents/skills/vestry-workflow/frontend-design.md
+!.agents/skills/vestry-workflow/chat-experience.md
+!.agents/skills/vestry-workflow/chat-runtime.md
+!.agents/skills/vestry-workflow/citation-provenance.md
+!.agents/skills/vestry-workflow/engineering-method.md
+!.agents/skills/vestry-workflow/financial-tools.md
+!.agents/skills/vestry-workflow/performance-resilience.md
+!.agents/skills/vestry-workflow/session-precedence.md
 !.agents/skills/credit-card-statement-lifecycle/
 .agents/skills/credit-card-statement-lifecycle/*
 !.agents/skills/credit-card-statement-lifecycle/SKILL.md

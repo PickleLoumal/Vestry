@@ -2,6 +2,11 @@
 
 Use this module as the product-specific design baseline for Vestry frontend work. Apply it after reading the real component, shared primitives, page data flow, and any supplied screenshots. Do not infer component ownership from a cropped screenshot alone.
 
+For Chat answer/draft rendering, Working timelines, tool activity, citations,
+Evidence L1/L2, hovercards, or verification motion, also read
+[chat-experience.md](chat-experience.md). Its later July 21-22, 2026 decisions
+override older incidental Chat styling in this file.
+
 The user's latest explicit instruction always wins. When a rule below conflicts with a newer request, implement the newer request and update this module if the decision is intended to persist.
 
 ## Contents
@@ -143,6 +148,12 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - One page-level `PeriodSelector` (same presets as Transactions) owns Income /
   Expenses KPIs, the spending panel, and the net-worth trend chart. Do not add a
   second 1M/3M/6M/1Y chart-range control on Overview.
+- Recent activity is a bounded, read-only summary in `VestryCard` that reuses
+  `TransactionActivityTable` and reporting-currency amounts. Its transaction
+  query uses the same resolved `startDate` / `endDate` as the page-level
+  `PeriodSelector`; do not leave it on an unscoped latest-N query. Keep Search
+  and Filter on the full Transactions workspace; the Overview summary exposes
+  only a quiet `View transactions` route.
 - The trend card offers a Net worth / Expenses / Income metric toggle in the card
   header (`headerEnd`). Metric switching changes the plotted series only — the
   date range still comes from the page `PeriodSelector`. Expense view inverts the
@@ -968,9 +979,9 @@ account row may remain an identity-and-balance record.
 
 | Element | Accepted presentation |
 | --- | --- |
-| Recognized card network | Real Visa, Mastercard, or UnionPay brand mark |
-| Brand mark in selection Option / pill | Equal square box (`object-contain`); muted mark in menus |
-| Brand mark in selected pill | Compact square with `object-contain` |
+| Recognized card network | Real Visa, Mastercard, American Express, UnionPay, or JCB brand mark |
+| Brand mark in selection Option / pill | Canonical normalized frame; common painted-height target, intrinsic ratio preserved; muted mark in menus |
+| Brand mark in selected pill | Same canonical normalized frame at the pill size's painted-height target |
 | Unknown / unbranded account | Raw generic account or wallet Hugeicon |
 | Selection menu identity | name + masked last four (via `AccountVestrySelectionOption`) |
 | Balance-led table right value | current balance rendered with `MoneyParts` |
@@ -990,6 +1001,120 @@ account row may remain an identity-and-balance record.
   Render that balance with `MoneyParts`.
 - The selected Account **pill** follows network mark, name, masked last
   four — compact, no balance.
+
+### Card-network logo optical normalization
+
+Card-network marks are a geometry system, not five unrelated image tags. The
+canonical path is `CardNetworkLogo` → `AccountNetworkMark` →
+`VestryAccountPill`. Storybook is the calibration and audit surface; it must
+render those real components rather than visually similar local replicas.
+
+#### Source assets and normalized frames
+
+- Keep each source asset transparent and crop its intrinsic canvas to real
+  artwork whenever the source can be corrected safely. Do not compensate for
+  accidental white/transparent canvas space with consumer padding.
+- Record **canvas bounds** and **painted bounds** separately. Normalize from the
+  non-transparent painted bounds, then preserve the source aspect ratio. Equal
+  optical height does not mean equal CSS width or a stretched square.
+- A requested logo height means painted-artwork height. The normalized frame
+  may be slightly taller or wider when transparent output-pixel safety bleed is
+  needed for antialiasing.
+- Do not place a path extremum exactly against an `overflow-hidden` crop edge.
+  When a curve clips at the top, bottom, left, or right, add a symmetric
+  transparent **output-pixel safety bleed** around the normalized frame. Do not
+  move the artwork to transfer the clipping to the opposite edge, and do not
+  silently shrink every network to hide one asset's bad bound.
+- Keep antialias safety bleed distinct from the translucent red Storybook
+  diagnostic bleed described below. The first belongs to renderer geometry;
+  the second is a temporary visualization and must never ship in product UI.
+- Do not reintroduce per-consumer `visa`, `mastercard`, `amex`, `unionpay`, or
+  `jcb` height/width patches once the canonical renderer owns painted bounds.
+  A new source asset is integrated by measuring its geometry once.
+
+#### One size system, derived from SM
+
+- Treat SM as the canonical account-pill metric set. Derive XS and Inline with
+  one explicit scale factor applied to font size, line height, shell padding,
+  internal gaps, logo painted height, optical offsets, and diagnostic blur.
+- Size variants do not own separate font weights, logo boxes, or container
+  grammars. They are proportional views of the same component.
+- Keep these layers independently tunable:
+  1. pill outer padding;
+  2. logo painted size and artwork position;
+  3. logo-to-label gap;
+  4. label-to-last-four gap;
+  5. trailing-action padding and hit target.
+- A request to reduce a network's left optical air changes the artwork's
+  horizontal optical offset, not the account label position or global pill
+  padding. A request to increase one network's logo-to-label gap changes that
+  gap only.
+- Keep all marks on one shared vertical centerline first. Apply a small global
+  baseline correction before introducing a network-specific vertical offset.
+  Brand-specific scale or horizontal corrections remain explicit named tokens,
+  never scattered descendant selectors across consumers.
+
+#### Apple-style blur audit in Storybook
+
+Use a temporary, switchable optical-audit mode to compare visual mass without
+being distracted by sharp brand details:
+
+1. Render the canonical pills in the real XS, SM, and Inline contexts, plus the
+   actual downstream consumers (transaction rows, selection menus, CSV,
+   Chat/Evidence). Do not use fixed-width preview cells that distort intrinsic
+   pill width.
+2. Apply Gaussian blur directly to the logo artwork and pill copy. Do not place
+   a blur mask over the pill. Keep checks, dismiss controls, and chevrons crisp
+   so interaction geometry remains inspectable.
+3. Scale the blur radius from the SM baseline with the same factor as the pill.
+   A fixed blur radius makes XS spill outside its safe region and invalidates
+   comparison across sizes.
+4. Temporarily allow the normalized logo frame to overflow while blurred so
+   the Gaussian halo is visible. Clipping the halo makes a centered mark look
+   top-, bottom-, or side-heavy. Product mode restores the renderer's real
+   clipping/safety behavior.
+5. Draw a low-opacity red inner pill, concentric with the visible outer pill,
+   as a diagnostic safe-area/bleed guide. It inherits the outer radius and is
+   inset from every edge. This red layer is a Storybook pseudo-element, not a
+   product background.
+6. Provide one `Blur + bleed` switch that disables logo blur, text blur, and
+   the red diagnostic layer together. Compare blurred and crisp states without
+   changing component dimensions or remounting a different implementation.
+
+Read the blurred silhouettes in this order:
+
+1. **Painted bounds:** remove source-canvas whitespace and curve clipping.
+2. **Common painted height:** establish the shared physical baseline.
+3. **Optical scale:** slightly enlarge or reduce a brand only when equal
+   physical height still produces unequal perceived mass.
+4. **Vertical centerline:** correct the whole logo set before adding an
+   exceptional brand offset.
+5. **Horizontal air:** tune artwork-to-shell and artwork-to-label relationships
+   separately; preserve the label's coordinate when moving one logo.
+6. **Copy rhythm:** tune label-to-last-four spacing after the mark and label are
+   stable.
+
+Blur is a diagnostic, not the final criterion. Always switch back to the crisp
+state and confirm that small counters, curves, letterforms, masked digits, and
+antialiasing remain intact. Stop when the relationship is correct; do not keep
+stacking brand exceptions to chase subpixel differences visible only at high
+zoom.
+
+#### Promotion and validation
+
+- Keep experimental scale/offset/gap values in one Storybook calibration token
+  table. After approval, promote stable geometry to `CardNetworkLogo` and
+  stable pill rhythm to `VestryAccountPill`; do not leave production consumers
+  dependent on Storybook classes.
+- Product UI never ships Gaussian blur, the red diagnostic inner pill, or an
+  audit toggle. Storybook may retain them behind a clearly named switch.
+- Targeted geometry tests should cover supported network resolution, intrinsic
+  ratio, normalized painted dimensions, and transparent safety bleed. A test
+  should detect artwork clipping without asserting fragile browser raster
+  pixels.
+- Browser/desktop visual validation still requires explicit user permission.
+  Without it, use source inspection, targeted component tests, TypeScript or
+  Biome where relevant, and state that final optical comparison was not run.
 
 ## Transaction Date Selection
 
@@ -1628,6 +1753,15 @@ Credit-card polish is not a card-only theme.
   `AccountTransactionDetailSidebar` both compose that shell — do not fork a
   second property panel. Row click opens the sidebar; do not use a modal Dialog
   for review. Collapse via the toolbar sidebar control only.
+- Account detail and Overview activity share one semantic HTML table: column
+  headers and rows must live in the same `<table>` / `<thead>` / `<tbody>`, not
+  parallel CSS grids or ARIA table fragments. Keep each `th` sticky against the
+  owning vertical scrollport and use `text-xs` header labels. Do not insert an
+  intermediate overflow container that disables sticky positioning.
+- On Account detail, hover, active, and selection backgrounds retain the queue
+  gutter bleed (`32px` left, `24px` right). The bleed ends at the list pane when
+  the persistent detail sidebar opens; it must not be clipped to the table
+  columns or extend underneath the sidebar.
 - Use the polished credit-card activity table as the baseline for ordinary
   asset-account tables: the same header density, row height, divider weight,
   hover tone, numeric alignment, empty state, and action placement.
@@ -1946,6 +2080,10 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 
 ### Automations model + memory chrome
 
+- Navigating from the Automations roster into a detail, or between detail IDs,
+  must keep the two-pane shell mounted. Seed the detail query from the matching
+  cached roster item and refresh in the background; do not replace the page
+  with a full-width `Loading automation…` state when target list data exists.
 - Automations create/detail reuse `ChatModelEffortPicker` with the **chat**
   catalog (GLM 5.1 / 5.2 only). Effort options cascade from the selected model;
   do not offer xAI / Gemini / 4.7 on this surface unless product expands Chat.
@@ -2033,6 +2171,12 @@ on the page.
   compact size variants; Chat mentions use its `inline` size instead of local
   height/font/hover overrides. `AccountCardPill` is a compatibility export for
   existing consumers, not a second implementation.
+- Card-network assets render through **`CardNetworkLogo`**. It owns transparent
+  source geometry, painted bounds, intrinsic ratio, and antialias safety bleed;
+  consumers request a painted height and never add per-network width/height
+  patches. Use the Storybook blur/bleed audit in
+  [Card-network logo optical normalization](#card-network-logo-optical-normalization)
+  before promoting optical offsets into the shared renderer or pill metrics.
 - `VestrySelectionMenuContent` must set `p-0` then its own `px` / `pt` / `pb`.
   Consumers that omit a section label (Model · Effort, transaction Type /
   Account / Date, Chat `@`) tighten with matching `pt-1 pb-1`. Do not paper
@@ -2177,6 +2321,17 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] The amount currency pill remains isolated from breadcrumb and metadata-pill tuning.
 - [ ] Compact metadata pills use a `26px` visible shell while preserving internal content size and an approximately `40px` hit region.
 - [ ] Selected accounts use the network-logo, account-name, and masked-last-four pill language.
+- [ ] Card-network marks render through `CardNetworkLogo` with transparent
+      assets, measured painted bounds, preserved intrinsic ratio, and no
+      per-consumer network size patches.
+- [ ] XS / SM / Inline account pills derive typography, padding, gaps, logo
+      painted height, and approved optical corrections from one SM metric set.
+- [ ] Logo optical review distinguishes transparent renderer safety bleed from
+      the red Storybook diagnostic bleed; neither Gaussian blur nor the red
+      layer ships in product UI.
+- [ ] Storybook optical audit blurs artwork/copy directly, scales blur by pill
+      size, exposes the complete halo without frame clipping, and provides a
+      crisp-state toggle before approval.
 - [ ] Transaction Account / Chat `@` menus use `AccountVestrySelectionOption` (mark · name · last4); no trailing `MoneyParts` on those menu rows. Balance-led tables may still put `MoneyParts` on the right.
 - [ ] Long transaction pickers retain wheel, trackpad, touch, and keyboard scrolling without moving the dialog behind them — and **never** clip Option `-mx-2` hover wash (scrollport `-mx-3` + `px-1`, rows `mx-0 w-full`).
 - [ ] Every scrolling Vestry selection uses one complete accepted pair: `-mx-3 px-1` + `mx-0 w-full`, or `-mx-3 px-3` + default Option bleed.

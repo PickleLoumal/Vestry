@@ -10,12 +10,60 @@ Use this skill to keep Vestry work reviewable and recoverable. It complements im
 ## Companion Modules
 
 - **Frontend design**: For any Vestry frontend layout, settings, form, table,
-  filter, hover/focus, selection, model/effort picker, AI usage, Automations
-  chrome, or visual-polish task, read [frontend-design.md](frontend-design.md)
+  filter, hover/focus, selection, card-network mark normalization, model/effort
+  picker, AI usage, Automations chrome, or visual-polish task, read
+  [frontend-design.md](frontend-design.md)
   completely before editing UI. Treat it as the current Vestry design baseline;
   the user's latest explicit instruction always overrides an older recorded
   decision. When making persistent design decisions mid-session (padding
   ownership, catalog splits, cascade UX), update that module before closeout.
+- **Engineering method**: For diagnosis, architecture work, implementation,
+  review, or a bug that crosses layers, read
+  [engineering-method.md](engineering-method.md). It defines source-of-truth
+  investigation, hypothesis tracing, reference-code use, real-runtime replay,
+  proportional testing, and the ban on symptom-by-symptom patching.
+- **Chat runtime**: For Chat, WebSocket/SSE, session actor, Responses loops,
+  streaming, compaction, checkpoints, permissions, progress events, or
+  long-running user intents, read [chat-runtime.md](chat-runtime.md).
+- **Citation and provenance**: For evidence, facts, formulas, attribution,
+  Guardian, confidence, source snapshots, model projections, or final-answer
+  verification, read [citation-provenance.md](citation-provenance.md).
+- **Professional tool contracts**: For any new or changed read/query/search/
+  projection tool, its typed result, query scope, source identity, availability,
+  evidence adapter, snapshot verification, or L1/L2 presentation, read
+  [tool-contracts.md](tool-contracts.md). This is the cross-domain baseline;
+  domain modules add stricter rules rather than replacing it.
+- **Financial tool contracts**: For Quant, Ledger, Budget, cash-flow, account,
+  forecast, local financial data, or any tool that emits financial quantities,
+  read [financial-tools.md](financial-tools.md) after
+  [tool-contracts.md](tool-contracts.md).
+- **Chat presentation**: For Chat answer/draft rendering, Working timelines,
+  tool rows, citation underlines, Evidence L1/L2, hovercards, or verification
+  animation, read [chat-experience.md](chat-experience.md) in addition to
+  [frontend-design.md](frontend-design.md).
+- **Performance and resilience**: For startup latency, TTFT, provider
+  benchmarking, prompt caching, background enrichment, network timeouts,
+  loading stalls, or duplicated requests, read
+  [performance-resilience.md](performance-resilience.md).
+- **Session precedence**: When two remembered decisions appear to conflict,
+  read [session-precedence.md](session-precedence.md). It records the normalized
+  July 21-22, 2026 decision order and explicitly marks superseded conclusions.
+
+## Authority And Conflict Resolution
+
+Apply guidance in this order:
+
+1. The user's latest explicit instruction in the current turn.
+2. A later dated decision in [session-precedence.md](session-precedence.md).
+3. The domain companion module for the touched layer.
+4. The general rules in this entry file.
+5. Legacy implementation behavior or older tests.
+
+Passing tests do not make an older contract authoritative. When a newer user
+decision intentionally changes a behavior, update the implementation, the
+targeted tests, and the relevant companion module together. Do not preserve a
+known-bad compatibility field, UI branch, or validator rule merely because an
+old test asserts it.
 
 ## Start Of Work
 

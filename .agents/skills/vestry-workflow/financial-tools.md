@@ -1,0 +1,211 @@
+# Vestry Financial Tool Contracts
+
+Use this module for Ledger, Quant, Budget, accounts, cash flow, forecasts,
+simulations, and financial evidence. Apply it on top of the cross-domain
+[professional tool contract](tool-contracts.md); this module adds financial
+quantity, scope, and state semantics instead of redefining the common runtime.
+
+## Contents
+
+1. [One analysis scope](#one-analysis-scope)
+2. [Explicit metric and unit semantics](#explicit-metric-and-unit-semantics)
+3. [Typed availability and state](#typed-availability-and-state)
+4. [Handler owns the tool boundary](#handler-owns-the-tool-boundary)
+5. [Compact model view, full evidence ledger](#compact-model-view-full-evidence-ledger)
+6. [Budget tool contract](#budget-tool-contract)
+7. [Financial formula rules](#financial-formula-rules)
+8. [Duplicate transactions and reconciliation](#duplicate-transactions-and-reconciliation)
+9. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
+10. [Review checklist](#review-checklist)
+
+## One Analysis Scope
+
+Create one `FinancialAnalysisScope` at the beginning of an analysis and pass it
+to every contributing service/tool.
+
+```text
+FinancialAnalysisScope
+  - actor / user
+  - ledger_id / entity scope
+  - start_date / end_date / as_of
+  - timezone
+  - reporting_currency and FX policy
+  - category view / hierarchy grain
+  - transaction inclusion/exclusion policy
+  - window semantics (MTD, complete months, trailing days, custom)
+  - scope_fingerprint
+```
+
+- Do not let each tool independently reinterpret “six months,” month end,
+  current day, timezone, or exclusions.
+- Fingerprints include ledger/entity identity; identical dates/currency across
+  two ledgers are not the same scope.
+- A report refuses to combine ordinary metrics with incompatible fingerprints.
+- Explicit comparisons retain both scopes and declare comparison semantics.
+- Do not overwrite a strict requested-window metric with an onboarding
+  baseline built from a different period and then label it with the strict
+  window's fingerprint.
+
+## Explicit Metric And Unit Semantics
+
+Names encode units and meaning:
+
+- `savings_rate_ratio = 0.0626`
+- `savings_rate_percent = 6.26`
+
+Do not preserve an ambiguous `savings_rate` field when consumers can interpret
+it both ways. If removal is intentionally breaking, migrate all consumers and
+generated contracts in the same slice instead of leaving permanent semantic
+debt.
+
+Apply the same discipline to:
+
+- currency versus scalar;
+- percent versus percentage points;
+- count versus ratio;
+- balance versus flow;
+- current snapshot versus period sum;
+- average versus percentile/reserve bound;
+- gross assets/liabilities versus signed net values.
+
+Display values and canonical values must agree. `1.0 ratio` rendered as `100%`
+needs an explicit conversion; it cannot be verified by comparing visible 100
+to canonical 1 as if they were the same unit.
+
+## Typed Availability And State
+
+Do not encode missing or special states as ordinary numbers.
+
+- No budget is `unavailable/no_effective_plan`, not budget `0`.
+- A non-depleting runway is a typed `not_depleting` state, not 999/9999 months.
+- Already depleted is checked before future non-depletion and cannot become
+  `SAFE` because current net cash flow is non-negative.
+- Missing expense baseline produces `indeterminate/unavailable`, not Healthy,
+  and must not format `None` as a number.
+- Empty/all-zero observed series is distinct from synthetic zero-fill used for
+  chart continuity.
+
+Every state defines what the model may conclude and what the UI may show.
+
+## Handler Owns The Tool Boundary
+
+The Chat handler is responsible for producing a validated tool result.
+
+```text
+validated input
+  -> service/repository
+  -> response-model validation
+  -> evidence materialization
+  -> qualitative summary + availability
+  -> JSON-safe runtime/persistence boundary
+  -> model projection
+```
+
+- REST and Chat must not silently use different response contracts.
+- A ToolDef's extractor registration does not run itself. The handler/runtime
+  must call the canonical evidence attachment path.
+- Serialize `date`, `datetime`, `Decimal`, UUID, and Pydantic models at the
+  event/wire boundary. Keep canonical Decimal/date types inside calculations
+  and hashing until then.
+- Verify canonical source hashes remain stable across JSON-safe transport.
+- Reject malformed tool output at the adapter with a clear tool-local failure;
+  do not create “evidence generated, event failed” half-success.
+
+## Compact Model View, Full Evidence Ledger
+
+The model needs the decision-relevant subset, not a blind dump of every fact.
+
+- Keep complete evidence and immutable source snapshots for inspection.
+- Project core metrics, anomalies, top contributors, and specifically requested
+  details to the model.
+- Expand category/account/tag detail on demand.
+- Include a number-free summary and availability state.
+- Do not send 100+ category/tag evidence rows merely because evidence
+  attachment was restored.
+- Do not remove every raw field before confirming evidence/summary exists.
+
+Prompt size is not assumed to be the latency cause, but redundant evidence is
+still a correctness and attention problem. Optimize projection based on task
+relevance, not arbitrary character targets.
+
+## Budget Tool Contract
+
+Budget reads are first-class read tools, not proposal-factory side effects.
+
+A budget result exposes:
+
+- availability and reason;
+- effective month/period and `as_of`;
+- source type (template, override, or another canonical type);
+- total amount and reporting currency;
+- complete category/tag allocations as separate cap systems;
+- pace/spent/remaining/projection with their calculation dates;
+- fixed-category suggestions and distribution evidence when applicable;
+- scope fingerprint and source revision;
+- bounded model-view evidence plus full ledger evidence.
+
+Rules:
+
+- Read the effective plan from the active Electron actor/ledger when debugging
+  the desktop app; Docker/dev data is not a substitute.
+- Pass `as_of` explicitly because spent, remaining, daily pace, and ETA change
+  over time. Durable replay of the same arguments must not silently mean a
+  different date.
+- Validate the Chat result through the same response model/contract as REST.
+- Materialize evidence before `evidence_only` projection.
+- Do not publish a zero-valued budget fact when no plan exists.
+- Category and tag allocations are independent semantics; do not merge them.
+- Preserve untargeted allocations in relative edits.
+- Keep fixed obligations anchored to authoritative ledger/history evidence.
+- Use valid same-unit formulas for overspend, pace, and reserve calculations.
+
+## Financial Formula Rules
+
+- Validate units and scope before evaluating.
+- Derived evidence lists all input evidence IDs and the formula/method.
+- Output quantity identity is derived and checked, not supplied optimistically.
+- Output scope matches input scopes unless explicitly a comparison.
+- Reject only the invalid formula in a batch; retain valid sibling results.
+- Never let a Dream/memory number enter a ledger formula as an untyped scalar.
+  Convert it to a source-preserving alias first.
+
+## Duplicate Transactions And Reconciliation
+
+- SQL and in-memory/report paths use the same duplicate definition and
+  confidence semantics.
+- Group identity is stable and ledger-scoped.
+- Confidence canonical unit and display conversion agree.
+- A possible duplicate remains evidence about similarity, not an automatic
+  deletion or reconciliation decision.
+
+## Real Runtime Analysis Protocol
+
+When asked to analyze a local account/ledger:
+
+1. Resolve the active Electron sidecar, actor, ledger, timezone, and currency.
+2. Establish the exact analysis scope before calling tools.
+3. Use normalized Quant/Ledger tools through the real runtime when possible.
+4. Cross-check key totals with a second authoritative aggregation when the
+   conclusion depends on them.
+5. Prefer typed fields such as explicit percent/ratio/state variants.
+6. Inspect every final source number for evidence ID, locator, unit, scope, and
+   revision.
+7. Report tool/runtime inconsistencies instead of silently choosing whichever
+   number supports the narrative.
+8. Review the professional quality of the answer, not only numerical validity.
+
+## Review Checklist
+
+- [ ] One analysis scope reaches every contributing tool.
+- [ ] Ledger/entity identity is in the scope fingerprint.
+- [ ] Metric field names state units and semantics.
+- [ ] Missing/special states are typed, not sentinel numbers.
+- [ ] REST and Chat validate the same result contract.
+- [ ] Handler attaches evidence before projection.
+- [ ] Serialization occurs at the boundary and preserves source hash identity.
+- [ ] Model view is bounded but not semantically empty.
+- [ ] Budget includes availability, effective date, source type, and `as_of`.
+- [ ] Formula input/output units and scopes are checked.
+- [ ] Depleted and missing-baseline branches cannot produce false Safe/Healthy.
+- [ ] Duplicate confidence canonical/display units agree.
+- [ ] A real active-runtime replay verifies evidence and answer quality.
