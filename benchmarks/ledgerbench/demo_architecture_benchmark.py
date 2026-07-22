@@ -140,13 +140,12 @@ class LedgerState:
             spec.name: {
                 "name": spec.name,
                 "type": spec.type,
-                "subtype": spec.subtype,
                 "currency": spec.currency,
                 "opening_balance": float(spec.opening_balance),
                 "display_order": spec.display_order,
                 "card_network": spec.card_network,
                 "credit_card": _json_safe(spec.credit_card or {}),
-                "role": _account_role(spec.name, spec.type, spec.subtype),
+                "role": _account_role(spec.name, spec.type),
             }
             for spec in ACCOUNT_SPECS
         }
@@ -214,7 +213,7 @@ class LedgerState:
         liquid_hkd = 0.0
         for name, data in self.accounts.items():
             balance = self.balances_hkd[name]
-            if data["type"] == "liability":
+            if data["type"] in {"liability", "credit_card"}:
                 if balance < 0:
                     liability_hkd += abs(balance)
                 else:
@@ -222,7 +221,7 @@ class LedgerState:
                 continue
             if balance >= 0:
                 asset_hkd += balance
-                if data["subtype"] in {"checking", "cash", "savings"}:
+                if name != "Investment Account":
                     liquid_hkd += balance
             else:
                 liability_hkd += abs(balance)
@@ -271,7 +270,6 @@ class DemoLedgerTools:
                 {
                     "name": name,
                     "type": data["type"],
-                    "subtype": data["subtype"],
                     "currency": data["currency"],
                     "balance": round(self.ledger.balances_native[name], 2),
                     "balance_hkd": round(self.ledger.balances_hkd[name], 2),
@@ -2476,19 +2474,17 @@ def _normalize_row(row: dict[str, object]) -> dict[str, Any]:
     }
 
 
-def _account_role(name: str, account_type: str, subtype: str | None) -> str:
+def _account_role(name: str, account_type: str) -> str:
     if name == "Emergency Savings":
         return "emergency_reserve"
     if name == "Investment Account":
         return "investment"
-    if subtype == "credit_card":
+    if account_type == "credit_card":
         return "high_apr_credit_card"
     if account_type == "liability":
         return "debt"
-    if subtype in {"checking", "cash"}:
+    if account_type == "asset":
         return "daily_liquidity"
-    if subtype == "savings":
-        return "liquid_savings"
     return "general"
 
 
