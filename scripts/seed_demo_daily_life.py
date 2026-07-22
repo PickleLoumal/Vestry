@@ -51,7 +51,6 @@ REF_PREFIX = "demo-daily"
 class AccountSpec:
     name: str
     type: str
-    subtype: str | None
     currency: str
     opening_balance: Decimal
     display_order: int
@@ -82,25 +81,20 @@ class SubscriptionSpec:
 
 
 ACCOUNT_SPECS = (
-    AccountSpec("HSBC One", "asset", "checking", "HKD", Decimal("88000.00"), 0),
-    AccountSpec("Cash Wallet", "asset", "cash", "HKD", Decimal("3200.00"), 1),
-    AccountSpec("Octopus", "asset", "cash", "HKD", Decimal("450.00"), 2),
-    AccountSpec("WeChat Pay", "asset", "cash", "CNY", Decimal("1800.00"), 3),
-    AccountSpec("Suica", "asset", "cash", "JPY", Decimal("12000.00"), 4),
-    AccountSpec(
-        "Emergency Savings", "asset", "savings", "HKD", Decimal("62000.00"), 5
-    ),
-    AccountSpec(
-        "Investment Account", "asset", "savings", "HKD", Decimal("138000.00"), 6
-    ),
+    AccountSpec("HSBC One", "asset", "HKD", Decimal("88000.00"), 0),
+    AccountSpec("Cash Wallet", "asset", "HKD", Decimal("3200.00"), 1),
+    AccountSpec("Octopus", "asset", "HKD", Decimal("450.00"), 2),
+    AccountSpec("WeChat Pay", "asset", "CNY", Decimal("1800.00"), 3),
+    AccountSpec("Suica", "asset", "JPY", Decimal("12000.00"), 4),
+    AccountSpec("Emergency Savings", "asset", "HKD", Decimal("62000.00"), 5),
+    AccountSpec("Investment Account", "asset", "HKD", Decimal("138000.00"), 6),
     AccountSpec(
         "Amex Platinum",
-        "liability",
         "credit_card",
         "HKD",
         Decimal("-6200.00"),
         7,
-        "visa",
+        "amex",
         {
             "issuer": "American Express",
             "credit_limit": Decimal("80000.00"),
@@ -111,9 +105,7 @@ ACCOUNT_SPECS = (
             "minimum_payment_rule": "issuer_default",
         },
     ),
-    AccountSpec(
-        "Education Loan", "liability", "loan", "HKD", Decimal("-42000.00"), 8
-    ),
+    AccountSpec("Education Loan", "liability", "HKD", Decimal("-42000.00"), 8),
 )
 
 CATEGORY_SPECS = (
@@ -645,7 +637,6 @@ async def ensure_accounts(session, ledger_id: UUID) -> dict[str, UUID]:
                 ledger_id=ledger_id,
                 name=spec.name,
                 type=spec.type,
-                subtype=spec.subtype,
                 currency=spec.currency,
                 opening_balance=spec.opening_balance,
                 include_in_net_worth=True,
