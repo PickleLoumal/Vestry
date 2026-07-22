@@ -1,6 +1,6 @@
+import amexLogo from '@/assets/cards/amex-logo.svg'
 import emvChipUrl from '@/assets/cards/emv-chip.png'
 import alipayLogo from '@/assets/cards/issuers/alipay.svg'
-import amexLogo from '@/assets/cards/issuers/americanexpress.svg'
 import bofaLogo from '@/assets/cards/issuers/bankofamerica.svg'
 import bocLogo from '@/assets/cards/issuers/bankofchina.svg'
 import capitalOneLogo from '@/assets/cards/issuers/capitalone.svg'

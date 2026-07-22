@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import type { CSSProperties, ReactNode } from 'react'
 import { AccountNetworkMark } from './AccountNetworkMark'
 import { CardNetworkLogo } from './CardNetworkLogo'
 import { resolveCardNetwork } from './cardNetwork'
@@ -66,8 +67,12 @@ export function VestryAccountPill({
   interactive = false,
   muted = false,
   className,
+  style,
   logoClassName,
+  logoPaintedHeight,
   textClassName,
+  last4ClassName,
+  trailing,
   fallbackToText = true,
 }: {
   value?: string | null
@@ -79,8 +84,14 @@ export function VestryAccountPill({
   interactive?: boolean
   muted?: boolean
   className?: string
+  style?: CSSProperties
   logoClassName?: string
+  /** Visible brand-artwork height; normalizes differing source SVG viewBoxes centrally. */
+  logoPaintedHeight?: number
   textClassName?: string
+  last4ClassName?: string
+  /** Optional control affordance rendered after the account identity, such as a selection chevron. */
+  trailing?: ReactNode
   fallbackToText?: boolean
 }) {
   const accountLabel = (accountName?.trim() || value?.trim() || '').trim()
@@ -93,6 +104,7 @@ export function VestryAccountPill({
     return (
       <span
         data-slot="vestry-account-pill"
+        style={style}
         className={cn(
           'inline-flex min-w-0 items-center rounded-full border border-zinc-200/70 bg-white',
           SIZE_CLASS[size],
@@ -105,8 +117,11 @@ export function VestryAccountPill({
         <AccountNetworkMark
           account={{ name: accountLabel || null, card_network: network }}
           iconSize={size === 'xs' ? 11 : size === 'inline' ? 15 : 14}
+          paintedHeight={logoPaintedHeight}
           className={cn(
-            resolvedNetwork !== 'generic' ? defaultLogoClassName(size, resolvedNetwork) : undefined,
+            resolvedNetwork !== 'generic' && logoPaintedHeight === undefined
+              ? defaultLogoClassName(size, resolvedNetwork)
+              : undefined,
             muted && 'opacity-45 grayscale',
             logoClassName
           )}
@@ -116,7 +131,10 @@ export function VestryAccountPill({
             {accountLabel}
           </span>
         ) : null}
-        {maskedLast4 ? <span className="shrink-0 text-zinc-400">{maskedLast4}</span> : null}
+        {maskedLast4 ? (
+          <span className={cn('shrink-0 text-zinc-400', last4ClassName)}>{maskedLast4}</span>
+        ) : null}
+        {trailing ? <span className="inline-flex shrink-0 items-center">{trailing}</span> : null}
       </span>
     )
   }
@@ -131,6 +149,7 @@ export function VestryAccountPill({
   return (
     <span
       data-slot="vestry-account-pill"
+      style={style}
       className={cn(
         'inline-flex items-center rounded-full border border-zinc-200/70 bg-white',
         SIZE_CLASS[size],
@@ -144,14 +163,18 @@ export function VestryAccountPill({
         <CardNetworkLogo
           network={resolvedNetwork}
           tone="brand"
+          paintedHeight={logoPaintedHeight}
           className={cn(
-            defaultLogoClassName(size, resolvedNetwork),
+            logoPaintedHeight === undefined
+              ? defaultLogoClassName(size, resolvedNetwork)
+              : undefined,
             muted && 'opacity-45 grayscale',
             logoClassName
           )}
         />
       ) : null}
-      <span className={textClassName}>{displayValue}</span>
+      <span className={cn(textClassName, last4ClassName)}>{displayValue}</span>
+      {trailing ? <span className="inline-flex shrink-0 items-center">{trailing}</span> : null}
     </span>
   )
 }

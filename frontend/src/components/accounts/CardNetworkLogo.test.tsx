@@ -22,6 +22,16 @@ describe('CardNetworkLogo', () => {
     expect(logo).toHaveClass('invert')
   })
 
+  it('uses the shared official Amex artwork', () => {
+    const { container } = render(<CardNetworkLogo network="amex" surface="light" />)
+
+    const logo = container.querySelector('img')
+    expect(logo).not.toBeNull()
+    expect(logo).toHaveAttribute('data-card-network', 'amex')
+    expect(logo?.getAttribute('src')).toContain("viewBox='0%200%2070%2070'")
+    expect(logo?.getAttribute('src')).toContain("fill='%230071CE'")
+  })
+
   it('renders UnionPay network artwork', () => {
     const { container } = render(<CardNetworkLogo network="unionpay" surface="dark" />)
 
