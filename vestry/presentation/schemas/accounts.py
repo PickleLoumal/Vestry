@@ -16,26 +16,7 @@ from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import normalize_currency_code
 
 CardNetwork = Literal["generic", "visa", "mastercard", "amex", "unionpay", "jcb"]
-EditableAccountSubtype = Literal[
-    "checking",
-    "savings",
-    "cash",
-    "e_wallet",
-    "credit_card",
-    "loan",
-    "line_of_credit",
-]
-AccountSubtype = Literal[
-    "checking",
-    "savings",
-    "cash",
-    "e_wallet",
-    "goal_savings",
-    "credit_card",
-    "loan",
-    "line_of_credit",
-]
-AccountType = Literal["asset", "liability"]
+AccountType = Literal["asset", "liability", "credit_card"]
 AutopayMode = Literal["off", "minimum_due", "statement_balance", "full_balance"]
 MinimumPaymentRule = Literal[
     "issuer_default",
@@ -261,9 +242,9 @@ class AccountUpdateRequest(BaseModel):
     currency_code: str | None = Field(
         None, description="Currency code (e.g., HKD, USD)"
     )
-    account_role: AccountType | None = Field(
+    account_type: AccountType | None = Field(
         None,
-        description="Account role (for example: asset, savings, wallet, card)",
+        description="Primary account type (asset, liability, or credit_card)",
     )
     include_net_worth: bool | None = Field(
         None, description="Whether to include this account in net worth calculation"
@@ -276,10 +257,6 @@ class AccountUpdateRequest(BaseModel):
     card_last4: str | None = Field(
         None,
         description="Safe display-only last four digits of the payment card",
-    )
-    subtype: EditableAccountSubtype | None = Field(
-        None,
-        description="Optional semantic subtype for the account",
     )
     credit_card: CreditCardProfileInput | None = Field(
         None,
@@ -298,13 +275,6 @@ class AccountUpdateRequest(BaseModel):
     def validate_card_last4(cls, value: str | None) -> str | None:
         return normalize_card_last4(value)
 
-    @model_validator(mode="after")
-    def validate_credit_card_payload(self) -> AccountUpdateRequest:
-        if self.credit_card is not None and self.subtype not in {None, "credit_card"}:
-            raise ValueError("credit_card metadata requires subtype='credit_card'")
-        return self
-
-
 class AccountCreateRequest(BaseModel):
     """Request schema for creating an account."""
 
@@ -312,10 +282,6 @@ class AccountCreateRequest(BaseModel):
 
     name: str = Field(..., min_length=1, max_length=255)
     account_type: AccountType = Field(default="asset", description="Account type")
-    subtype: EditableAccountSubtype | None = Field(
-        default=None,
-        description="Optional semantic subtype for the account",
-    )
     currency_code: str = Field(..., min_length=3, max_length=3)
     opening_balance: float = Field(default=0.0)
     opening_balance_as_of: date | None = Field(default=None)
@@ -351,23 +317,15 @@ class AccountCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_credit_card_payload(self) -> AccountCreateRequest:
-        asset_subtypes = {"checking", "savings", "cash", "e_wallet"}
-        liability_subtypes = {"credit_card", "loan", "line_of_credit"}
-        if self.subtype in asset_subtypes and self.account_type != "asset":
-            raise ValueError(f"subtype='{self.subtype}' requires account_type='asset'")
-        if self.subtype in liability_subtypes and self.account_type != "liability":
-            raise ValueError(
-                f"subtype='{self.subtype}' requires account_type='liability'"
-            )
         if (
             self.opening_balance_as_of is not None
             and self.opening_balance_as_of > ledger_business_date()
         ):
             raise ValueError("opening_balance_as_of cannot be in the future")
-        if self.credit_card is not None and self.subtype != "credit_card":
-            raise ValueError("credit_card metadata requires subtype='credit_card'")
-        if self.seed_statement is not None and self.subtype != "credit_card":
-            raise ValueError("seed_statement requires subtype='credit_card'")
+        if (
+            self.credit_card is not None or self.seed_statement is not None
+        ) and self.account_type != "credit_card":
+            raise ValueError("credit_card metadata requires account_type='credit_card'")
         return self
 
 
@@ -379,11 +337,7 @@ class AccountResponse(BaseModel):
     id: str = Field(..., description="Ledger account ID")
     name: str = Field(..., description="Account name")
     type: str = Field(
-        ..., description="Account type (asset, liability, income, expense, etc.)"
-    )
-    subtype: AccountSubtype | None = Field(
-        None,
-        description="Optional semantic subtype for the account",
+        ..., description="Primary account type (asset, liability, or credit_card)"
     )
     currency_code: str = Field(..., description="Currency code")
     current_balance: float = Field(

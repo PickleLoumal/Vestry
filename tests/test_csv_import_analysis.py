@@ -641,7 +641,6 @@ async def test_new_user_confirms_default_account_currency_before_proposal() -> N
             "confidence": 1.0,
             "currency": "HKD",
             "account_type": "asset",
-            "subtype": None,
             "card_last4": None,
             "proposal_key": "default-account",
         },
@@ -2243,7 +2242,7 @@ async def test_ai_candidates_refine_new_entities_and_persist_recurring_hints() -
     )
 
     assert analyzed.account_matches[0]["entity_name"] == "BOC Credit Card"
-    assert analyzed.account_matches[0]["account_type"] == "liability"
+    assert analyzed.account_matches[0]["account_type"] == "credit_card"
     assert analyzed.category_matches[0]["path"] == ["Subscriptions", "Streaming"]
     assert (
         analyzed.mapping["candidate_proposals"]["subscriptions"][0]["merchant"]

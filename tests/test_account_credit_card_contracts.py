@@ -36,7 +36,6 @@ async def test_account_create_router_forwards_opening_balance_date() -> None:
                 "id": str(uuid.uuid4()),
                 "name": kwargs["name"],
                 "type": kwargs["account_type"],
-                "subtype": kwargs["subtype"],
                 "currency_code": kwargs["currency_code"],
                 "current_balance": kwargs["opening_balance"],
                 "opening_balance_as_of": kwargs["opening_balance_as_of"],
@@ -52,7 +51,6 @@ async def test_account_create_router_forwards_opening_balance_date() -> None:
         name="Current account",
         currency_code="USD",
         account_type="asset",
-        subtype="checking",
         opening_balance=123,
         opening_balance_as_of=date(2026, 7, 15),
     )
@@ -116,7 +114,6 @@ async def test_account_structural_changes_reject_existing_balance_or_history() -
         ledger_id=uuid.uuid4(),
         name="Established account",
         type="asset",
-        subtype="checking",
         currency="HKD",
         opening_balance=Decimal("1"),
         is_system=False,
@@ -139,8 +136,7 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
     request = AccountCreateRequest(
         name="HSBC Red",
         currency_code="USD",
-        account_type="liability",
-        subtype="credit_card",
+        account_type="credit_card",
         card_last4="1234",
         credit_card={
             "issuer": "HSBC",
@@ -155,7 +151,7 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
         },
     )
 
-    assert request.subtype == "credit_card"
+    assert request.account_type == "credit_card"
     assert request.card_last4 == "1234"
     assert request.credit_card is not None
     assert request.credit_card.credit_limit == 50000
@@ -168,42 +164,19 @@ def test_account_create_request_accepts_unionpay_card_network() -> None:
     request = AccountCreateRequest(
         name="BOC UnionPay",
         currency_code="USD",
-        account_type="liability",
-        subtype="credit_card",
+        account_type="credit_card",
         card_network="unionpay",
     )
 
     assert request.card_network == "unionpay"
 
 
-def test_account_create_rejects_card_profile_for_non_card_subtype():
+def test_account_create_rejects_card_profile_for_non_card_type():
     with pytest.raises(ValidationError):
         AccountCreateRequest(
             name="Everyday Cash",
             account_type="asset",
-            subtype="checking",
             credit_card={"statement_day": 12},
-        )
-
-
-@pytest.mark.parametrize(
-    ("account_type", "subtype"),
-    [
-        ("asset", "loan"),
-        ("asset", "line_of_credit"),
-        ("liability", "checking"),
-        ("liability", "savings"),
-    ],
-)
-def test_account_create_rejects_incompatible_type_and_subtype(
-    account_type: str,
-    subtype: str,
-) -> None:
-    with pytest.raises(ValidationError):
-        AccountCreateRequest(
-            name="Misclassified account",
-            account_type=account_type,
-            subtype=subtype,
         )
 
 
@@ -220,8 +193,7 @@ def test_seed_statement_rejects_impossible_due_and_minimum_amounts() -> None:
     with pytest.raises(ValidationError):
         AccountCreateRequest(
             name="Invalid card",
-            account_type="liability",
-            subtype="credit_card",
+            account_type="credit_card",
             opening_balance=1000,
             seed_statement={
                 "statement_balance": 1000,
@@ -237,8 +209,7 @@ def test_account_create_request_rejects_invalid_card_last4(card_last4: str) -> N
     with pytest.raises(ValidationError):
         AccountCreateRequest(
             name="HSBC Red",
-            account_type="liability",
-            subtype="credit_card",
+            account_type="credit_card",
             card_last4=card_last4,
         )
 
@@ -247,8 +218,7 @@ def test_account_create_request_rejects_removed_percentage_minimum_rule() -> Non
     with pytest.raises(ValidationError):
         AccountCreateRequest(
             name="HSBC Red",
-            account_type="liability",
-            subtype="credit_card",
+            account_type="credit_card",
             credit_card={
                 "statement_day": 12,
                 "payment_due_day": 28,
@@ -264,8 +234,7 @@ def test_fixed_minimum_payment_rule_requires_positive_amount(
     with pytest.raises(ValidationError):
         AccountCreateRequest(
             name="HSBC Red",
-            account_type="liability",
-            subtype="credit_card",
+            account_type="credit_card",
             credit_card={
                 "minimum_payment_rule": "fixed_amount",
                 "minimum_payment_fixed_amount": fixed_amount,
@@ -277,8 +246,7 @@ def test_account_create_request_accepts_credit_card_seed_statement() -> None:
     request = AccountCreateRequest(
         name="HSBC Red",
         currency_code="USD",
-        account_type="liability",
-        subtype="credit_card",
+        account_type="credit_card",
         opening_balance=-2000,
         credit_card={
             "statement_day": 16,
@@ -304,7 +272,6 @@ def test_account_create_request_rejects_seed_statement_for_non_credit_card() -> 
         AccountCreateRequest(
             name="Everyday Cash",
             account_type="asset",
-            subtype="checking",
             seed_statement={
                 "statement_balance": 2000,
                 "closing_date": "2026-05-16",
@@ -393,8 +360,7 @@ def test_account_repo_serializes_credit_card_metrics() -> None:
         id=account_id,
         ledger_id=uuid.uuid4(),
         name="HSBC Red",
-        type="liability",
-        subtype="credit_card",
+        type="credit_card",
         currency="HKD",
         opening_balance=Decimal("0"),
         include_in_net_worth=True,
@@ -415,7 +381,8 @@ def test_account_repo_serializes_credit_card_metrics() -> None:
 
     payload = LedgerAccountRepository()._to_account_dict(account, -1250.0)
 
-    assert payload["subtype"] == "credit_card"
+    assert payload["type"] == "credit_card"
+    assert "subtype" not in payload
     assert payload["credit_card"] is not None
     assert payload["credit_card"]["available_credit"] == 3750.0
     assert payload["credit_card"]["utilization_pct"] == 25.0
@@ -482,7 +449,6 @@ async def test_account_create_loads_credit_card_relation_before_serializing(
     result = await LedgerAccountRepository().create_account(
         name="Daily account",
         currency_code="USD",
-        subtype="checking",
         opening_balance=100,
     )
 
@@ -503,7 +469,6 @@ async def test_account_repo_accepts_null_credit_card_for_standard_update(
         ledger_id=uuid.uuid4(),
         name="HSBC One",
         type="asset",
-        subtype=None,
         currency="HKD",
         opening_balance=Decimal("0"),
         include_in_net_worth=True,
@@ -573,14 +538,13 @@ async def test_account_repo_accepts_null_credit_card_for_standard_update(
         account_id=str(account_id),
         card_network="unionpay",
         card_last4="3197",
-        subtype=None,
         credit_card=None,
     )
 
     assert payload is not None
     assert payload["card_network"] == "unionpay"
     assert payload["card_last4"] == "3197"
-    assert payload["subtype"] is None
+    assert "subtype" not in payload
     assert payload["credit_card"] is None
 
 
@@ -594,7 +558,6 @@ async def test_account_repo_accepts_asset_default_funding_account_in_same_ledger
         ledger_id=ledger_id,
         name="Checking",
         type="asset",
-        subtype="checking",
         currency="HKD",
         is_system=False,
     )
@@ -620,7 +583,6 @@ async def test_account_repo_rejects_invalid_default_funding_account() -> None:
         ledger_id=ledger_id,
         name="Credit line",
         type="liability",
-        subtype="line_of_credit",
         currency="HKD",
         is_system=False,
     )
@@ -647,7 +609,6 @@ async def test_account_repo_accepts_cross_currency_card_funding_account() -> Non
         ledger_id=ledger_id,
         name="USD Checking",
         type="asset",
-        subtype="checking",
         currency="USD",
         is_system=False,
     )
@@ -671,8 +632,7 @@ def test_account_repo_serializes_credit_card_metrics_for_negative_liability_bala
         id=account_id,
         ledger_id=uuid.uuid4(),
         name="HSBC Red",
-        type="liability",
-        subtype="credit_card",
+        type="credit_card",
         currency="HKD",
         opening_balance=Decimal("0"),
         include_in_net_worth=True,
@@ -706,8 +666,7 @@ def test_account_repo_treats_positive_credit_card_balance_as_card_credit() -> No
         id=account_id,
         ledger_id=uuid.uuid4(),
         name="HSBC Red",
-        type="liability",
-        subtype="credit_card",
+        type="credit_card",
         currency="HKD",
         opening_balance=Decimal("0"),
         include_in_net_worth=True,
@@ -739,8 +698,7 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
         id=account_id,
         ledger_id=uuid.uuid4(),
         name="HSBC Travel",
-        type="liability",
-        subtype="credit_card",
+        type="credit_card",
         currency="HKD",
         opening_balance=Decimal("0"),
         include_in_net_worth=True,

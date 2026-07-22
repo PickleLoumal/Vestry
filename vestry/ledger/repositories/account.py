@@ -53,21 +53,7 @@ from vestry.ledger.services.installment_exposure import (
 )
 
 _CARD_NETWORKS = frozenset({"generic", "visa", "mastercard", "amex", "unionpay", "jcb"})
-_ACCOUNT_SUBTYPES = frozenset(
-    {
-        "checking",
-        "savings",
-        "cash",
-        "e_wallet",
-        "goal_savings",
-        "credit_card",
-        "loan",
-        "line_of_credit",
-    }
-)
-_ACCOUNT_TYPES = frozenset({"asset", "liability"})
-_ASSET_SUBTYPES = frozenset({"checking", "savings", "cash", "e_wallet", "goal_savings"})
-_LIABILITY_SUBTYPES = frozenset({"credit_card", "loan", "line_of_credit"})
+_ACCOUNT_TYPES = frozenset({"asset", "liability", "credit_card"})
 _AUTOPAY_MODES = frozenset({"off", "minimum_due", "statement_balance", "full_balance"})
 _MINIMUM_PAYMENT_RULES = frozenset({"issuer_default", "fixed_amount"})
 _UNSET = object()
@@ -184,33 +170,15 @@ def _normalize_card_last4(value: str | None) -> str | None:
     return candidate
 
 
-def _normalize_account_subtype(value: str | None) -> str | None:
-    if value is None:
-        return None
-    candidate = str(value).strip().lower()
-    if candidate in {"", "none", "null"}:
-        return None
-    if candidate not in _ACCOUNT_SUBTYPES:
-        raise ValueError(f"Unsupported account subtype: {candidate}")
-    return candidate
-
-
 def _normalize_account_type(value: str) -> str:
     candidate = str(value).strip().lower()
     if candidate not in _ACCOUNT_TYPES:
-        raise ValueError("account_type must be 'asset' or 'liability'")
+        raise ValueError("account_type must be 'asset', 'liability', or 'credit_card'")
     return candidate
 
 
-def _validate_account_type_and_subtype(
-    *,
-    account_type: str,
-    subtype: str | None,
-) -> None:
-    if subtype in _ASSET_SUBTYPES and account_type != "asset":
-        raise ValueError(f"subtype='{subtype}' requires account_type='asset'")
-    if subtype in _LIABILITY_SUBTYPES and account_type != "liability":
-        raise ValueError(f"subtype='{subtype}' requires account_type='liability'")
+def _account_role_for_type(account_type: str) -> str:
+    return "liability" if account_type == "credit_card" else account_type
 
 
 def _normalize_autopay_mode(value: str | None) -> str | None:
@@ -412,7 +380,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         """Prevent currency/type reinterpretation once financial facts exist."""
         if Decimal(str(account.opening_balance or 0)) != Decimal("0"):
             raise ValueError(
-                "Account currency, type, and subtype cannot change after "
+                "Account currency and type cannot change after "
                 "financial history exists"
             )
 
@@ -451,7 +419,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         )
         if int(dependency_count or 0) > 0:
             raise ValueError(
-                "Account currency, type, and subtype cannot change after "
+                "Account currency and type cannot change after "
                 "financial history exists"
             )
 
@@ -460,7 +428,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         name: str,
         currency_code: str,
         account_type: str = "asset",
-        subtype: str | None = None,
         opening_balance: float = 0.0,
         opening_balance_as_of: date | None = None,
         include_net_worth: bool = True,
@@ -483,26 +450,17 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             )
             account_type = _normalize_account_type(account_type)
             currency_code = normalize_currency_code(currency_code)
-            normalized_subtype = _normalize_account_subtype(subtype)
-            if normalized_subtype == "goal_savings":
-                raise ValueError(
-                    "Goal savings accounts must be created through the Goal workflow"
-                )
-            _validate_account_type_and_subtype(
-                account_type=account_type,
-                subtype=normalized_subtype,
-            )
             normalized_credit_card = _normalize_credit_card_payload(
                 credit_card,
                 currency=currency_code,
             )
+            is_credit_card = account_type == "credit_card"
             if (
-                normalized_credit_card is not None
-                and normalized_subtype != "credit_card"
-            ):
-                raise ValueError("credit_card metadata requires subtype='credit_card'")
-            if seed_statement is not None and normalized_subtype != "credit_card":
-                raise ValueError("seed_statement requires subtype='credit_card'")
+                normalized_credit_card is not None or seed_statement is not None
+            ) and not is_credit_card:
+                raise ValueError(
+                    "credit_card metadata requires account_type='credit_card'"
+                )
             if normalized_credit_card is not None:
                 await self._validate_default_funding_account_id(
                     session,
@@ -531,7 +489,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 name=account_name,
                 type=account_type,
-                subtype=normalized_subtype,
                 currency=currency_code.upper(),
                 opening_balance=normalized_opening_balance,
                 opening_balance_as_of=effective_opening_date,
@@ -543,7 +500,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             )
             session.add(account)
             await session.flush()
-            if normalized_subtype == "credit_card":
+            if is_credit_card:
                 account.credit_card_profile = CreditCardProfileModel(
                     account_id=account.id,
                     **(normalized_credit_card or {}),
@@ -619,7 +576,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         here so every client (web, CLI, onboarding, imports) produces the same
         liability balance.
         """
-        if account_type.strip().lower() == "liability":
+        if account_type.strip().lower() in {"liability", "credit_card"}:
             return -abs(opening_balance)
         return opening_balance
 
@@ -731,10 +688,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         include_net_worth: bool | None = None,
         notes: str | None = None,
         opening_balance: float | None = None,
-        account_role: str | None = None,
+        account_type: str | None = None,
         card_network: str | None = None,
         card_last4: str | None | object = _UNSET,
-        subtype: str | None | object = _UNSET,
         credit_card: dict[str, Any] | None | object = _UNSET,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
@@ -751,22 +707,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 return None
 
             next_account_type = (
-                _normalize_account_type(account_role)
-                if account_role is not None
+                _normalize_account_type(account_type)
+                if account_type is not None
                 else account.type
-            )
-            next_subtype = (
-                _normalize_account_subtype(subtype)
-                if subtype is not _UNSET
-                else account.subtype
-            )
-            if next_subtype == "goal_savings":
-                raise ValueError(
-                    "Goal savings accounts must be managed through the Goal workflow"
-                )
-            _validate_account_type_and_subtype(
-                account_type=next_account_type,
-                subtype=next_subtype,
             )
             next_currency = (
                 normalize_currency_code(currency_code)
@@ -775,7 +718,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             )
             if (
                 next_account_type != account.type
-                or next_subtype != account.subtype
                 or next_currency != account.currency
                 or (
                     opening_balance is not None
@@ -798,7 +740,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 account.name = account_name
             if currency_code is not None:
                 account.currency = next_currency
-            if account_role is not None:
+            if account_type is not None:
                 account.type = next_account_type
             if include_net_worth is not None:
                 account.include_in_net_worth = include_net_worth
@@ -815,9 +757,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 account.card_network = _normalize_card_network(card_network)
             if card_last4 is not _UNSET:
                 account.card_last4 = _normalize_card_last4(card_last4)
-            if subtype is not _UNSET:
-                account.subtype = next_subtype
-
             normalized_credit_card = (
                 _normalize_credit_card_payload(
                     credit_card,
@@ -830,8 +769,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 normalized_credit_card is not _UNSET
                 and normalized_credit_card is not None
             )
-            if has_credit_card_payload and account.subtype != "credit_card":
-                raise ValueError("credit_card metadata requires subtype='credit_card'")
+            if has_credit_card_payload and next_account_type != "credit_card":
+                raise ValueError(
+                    "credit_card metadata requires account_type='credit_card'"
+                )
             if has_credit_card_payload:
                 await self._validate_default_funding_account_id(
                     session,
@@ -840,7 +781,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         "default_funding_account_id"
                     ),
                 )
-            if account.subtype == "credit_card":
+            if next_account_type == "credit_card":
                 profile = account.credit_card_profile
                 if profile is None:
                     profile = CreditCardProfileModel(account_id=account.id)
@@ -849,7 +790,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 if has_credit_card_payload:
                     for field, value in normalized_credit_card.items():
                         setattr(profile, field, value)
-            elif subtype is not _UNSET and account.credit_card_profile is not None:
+            elif account.credit_card_profile is not None:
                 await session.delete(account.credit_card_profile)
 
             await session.flush()
@@ -924,7 +865,12 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             )
             stmt = self._scope_to_owner(stmt)
             if account_type:
-                stmt = stmt.where(AccountModel.type == account_type)
+                if account_type == "liability":
+                    stmt = stmt.where(
+                        AccountModel.type.in_(("liability", "credit_card"))
+                    )
+                else:
+                    stmt = stmt.where(AccountModel.type == account_type)
             stmt = stmt.order_by(
                 AccountModel.display_order.asc(), AccountModel.created_at.asc()
             )
@@ -1110,7 +1056,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         credit_accounts = [
             account
             for account in accounts
-            if account.subtype == "credit_card"
+            if account.type == "credit_card"
             and account.credit_card_profile is not None
             and account.credit_card_profile.statement_day is not None
         ]
@@ -1272,7 +1218,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         last_activity_date: date | None = None,
     ) -> dict[str, Any]:
         effective_current_balance = current_balance
-        if account.subtype == "credit_card":
+        if account.type == "credit_card":
             effective_current_balance = float(
                 compute_credit_card_current_balance(
                     ledger_balance=Decimal(str(current_balance)),
@@ -1284,7 +1230,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             )
         credit_card = self._serialize_credit_card_profile(
             account.credit_card_profile,
-            subtype=account.subtype,
             current_balance=effective_current_balance,
             installment_outstanding_amount=installment_outstanding_amount,
             statement_summary=statement_summary,
@@ -1293,11 +1238,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "id": self._uuid_str(account.id),
             "name": account.name,
             "type": account.type,
-            "subtype": account.subtype,
             "currency_code": account.currency,
             "current_balance": effective_current_balance,
             "opening_balance_as_of": account.opening_balance_as_of,
-            "account_role": account.type,
+            "account_role": _account_role_for_type(account.type),
             "include_net_worth": account.include_in_net_worth,
             "is_system": bool(account.is_system),
             "system_purpose": account.system_purpose,
@@ -1328,12 +1272,11 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         self,
         profile: CreditCardProfileModel | None,
         *,
-        subtype: str | None,
         current_balance: float,
         installment_outstanding_amount: float = 0.0,
         statement_summary: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        if subtype != "credit_card" and profile is None:
+        if profile is None:
             return None
 
         credit_limit = (

@@ -173,7 +173,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             account = await session.get(AccountModel, account_uuid)
             if account is None or account.ledger_id != ledger_id:
                 raise ValueError("Account not found in ledger")
-            if account.type != "liability":
+            if account.type not in {"liability", "credit_card"}:
                 raise ValueError("Installment account must be a liability account")
             if account.currency.upper() != currency.upper():
                 raise ValueError(

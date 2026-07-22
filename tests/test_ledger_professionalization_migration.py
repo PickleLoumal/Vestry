@@ -20,6 +20,9 @@ CARD_GRACE_PERIOD_MIGRATION = (
     ROOT
     / "alembic/versions/20260716_0053_remove_card_minimum_grace_period.py"
 )
+REMOVE_ACCOUNT_SUBTYPES_MIGRATION = (
+    ROOT / "alembic/versions/20260722_0063_remove_account_subtypes.py"
+)
 
 
 def _load_migration():
@@ -104,3 +107,13 @@ def test_card_minimum_grace_period_is_replaced_with_date_ordering() -> None:
     assert "due_date > closing_date" in text
     assert "DROP CONSTRAINT IF EXISTS" in text
     assert "NOT VALID" in text
+
+
+def test_account_subtypes_are_removed_and_cards_are_promoted_to_primary_type() -> None:
+    text = REMOVE_ACCOUNT_SUBTYPES_MIGRATION.read_text(encoding="utf-8")
+
+    assert 'down_revision = "20260721_0062"' in text
+    assert 'op.drop_column("accounts", "subtype")' in text
+    assert "type IN ('asset', 'liability', 'credit_card')" in text
+    assert "subtype = 'credit_card'" in text
+    assert "credit_card_profiles" in text

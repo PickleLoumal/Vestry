@@ -111,7 +111,6 @@ async def test_quant_account_snapshot_returns_single_account_payload(
                     "id": "acc-1",
                     "name": "HSBC One",
                     "type": "asset",
-                    "subtype": "checking",
                     "currency_code": "HKD",
                     "current_balance": 64970.67,
                     "account_role": "asset",

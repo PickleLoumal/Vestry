@@ -694,7 +694,7 @@ async def _ensure_accounts(
             updated = await acc_repo.update_account(
                 existing["id"],
                 currency_code=target_currency,
-                account_role=target_role,
+                account_type=target_role,
             )
             if updated is not None:
                 by_name[account_name] = updated

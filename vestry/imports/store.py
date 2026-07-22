@@ -6368,10 +6368,7 @@ async def _resolve_confirmed_account(
         return account
     name = str(assignment.get("name") or assignment.get("source_value") or "").strip()
     currency = _required_assignment_currency(assignment)
-    subtype = str(assignment.get("subtype") or "") or None
     account_type = str(assignment.get("account_type") or "asset")
-    if subtype == "credit_card":
-        account_type = "liability"
     existing = await db.scalar(
         select(AccountModel).where(
             AccountModel.ledger_id == ledger_id,
@@ -6386,7 +6383,6 @@ async def _resolve_confirmed_account(
         ledger_id=ledger_id,
         name=name,
         type=account_type,
-        subtype=subtype,
         currency=currency,
         opening_balance=0,
         include_in_net_worth=True,
@@ -6397,7 +6393,7 @@ async def _resolve_confirmed_account(
     )
     db.add(account)
     await db.flush()
-    if subtype == "credit_card":
+    if account_type == "credit_card":
         db.add(
             CreditCardProfileModel(
                 account_id=account.id,
@@ -6532,7 +6528,6 @@ async def _materialize_entity_proposals(
                     ledger_id=session_row.ledger_id,
                     name=name,
                     type=str(match.get("account_type") or "asset"),
-                    subtype=(str(match["subtype"]) if match.get("subtype") else None),
                     currency=currency,
                     opening_balance=0,
                     include_in_net_worth=True,

@@ -2870,8 +2870,7 @@ def _account_metadata(source_name: str, currency: str) -> dict:
     digits = "".join(character for character in source_name if character.isdigit())
     return {
         "currency": currency,
-        "account_type": "liability" if is_credit_card else "asset",
-        "subtype": "credit_card" if is_credit_card else None,
+        "account_type": "credit_card" if is_credit_card else "asset",
         "card_last4": digits[-4:] if len(digits) >= 4 else None,
     }
 
@@ -3033,9 +3032,10 @@ def _account_proposal(
         confidence = float(ai_candidate.get("confidence") or confidence)
         ai_account_type = str(ai_candidate.get("account_type") or "").casefold()
         if "credit" in ai_account_type or ai_account_type == "liability":
-            metadata["account_type"] = "liability"
-            metadata["subtype"] = "credit_card" if "credit" in ai_account_type else None
-        elif ai_account_type in {"asset", "liability"}:
+            metadata["account_type"] = (
+                "credit_card" if "credit" in ai_account_type else "liability"
+            )
+        elif ai_account_type in {"asset", "liability", "credit_card"}:
             metadata["account_type"] = ai_account_type
         # Native currency is a user/ledger fact. AI may refine presentation
         # metadata, but it must not override the confirmed currency.

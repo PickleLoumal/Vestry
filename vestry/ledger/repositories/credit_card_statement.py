@@ -430,7 +430,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             .join(LedgerModel, LedgerModel.id == AccountModel.ledger_id)
             .where(
                 AccountModel.id == self._coerce_uuid(account_id),
-                AccountModel.subtype == "credit_card",
+                AccountModel.type == "credit_card",
                 AccountModel.is_system.is_(False),
             )
         )

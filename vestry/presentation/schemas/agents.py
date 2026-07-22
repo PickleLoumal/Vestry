@@ -37,11 +37,6 @@ class ChatMention(BaseModel):
         description="Snapshot of the ledger account type, when the mention is an account.",
         max_length=32,
     )
-    subtype: str | None = Field(
-        default=None,
-        description="Snapshot of the account subtype, when available.",
-        max_length=32,
-    )
     currency_code: str | None = Field(
         default=None,
         description="Snapshot of the account currency, when available.",
@@ -79,7 +74,6 @@ class ChatStreamRequest(BaseModel):
                         "id": "11111111-1111-4111-8111-111111111111",
                         "label_snapshot": "HSBC One",
                         "account_type": "asset",
-                        "subtype": "checking",
                         "currency_code": "HKD",
                     }
                 ],

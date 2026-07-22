@@ -71,7 +71,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             if statement is None:
                 raise ValueError("Statement not found")
             account = statement.account
-            if account is None or account.subtype != "credit_card":
+            if account is None or account.type != "credit_card":
                 raise ValueError("Statement account is not a credit card")
             if (
                 decision == "reconcile"

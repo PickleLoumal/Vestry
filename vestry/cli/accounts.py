@@ -138,8 +138,8 @@ def update_account(
     currency_code: str | None = typer.Option(
         None, "--currency-code", help="New currency code."
     ),
-    account_role: str | None = typer.Option(
-        None, "--account-role", help="New account role."
+    account_type: str | None = typer.Option(
+        None, "--account-type", help="New primary account type."
     ),
     include_net_worth: bool | None = typer.Option(
         None,
@@ -152,7 +152,7 @@ def update_account(
     if (
         name is None
         and currency_code is None
-        and account_role is None
+        and account_type is None
         and include_net_worth is None
         and notes is None
     ):
@@ -164,7 +164,7 @@ def update_account(
                 account_id=account_id,
                 name=name,
                 currency_code=currency_code,
-                account_role=account_role,
+                account_type=account_type,
                 include_net_worth=include_net_worth,
                 notes=notes,
             )

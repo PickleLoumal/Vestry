@@ -134,7 +134,6 @@ async def test_realistic_runtime_journey_reviews_each_stage_once_without_errors(
                         {
                             "draft_id": "cash-chase",
                             "name": "Chase checking",
-                            "subtype": "checking",
                             "currency_code": "USD",
                             "balance": 8000,
                         }

@@ -32,7 +32,6 @@ def test_neutral_renting_employee_gets_the_shared_category_skeleton() -> None:
                 {
                     "draft_id": "cash-main",
                     "name": "Main account",
-                    "subtype": "checking",
                     "currency_code": "USD",
                     "balance": 1000,
                 }
@@ -479,7 +478,6 @@ async def test_legacy_session_without_input_version_continues_with_neutral_value
                 {
                     "draft_id": "cash-main",
                     "name": "Main account",
-                    "subtype": "checking",
                     "currency_code": "USD",
                     "balance": 1000,
                 }
@@ -563,14 +561,12 @@ async def _service_after_accounts_review() -> tuple[OnboardingService, Onboardin
             {
                 "draft_id": "cash-usd",
                 "name": "USD account",
-                "subtype": "checking",
                 "currency_code": "USD",
                 "balance": 1000,
             },
             {
                 "draft_id": "cash-hkd",
                 "name": "HKD account",
-                "subtype": "savings",
                 "currency_code": "HKD",
                 "balance": 2000,
             },

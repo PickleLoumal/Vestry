@@ -223,7 +223,6 @@ def test_completion_applies_all_reviewed_drafts_once_and_returns_health() -> Non
                 {
                     "draft_id": "cash-1",
                     "name": "Everyday cash",
-                    "subtype": "checking",
                     "currency_code": "HKD",
                     "balance": 70000,
                 }

@@ -458,7 +458,6 @@ async def test_account_patch_normalizes_aliases_but_never_invents_missing_facts(
                     "cash_accounts": [
                         {
                             "name": "Chase checking",
-                            "subtype": "checking",
                             "currency": "USD",
                             "balance": 8000,
                         }

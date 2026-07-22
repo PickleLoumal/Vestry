@@ -323,18 +323,7 @@ _ACCOUNTS_DRAFT_SCHEMA = _draft_object_schema(
                     "name": {"type": "string"},
                     "account_type": {
                         "type": "string",
-                        "enum": ["asset", "liability"],
-                    },
-                    "subtype": {
-                        "type": "string",
-                        "enum": [
-                            "checking",
-                            "savings",
-                            "cash",
-                            "credit_card",
-                            "loan",
-                            "line_of_credit",
-                        ],
+                        "enum": ["asset", "liability", "credit_card"],
                     },
                     "currency_code": {
                         "type": "string",
@@ -597,14 +586,6 @@ _DRAFT_SCHEMA_BY_STEP = {
                     {
                         "draft_id": {"type": "string", "minLength": 1},
                         "name": {"type": "string", "minLength": 1},
-                        "subtype": {
-                            "type": "string",
-                            "enum": ["cash", "checking", "savings", "e_wallet"],
-                            "description": (
-                                "Optional internal classification. Do not ask the user "
-                                "to choose among these values."
-                            ),
-                        },
                         "currency_code": {
                             "type": "string",
                             "pattern": r"^[A-Za-z]{3}$",
@@ -1184,17 +1165,6 @@ def _review_readiness(step: str, draft: dict[str, Any]) -> dict[str, Any]:
 
 def _draft_update_input_schema(step: str) -> dict[str, Any]:
     draft_schema = deepcopy(_DRAFT_SCHEMA_BY_STEP[step])
-    if step == "accounts":
-        cash_account_properties = (
-            draft_schema.get("properties", {})
-            .get("cash_accounts", {})
-            .get("items", {})
-            .get("properties", {})
-        )
-        if isinstance(cash_account_properties, dict):
-            # Account subtype is accepted internally for old drafts, but exposing it
-            # to the model repeatedly caused checking/savings/cash questions.
-            cash_account_properties.pop("subtype", None)
     return _object_schema(
         {
             "draft": draft_schema,
@@ -1783,7 +1753,8 @@ def render_onboarding_system_prompt(
         "accounts": (
             "First collect asset accounts. For each asset ask only for its name, "
             "currency, and exact current balance. Never ask whether it is checking, "
-            "savings, cash, or an e-wallet; subtype is optional internal metadata. "
+            "savings, cash, or an e-wallet; that secondary classification does "
+            "not exist. "
             "After every asset addition or edit, ask whether the user wants to add "
             "another asset or move to credit cards. Stay in the asset loop until the "
             "user explicitly chooses credit cards. Do not ask the user for a balance "

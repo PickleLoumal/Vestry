@@ -238,7 +238,6 @@ class LedgerOnboardingCompletionApplier:
             account_payload = {
                 "name": cash["name"],
                 "account_type": "asset",
-                "subtype": cash["subtype"],
                 "currency_code": cash["currency_code"],
                 "opening_balance": cash["balance"],
                 "include_net_worth": True,
@@ -251,7 +250,6 @@ class LedgerOnboardingCompletionApplier:
                 row = await repo.create_account(
                     name=cash["name"],
                     account_type="asset",
-                    subtype=cash["subtype"],
                     currency_code=cash["currency_code"],
                     opening_balance=cash["balance"],
                     opening_balance_as_of=(
@@ -294,8 +292,7 @@ class LedgerOnboardingCompletionApplier:
             }
             account_payload = {
                 "name": card["name"],
-                "account_type": "liability",
-                "subtype": "credit_card",
+                "account_type": "credit_card",
                 "currency_code": card["currency_code"],
                 "opening_balance": -underlying,
                 "include_net_worth": True,
@@ -307,8 +304,7 @@ class LedgerOnboardingCompletionApplier:
             if row is None:
                 row = await repo.create_account(
                     name=card["name"],
-                    account_type="liability",
-                    subtype="credit_card",
+                    account_type="credit_card",
                     currency_code=card["currency_code"],
                     opening_balance=-underlying,
                     card_network=card["card_network"],
@@ -721,14 +717,8 @@ class LedgerOnboardingStageApplier:
             if existing is not None:
                 self._assert_account_matches(existing, account_payload)
             else:
-                liability_subtype = account_payload.get("subtype") in {
-                    "credit_card",
-                    "loan",
-                    "line_of_credit",
-                }
                 if (
-                    account_payload.get("account_type") == "liability"
-                    or liability_subtype
+                    account_payload.get("account_type") in {"liability", "credit_card"}
                 ):
                     account_payload["opening_balance"] = -abs(
                         float(account_payload.get("opening_balance") or 0)
@@ -746,18 +736,11 @@ class LedgerOnboardingStageApplier:
         compare_balance: bool = True,
     ) -> None:
         expected_type = expected.get("account_type")
-        if expected.get("subtype") in {
-            "credit_card",
-            "loan",
-            "line_of_credit",
-        }:
-            expected_type = "liability"
         opening_balance = float(expected.get("opening_balance") or 0)
-        if expected_type == "liability":
+        if expected_type in {"liability", "credit_card"}:
             opening_balance = -abs(opening_balance)
         comparisons: dict[str, Any] = {
             "type": expected.get("account_type"),
-            "subtype": expected.get("subtype"),
             "currency_code": str(expected.get("currency_code") or "").upper(),
             "include_net_worth": bool(expected.get("include_net_worth", True)),
             "notes": expected.get("notes"),

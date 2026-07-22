@@ -142,7 +142,6 @@ class AccountModel(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     type: Mapped[str] = mapped_column(String(32), nullable=False, default="asset")
-    subtype: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     opening_balance: Mapped[Decimal] = mapped_column(
         Numeric(24, 4), nullable=False, default=Decimal("0")
@@ -180,16 +179,8 @@ class AccountModel(Base):
     )
     __table_args__ = (
         CheckConstraint(
-            "type IN ('asset', 'liability')",
+            "type IN ('asset', 'liability', 'credit_card')",
             name="ck_accounts_type_valid",
-        ),
-        CheckConstraint(
-            "subtype IS NULL OR "
-            "(type = 'asset' AND subtype IN "
-            "('checking', 'savings', 'cash', 'e_wallet', 'goal_savings')) OR "
-            "(type = 'liability' AND subtype IN "
-            "('credit_card', 'loan', 'line_of_credit'))",
-            name="ck_accounts_subtype_matches_type",
         ),
         CheckConstraint(
             "opening_balance = 0 OR opening_balance_as_of IS NOT NULL",

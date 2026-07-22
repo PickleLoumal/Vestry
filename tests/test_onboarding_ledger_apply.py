@@ -191,7 +191,6 @@ def test_existing_account_must_match_every_confirmed_field() -> None:
     existing = {
         "name": "Daily account",
         "type": "asset",
-        "subtype": "checking",
         "currency_code": "HKD",
         "current_balance": 1000.0,
         "include_net_worth": True,
@@ -203,7 +202,6 @@ def test_existing_account_must_match_every_confirmed_field() -> None:
     expected = {
         "name": "Daily account",
         "account_type": "asset",
-        "subtype": "checking",
         "currency_code": "HKD",
         "opening_balance": 1000.0,
         "include_net_worth": True,
@@ -234,7 +232,6 @@ async def test_completion_rejects_conflicting_existing_cash_account() -> None:
                     "id": "existing-1",
                     "name": "Daily account",
                     "type": "liability",
-                    "subtype": "credit_card",
                     "currency_code": "HKD",
                     "current_balance": -1000.0,
                     "include_net_worth": True,
@@ -264,7 +261,6 @@ async def test_completion_rejects_conflicting_existing_cash_account() -> None:
                     {
                         "draft_id": "cash-1",
                         "name": "Daily account",
-                        "subtype": "checking",
                         "currency_code": "HKD",
                         "balance": 1000,
                         "balance_as_of": "2026-07-15",
@@ -310,7 +306,6 @@ async def test_completion_creates_cash_account_without_balance_date() -> None:
                 {
                     "draft_id": "cash-1",
                     "name": "Daily account",
-                    "subtype": "checking",
                     "currency_code": "HKD",
                     "balance": 1000,
                 }
@@ -329,7 +324,6 @@ def test_completion_account_match_allows_balance_changed_by_installments() -> No
     existing = {
         "name": "Travel card",
         "type": "liability",
-        "subtype": "credit_card",
         "currency_code": "HKD",
         "current_balance": -20000.0,
         "include_net_worth": True,
@@ -349,7 +343,6 @@ def test_completion_account_match_allows_balance_changed_by_installments() -> No
     expected = {
         "name": "Travel card",
         "account_type": "liability",
-        "subtype": "credit_card",
         "currency_code": "HKD",
         "opening_balance": -19000.0,
         "include_net_worth": True,

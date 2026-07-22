@@ -58,7 +58,6 @@ async def test_account_create_routes_seed_through_single_repository_call() -> No
                 "id": str(uuid.uuid4()),
                 "name": kwargs["name"],
                 "type": kwargs["account_type"],
-                "subtype": kwargs["subtype"],
                 "currency_code": kwargs["currency_code"],
                 "current_balance": -2000,
                 "opening_balance_as_of": kwargs["opening_balance_as_of"],
@@ -72,8 +71,8 @@ async def test_account_create_routes_seed_through_single_repository_call() -> No
 
     request = AccountCreateRequest(
         name="Atomic card",
-        account_type="liability",
-        subtype="credit_card",
+        currency_code="HKD",
+        account_type="credit_card",
         opening_balance=2000,
         credit_card={"statement_day": 16, "payment_due_day": 8},
         seed_statement={
@@ -120,6 +119,7 @@ def test_account_request_validates_dates_against_ledger_business_date(
 
     accepted = AccountCreateRequest(
         name="Hong Kong today",
+        currency_code="HKD",
         opening_balance=1,
         opening_balance_as_of=date(2026, 7, 16),
     )
@@ -128,6 +128,7 @@ def test_account_request_validates_dates_against_ledger_business_date(
     with pytest.raises(ValidationError, match="cannot be in the future"):
         AccountCreateRequest(
             name="Hong Kong tomorrow",
+            currency_code="HKD",
             opening_balance=1,
             opening_balance_as_of=date(2026, 7, 17),
         )
@@ -152,8 +153,7 @@ async def test_credit_card_account_and_seed_statement_are_created_together() -> 
                 owner_user_id=owner_user_id,
             ).create_account(
                 name="Atomic integration card",
-                account_type="liability",
-                subtype="credit_card",
+                account_type="credit_card",
                 currency_code="HKD",
                 opening_balance=Decimal("2000.00"),
                 business_date=date(2026, 7, 16),
@@ -204,8 +204,7 @@ async def test_invalid_seed_statement_rolls_back_account_and_card_profile() -> N
             with pytest.raises(ValueError, match="cannot exceed statement balance"):
                 await repo.create_account(
                     name=account_name,
-                    account_type="liability",
-                    subtype="credit_card",
+                    account_type="credit_card",
                     currency_code="HKD",
                     opening_balance=Decimal("1000.00"),
                     business_date=date(2026, 7, 16),
@@ -249,8 +248,7 @@ async def test_seed_statement_database_failure_rolls_back_account() -> None:
             with pytest.raises(DBAPIError):
                 await repo.create_account(
                     name=account_name,
-                    account_type="liability",
-                    subtype="credit_card",
+                    account_type="credit_card",
                     currency_code="HKD",
                     opening_balance=Decimal("1000.00"),
                     business_date=date(2026, 7, 16),

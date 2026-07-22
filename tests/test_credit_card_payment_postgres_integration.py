@@ -92,8 +92,7 @@ async def test_cross_currency_statement_payment_records_sent_and_received_money(
                 card = AccountModel(
                     ledger_id=ledger_id,
                     name="HKD repayment card",
-                    type="liability",
-                    subtype="credit_card",
+                    type="credit_card",
                     currency="HKD",
                     opening_balance=Decimal("-1000.00"),
                     opening_balance_as_of=closing_date,
@@ -191,8 +190,7 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
                 card = AccountModel(
                     ledger_id=ledger_id,
                     name="Integration credit card",
-                    type="liability",
-                    subtype="credit_card",
+                    type="credit_card",
                     currency="HKD",
                     opening_balance=Decimal("-1000.00"),
                     opening_balance_as_of=date.today(),
@@ -301,8 +299,7 @@ async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due()
                 card = AccountModel(
                     ledger_id=ledger_id,
                     name="KWD integration credit card",
-                    type="liability",
-                    subtype="credit_card",
+                    type="credit_card",
                     currency="KWD",
                     opening_balance=Decimal("-1.234"),
                     opening_balance_as_of=closing_date,
@@ -411,8 +408,7 @@ async def test_clf_confirmed_statement_persists_four_minor_units() -> None:
                 card = AccountModel(
                     ledger_id=ledger_id,
                     name="CLF integration credit card",
-                    type="liability",
-                    subtype="credit_card",
+                    type="credit_card",
                     currency="CLF",
                     opening_balance=Decimal("-12.3456"),
                     opening_balance_as_of=closing_date,
@@ -473,8 +469,7 @@ async def test_jpy_fractional_statement_is_rejected_without_persisting_a_row() -
                 card = AccountModel(
                     ledger_id=ledger_id,
                     name="JPY integration credit card",
-                    type="liability",
-                    subtype="credit_card",
+                    type="credit_card",
                     currency="JPY",
                     opening_balance=Decimal("-1000"),
                     opening_balance_as_of=closing_date,
@@ -531,8 +526,7 @@ async def test_statement_day_change_preserves_closed_and_replaces_open() -> None
                 card = AccountModel(
                     ledger_id=ledger_id,
                     name="Schedule transition card",
-                    type="liability",
-                    subtype="credit_card",
+                    type="credit_card",
                     currency="HKD",
                     opening_balance=Decimal("-400.00"),
                     opening_balance_as_of=date.today(),
@@ -633,8 +627,7 @@ async def test_overdue_status_persists_through_real_statement_constraint() -> No
                 card = AccountModel(
                     ledger_id=ledger_id,
                     name="Overdue constraint card",
-                    type="liability",
-                    subtype="credit_card",
+                    type="credit_card",
                     currency="HKD",
                     opening_balance=Decimal("-500.00"),
                     opening_balance_as_of=closing_date,
