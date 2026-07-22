@@ -15,7 +15,6 @@ const CASH_MENTION = JSON.parse(`{
   "id": "cash-account",
   "label_snapshot": "Cash",
   "account_type": "asset",
-  "subtype": "cash",
   "currency_code": "HKD"
 }`) as ChatMention
 

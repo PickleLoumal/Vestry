@@ -80,9 +80,13 @@ function useAccountsOverviewModel(
 ) {
   return useMemo(() => {
     const reportingCurrency = netWorth?.reporting_currency ?? ledger.reporting_currency
-    const assetOrLiability = accounts.filter((a) => a.type === 'asset' || a.type === 'liability')
+    const assetOrLiability = accounts.filter(
+      (a) => a.type === 'asset' || a.type === 'liability' || a.type === 'credit_card'
+    )
     const assetAccountCount = accounts.filter((a) => a.type === 'asset').length
-    const liabilityAccountCount = accounts.filter((a) => a.type === 'liability').length
+    const liabilityAccountCount = accounts.filter(
+      (a) => a.type === 'liability' || a.type === 'credit_card'
+    ).length
     const mixedCurrency = assetOrLiability.some((a) => a.currency_code !== reportingCurrency)
     let includedMoneyAccounts = 0
 

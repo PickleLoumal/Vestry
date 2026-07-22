@@ -135,12 +135,18 @@ export function AccountsLeftRail({
   liabilitiesTotal,
 }: AccountsLeftRailProps) {
   const moneyAccounts = useMemo(
-    () => accounts.filter((a) => a.type === 'asset' || a.type === 'liability'),
+    () =>
+      accounts.filter(
+        (a) => a.type === 'asset' || a.type === 'liability' || a.type === 'credit_card'
+      ),
     [accounts]
   )
 
   const assetCount = useMemo(() => accounts.filter((a) => a.type === 'asset').length, [accounts])
-  const liabCount = useMemo(() => accounts.filter((a) => a.type === 'liability').length, [accounts])
+  const liabCount = useMemo(
+    () => accounts.filter((a) => a.type === 'liability' || a.type === 'credit_card').length,
+    [accounts]
+  )
   const moneyAccountTotal = moneyAccounts.length || 1
 
   /** Currency-weighted mix: gross balance per currency across asset+liability accounts. */

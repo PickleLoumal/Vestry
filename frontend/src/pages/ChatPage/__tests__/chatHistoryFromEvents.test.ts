@@ -533,7 +533,6 @@ describe('buildChatHistoryFromEvents', () => {
       id: 'acc-1',
       label_snapshot: 'Checking',
       account_type: 'depository',
-      subtype: 'checking',
       currency_code: 'USD',
     }
     const result = buildChatHistoryFromEvents(

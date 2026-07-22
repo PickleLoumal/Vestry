@@ -206,14 +206,12 @@ const populatedState: OnboardingState = {
           {
             draft_id: 'cash-hsbc-one',
             name: 'HSBC One',
-            subtype: 'checking',
             balance: 86_420,
             currency_code: 'HKD',
           },
           {
             draft_id: 'cash-mox-savings',
             name: 'Mox Savings',
-            subtype: 'savings',
             balance: 128_500,
             currency_code: 'HKD',
           },

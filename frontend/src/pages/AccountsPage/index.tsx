@@ -72,24 +72,23 @@ const ACCOUNTS_MATRIX_MONTHS = 12
 
 const CURRENCIES = currencyCodes as string[]
 
-/** UI account kind — maps to backend type/subtype on submit. */
-type AccountKind = 'asset' | 'credit_card'
+/** UI account kind maps directly to the backend primary account type. */
+type AccountKind = 'asset' | 'liability' | 'credit_card'
 
 const ACCOUNT_KIND_OPTIONS = [
   { value: 'asset', label: 'Assets' },
+  { value: 'liability', label: 'Liability' },
   { value: 'credit_card', label: 'Credit card' },
 ] as const
 
 function accountKindFromAccount(account: AccountResponse | null | undefined): AccountKind {
-  return account?.subtype === 'credit_card' ? 'credit_card' : 'asset'
+  if (account?.type === 'credit_card') return 'credit_card'
+  if (account?.type === 'liability') return 'liability'
+  return 'asset'
 }
 
-function accountTypeFromKind(kind: AccountKind): 'asset' | 'liability' {
-  return kind === 'credit_card' ? 'liability' : 'asset'
-}
-
-function subtypeFromKind(kind: AccountKind): 'credit_card' | null {
-  return kind === 'credit_card' ? 'credit_card' : null
+function accountTypeFromKind(kind: AccountKind): AccountKind {
+  return kind
 }
 
 const AUTOPAY_MODE_OPTIONS = [
@@ -206,7 +205,9 @@ export function AccountsPage() {
   /** Hero band model — derived from accounts + Quant deepscan totals. */
   const heroModel = useMemo(() => {
     if (!reportingCurrency) return null
-    const moneyAccounts = accounts.filter((a) => a.type === 'asset' || a.type === 'liability')
+    const moneyAccounts = accounts.filter(
+      (a) => a.type === 'asset' || a.type === 'liability' || a.type === 'credit_card'
+    )
     const mixedCurrency = moneyAccounts.some((a) => a.currency_code !== reportingCurrency)
     const includedMoneyAccounts = moneyAccounts.filter((a) => a.include_net_worth).length
     return {
@@ -223,7 +224,9 @@ export function AccountsPage() {
   const totalAssets = typeof netWorth?.total_assets === 'number' ? netWorth.total_assets : null
   const momChange = typeof netWorth?.mom_change === 'number' ? netWorth.mom_change : null
   const assetAccountCount = accounts.filter((a) => a.type === 'asset').length
-  const liabilityAccountCount = accounts.filter((a) => a.type === 'liability').length
+  const liabilityAccountCount = accounts.filter(
+    (a) => a.type === 'liability' || a.type === 'credit_card'
+  ).length
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
@@ -419,7 +422,6 @@ export function AccountsPage() {
                     const createPayload: AccountCreatePayload = {
                       name: data.name,
                       account_type: data.accountType,
-                      subtype: data.subtype,
                       currency_code: data.currencyCode,
                       opening_balance: data.openingBalance,
                       opening_balance_as_of: data.openingBalanceAsOf,
@@ -428,9 +430,9 @@ export function AccountsPage() {
                       card_network: data.cardNetwork,
                       card_last4: data.cardLast4,
                       credit_card:
-                        data.subtype === 'credit_card' ? (data.creditCard ?? null) : null,
+                        data.accountType === 'credit_card' ? (data.creditCard ?? null) : null,
                       seed_statement:
-                        data.subtype === 'credit_card' ? (data.seedStatement ?? null) : null,
+                        data.accountType === 'credit_card' ? (data.seedStatement ?? null) : null,
                     }
                     await createAccount.mutateAsync({
                       data: createPayload,
@@ -438,15 +440,14 @@ export function AccountsPage() {
                   } else {
                     const updatePayload: AccountUpdatePayload = {
                       name: data.name,
-                      account_role: data.accountType,
-                      subtype: data.subtype,
+                      account_type: data.accountType,
                       currency_code: data.currencyCode,
                       include_net_worth: data.includeNetWorth,
                       notes: data.notes,
                       card_network: data.cardNetwork,
                       card_last4: data.cardLast4,
                       credit_card:
-                        data.subtype === 'credit_card' ? (data.creditCard ?? null) : null,
+                        data.accountType === 'credit_card' ? (data.creditCard ?? null) : null,
                     }
                     await updateAccount.mutateAsync({
                       accountId: accountModal.id,
@@ -520,13 +521,12 @@ export function AccountForm({
   accounts: AccountResponse[]
   onSubmit: (data: {
     name: string
-    accountType: 'asset' | 'liability'
+    accountType: AccountKind
     currencyCode: string
     openingBalance?: number
     openingBalanceAsOf?: string
     includeNetWorth?: boolean
     notes?: string
-    subtype?: 'credit_card' | null
     cardNetwork: CardNetworkOption
     cardLast4?: string | null
     creditCard?: CreditCardProfilePayload
@@ -539,7 +539,6 @@ export function AccountForm({
   const [name, setName] = useState(account?.name ?? '')
   const [accountKind, setAccountKind] = useState<AccountKind>(() => accountKindFromAccount(account))
   const accountType = accountTypeFromKind(accountKind)
-  const subtype = subtypeFromKind(accountKind)
   const [cardNetwork, setCardNetwork] = useState<CardNetworkOption>(() =>
     isCardNetworkOption(account?.card_network) ? account.card_network : 'generic'
   )
@@ -715,7 +714,6 @@ export function AccountForm({
         onSubmit({
           name: name.trim(),
           accountType,
-          subtype,
           currencyCode,
           openingBalance: normalizeOpeningBalanceForAccountType(
             accountType,
@@ -1223,7 +1221,9 @@ export function AccountForm({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
               <Label htmlFor={openingBalanceInputId} className={workspaceFormLabelClassName}>
-                {accountType === 'liability' ? 'Current amount owed' : 'Opening balance'}
+                {accountType === 'credit_card' || accountType === 'liability'
+                  ? 'Current amount owed'
+                  : 'Opening balance'}
               </Label>
               <Input
                 id={openingBalanceInputId}

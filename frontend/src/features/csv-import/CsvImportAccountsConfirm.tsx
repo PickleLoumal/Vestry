@@ -77,7 +77,7 @@ interface AccountDraft {
   linkedEntityId: string | null
   linkedEntityName: string | null
   name: string
-  kind: 'asset' | 'credit'
+  kind: 'asset' | 'liability' | 'credit_card'
   currency: string
   cardNetwork: CsvImportCardNetwork
   cardLast4: string
@@ -95,7 +95,12 @@ function draftFromMatch(match: CsvImportEntityMatch, fallbackCurrency: string): 
     linkedEntityId: linked ? (match.entity_id ?? null) : null,
     linkedEntityName: linked ? (match.entity_name ?? match.source_value) : null,
     name: match.entity_name?.trim() || match.source_value,
-    kind: match.entity_type === 'liability' ? 'credit' : 'asset',
+    kind:
+      match.entity_type === 'credit_card'
+        ? 'credit_card'
+        : match.entity_type === 'liability'
+          ? 'liability'
+          : 'asset',
     // Prefer the per-account dominant currency inferred during analysis.
     currency: match.currency?.toUpperCase() || fallbackCurrency,
     cardNetwork: 'generic',
@@ -131,7 +136,7 @@ function draftIssue(draft: AccountDraft): string | null {
   if (draft.cardLast4 && !/^\d{4}$/.test(draft.cardLast4)) {
     return 'Card last 4 must be exactly four digits.'
   }
-  if (draft.kind === 'credit') {
+  if (draft.kind === 'credit_card') {
     if (draft.statementDay && !dayInRange(draft.statementDay)) {
       return 'Statement day must be between 1 and 31.'
     }
@@ -159,14 +164,13 @@ function confirmationFromDraft(
       entity_id: canonicalDraft.linkedEntityId,
     }
   }
-  const credit = canonicalDraft.kind === 'credit'
+  const credit = canonicalDraft.kind === 'credit_card'
   return {
     source_value: sourceDraft.sourceValue,
     proposal_key: sourceDraft.proposalKey,
     merge_key: sourceDraft.mergeKey,
     name: canonicalDraft.name.trim(),
-    account_type: credit ? 'liability' : 'asset',
-    subtype: credit ? 'credit_card' : null,
+    account_type: canonicalDraft.kind,
     currency: canonicalDraft.currency || null,
     card_network: credit || canonicalDraft.cardLast4 ? canonicalDraft.cardNetwork : null,
     card_last4: canonicalDraft.cardLast4 || null,
@@ -374,7 +378,8 @@ function useMergeAbsorbFlight(
 
 const ACCOUNT_TYPE_OPTIONS = [
   { value: 'asset' as const, label: 'Asset' },
-  { value: 'credit' as const, label: 'Credit card' },
+  { value: 'liability' as const, label: 'Liability' },
+  { value: 'credit_card' as const, label: 'Credit card' },
 ]
 
 /** Account type: solid pill + Vestry selection menu (same language as CSV row type). */
@@ -385,9 +390,9 @@ function AccountTypeSelect({
   onChange,
 }: {
   sourceValue: string
-  value: 'asset' | 'credit'
+  value: AccountDraft['kind']
   pending: boolean
-  onChange: (kind: 'asset' | 'credit') => void
+  onChange: (kind: AccountDraft['kind']) => void
 }) {
   const [open, setOpen] = useState(false)
   const displayLabel =
@@ -750,7 +755,7 @@ function AccountCard({
   onPaintEnter: () => void
   onUndoMerge: () => void
 }) {
-  const credit = draft.kind === 'credit'
+  const credit = draft.kind === 'credit_card'
   const idBase = `csv-account-${index}`
   const flight = useMergeAbsorbFlight(absorbingTarget, getCardElement, reduceMotion)
   const dimmed = selectionActive && !selected
@@ -1128,7 +1133,8 @@ export function CsvImportAccountsConfirm({
       absorbedHold.has(draft.sourceValue)
   )
   const assetDrafts = displayDrafts.filter((draft) => draft.kind === 'asset')
-  const creditDrafts = displayDrafts.filter((draft) => draft.kind === 'credit')
+  const liabilityDrafts = displayDrafts.filter((draft) => draft.kind === 'liability')
+  const creditDrafts = displayDrafts.filter((draft) => draft.kind === 'credit_card')
   const selectedDrafts = survivorDrafts.filter((draft) =>
     selectedSourceValues.has(draft.sourceValue)
   )
@@ -1308,6 +1314,23 @@ export function CsvImportAccountsConfirm({
               <AccountGroup
                 title="Asset"
                 drafts={assetDrafts}
+                pending={pending}
+                draftIndex={draftIndex}
+                selectedSourceValues={selectedSourceValues}
+                mergeHold={mergeHold}
+                painting={painting}
+                reduceMotion={reduceMotion}
+                mergedSourceCount={mergedSourceCount}
+                registerCardElement={registerCardElement}
+                getCardElement={getCardElement}
+                onChange={handleDraftChange}
+                onPaintStart={handlePaintStart}
+                onPaintEnter={handlePaintEnter}
+                onUndoMerge={handleUndoMerge}
+              />
+              <AccountGroup
+                title="Liability"
+                drafts={liabilityDrafts}
                 pending={pending}
                 draftIndex={draftIndex}
                 selectedSourceValues={selectedSourceValues}

@@ -181,7 +181,9 @@ export function InstallmentSettleForm({
     () =>
       accounts
         .filter(
-          (account) => account.type === 'liability' && account.currency_code === form.currency
+          (account) =>
+            (account.type === 'liability' || account.type === 'credit_card') &&
+            account.currency_code === form.currency
         )
         .sort((left, right) => left.name.localeCompare(right.name)),
     [accounts, form.currency]

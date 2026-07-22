@@ -7,7 +7,6 @@ export interface ChatMention {
   id: string
   label_snapshot: string
   account_type?: string | null
-  subtype?: string | null
   currency_code?: string | null
   card_network?: string | null
   card_last4?: string | null
@@ -37,7 +36,6 @@ export function mentionFromAccount(account: AccountResponse): ChatMention {
     id: account.id,
     label_snapshot: account.name,
     account_type: account.type,
-    subtype: account.subtype ?? null,
     currency_code: account.currency_code,
     card_network: account.card_network ?? null,
     card_last4: account.card_last4 ?? null,

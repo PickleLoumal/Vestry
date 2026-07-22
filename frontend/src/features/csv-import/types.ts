@@ -472,15 +472,6 @@ export interface CsvImportRecurringReviewRequest {
   confirmed_fields?: CsvImportRecurringReviewField[]
 }
 
-export type CsvImportAccountSubtype =
-  | 'checking'
-  | 'savings'
-  | 'cash'
-  | 'e_wallet'
-  | 'credit_card'
-  | 'loan'
-  | 'line_of_credit'
-
 export type CsvImportCardNetwork = 'generic' | 'visa' | 'mastercard' | 'amex' | 'unionpay' | 'jcb'
 
 export interface CsvImportAccountConfirmation {
@@ -490,8 +481,7 @@ export interface CsvImportAccountConfirmation {
   merge_key?: string | null
   entity_id?: string | null
   name?: string | null
-  account_type?: 'asset' | 'liability' | null
-  subtype?: CsvImportAccountSubtype | null
+  account_type?: 'asset' | 'liability' | 'credit_card' | null
   currency?: string | null
   card_network?: CsvImportCardNetwork | null
   card_last4?: string | null

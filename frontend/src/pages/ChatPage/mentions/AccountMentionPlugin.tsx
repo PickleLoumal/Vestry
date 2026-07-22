@@ -124,7 +124,11 @@ export function AccountMentionPlugin({
         const byActivity = compareLastActivityDesc(a, b)
         if (byActivity !== 0) return byActivity
         const rank = (account: AccountResponse) =>
-          account.type === 'asset' || account.type === 'liability' ? 0 : 1
+          account.type === 'asset' ||
+          account.type === 'liability' ||
+          account.type === 'credit_card'
+            ? 0
+            : 1
         return rank(a) - rank(b) || a.name.localeCompare(b.name)
       })
       .slice(0, MENTION_LIST_LIMIT)

@@ -231,13 +231,11 @@ describe('OnboardingProfileForm', () => {
               cash_accounts: [
                 {
                   name: 'HSBC One',
-                  subtype: 'checking',
                   balance: 1000,
                   currency_code: 'HKD',
                 },
                 {
                   name: 'Mox Savings',
-                  subtype: 'savings',
                   balance: 2500,
                   currency_code: 'HKD',
                 },
