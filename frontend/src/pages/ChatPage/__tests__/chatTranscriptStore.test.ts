@@ -151,7 +151,6 @@ describe('ChatTranscriptStore — startLocalTurn', () => {
         id: 'acc-1',
         label_snapshot: 'Cash',
         account_type: null,
-        subtype: null,
         currency_code: null,
       },
     ]
@@ -382,8 +381,7 @@ describe('ChatTranscriptStore — live ingest', () => {
         type: 'account',
         id: 'acc-pluse',
         label_snapshot: 'Pluse HKD',
-        account_type: 'liability',
-        subtype: 'credit_card',
+        account_type: 'credit_card',
         currency_code: 'HKD',
         card_network: 'unionpay',
         card_last4: '1785',
@@ -574,11 +572,41 @@ describe('ChatTranscriptStore — applySessionState', () => {
   }
 
   it('buffers session-state before historyReady and applies it after replay completes', () => {
+    const verifiedAnswer = attributedFor('run-vote', 'Answer body')
+    const posthocVerification = {
+      result: {
+        schema_version: 2,
+        verification_id: 'verification-run-vote',
+        interaction_id: 'run-vote',
+        graph_id: verifiedAnswer.attribution.graph_id,
+        graph_hash: verifiedAnswer.attribution.graph_hash,
+        run_id: 'run-vote',
+        session_id: verifiedAnswer.attribution.session_id,
+        document_id: verifiedAnswer.document.document_id,
+        document_revision: verifiedAnswer.document.revision,
+        algorithm_version: 'snapshot-source-v5',
+        input_digest: 'd'.repeat(64),
+        status: 'passed',
+        generated_confidence: 1,
+        verified_confidence: 1,
+        checked_citation_count: 1,
+        checked_numeric_evidence_count: 1,
+        citations: [],
+        evidence: [],
+      },
+      verified_at: '2026-07-22T03:00:00Z',
+    }
     store.beginReplay('sess-1')
     // Buffered: historyReady is still false during replay.
     store.applySessionState('sess-1', {
       feedback_votes: { 'run-vote': 1 },
-      interactions: [{ interaction_id: 'run-vote', proposal_groups: [validProposalGroup()] }],
+      interactions: [
+        {
+          interaction_id: 'run-vote',
+          proposal_groups: [validProposalGroup()],
+          posthoc_verification: posthocVerification,
+        },
+      ],
     })
     store.ingestEnvelope('sess-1', envelope(1, runStarted('run-vote', { input: 'Vote question' })))
     store.ingestEnvelope('sess-1', envelope(2, answerDelta('run-vote', 'Answer body')))
@@ -590,6 +618,13 @@ describe('ChatTranscriptStore — applySessionState', () => {
     expect(strategist?.feedback).toBe('up')
     expect(strategist?.proposalGroups).toHaveLength(1)
     expect(strategist?.proposalGroups?.[0]).toMatchObject({ group_id: 'pg-1' })
+    expect(strategist?.postHocVerification).toMatchObject({
+      result: {
+        verificationId: 'verification-run-vote',
+        graphHash: verifiedAnswer.attribution.graph_hash,
+        status: 'passed',
+      },
+    })
 
     // Applying again AFTER historyReady takes effect immediately (-1 → 'down').
     store.applySessionState('sess-1', { feedback_votes: { 'run-vote': -1 } })
@@ -602,6 +637,29 @@ describe('ChatTranscriptStore — applySessionState', () => {
 
     store.applySessionState('sess-2', { feedback_votes: { 'run-now': 1 } })
     expect(strategistRow(store.getSnapshot('sess-2').messages)?.feedback).toBe('up')
+  })
+
+  it('rejects persisted verification for a different answer graph', () => {
+    seedCompletedRun('sess-3', 'run-now')
+    store.completeReplay('sess-3', 0, 'events')
+
+    store.applySessionState('sess-3', {
+      interactions: [
+        {
+          interaction_id: 'run-now',
+          posthoc_verification: {
+            result: {
+              interaction_id: 'run-now',
+              verification_id: 'verification-stale',
+              graph_hash: 'f'.repeat(64),
+            },
+            verified_at: '2026-07-22T03:00:00Z',
+          },
+        },
+      ],
+    })
+
+    expect(strategistRow(store.getSnapshot('sess-3').messages)?.postHocVerification).toBeUndefined()
   })
 })
 

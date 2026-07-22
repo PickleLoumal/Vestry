@@ -4,6 +4,7 @@
 import type { ChatResponse } from '@/shared/api'
 
 import type { AnswerDocument, AttributionGraphSnapshot } from '@/shared/api/attribution'
+import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 // Import streaming types for thinking chain + verification
 import type {
   ArtifactPayload,
@@ -171,6 +172,8 @@ export interface ChatMessage {
   answerPreview?: string
   /** Claim-to-evidence graph bound to {@link document}. */
   attribution?: AttributionGraphSnapshot | null
+  /** Persisted verification hydrated with session history; null means none exists. */
+  postHocVerification?: PostHocVerificationRecord | null
   /** Renderable artifacts referenced inline by the answer document. */
   artifacts?: ArtifactPayload[]
   /** Grouped bookkeeping proposals (batch transaction table) */

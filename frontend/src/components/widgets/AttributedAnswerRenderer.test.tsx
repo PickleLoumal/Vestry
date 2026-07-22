@@ -365,6 +365,25 @@ describe('AttributedAnswerRenderer', () => {
     )
   })
 
+  it('shimmers rendered numeric evidence without a terminal citation group', () => {
+    const structuredNumericAnswer = structuredClone(answer)
+    structuredNumericAnswer.attribution.citation_groups = []
+    structuredNumericAnswer.attribution.sentence_spans = []
+    const claimBlock = structuredNumericAnswer.document.blocks[1]
+    if (claimBlock?.type !== 'paragraph') throw new Error('fixture contract')
+    claimBlock.inlines = claimBlock.inlines.filter((inline) => inline.type !== 'terminal_citation')
+
+    const { container } = render(
+      <AttributedAnswerRenderer answer={structuredNumericAnswer} postHocVerificationPending />
+    )
+
+    const value = container.querySelector('[data-evidence-id="ev_run-1_cash"]')
+    expect(value).toHaveAttribute('data-posthoc-verifying', 'true')
+    expect(value?.querySelector('[data-verification-wave="running"]')).toHaveAccessibleName(
+      'HKD 40,000'
+    )
+  })
+
   it('replaces confidence bars with the verification shield after post-hoc checking', () => {
     render(<AttributedAnswerRenderer answer={answer} postHocVerification={postHocVerification} />)
 
@@ -374,6 +393,22 @@ describe('AttributedAnswerRenderer', () => {
       'data-posthoc-confidence',
       'checked'
     )
+  })
+
+  it('keeps failed post-hoc evidence out of the verified number state', () => {
+    const failedVerification = structuredClone(postHocVerification)
+    failedVerification.status = 'failed'
+    failedVerification.verifiedConfidence = 0
+    failedVerification.evidence[0].status = 'failed'
+    failedVerification.evidence[0].verifiedConfidence = 0
+
+    const { container } = render(
+      <AttributedAnswerRenderer answer={answer} postHocVerification={failedVerification} />
+    )
+
+    const value = container.querySelector('[data-evidence-id="ev_run-1_cash"]')
+    expect(value).toHaveAttribute('data-posthoc-checked', 'true')
+    expect(value?.closest('button')).not.toHaveClass('text-amber-600')
   })
 
   it('opens transaction snapshot properties in a Vestry Selection L2 panel', () => {
@@ -418,29 +453,31 @@ describe('AttributedAnswerRenderer', () => {
 
   it('opens account snapshot properties in the same compact L2 language', () => {
     const accountAnswer = structuredClone(answer)
-    accountAnswer.attribution.evidence[0].label = 'Cash Wallet account balance'
+    accountAnswer.attribution.evidence[0].label = 'HSBC Signature account balance'
     accountAnswer.attribution.evidence[0].metadata = {
       entity_type: 'account',
-      source_record_key: 'acct-cash',
-      account_id: 'acct-cash',
-      account_name: 'Cash Wallet',
-      account_type: 'asset',
-      account_subtype: 'cash',
+      source_record_key: 'acct-hsbc',
+      account_id: 'acct-hsbc',
+      account_name: 'HSBC Signature',
+      account_type: 'credit_card',
+      card_network: 'visa',
+      card_last4: '1234',
       currency: 'HKD',
       last_activity_date: '2026-07-20',
     }
 
     render(<AttributedAnswerRenderer answer={accountAnswer} />)
     fireEvent.click(
-      screen.getByRole('button', { name: 'Inspect evidence for Cash Wallet account balance' })
+      screen.getByRole('button', { name: 'Inspect evidence for HSBC Signature account balance' })
     )
-    fireEvent.click(screen.getByText('Cash Wallet account balance'))
+    fireEvent.click(screen.getByText('HSBC Signature account balance'))
 
-    const details = screen.getByLabelText('Account details for Cash Wallet account balance')
+    const details = screen.getByLabelText('Account details for HSBC Signature account balance')
     expect(details).toHaveClass('pt-1', 'pb-1')
     expect(details).toHaveTextContent('Balance')
-    expect(details).toHaveTextContent('AccountCash Wallet')
-    expect(details).toHaveTextContent('TypeCash')
+    expect(details).toHaveTextContent('AccountHSBC Signature•••• 1234')
+    expect(details.querySelector('[data-card-network="visa"]')).not.toBeNull()
+    expect(details).toHaveTextContent('TypeCredit card')
     expect(details).toHaveTextContent('Last activityJul 20, 2026')
     expect(details).toHaveTextContent('CurrencyHKD')
     expect(within(details).queryByText('Properties')).not.toBeInTheDocument()
@@ -458,6 +495,10 @@ describe('AttributedAnswerRenderer', () => {
       account_name: 'Amex Platinum',
       amount_kind: 'settlement_remaining_due',
       due_date: '2026-07-10',
+      closing_date: '2026-06-18',
+      statement_balance: 920,
+      minimum_payment_due: 230,
+      paid_amount: 250,
       status: 'overdue',
       calculation_method: 'Finalized statement remaining due',
     }
@@ -471,6 +512,10 @@ describe('AttributedAnswerRenderer', () => {
     const details = screen.getByLabelText('Statement details for Amex Platinum card amount due')
     expect(details).toHaveTextContent('Remaining due')
     expect(details).toHaveTextContent('Due dateJul 10, 2026')
+    expect(details).toHaveTextContent('Closing dateJun 18, 2026')
+    expect(details).toHaveTextContent('920.00')
+    expect(details).toHaveTextContent('230.00')
+    expect(details).toHaveTextContent('250.00')
     expect(details).toHaveTextContent('AccountAmex Platinum')
     expect(details).toHaveTextContent('StatusOverdue')
     expect(details).toHaveTextContent('Finalized statement remaining due')
@@ -498,6 +543,89 @@ describe('AttributedAnswerRenderer', () => {
     expect(details).toHaveTextContent('New charges')
     expect(details).toHaveTextContent('Projected dueAug 10, 2026')
     expect(details).not.toHaveTextContent('Remaining due')
+  })
+
+  it('opens typed subscription properties from the captured obligation snapshot', () => {
+    const subscriptionAnswer = structuredClone(answer)
+    subscriptionAnswer.attribution.evidence[0].label = 'Spotify Premium due'
+    subscriptionAnswer.attribution.evidence[0].metadata = {
+      entity_type: 'subscription',
+      source_type: 'subscription',
+      source_id: 'sub-spotify',
+      occurrence_key: 'subscription:sub-spotify:2026-08-10',
+      due_date: '2026-08-10',
+      account_name: 'WeChat Pay',
+      frequency: 'monthly',
+      billing_anchor_date: '2026-01-10',
+      category_id: 'category-private-id',
+      category: 'App subscriptions / Media',
+      category_name: 'Media',
+      category_path: 'App subscriptions / Media',
+      tags: ['fixed_expense'],
+      auto_post: true,
+      active: true,
+      status: 'upcoming',
+      source_status: 'active',
+      source_url: 'https://spotify.example/account',
+    }
+
+    render(<AttributedAnswerRenderer answer={subscriptionAnswer} />)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Inspect evidence for Spotify Premium due' })
+    )
+    fireEvent.click(screen.getByText('Spotify Premium due'))
+
+    const details = screen.getByLabelText('Subscription details for Spotify Premium due')
+    expect(details).toHaveTextContent('40,000')
+    expect(details).toHaveTextContent('Aug 10, 2026')
+    expect(details).toHaveTextContent('WeChat Pay')
+    expect(details).toHaveTextContent('Monthly')
+    expect(details).toHaveTextContent('App subscriptions / Media')
+    expect(details).toHaveTextContent('Fixed expense')
+    expect(details).toHaveTextContent('Payment statusUpcoming')
+    expect(details).toHaveTextContent('Source statusActive')
+    expect(details).toHaveTextContent('Automatic')
+    expect(details).toHaveTextContent('spotify.example/account')
+    expect(details).not.toHaveTextContent('category-private-id')
+  })
+
+  it('opens an upcoming summary as a calculation instead of a subscription entity', () => {
+    const summaryAnswer = structuredClone(answer)
+    summaryAnswer.attribution.evidence[0].kind = 'calculation'
+    summaryAnswer.attribution.evidence[0].label = 'Upcoming subscription total (HKD)'
+    summaryAnswer.attribution.evidence[0].metadata = {
+      entity_type: 'payment_obligation_summary',
+      source_type: 'subscription',
+      group: 'upcoming_payments_summary',
+      as_of: '2026-07-22',
+      horizon_date: '2026-08-21',
+    }
+    summaryAnswer.attribution.formulas = [
+      {
+        formula_id: 'formula_upcoming_subscription_total',
+        output_evidence_id: 'ev_run-1_cash',
+        input_evidence_ids: ['ev_run-1_expense'],
+        expression: 'x0',
+        evaluator_version: 'decimal-expression-v1',
+        precision: 34,
+        rounding_mode: 'ROUND_HALF_EVEN',
+      },
+    ]
+
+    render(<AttributedAnswerRenderer answer={summaryAnswer} />)
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Inspect evidence for Upcoming subscription total (HKD)',
+      })
+    )
+    fireEvent.click(screen.getByText('Upcoming subscription total'))
+
+    const details = screen.getByLabelText('Evidence details for Upcoming subscription total (HKD)')
+    expect(details).toHaveTextContent('Expression')
+    expect(details).toHaveTextContent('x0')
+    expect(details).toHaveTextContent('Inputs')
+    expect(details).toHaveTextContent('Monthly expense')
+    expect(details).not.toHaveTextContent('Cadence')
   })
 
   it('turns category calculation metadata into human-readable property rows', () => {

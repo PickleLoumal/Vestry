@@ -3,6 +3,7 @@ import {
   type AttributionGraphSnapshot,
   parseAttributedAnswer,
 } from '@/shared/api/attribution'
+import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload, UsageSummary } from '@/shared/api/streaming'
 import {
   appendThinkingSteps,
@@ -108,15 +109,17 @@ export type ChatPageAction =
   | {
       /**
        * Merge the `session_state` sidecar frame (VES-168 a-session-state) into
-       * the transcript: per-interaction feedback votes and hydrated proposal
-       * groups. Keyed by `interactionId` (not frontend `message.id`) and applied
+       * the transcript: per-interaction feedback votes, hydrated proposal
+       * groups, and persisted post-hoc verification. Keyed by `interactionId`
+       * (not frontend `message.id`) and applied
        * only to the answer (strategist) row of each interaction — the user row
-       * shares the same `interactionId` but carries no vote/proposal state.
+       * shares the same `interactionId` but carries no answer-side state.
        * Idempotent (upsert), so it is safe to re-apply after `replace_history`.
        */
       type: 'merge_session_state'
       feedbackVotes: Record<string, ChatMessage['feedback']>
       proposalGroups: Record<string, ProposalGroupView[]>
+      postHocVerifications: Record<string, PostHocVerificationRecord>
     }
 
 const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHistoryState => [
@@ -321,10 +324,12 @@ export const chatPageActions = {
   mergeSessionState: (input: {
     feedbackVotes: Record<string, ChatMessage['feedback']>
     proposalGroups: Record<string, ProposalGroupView[]>
+    postHocVerifications?: Record<string, PostHocVerificationRecord>
   }): ChatPageAction => ({
     type: 'merge_session_state',
     feedbackVotes: input.feedbackVotes,
     proposalGroups: input.proposalGroups,
+    postHocVerifications: input.postHocVerifications ?? {},
   }),
 }
 
@@ -486,18 +491,24 @@ export const chatPageReducer = (
       }))
 
     case 'merge_session_state': {
-      const { feedbackVotes, proposalGroups } = action
+      const { feedbackVotes, proposalGroups, postHocVerifications } = action
       let changed = false
       const nextState = state.map((message) => {
-        // Vote + proposal hydration belong to the answer row only; the user row
-        // shares the interactionId but carries no such state.
+        // Mutable answer-state hydration belongs to the strategist row only;
+        // the user row shares the interactionId but carries none of it.
         if (message.role === 'user' || !message.interactionId) {
           return message
         }
         const interactionId = message.interactionId
         const hasVote = interactionId in feedbackVotes
         const groups = proposalGroups[interactionId]
-        if (!hasVote && (!groups || groups.length === 0)) {
+        const verification = postHocVerifications[interactionId]
+        const matchingVerification =
+          verification?.result.interactionId === interactionId &&
+          verification.result.graphHash === message.attribution?.graph_hash
+            ? verification
+            : undefined
+        if (!hasVote && (!groups || groups.length === 0) && !matchingVerification) {
           return message
         }
         let nextMessage = message
@@ -532,6 +543,16 @@ export const chatPageReducer = (
               proposalGroups: mergedGroups,
               runTimeline: mergedTimeline,
             }
+          }
+        }
+        if (
+          matchingVerification &&
+          nextMessage.postHocVerification?.result.verificationId !==
+            matchingVerification.result.verificationId
+        ) {
+          nextMessage = {
+            ...nextMessage,
+            postHocVerification: matchingVerification,
           }
         }
         if (nextMessage !== message) {

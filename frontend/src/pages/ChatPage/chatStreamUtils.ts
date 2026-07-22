@@ -3,6 +3,10 @@ import {
   type AttributionGraphSnapshot,
   parseAttributedAnswer,
 } from '@/shared/api/attribution'
+import {
+  type PostHocVerificationRecord,
+  parsePostHocVerificationRecord,
+} from '@/shared/api/posthocVerification'
 import type { ReasoningDeltaEvent } from '@/shared/api/sse'
 import {
   type ArtifactPayload,
@@ -62,6 +66,7 @@ export interface SessionHistoryItem {
   duration_ms?: number | null
   document?: AnswerDocument | null
   attribution?: AttributionGraphSnapshot | null
+  posthoc_verification?: unknown
   feedback_vote?: 1 | -1 | null
 }
 
@@ -959,7 +964,6 @@ const historyMentions = (item: SessionHistoryItem): ChatMention[] | undefined =>
         id: candidate.id,
         label_snapshot: candidate.label_snapshot,
         account_type: typeof candidate.account_type === 'string' ? candidate.account_type : null,
-        subtype: typeof candidate.subtype === 'string' ? candidate.subtype : null,
         currency_code: typeof candidate.currency_code === 'string' ? candidate.currency_code : null,
         card_network: typeof candidate.card_network === 'string' ? candidate.card_network : null,
         card_last4: typeof candidate.card_last4 === 'string' ? candidate.card_last4 : null,
@@ -1498,6 +1502,10 @@ export const buildChatHistoryFromHistory = (
     const attributedAnswer = succeeded
       ? parseAttributedAnswer({ document: item.document, attribution: item.attribution })
       : null
+    const postHocVerification: PostHocVerificationRecord | null =
+      succeeded && item.posthoc_verification != null
+        ? parsePostHocVerificationRecord(item.posthoc_verification)
+        : null
     const feedback = item.feedback_vote === 1 ? 'up' : item.feedback_vote === -1 ? 'down' : null
     const content = succeeded
       ? (attributedAnswer?.document.plain_text ?? '')
@@ -1515,6 +1523,7 @@ export const buildChatHistoryFromHistory = (
       durationMs: succeeded ? restoredDurationMs : null,
       document: attributedAnswer?.document ?? null,
       attribution: attributedAnswer?.attribution ?? null,
+      postHocVerification,
       feedback,
       feedbackPending: false,
       timestamp,

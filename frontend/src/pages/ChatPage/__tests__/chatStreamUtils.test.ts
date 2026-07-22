@@ -744,6 +744,57 @@ describe('history reconstruction', () => {
     })
   })
 
+  it('hydrates a persisted post-hoc verification with the history turn', () => {
+    const answer = attributedAnswerFixture('Runway is 11 months.', {
+      runId: 'run-history',
+      sessionId: 'session-history',
+    })
+    const verification = {
+      result: {
+        schema_version: 2,
+        verification_id: 'verification-history',
+        interaction_id: 'hist-1',
+        graph_id: answer.attribution.graph_id,
+        graph_hash: answer.attribution.graph_hash,
+        run_id: answer.attribution.run_id,
+        session_id: answer.attribution.session_id,
+        document_id: answer.document.document_id,
+        document_revision: answer.document.revision,
+        algorithm_version: 'snapshot-source-v4',
+        input_digest: 'digest-history',
+        status: 'passed',
+        generated_confidence: 0.8,
+        verified_confidence: 1,
+        checked_citation_count: 1,
+        checked_numeric_evidence_count: 1,
+        citations: [],
+        evidence: [],
+      },
+      verified_at: '2026-07-22T00:00:00Z',
+    }
+
+    const messages = buildChatHistoryFromHistory([
+      {
+        id: 'hist-1',
+        query: 'How is my runway?',
+        created_at: '2026-07-22T00:00:00Z',
+        success: true,
+        document: answer.document,
+        attribution: answer.attribution,
+        posthoc_verification: verification,
+      },
+    ])
+
+    expect(messages[1]?.postHocVerification).toMatchObject({
+      result: {
+        verificationId: 'verification-history',
+        graphHash: answer.attribution.graph_hash,
+        status: 'passed',
+      },
+      verifiedAt: '2026-07-22T00:00:00Z',
+    })
+  })
+
   it('fails closed when a successful row lacks the typed attribution contract', () => {
     expect(() =>
       buildChatHistoryFromHistory([

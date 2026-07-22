@@ -1,11 +1,16 @@
 import type { AnswerBlock } from '@/shared/api/attribution'
+import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { type ReactNode, useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StructuredStrategistRow } from '../StructuredStrategistRow'
 import type { ChatMessage, ProposalGroupView, ToolPermissionState } from '../types'
+
+const customFetchMock = vi.hoisted(() => vi.fn())
+
+vi.mock('@/shared/api/fetcher', () => ({ customFetch: customFetchMock }))
 
 vi.mock('../ThinkingBlock', () => ({
   ThinkingBlock: ({
@@ -114,12 +119,20 @@ vi.mock('@/components/widgets', () => ({
     answer,
     artifacts = [],
     renderProposalRef,
+    postHocVerification,
+    postHocVerificationPending,
   }: {
     answer: { document: { plain_text: string; blocks: AnswerBlock[] } }
     artifacts?: ArtifactPayload[]
     renderProposalRef?: (groupId: string) => ReactNode
+    postHocVerification?: { status: string } | null
+    postHocVerificationPending?: boolean
   }) => (
-    <div data-testid="attributed-answer-renderer">
+    <div
+      data-testid="attributed-answer-renderer"
+      data-posthoc-status={postHocVerification?.status ?? 'none'}
+      data-posthoc-pending={String(postHocVerificationPending ?? false)}
+    >
       <span>{answer.document.plain_text}</span>
       {answer.document.blocks.map((block) => {
         if (block.type === 'proposal_ref') {
@@ -238,11 +251,122 @@ const renderRow = (
 }
 
 describe('StructuredStrategistRow', () => {
+  beforeEach(() => customFetchMock.mockReset())
+  afterEach(() => vi.useRealTimers())
+
   it('renders the typed answer through AttributedAnswerRenderer', () => {
     const { container } = renderRow(buildMessage())
 
     expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Structured answer')
     expect(container.querySelector('[data-answer-surface="canonical"]')).toBeInTheDocument()
+  })
+
+  it('renders a persisted post-hoc verification without refetching the history row', () => {
+    const answer = answerWithBlocks('Structured answer')
+    const verification = {
+      result: {
+        schemaVersion: 2,
+        verificationId: 'verification-1',
+        interactionId: 'run-1',
+        graphId: answer.attribution.graph_id,
+        graphHash: answer.attribution.graph_hash,
+        runId: answer.attribution.run_id,
+        sessionId: answer.attribution.session_id,
+        documentId: answer.document.document_id,
+        documentRevision: answer.document.revision,
+        algorithmVersion: 'snapshot-source-v4',
+        inputDigest: 'd'.repeat(64),
+        status: 'passed',
+        generatedConfidence: 0.8,
+        verifiedConfidence: 1,
+        checkedCitationCount: 1,
+        checkedNumericEvidenceCount: 1,
+        citations: [],
+        evidence: [],
+      },
+      verifiedAt: '2026-07-22T00:00:00Z',
+    } satisfies PostHocVerificationRecord
+
+    renderRow(buildMessage({ ...answer, postHocVerification: verification }))
+
+    expect(screen.getByTestId('attributed-answer-renderer')).toHaveAttribute(
+      'data-posthoc-status',
+      'passed'
+    )
+    expect(customFetchMock).not.toHaveBeenCalled()
+  })
+
+  it('replays the full verification wave when a hydrated Verified message is clicked', () => {
+    vi.useFakeTimers()
+    const answer = answerWithBlocks('Available cash is HKD 40,000.')
+    answer.attribution.evidence = [
+      {
+        evidence_id: 'ev-cash',
+        display_value: 'HKD 40,000',
+        quantity: { decimal_value: '40000' },
+      } as (typeof answer.attribution.evidence)[number],
+    ]
+    answer.attribution.edges = [
+      {
+        edge_id: 'edge-cash',
+        bindings: [{ evidence_id: 'ev-cash', value_mention_ids: ['m-cash'] }],
+      } as (typeof answer.attribution.edges)[number],
+    ]
+    answer.attribution.citation_groups = []
+    const verification = {
+      result: {
+        schemaVersion: 2,
+        verificationId: 'verification-1',
+        interactionId: 'run-1',
+        graphId: answer.attribution.graph_id,
+        graphHash: answer.attribution.graph_hash,
+        runId: answer.attribution.run_id,
+        sessionId: answer.attribution.session_id,
+        documentId: answer.document.document_id,
+        documentRevision: answer.document.revision,
+        algorithmVersion: 'snapshot-source-v4',
+        inputDigest: 'd'.repeat(64),
+        status: 'passed',
+        generatedConfidence: 1,
+        verifiedConfidence: 1,
+        checkedCitationCount: 1,
+        checkedNumericEvidenceCount: 1,
+        citations: [],
+        evidence: [],
+      },
+      verifiedAt: '2026-07-22T00:00:00Z',
+    } satisfies PostHocVerificationRecord
+    customFetchMock.mockResolvedValue({
+      result: {
+        schema_version: 2,
+        verification_id: 'verification-2',
+        interaction_id: 'run-1',
+        graph_id: answer.attribution.graph_id,
+        graph_hash: answer.attribution.graph_hash,
+        run_id: answer.attribution.run_id,
+        session_id: answer.attribution.session_id,
+        document_id: answer.document.document_id,
+        document_revision: answer.document.revision,
+        algorithm_version: 'snapshot-source-v4',
+        input_digest: 'e'.repeat(64),
+        status: 'passed',
+        generated_confidence: 1,
+        verified_confidence: 1,
+        checked_citation_count: 1,
+        checked_numeric_evidence_count: 1,
+        citations: [],
+        evidence: [],
+      },
+      verified_at: '2026-07-22T00:01:00Z',
+    })
+
+    renderRow(buildMessage({ ...answer, postHocVerification: verification }))
+    fireEvent.click(screen.getByRole('button', { name: 'Verify cited numbers' }))
+
+    expect(screen.getByTestId('attributed-answer-renderer')).toHaveAttribute(
+      'data-posthoc-pending',
+      'true'
+    )
   })
 
   it('keeps live work activity visible while the typed answer is pending', () => {

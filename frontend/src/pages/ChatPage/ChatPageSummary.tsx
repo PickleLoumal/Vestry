@@ -498,6 +498,7 @@ export function ChatPageSummary() {
   })
   const { data: todayCategoryBreakdown } = todayCategoryQuery
   const { data: budgetPlan } = useBudgetPlan(budgetMonth)
+  const availableBudgetPlan = budgetPlan?.availability === 'available' ? budgetPlan : null
 
   const content = useMemo(() => {
     if (!reportingCurrency) return null
@@ -511,16 +512,16 @@ export function ChatPageSummary() {
       todayCategoryItems: todayCategoryBreakdown?.items ?? null,
       currentMtdExpense: expenseMtdMonth?.current_mtd_expense ?? null,
       priorMtdExpense: expenseMtdMonth?.prior_mtd_expense ?? null,
-      budgetUtilizationPct: budgetPlan?.utilization_pct ?? null,
-      budgetRemaining: budgetPlan?.remaining ?? null,
-      budgetTotal: budgetPlan?.total_amount ?? null,
+      budgetUtilizationPct: availableBudgetPlan?.utilization_pct ?? null,
+      budgetRemaining: availableBudgetPlan?.remaining ?? null,
+      budgetTotal: availableBudgetPlan?.total_amount ?? null,
       runwayMonths: runway?.months ?? null,
       runwayState: runway?.state ?? null,
       netWorth: netWorth?.net_worth ?? null,
       liabilities: netWorth?.total_liabilities ?? null,
       currency,
     })
-  }, [budgetPlan, quantReport, reportingCurrency, todayCategoryBreakdown, todaySummary])
+  }, [availableBudgetPlan, quantReport, reportingCurrency, todayCategoryBreakdown, todaySummary])
 
   if (!content) return null
 

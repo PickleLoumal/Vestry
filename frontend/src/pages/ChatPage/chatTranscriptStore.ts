@@ -14,6 +14,10 @@
 
 import { isChatSessionAttentionEvent } from '@/features/chat/sessionListLifecycle'
 import { ProtocolViolation } from '@/shared/api/attribution'
+import {
+  type PostHocVerificationRecord,
+  parsePostHocVerificationRecord,
+} from '@/shared/api/posthocVerification'
 import type {
   AnswerPreviewEvent,
   RealtimeRuntimeEvent,
@@ -97,6 +101,7 @@ interface ActiveTurn {
 interface PendingSessionState {
   feedbackVotes: Record<string, MessageFeedback | null>
   proposalGroups: Record<string, ProposalGroupView[]>
+  postHocVerifications: Record<string, PostHocVerificationRecord>
 }
 
 interface SessionRuntime {
@@ -590,13 +595,17 @@ export class ChatTranscriptStore {
     this.emit()
   }
 
-  // ── Session-state sidecar (votes + proposal hydration) ───────────────────
+  // ── Session-state sidecar (mutable answer-state hydration) ───────────────
 
   applySessionState(
     sessionId: string,
     message: {
       feedback_votes?: Record<string, 1 | -1>
-      interactions?: Array<{ interaction_id: string; proposal_groups?: unknown[] }>
+      interactions?: Array<{
+        interaction_id: string
+        proposal_groups?: unknown[]
+        posthoc_verification?: unknown
+      }>
     }
   ): void {
     const runtime = this.ensure(sessionId)
@@ -605,6 +614,7 @@ export class ChatTranscriptStore {
       feedbackVotes[interactionId] = vote === 1 ? 'up' : vote === -1 ? 'down' : null
     }
     const proposalGroups: Record<string, ProposalGroupView[]> = {}
+    const postHocVerifications: Record<string, PostHocVerificationRecord> = {}
     for (const interaction of message.interactions ?? []) {
       if (Array.isArray(interaction.proposal_groups) && interaction.proposal_groups.length > 0) {
         const normalized = normalizeStoredProposalGroups(interaction.proposal_groups)
@@ -612,9 +622,19 @@ export class ChatTranscriptStore {
           proposalGroups[interaction.interaction_id] = normalized
         }
       }
+      if (interaction.posthoc_verification != null) {
+        const record = parsePostHocVerificationRecord(interaction.posthoc_verification)
+        if (record.result.interactionId === interaction.interaction_id) {
+          postHocVerifications[interaction.interaction_id] = record
+        }
+      }
     }
 
-    const pending: PendingSessionState = { feedbackVotes, proposalGroups }
+    const pending: PendingSessionState = {
+      feedbackVotes,
+      proposalGroups,
+      postHocVerifications,
+    }
     const snapshot = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
     if (snapshot.historyReady) {
       this.dispatch(sessionId, chatPageActions.mergeSessionState(pending))

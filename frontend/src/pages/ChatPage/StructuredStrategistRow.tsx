@@ -7,7 +7,8 @@ import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { AttributedAnswerRenderer, FormulaAccordion } from '@/components/widgets'
 import { postHocVerificationWaveDurationMs } from '@/lib/postHocVerificationAnimation'
-import { ApiError, customFetch } from '@/shared/api/fetcher'
+import { hasPostHocVerifiableNumericEvidence } from '@/lib/postHocVerificationCoverage'
+import { customFetch } from '@/shared/api/fetcher'
 import type {
   PostHocVerificationRecord,
   PostHocVerificationResult,
@@ -318,10 +319,10 @@ const NarrativeSection = ({
     <AnimatePresence initial={false} mode="popLayout">
       <motion.div
         key={kind}
-        initial={shouldReduceMotion ? false : { opacity: 0.72, y: 2 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={shouldReduceMotion ? undefined : { opacity: 0, y: -1 }}
-        transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+        initial={kind === 'canonical' && !shouldReduceMotion ? { opacity: 0 } : false}
+        animate={{ opacity: 1 }}
+        exit={kind === 'preview' && !shouldReduceMotion ? { opacity: 0 } : undefined}
+        transition={{ duration: shouldReduceMotion ? 0 : 0.1, ease: [0.23, 1, 0.32, 1] }}
         className={className}
         data-final-answer-body
         data-answer-surface={kind}
@@ -584,21 +585,6 @@ function MessageFooterIconTooltip({
   )
 }
 
-const hasCitedNumericEvidence = (attribution: ChatMessage['attribution']): boolean => {
-  if (!attribution) return false
-  const edgeById = new Map(attribution.edges.map((edge) => [edge.edge_id, edge]))
-  const evidenceById = new Map(
-    attribution.evidence.map((evidence) => [evidence.evidence_id, evidence])
-  )
-  return attribution.citation_groups.some((group) =>
-    group.edge_ids.some((edgeId) =>
-      edgeById
-        .get(edgeId)
-        ?.bindings.some((binding) => evidenceById.get(binding.evidence_id)?.quantity != null)
-    )
-  )
-}
-
 const verificationButtonLabel = (
   verification: PostHocVerificationResult | null | undefined,
   pending: boolean
@@ -666,7 +652,7 @@ const MessageFooterToolbar = ({
   const showToolbar = !msg.isLoading && msg.sseComplete !== false
   const showFeedback = showToolbar && !!msg.interactionId && !!onFeedback
   const showRegenerate = showToolbar && !!msg.interactionId && !!onRegenerate
-  const canVerify = !!msg.interactionId && hasCitedNumericEvidence(msg.attribution)
+  const canVerify = !!msg.interactionId && hasPostHocVerifiableNumericEvidence(msg.attribution)
 
   const textToCopy = useMemo(() => {
     return msg.document?.plain_text.trim() ?? msg.content.trim()
@@ -829,7 +815,11 @@ export const StructuredStrategistRow = ({
   onRegenerate,
   showLogo = true,
 }: StructuredStrategistRowProps) => {
-  const [postHocRecord, setPostHocRecord] = useState<PostHocVerificationRecord | null>(null)
+  const [postHocRecord, setPostHocRecord] = useState<PostHocVerificationRecord | null>(() =>
+    msg.postHocVerification?.result.graphHash === msg.attribution?.graph_hash
+      ? msg.postHocVerification
+      : null
+  )
   const [verificationPending, setVerificationPending] = useState(false)
   const thinkingSteps = msg.thinkingSteps ?? []
   const runTimeline = msg.runTimeline ?? []
@@ -870,30 +860,11 @@ export const StructuredStrategistRow = ({
   )
 
   useEffect(() => {
-    const sessionId = msg.attribution?.session_id
     const graphHash = msg.attribution?.graph_hash
-    const interactionId = msg.interactionId
-    if (!sessionId || !graphHash || !interactionId) {
-      setPostHocRecord(null)
-      return
-    }
-    setPostHocRecord(null)
-    const controller = new AbortController()
-    void customFetch<unknown>(
-      `/agents/sessions/${encodeURIComponent(sessionId)}/interactions/${encodeURIComponent(
-        interactionId
-      )}/posthoc-verification`,
-      { signal: controller.signal }
+    setPostHocRecord(
+      msg.postHocVerification?.result.graphHash === graphHash ? msg.postHocVerification : null
     )
-      .then((value) => {
-        const record = parsePostHocVerificationRecord(value)
-        if (record.result.graphHash === graphHash) setPostHocRecord(record)
-      })
-      .catch((error) => {
-        if (controller.signal.aborted || (error instanceof ApiError && error.status === 404)) return
-      })
-    return () => controller.abort()
-  }, [msg.attribution?.graph_hash, msg.attribution?.session_id, msg.interactionId])
+  }, [msg.attribution?.graph_hash, msg.postHocVerification])
 
   const handleVerifyCitations = useCallback(async () => {
     const sessionId = msg.attribution?.session_id

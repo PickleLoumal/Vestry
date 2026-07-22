@@ -1,5 +1,4 @@
 import { answerPresentation } from '@/components/widgets/answerPresentation'
-import { motion, useReducedMotion } from 'framer-motion'
 import { memo, useDeferredValue, useMemo } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -137,14 +136,10 @@ export const StreamingAnswerPreview = memo(({ markdown }: { markdown: string }) 
   // input, scroll position, and activity timeline stay responsive.
   const deferredMarkdown = useDeferredValue(markdown)
   const chunks = useMemo(() => splitStreamingMarkdown(deferredMarkdown), [deferredMarkdown])
-  const shouldReduceMotion = useReducedMotion()
   const occurrences = new Map<string, number>()
 
   return (
-    <motion.article
-      initial={shouldReduceMotion ? false : { opacity: 0, y: 2 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: shouldReduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+    <article
       className={answerPresentation.article}
       data-answer-preview
       data-preview-render-pending={deferredMarkdown !== markdown ? 'true' : undefined}
@@ -157,7 +152,7 @@ export const StreamingAnswerPreview = memo(({ markdown }: { markdown: string }) 
         return <MarkdownChunk key={`${hash}-${occurrence}`} markdown={chunk} />
       })}
       {chunks.pending ? <MarkdownChunk markdown={chunks.pending} /> : null}
-    </motion.article>
+    </article>
   )
 })
 
