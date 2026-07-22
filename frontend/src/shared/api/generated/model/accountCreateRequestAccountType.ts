@@ -16,4 +16,5 @@ export type AccountCreateRequestAccountType =
 export const AccountCreateRequestAccountType = {
   asset: 'asset',
   liability: 'liability',
+  credit_card: 'credit_card',
 } as const

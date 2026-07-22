@@ -5,15 +5,23 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { LedgerUpcomingPaymentItem } from './ledgerUpcomingPaymentItem'
+import type { LedgerObligationAvailability } from './ledgerObligationAvailability'
+import type { LedgerUpcomingPaymentsReadResponseObligationsItem } from './ledgerUpcomingPaymentsReadResponseObligationsItem'
+import type { LedgerUpcomingPaymentsReadResponseSourceTypesItem } from './ledgerUpcomingPaymentsReadResponseSourceTypesItem'
+import type { LedgerObligationQueryScope } from './ledgerObligationQueryScope'
 import type { LedgerUpcomingPaymentSummary } from './ledgerUpcomingPaymentSummary'
 
 export interface LedgerUpcomingPaymentsReadResponse {
-  obligations: LedgerUpcomingPaymentItem[]
+  availability: LedgerObligationAvailability
+  obligations: LedgerUpcomingPaymentsReadResponseObligationsItem[]
   count: number
   horizon_days: number
   include_overdue: boolean
   as_of: string
   horizon_date: string
+  timezone: string
+  source_types: LedgerUpcomingPaymentsReadResponseSourceTypesItem[]
+  scope_fingerprint: string
+  query_scope: LedgerObligationQueryScope
   summary: LedgerUpcomingPaymentSummary[]
 }

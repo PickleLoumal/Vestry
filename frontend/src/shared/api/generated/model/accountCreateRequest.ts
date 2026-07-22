@@ -6,7 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { AccountCreateRequestAccountType } from './accountCreateRequestAccountType'
-import type { AccountCreateRequestSubtype } from './accountCreateRequestSubtype'
 import type { AccountCreateRequestOpeningBalanceAsOf } from './accountCreateRequestOpeningBalanceAsOf'
 import type { AccountCreateRequestNotes } from './accountCreateRequestNotes'
 import type { AccountCreateRequestCardNetwork } from './accountCreateRequestCardNetwork'
@@ -25,8 +24,6 @@ export interface AccountCreateRequest {
   name: string
   /** Account type */
   account_type?: AccountCreateRequestAccountType
-  /** Optional semantic subtype for the account */
-  subtype?: AccountCreateRequestSubtype
   /**
    * @minLength 3
    * @maxLength 3

@@ -223,6 +223,74 @@ export interface paths {
         patch: operations["patch_dream_profile_memory_dream_profile_patch"];
         trace?: never;
     };
+    "/memory/dream/profile/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Dream Profile Status */
+        get: operations["get_dream_profile_status_memory_dream_profile_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/dream/profile/read-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Dream Profile Read State */
+        put: operations["update_dream_profile_read_state_memory_dream_profile_read_state_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/dream/profile/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare Dream Profile */
+        get: operations["compare_dream_profile_memory_dream_profile_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/dream/profile/evaluations/{evaluation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Dream Profile Evaluation */
+        get: operations["get_dream_profile_evaluation_memory_dream_profile_evaluations__evaluation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/memory/curated/{memory_id}": {
         parameters: {
             query?: never;
@@ -3162,12 +3230,7 @@ export interface components {
              * @default asset
              * @enum {string}
              */
-            account_type: "asset" | "liability";
-            /**
-             * Subtype
-             * @description Optional semantic subtype for the account
-             */
-            subtype?: ("checking" | "savings" | "cash" | "e_wallet" | "credit_card" | "loan" | "line_of_credit") | null;
+            account_type: "asset" | "liability" | "credit_card";
             /** Currency Code */
             currency_code: string;
             /**
@@ -3321,14 +3384,9 @@ export interface components {
             name: string;
             /**
              * Type
-             * @description Account type (asset, liability, income, expense, etc.)
+             * @description Primary account type (asset, liability, or credit_card)
              */
             type: string;
-            /**
-             * Subtype
-             * @description Optional semantic subtype for the account
-             */
-            subtype?: ("checking" | "savings" | "cash" | "e_wallet" | "goal_savings" | "credit_card" | "loan" | "line_of_credit") | null;
             /**
              * Currency Code
              * @description Currency code
@@ -3412,10 +3470,10 @@ export interface components {
              */
             currency_code?: string | null;
             /**
-             * Account Role
-             * @description Account role (for example: asset, savings, wallet, card)
+             * Account Type
+             * @description Primary account type (asset, liability, or credit_card)
              */
-            account_role?: ("asset" | "liability") | null;
+            account_type?: ("asset" | "liability" | "credit_card") | null;
             /**
              * Include Net Worth
              * @description Whether to include this account in net worth calculation
@@ -3436,11 +3494,6 @@ export interface components {
              * @description Safe display-only last four digits of the payment card
              */
             card_last4?: string | null;
-            /**
-             * Subtype
-             * @description Optional semantic subtype for the account
-             */
-            subtype?: ("checking" | "savings" | "cash" | "e_wallet" | "credit_card" | "loan" | "line_of_credit") | null;
             /** @description Credit-card specific profile metadata */
             credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
         };
@@ -4168,6 +4221,78 @@ export interface components {
             total: number;
         };
         /**
+         * BudgetPlanAvailable
+         * @description A real effective plan whose financial facts may be consumed.
+         */
+        BudgetPlanAvailable: {
+            /** Issues */
+            issues?: string[];
+            query_scope: components["schemas"]["BudgetPlanQueryScope"];
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /** Ledger Id */
+            ledger_id: string;
+            /** Timezone */
+            timezone: string;
+            /** Month */
+            month: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            availability: "available";
+            /** Unavailable Reason */
+            unavailable_reason?: null;
+            /** Source Revision */
+            source_revision: string;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "override" | "template";
+            /** Effective Month */
+            effective_month: string;
+            /** Total Amount */
+            total_amount: number;
+            /** Currency */
+            currency: string;
+            /** Allocated Amount */
+            allocated_amount: number;
+            /** Tag Allocated Amount */
+            tag_allocated_amount: number;
+            /** Unallocated Amount */
+            unallocated_amount: number;
+            /** Spent */
+            spent: number;
+            /** Remaining */
+            remaining: number;
+            /** Utilization Pct */
+            utilization_pct: number;
+            /** Period Start */
+            period_start: string;
+            /** Period End */
+            period_end: string;
+            /** As Of Date */
+            as_of_date: string;
+            /** Period Day Count */
+            period_day_count: number;
+            /** Elapsed Day Count */
+            elapsed_day_count: number;
+            /** Remaining Day Count */
+            remaining_day_count: number;
+            /** Period Daily Budget Amount */
+            period_daily_budget_amount: number;
+            /** Daily Budget Amount */
+            daily_budget_amount: number;
+            pace: components["schemas"]["BudgetPlanPace"];
+            /** Categories */
+            categories: components["schemas"]["BudgetPlanCategoryItem"][];
+            /** Leaf Allocations */
+            leaf_allocations?: components["schemas"]["BudgetPlanLeafAllocation"][];
+            /** Tags */
+            tags: components["schemas"]["BudgetPlanTagItem"][];
+        };
+        /**
          * BudgetPlanCategoryAllocation
          * @description Editable allocation for one root expense category.
          */
@@ -4177,10 +4302,7 @@ export interface components {
             /** Amount */
             amount: number;
         };
-        /**
-         * BudgetPlanCategoryItem
-         * @description Resolved category row for the MPVP budget plan.
-         */
+        /** BudgetPlanCategoryItem */
         BudgetPlanCategoryItem: {
             /** Category Id */
             category_id: string;
@@ -4201,10 +4323,18 @@ export interface components {
             /** Daily Budget Amount */
             daily_budget_amount: number;
         };
-        /**
-         * BudgetPlanPace
-         * @description Dynamic monthly budget pacing and historical run-out risk.
-         */
+        /** BudgetPlanLeafAllocation */
+        BudgetPlanLeafAllocation: {
+            /** Category Id */
+            category_id: string;
+            /** Parent Category Id */
+            parent_category_id: string;
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+        };
+        /** BudgetPlanPace */
         BudgetPlanPace: {
             /**
              * Status
@@ -4278,59 +4408,27 @@ export interface components {
             historical_unavailable_reason?: string | null;
         };
         /**
-         * BudgetPlanResponse
-         * @description Resolved monthly global budget plan.
+         * BudgetPlanQueryScope
+         * @description Canonical identity of one budget-plan read.
          */
-        BudgetPlanResponse: {
+        BudgetPlanQueryScope: {
+            /** Ledger Id */
+            ledger_id: string;
             /** Month */
             month: string;
+            /** As Of */
+            as_of: string;
+            /** Timezone */
+            timezone: string;
+            /** Reporting Currency */
+            reporting_currency: string;
             /**
-             * Source Type
-             * @enum {string}
+             * Category Grain
+             * @constant
              */
-            source_type: "override" | "template" | "empty";
-            /** Effective Month */
-            effective_month?: string | null;
-            /** Total Amount */
-            total_amount: number;
-            /** Currency */
-            currency: string;
-            /** Allocated Amount */
-            allocated_amount: number;
-            /**
-             * Tag Allocated Amount
-             * @default 0
-             */
-            tag_allocated_amount: number;
-            /** Unallocated Amount */
-            unallocated_amount: number;
-            /** Spent */
-            spent: number;
-            /** Remaining */
-            remaining: number;
-            /** Utilization Pct */
-            utilization_pct: number;
-            /** Period Start */
-            period_start: string;
-            /** Period End */
-            period_end: string;
-            /** As Of Date */
-            as_of_date: string;
-            /** Period Day Count */
-            period_day_count: number;
-            /** Elapsed Day Count */
-            elapsed_day_count: number;
-            /** Remaining Day Count */
-            remaining_day_count: number;
-            /** Period Daily Budget Amount */
-            period_daily_budget_amount: number;
-            /** Daily Budget Amount */
-            daily_budget_amount: number;
-            pace: components["schemas"]["BudgetPlanPace"];
-            /** Categories */
-            categories: components["schemas"]["BudgetPlanCategoryItem"][];
-            /** Tags */
-            tags: components["schemas"]["BudgetPlanTagItem"][];
+            category_grain: "root_expense";
+            /** Respect Budget Exclusion */
+            respect_budget_exclusion: boolean;
         };
         /**
          * BudgetPlanSaveRequest
@@ -4363,10 +4461,7 @@ export interface components {
             /** Amount */
             amount: number;
         };
-        /**
-         * BudgetPlanTagItem
-         * @description Resolved tag row for the MPVP budget plan.
-         */
+        /** BudgetPlanTagItem */
         BudgetPlanTagItem: {
             /** Tag */
             tag: string;
@@ -4384,6 +4479,42 @@ export interface components {
             period_daily_budget_amount: number;
             /** Daily Budget Amount */
             daily_budget_amount: number;
+        };
+        /**
+         * BudgetPlanUnavailable
+         * @description No effective plan; deliberately contains no financial quantities.
+         */
+        BudgetPlanUnavailable: {
+            /** Issues */
+            issues?: string[];
+            query_scope: components["schemas"]["BudgetPlanQueryScope"];
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /** Ledger Id */
+            ledger_id: string;
+            /** Timezone */
+            timezone: string;
+            /** Month */
+            month: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            availability: "unavailable";
+            /**
+             * Unavailable Reason
+             * @constant
+             */
+            unavailable_reason: "no_effective_plan";
+            /** Source Revision */
+            source_revision?: null;
+            /**
+             * Source Type
+             * @constant
+             */
+            source_type: "empty";
+            /** Effective Month */
+            effective_month?: null;
         };
         /**
          * BudgetResponse
@@ -5301,9 +5432,7 @@ export interface components {
             /** Name */
             name?: string | null;
             /** Account Type */
-            account_type?: ("asset" | "liability") | null;
-            /** Subtype */
-            subtype?: ("checking" | "savings" | "cash" | "e_wallet" | "credit_card" | "loan" | "line_of_credit") | null;
+            account_type?: ("asset" | "liability" | "credit_card") | null;
             /** Currency */
             currency?: string | null;
             /** Card Network */
@@ -6186,6 +6315,73 @@ export interface components {
             };
         };
         /**
+         * DreamProfileComparisonResponse
+         * @description Two Dream snapshots suitable for any future diff renderer.
+         */
+        DreamProfileComparisonResponse: {
+            base: components["schemas"]["DreamProfileSnapshotResponse"];
+            head: components["schemas"]["DreamProfileSnapshotResponse"];
+        };
+        /**
+         * DreamProfileEvaluationResponse
+         * @description Auditable decision and provenance behind one Dream evaluation.
+         */
+        DreamProfileEvaluationResponse: {
+            /**
+             * Evaluation Id
+             * Format: uuid
+             */
+            evaluation_id: string;
+            /** Base Revision Id */
+            base_revision_id?: string | null;
+            /** Base Revision No */
+            base_revision_no: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "update" | "no_change" | "blocked";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "recorded" | "committed";
+            /** Evaluated Claims */
+            evaluated_claims?: string[];
+            /** Conflicts */
+            conflicts?: string[];
+            /** Stale Claims */
+            stale_claims?: string[];
+            /** Evidence Refs */
+            evidence_refs?: string[];
+            /** Automation Id */
+            automation_id?: string | null;
+            /** Automation Run Id */
+            automation_run_id?: string | null;
+            /** Automation Attempt Id */
+            automation_attempt_id?: string | null;
+            /** Committed Revision Id */
+            committed_revision_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Committed At */
+            committed_at?: string | null;
+        };
+        /**
+         * DreamProfileReadStateUpdate
+         * @description Advance the Dream view cursor through one rendered revision.
+         */
+        DreamProfileReadStateUpdate: {
+            /**
+             * Through Revision Id
+             * Format: uuid
+             */
+            through_revision_id: string;
+        };
+        /**
          * DreamProfileResponse
          * @description Current user's independent Dream financial profile block.
          */
@@ -6198,6 +6394,8 @@ export interface components {
             title: string;
             /** Current Revision Id */
             current_revision_id?: string | null;
+            /** Current Revision No */
+            current_revision_no?: number | null;
             /**
              * Exists
              * @default false
@@ -6209,6 +6407,60 @@ export interface components {
             source?: string | null;
             /** Created At */
             created_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /**
+         * DreamProfileSnapshotResponse
+         * @description Renderer-neutral Dream document snapshot.
+         */
+        DreamProfileSnapshotResponse: {
+            /** Revision Id */
+            revision_id?: string | null;
+            /** Revision No */
+            revision_no: number;
+            /** Title */
+            title: string;
+            /** Content Markdown */
+            content_markdown: string;
+            /** Source */
+            source?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Evaluation Id */
+            evaluation_id?: string | null;
+            /** Evaluation Decision */
+            evaluation_decision?: string | null;
+            /** Automation Id */
+            automation_id?: string | null;
+            /** Automation Run Id */
+            automation_run_id?: string | null;
+            /** Automation Attempt Id */
+            automation_attempt_id?: string | null;
+        };
+        /**
+         * DreamProfileStatusResponse
+         * @description Current Dream revision and the authenticated user's durable view cursor.
+         */
+        DreamProfileStatusResponse: {
+            /**
+             * Exists
+             * @default false
+             */
+            exists: boolean;
+            /** Current Revision Id */
+            current_revision_id?: string | null;
+            /** Current Revision No */
+            current_revision_no?: number | null;
+            /** Last Seen Revision Id */
+            last_seen_revision_id?: string | null;
+            /** Last Seen Revision No */
+            last_seen_revision_no?: number | null;
+            /**
+             * Has Unseen Changes
+             * @default false
+             */
+            has_unseen_changes: boolean;
             /** Updated At */
             updated_at?: string | null;
         };
@@ -7926,8 +8178,6 @@ export interface components {
             name: string;
             /** Type */
             type: string;
-            /** Subtype */
-            subtype?: string | null;
             /** Currency Code */
             currency_code: string;
             /** Current Balance */
@@ -7945,8 +8195,9 @@ export interface components {
             /**
              * Card Network
              * @default generic
+             * @enum {string}
              */
-            card_network: string;
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
             /** Card Last4 */
             card_last4?: string | null;
             /** Credit Card */
@@ -7963,6 +8214,13 @@ export interface components {
             account_id: string;
             /** Account Name */
             account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Currency */
             currency: string;
             /** Due Date */
@@ -8007,12 +8265,51 @@ export interface components {
             /** Source */
             source: string;
         };
+        /** LedgerCardStatementObligationDetail */
+        LedgerCardStatementObligationDetail: {
+            /** Statement Id */
+            statement_id: string;
+            /** Source Status */
+            source_status: string;
+            /** Settlement Remaining Due */
+            settlement_remaining_due: number;
+            /** Remaining Due */
+            remaining_due: number;
+            /** Statement Balance */
+            statement_balance?: number | null;
+            /** Minimum Payment Due */
+            minimum_payment_due?: number | null;
+            /** Paid Amount */
+            paid_amount?: number | null;
+            /** Closing Date */
+            closing_date?: string | null;
+            /** Is Confirmed */
+            is_confirmed: boolean;
+            /** Cycle State */
+            cycle_state?: string | null;
+            /** Obligation State */
+            obligation_state?: string | null;
+            /** Reminder Reason */
+            reminder_reason?: string | null;
+            /**
+             * Amount Kind
+             * @constant
+             */
+            amount_kind: "settlement_remaining_due";
+        };
         /** LedgerCardStatementPreviewItem */
         LedgerCardStatementPreviewItem: {
             /** Account Id */
             account_id: string;
             /** Account Name */
             account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Currency */
             currency: string;
             forecast: components["schemas"]["LedgerCardStatementForecast"];
@@ -8024,6 +8321,45 @@ export interface components {
             cards: components["schemas"]["LedgerCardStatementPreviewItem"][];
             /** Count */
             count: number;
+        };
+        /** LedgerCardStatementUpcomingPaymentItem */
+        LedgerCardStatementUpcomingPaymentItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
+            /** Source Id */
+            source_id: string;
+            /** Occurrence Key */
+            occurrence_key: string;
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Due Date */
+            due_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "upcoming" | "due" | "overdue";
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source_type: "card_statement";
+            detail_snapshot: components["schemas"]["LedgerCardStatementObligationDetail"];
         };
         /**
          * LedgerCreateRequest
@@ -8054,6 +8390,78 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** LedgerInstallmentObligationDetail */
+        LedgerInstallmentObligationDetail: {
+            /** Frequency */
+            frequency: string;
+            /** Source Status */
+            source_status: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category Name */
+            category_name?: string | null;
+            /** Category Path */
+            category_path?: string | null;
+            /** Tags */
+            tags?: string[];
+            /** Auto Post */
+            auto_post: boolean;
+            /** Payment Number */
+            payment_number: number;
+            /** Installments Total */
+            installments_total: number;
+            /** Installments Paid */
+            installments_paid: number;
+            /** Remaining Payments */
+            remaining_payments: number;
+            /** Total Amount */
+            total_amount?: number | null;
+            /** Original Amount */
+            original_amount?: number | null;
+            /** Fee Per Period */
+            fee_per_period?: number | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+        };
+        /** LedgerInstallmentUpcomingPaymentItem */
+        LedgerInstallmentUpcomingPaymentItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
+            /** Source Id */
+            source_id: string;
+            /** Occurrence Key */
+            occurrence_key: string;
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Due Date */
+            due_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "upcoming" | "due" | "overdue";
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source_type: "installment";
+            detail_snapshot: components["schemas"]["LedgerInstallmentObligationDetail"];
+        };
         /**
          * LedgerListResponse
          * @description List response for ledgers.
@@ -8063,6 +8471,51 @@ export interface components {
             items: components["schemas"]["LedgerResponse"][];
             /** Total */
             total: number;
+        };
+        /** LedgerObligationAvailability */
+        LedgerObligationAvailability: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "partial" | "unavailable";
+            /** Reason */
+            reason?: string | null;
+            /** Issues */
+            issues?: components["schemas"]["LedgerObligationProjectionIssue"][];
+        };
+        /** LedgerObligationProjectionIssue */
+        LedgerObligationProjectionIssue: {
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "installment" | "subscription" | "card_statement";
+            /** Source Id */
+            source_id?: string | null;
+            /** Code */
+            code: string;
+            /** Reason */
+            reason: string;
+        };
+        /** LedgerObligationQueryScope */
+        LedgerObligationQueryScope: {
+            /** Entity Scope */
+            entity_scope: string;
+            /** As Of */
+            as_of: string;
+            /** Horizon Start */
+            horizon_start: string;
+            /** Horizon Date */
+            horizon_date: string;
+            /** Timezone */
+            timezone: string;
+            /** Include Overdue */
+            include_overdue: boolean;
+            /** Source Types */
+            source_types: ("installment" | "subscription" | "card_statement")[];
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
         };
         /** LedgerPaymentOccurrenceItem */
         LedgerPaymentOccurrenceItem: {
@@ -8150,6 +8603,17 @@ export interface components {
         };
         /** LedgerRecentSpendingItem */
         LedgerRecentSpendingItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Id */
             id: string;
             /** Amount */
@@ -8222,32 +8686,72 @@ export interface components {
             /** Reason */
             reason: string;
             /** Subscriptions */
-            subscriptions: {
-                [key: string]: unknown;
-            }[];
+            subscriptions: components["schemas"]["LedgerSubscriptionReadItem"][];
         };
-        /** LedgerSubscriptionsReadResponse */
-        LedgerSubscriptionsReadResponse: {
-            /** Subscriptions */
-            subscriptions: {
-                [key: string]: unknown;
-            }[];
-            /** Count */
-            count: number;
-            /** Active Only */
-            active_only: boolean;
-            /** Duplicate Groups */
-            duplicate_groups: components["schemas"]["LedgerSubscriptionDuplicateGroup"][];
+        /** LedgerSubscriptionObligationDetail */
+        LedgerSubscriptionObligationDetail: {
+            /** Frequency */
+            frequency: string;
+            /** Source Status */
+            source_status: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category Name */
+            category_name?: string | null;
+            /** Category Path */
+            category_path?: string | null;
+            /** Tags */
+            tags?: string[];
+            /** Auto Post */
+            auto_post: boolean;
+            /** Billing Anchor Date */
+            billing_anchor_date?: string | null;
+            /** Source Url */
+            source_url?: string | null;
+            /** Active */
+            active: boolean;
         };
-        /** LedgerUpcomingPaymentItem */
-        LedgerUpcomingPaymentItem: {
+        /** LedgerSubscriptionReadItem */
+        LedgerSubscriptionReadItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
             /**
-             * Source Type
+             * Card Network
              * @enum {string}
              */
-            source_type: "installment" | "subscription" | "card_statement";
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** LedgerSubscriptionUpcomingPaymentItem */
+        LedgerSubscriptionUpcomingPaymentItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Source Id */
             source_id: string;
+            /** Occurrence Key */
+            occurrence_key: string;
             /** Name */
             name: string;
             /** Amount */
@@ -8256,10 +8760,30 @@ export interface components {
             currency: string;
             /** Due Date */
             due_date: string;
-            /** Account Id */
-            account_id: string;
-            /** Status */
-            status: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "upcoming" | "due" | "overdue";
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source_type: "subscription";
+            detail_snapshot: components["schemas"]["LedgerSubscriptionObligationDetail"];
+        };
+        /** LedgerSubscriptionsReadResponse */
+        LedgerSubscriptionsReadResponse: {
+            /** Subscriptions */
+            subscriptions: components["schemas"]["LedgerSubscriptionReadItem"][];
+            /** Count */
+            count: number;
+            /** Active Only */
+            active_only: boolean;
+            /** Duplicate Groups */
+            duplicate_groups: components["schemas"]["LedgerSubscriptionDuplicateGroup"][];
         };
         /** LedgerUpcomingPaymentSummary */
         LedgerUpcomingPaymentSummary: {
@@ -8274,8 +8798,9 @@ export interface components {
         };
         /** LedgerUpcomingPaymentsReadResponse */
         LedgerUpcomingPaymentsReadResponse: {
+            availability: components["schemas"]["LedgerObligationAvailability"];
             /** Obligations */
-            obligations: components["schemas"]["LedgerUpcomingPaymentItem"][];
+            obligations: (components["schemas"]["LedgerSubscriptionUpcomingPaymentItem"] | components["schemas"]["LedgerInstallmentUpcomingPaymentItem"] | components["schemas"]["LedgerCardStatementUpcomingPaymentItem"])[];
             /** Count */
             count: number;
             /** Horizon Days */
@@ -8286,6 +8811,13 @@ export interface components {
             as_of: string;
             /** Horizon Date */
             horizon_date: string;
+            /** Timezone */
+            timezone: string;
+            /** Source Types */
+            source_types: ("installment" | "subscription" | "card_statement")[];
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            query_scope: components["schemas"]["LedgerObligationQueryScope"];
             /** Summary */
             summary: components["schemas"]["LedgerUpcomingPaymentSummary"][];
         };
@@ -11125,6 +11657,147 @@ export interface operations {
             };
         };
     };
+    get_dream_profile_status_memory_dream_profile_status_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DreamProfileStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_dream_profile_read_state_memory_dream_profile_read_state_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DreamProfileReadStateUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DreamProfileStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_dream_profile_memory_dream_profile_compare_get: {
+        parameters: {
+            query: {
+                head_revision_id: string;
+                base_revision_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DreamProfileComparisonResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dream_profile_evaluation_memory_dream_profile_evaluations__evaluation_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                evaluation_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DreamProfileEvaluationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_curated_memory_memory_curated__memory_id__delete: {
         parameters: {
             query?: {
@@ -13039,6 +13712,7 @@ export interface operations {
             query?: {
                 horizon_days?: number;
                 include_overdue?: boolean;
+                source_types?: ("subscription" | "installment" | "card_statement")[] | null;
             };
             header?: {
                 authorization?: string | null;
@@ -13421,7 +14095,7 @@ export interface operations {
                 /** @description Budget month in YYYY-MM format */
                 month: string;
                 /** @description User-local date used for pacing and spend cut-off */
-                as_of_date?: string | null;
+                as_of_date: string;
             };
             header?: {
                 authorization?: string | null;
@@ -13439,7 +14113,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BudgetPlanResponse"];
+                    "application/json": components["schemas"]["BudgetPlanAvailable"] | components["schemas"]["BudgetPlanUnavailable"];
                 };
             };
             /** @description Validation Error */
@@ -13476,7 +14150,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BudgetPlanResponse"];
+                    "application/json": components["schemas"]["BudgetPlanAvailable"];
                 };
             };
             /** @description Validation Error */

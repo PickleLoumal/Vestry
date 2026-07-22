@@ -7,12 +7,11 @@
  */
 import type { AccountUpdateRequestName } from './accountUpdateRequestName'
 import type { AccountUpdateRequestCurrencyCode } from './accountUpdateRequestCurrencyCode'
-import type { AccountUpdateRequestAccountRole } from './accountUpdateRequestAccountRole'
+import type { AccountUpdateRequestAccountType } from './accountUpdateRequestAccountType'
 import type { AccountUpdateRequestIncludeNetWorth } from './accountUpdateRequestIncludeNetWorth'
 import type { AccountUpdateRequestNotes } from './accountUpdateRequestNotes'
 import type { AccountUpdateRequestCardNetwork } from './accountUpdateRequestCardNetwork'
 import type { AccountUpdateRequestCardLast4 } from './accountUpdateRequestCardLast4'
-import type { AccountUpdateRequestSubtype } from './accountUpdateRequestSubtype'
 import type { AccountUpdateRequestCreditCard } from './accountUpdateRequestCreditCard'
 
 /**
@@ -23,8 +22,8 @@ export interface AccountUpdateRequest {
   name?: AccountUpdateRequestName
   /** Currency code (e.g., HKD, USD) */
   currency_code?: AccountUpdateRequestCurrencyCode
-  /** Account role (for example: asset, savings, wallet, card) */
-  account_role?: AccountUpdateRequestAccountRole
+  /** Primary account type (asset, liability, or credit_card) */
+  account_type?: AccountUpdateRequestAccountType
   /** Whether to include this account in net worth calculation */
   include_net_worth?: AccountUpdateRequestIncludeNetWorth
   /** Account notes */
@@ -33,8 +32,6 @@ export interface AccountUpdateRequest {
   card_network?: AccountUpdateRequestCardNetwork
   /** Safe display-only last four digits of the payment card */
   card_last4?: AccountUpdateRequestCardLast4
-  /** Optional semantic subtype for the account */
-  subtype?: AccountUpdateRequestSubtype
   /** Credit-card specific profile metadata */
   credit_card?: AccountUpdateRequestCreditCard
 }

@@ -5,11 +5,11 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { LedgerSubscriptionsReadResponseSubscriptionsItem } from './ledgerSubscriptionsReadResponseSubscriptionsItem'
+import type { LedgerSubscriptionReadItem } from './ledgerSubscriptionReadItem'
 import type { LedgerSubscriptionDuplicateGroup } from './ledgerSubscriptionDuplicateGroup'
 
 export interface LedgerSubscriptionsReadResponse {
-  subscriptions: LedgerSubscriptionsReadResponseSubscriptionsItem[]
+  subscriptions: LedgerSubscriptionReadItem[]
   count: number
   active_only: boolean
   duplicate_groups: LedgerSubscriptionDuplicateGroup[]

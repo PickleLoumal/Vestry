@@ -1222,6 +1222,313 @@
         }
       }
     },
+    "/memory/dream/profile/status": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Get Dream Profile Status",
+        "operationId": "get_dream_profile_status_memory_dream_profile_status_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamProfileStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/dream/profile/read-state": {
+      "put": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Update Dream Profile Read State",
+        "operationId": "update_dream_profile_read_state_memory_dream_profile_read_state_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DreamProfileReadStateUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamProfileStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/dream/profile/compare": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Compare Dream Profile",
+        "operationId": "compare_dream_profile_memory_dream_profile_compare_get",
+        "parameters": [
+          {
+            "name": "head_revision_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Head Revision Id"
+            }
+          },
+          {
+            "name": "base_revision_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Base Revision Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamProfileComparisonResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/dream/profile/evaluations/{evaluation_id}": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Get Dream Profile Evaluation",
+        "operationId": "get_dream_profile_evaluation_memory_dream_profile_evaluations__evaluation_id__get",
+        "parameters": [
+          {
+            "name": "evaluation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Evaluation Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DreamProfileEvaluationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/memory/curated/{memory_id}": {
       "patch": {
         "tags": [
@@ -5802,6 +6109,30 @@
             }
           },
           {
+            "name": "source_types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "subscription",
+                      "installment",
+                      "card_statement"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Types"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -6690,17 +7021,10 @@
           {
             "name": "as_of_date",
             "in": "query",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date"
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "string",
+              "format": "date",
               "description": "User-local date used for pacing and spend cut-off",
               "title": "As Of Date"
             },
@@ -6745,7 +7069,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BudgetPlanResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/BudgetPlanAvailable"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BudgetPlanUnavailable"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "availability",
+                    "mapping": {
+                      "available": "#/components/schemas/BudgetPlanAvailable",
+                      "unavailable": "#/components/schemas/BudgetPlanUnavailable"
+                    }
+                  },
+                  "title": "Response Get Budget Plan Budgets Plan Get"
                 }
               }
             }
@@ -6818,7 +7157,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BudgetPlanResponse"
+                  "$ref": "#/components/schemas/BudgetPlanAvailable"
                 }
               }
             }
@@ -16233,32 +16572,12 @@
             "type": "string",
             "enum": [
               "asset",
-              "liability"
+              "liability",
+              "credit_card"
             ],
             "title": "Account Type",
             "description": "Account type",
             "default": "asset"
-          },
-          "subtype": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "checking",
-                  "savings",
-                  "cash",
-                  "e_wallet",
-                  "credit_card",
-                  "loan",
-                  "line_of_credit"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtype",
-            "description": "Optional semantic subtype for the account"
           },
           "currency_code": {
             "type": "string",
@@ -16571,29 +16890,7 @@
           "type": {
             "type": "string",
             "title": "Type",
-            "description": "Account type (asset, liability, income, expense, etc.)"
-          },
-          "subtype": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "checking",
-                  "savings",
-                  "cash",
-                  "e_wallet",
-                  "goal_savings",
-                  "credit_card",
-                  "loan",
-                  "line_of_credit"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtype",
-            "description": "Optional semantic subtype for the account"
+            "description": "Primary account type (asset, liability, or credit_card)"
           },
           "currency_code": {
             "type": "string",
@@ -16777,21 +17074,22 @@
             "title": "Currency Code",
             "description": "Currency code (e.g., HKD, USD)"
           },
-          "account_role": {
+          "account_type": {
             "anyOf": [
               {
                 "type": "string",
                 "enum": [
                   "asset",
-                  "liability"
+                  "liability",
+                  "credit_card"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Account Role",
-            "description": "Account role (for example: asset, savings, wallet, card)"
+            "title": "Account Type",
+            "description": "Primary account type (asset, liability, or credit_card)"
           },
           "include_net_worth": {
             "anyOf": [
@@ -16848,27 +17146,6 @@
             ],
             "title": "Card Last4",
             "description": "Safe display-only last four digits of the payment card"
-          },
-          "subtype": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "checking",
-                  "savings",
-                  "cash",
-                  "e_wallet",
-                  "credit_card",
-                  "loan",
-                  "line_of_credit"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtype",
-            "description": "Optional semantic subtype for the account"
           },
           "credit_card": {
             "anyOf": [
@@ -18659,6 +18936,183 @@
         "title": "BudgetListResponse",
         "description": "List response for budgets."
       },
+      "BudgetPlanAvailable": {
+        "properties": {
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "query_scope": {
+            "$ref": "#/components/schemas/BudgetPlanQueryScope"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "availability": {
+            "type": "string",
+            "const": "available",
+            "title": "Availability"
+          },
+          "unavailable_reason": {
+            "type": "null",
+            "title": "Unavailable Reason"
+          },
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "override",
+              "template"
+            ],
+            "title": "Source Type"
+          },
+          "effective_month": {
+            "type": "string",
+            "title": "Effective Month"
+          },
+          "total_amount": {
+            "type": "number",
+            "title": "Total Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "allocated_amount": {
+            "type": "number",
+            "title": "Allocated Amount"
+          },
+          "tag_allocated_amount": {
+            "type": "number",
+            "title": "Tag Allocated Amount"
+          },
+          "unallocated_amount": {
+            "type": "number",
+            "title": "Unallocated Amount"
+          },
+          "spent": {
+            "type": "number",
+            "title": "Spent"
+          },
+          "remaining": {
+            "type": "number",
+            "title": "Remaining"
+          },
+          "utilization_pct": {
+            "type": "number",
+            "title": "Utilization Pct"
+          },
+          "period_start": {
+            "type": "string",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "title": "Period End"
+          },
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "period_day_count": {
+            "type": "integer",
+            "title": "Period Day Count"
+          },
+          "elapsed_day_count": {
+            "type": "integer",
+            "title": "Elapsed Day Count"
+          },
+          "remaining_day_count": {
+            "type": "integer",
+            "title": "Remaining Day Count"
+          },
+          "period_daily_budget_amount": {
+            "type": "number",
+            "title": "Period Daily Budget Amount"
+          },
+          "daily_budget_amount": {
+            "type": "number",
+            "title": "Daily Budget Amount"
+          },
+          "pace": {
+            "$ref": "#/components/schemas/BudgetPlanPace"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetPlanCategoryItem"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "leaf_allocations": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetPlanLeafAllocation"
+            },
+            "type": "array",
+            "title": "Leaf Allocations"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetPlanTagItem"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query_scope",
+          "scope_fingerprint",
+          "ledger_id",
+          "timezone",
+          "month",
+          "availability",
+          "source_revision",
+          "source_type",
+          "effective_month",
+          "total_amount",
+          "currency",
+          "allocated_amount",
+          "tag_allocated_amount",
+          "unallocated_amount",
+          "spent",
+          "remaining",
+          "utilization_pct",
+          "period_start",
+          "period_end",
+          "as_of_date",
+          "period_day_count",
+          "elapsed_day_count",
+          "remaining_day_count",
+          "period_daily_budget_amount",
+          "daily_budget_amount",
+          "pace",
+          "categories",
+          "tags"
+        ],
+        "title": "BudgetPlanAvailable",
+        "description": "A real effective plan whose financial facts may be consumed."
+      },
       "BudgetPlanCategoryAllocation": {
         "properties": {
           "category_id": {
@@ -18718,6 +19172,7 @@
             "title": "Daily Budget Amount"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "category_id",
@@ -18730,8 +19185,36 @@
           "period_daily_budget_amount",
           "daily_budget_amount"
         ],
-        "title": "BudgetPlanCategoryItem",
-        "description": "Resolved category row for the MPVP budget plan."
+        "title": "BudgetPlanCategoryItem"
+      },
+      "BudgetPlanLeafAllocation": {
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "title": "Category Id"
+          },
+          "parent_category_id": {
+            "type": "string",
+            "title": "Parent Category Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category_id",
+          "parent_category_id",
+          "name",
+          "amount"
+        ],
+        "title": "BudgetPlanLeafAllocation"
       },
       "BudgetPlanPace": {
         "properties": {
@@ -18950,6 +19433,7 @@
             "title": "Historical Unavailable Reason"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "status",
@@ -18972,143 +19456,53 @@
           "historical_effective_sample_count",
           "historical_window_months"
         ],
-        "title": "BudgetPlanPace",
-        "description": "Dynamic monthly budget pacing and historical run-out risk."
+        "title": "BudgetPlanPace"
       },
-      "BudgetPlanResponse": {
+      "BudgetPlanQueryScope": {
         "properties": {
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
           "month": {
             "type": "string",
             "title": "Month"
           },
-          "source_type": {
+          "as_of": {
             "type": "string",
-            "enum": [
-              "override",
-              "template",
-              "empty"
-            ],
-            "title": "Source Type"
+            "title": "As Of"
           },
-          "effective_month": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective Month"
-          },
-          "total_amount": {
-            "type": "number",
-            "title": "Total Amount"
-          },
-          "currency": {
+          "timezone": {
             "type": "string",
-            "title": "Currency"
+            "title": "Timezone"
           },
-          "allocated_amount": {
-            "type": "number",
-            "title": "Allocated Amount"
-          },
-          "tag_allocated_amount": {
-            "type": "number",
-            "title": "Tag Allocated Amount",
-            "default": 0.0
-          },
-          "unallocated_amount": {
-            "type": "number",
-            "title": "Unallocated Amount"
-          },
-          "spent": {
-            "type": "number",
-            "title": "Spent"
-          },
-          "remaining": {
-            "type": "number",
-            "title": "Remaining"
-          },
-          "utilization_pct": {
-            "type": "number",
-            "title": "Utilization Pct"
-          },
-          "period_start": {
+          "reporting_currency": {
             "type": "string",
-            "title": "Period Start"
+            "title": "Reporting Currency"
           },
-          "period_end": {
+          "category_grain": {
             "type": "string",
-            "title": "Period End"
+            "const": "root_expense",
+            "title": "Category Grain"
           },
-          "as_of_date": {
-            "type": "string",
-            "title": "As Of Date"
-          },
-          "period_day_count": {
-            "type": "integer",
-            "title": "Period Day Count"
-          },
-          "elapsed_day_count": {
-            "type": "integer",
-            "title": "Elapsed Day Count"
-          },
-          "remaining_day_count": {
-            "type": "integer",
-            "title": "Remaining Day Count"
-          },
-          "period_daily_budget_amount": {
-            "type": "number",
-            "title": "Period Daily Budget Amount"
-          },
-          "daily_budget_amount": {
-            "type": "number",
-            "title": "Daily Budget Amount"
-          },
-          "pace": {
-            "$ref": "#/components/schemas/BudgetPlanPace"
-          },
-          "categories": {
-            "items": {
-              "$ref": "#/components/schemas/BudgetPlanCategoryItem"
-            },
-            "type": "array",
-            "title": "Categories"
-          },
-          "tags": {
-            "items": {
-              "$ref": "#/components/schemas/BudgetPlanTagItem"
-            },
-            "type": "array",
-            "title": "Tags"
+          "respect_budget_exclusion": {
+            "type": "boolean",
+            "title": "Respect Budget Exclusion"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
+          "ledger_id",
           "month",
-          "source_type",
-          "total_amount",
-          "currency",
-          "allocated_amount",
-          "unallocated_amount",
-          "spent",
-          "remaining",
-          "utilization_pct",
-          "period_start",
-          "period_end",
-          "as_of_date",
-          "period_day_count",
-          "elapsed_day_count",
-          "remaining_day_count",
-          "period_daily_budget_amount",
-          "daily_budget_amount",
-          "pace",
-          "categories",
-          "tags"
+          "as_of",
+          "timezone",
+          "reporting_currency",
+          "category_grain",
+          "respect_budget_exclusion"
         ],
-        "title": "BudgetPlanResponse",
-        "description": "Resolved monthly global budget plan."
+        "title": "BudgetPlanQueryScope",
+        "description": "Canonical identity of one budget-plan read."
       },
       "BudgetPlanSaveRequest": {
         "properties": {
@@ -19216,6 +19610,7 @@
             "title": "Daily Budget Amount"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "tag",
@@ -19227,8 +19622,74 @@
           "period_daily_budget_amount",
           "daily_budget_amount"
         ],
-        "title": "BudgetPlanTagItem",
-        "description": "Resolved tag row for the MPVP budget plan."
+        "title": "BudgetPlanTagItem"
+      },
+      "BudgetPlanUnavailable": {
+        "properties": {
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "query_scope": {
+            "$ref": "#/components/schemas/BudgetPlanQueryScope"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "availability": {
+            "type": "string",
+            "const": "unavailable",
+            "title": "Availability"
+          },
+          "unavailable_reason": {
+            "type": "string",
+            "const": "no_effective_plan",
+            "title": "Unavailable Reason"
+          },
+          "source_revision": {
+            "type": "null",
+            "title": "Source Revision"
+          },
+          "source_type": {
+            "type": "string",
+            "const": "empty",
+            "title": "Source Type"
+          },
+          "effective_month": {
+            "type": "null",
+            "title": "Effective Month"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query_scope",
+          "scope_fingerprint",
+          "ledger_id",
+          "timezone",
+          "month",
+          "availability",
+          "unavailable_reason",
+          "source_type"
+        ],
+        "title": "BudgetPlanUnavailable",
+        "description": "No effective plan; deliberately contains no financial quantities."
       },
       "BudgetResponse": {
         "properties": {
@@ -21616,7 +22077,8 @@
                 "type": "string",
                 "enum": [
                   "asset",
-                  "liability"
+                  "liability",
+                  "credit_card"
                 ]
               },
               {
@@ -21624,26 +22086,6 @@
               }
             ],
             "title": "Account Type"
-          },
-          "subtype": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "checking",
-                  "savings",
-                  "cash",
-                  "e_wallet",
-                  "credit_card",
-                  "loan",
-                  "line_of_credit"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtype"
           },
           "currency": {
             "anyOf": [
@@ -24355,6 +24797,183 @@
         "title": "DiagMonthResponse",
         "description": "Response for diagnostic month summary."
       },
+      "DreamProfileComparisonResponse": {
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/DreamProfileSnapshotResponse"
+          },
+          "head": {
+            "$ref": "#/components/schemas/DreamProfileSnapshotResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base",
+          "head"
+        ],
+        "title": "DreamProfileComparisonResponse",
+        "description": "Two Dream snapshots suitable for any future diff renderer."
+      },
+      "DreamProfileEvaluationResponse": {
+        "properties": {
+          "evaluation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Evaluation Id"
+          },
+          "base_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Revision Id"
+          },
+          "base_revision_no": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Base Revision No"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "update",
+              "no_change",
+              "blocked"
+            ],
+            "title": "Decision"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "recorded",
+              "committed"
+            ],
+            "title": "Status"
+          },
+          "evaluated_claims": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evaluated Claims"
+          },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Conflicts"
+          },
+          "stale_claims": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stale Claims"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          },
+          "automation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Id"
+          },
+          "automation_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Run Id"
+          },
+          "automation_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Attempt Id"
+          },
+          "committed_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed Revision Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "committed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evaluation_id",
+          "base_revision_no",
+          "decision",
+          "status",
+          "created_at"
+        ],
+        "title": "DreamProfileEvaluationResponse",
+        "description": "Auditable decision and provenance behind one Dream evaluation."
+      },
+      "DreamProfileReadStateUpdate": {
+        "properties": {
+          "through_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Through Revision Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "through_revision_id"
+        ],
+        "title": "DreamProfileReadStateUpdate",
+        "description": "Advance the Dream view cursor through one rendered revision."
+      },
       "DreamProfileResponse": {
         "properties": {
           "id": {
@@ -24388,6 +25007,18 @@
               }
             ],
             "title": "Current Revision Id"
+          },
+          "current_revision_no": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Revision No"
           },
           "exists": {
             "type": "boolean",
@@ -24442,6 +25073,199 @@
         ],
         "title": "DreamProfileResponse",
         "description": "Current user's independent Dream financial profile block."
+      },
+      "DreamProfileSnapshotResponse": {
+        "properties": {
+          "revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
+          "revision_no": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision No"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "content_markdown": {
+            "type": "string",
+            "title": "Content Markdown"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "evaluation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Id"
+          },
+          "evaluation_decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Decision"
+          },
+          "automation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Id"
+          },
+          "automation_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Run Id"
+          },
+          "automation_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Attempt Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision_no",
+          "title",
+          "content_markdown"
+        ],
+        "title": "DreamProfileSnapshotResponse",
+        "description": "Renderer-neutral Dream document snapshot."
+      },
+      "DreamProfileStatusResponse": {
+        "properties": {
+          "exists": {
+            "type": "boolean",
+            "title": "Exists",
+            "default": false
+          },
+          "current_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Revision Id"
+          },
+          "current_revision_no": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Revision No"
+          },
+          "last_seen_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen Revision Id"
+          },
+          "last_seen_revision_no": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen Revision No"
+          },
+          "has_unseen_changes": {
+            "type": "boolean",
+            "title": "Has Unseen Changes",
+            "default": false
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "title": "DreamProfileStatusResponse",
+        "description": "Current Dream revision and the authenticated user's durable view cursor."
       },
       "DreamProfileWriteRequest": {
         "properties": {
@@ -28749,17 +29573,6 @@
             "type": "string",
             "title": "Type"
           },
-          "subtype": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtype"
-          },
           "currency_code": {
             "type": "string",
             "title": "Currency Code"
@@ -28818,6 +29631,14 @@
           },
           "card_network": {
             "type": "string",
+            "enum": [
+              "generic",
+              "visa",
+              "mastercard",
+              "amex",
+              "unionpay",
+              "jcb"
+            ],
             "title": "Card Network",
             "default": "generic"
           },
@@ -28887,6 +29708,29 @@
             "type": "string",
             "title": "Account Name"
           },
+          "card_network": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "visa",
+              "mastercard",
+              "amex",
+              "unionpay",
+              "jcb"
+            ],
+            "title": "Card Network"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
+          },
           "currency": {
             "type": "string",
             "title": "Currency"
@@ -28949,6 +29793,7 @@
         "required": [
           "account_id",
           "account_name",
+          "card_network",
           "currency",
           "status",
           "source",
@@ -29054,6 +29899,122 @@
         ],
         "title": "LedgerCardStatementForecast"
       },
+      "LedgerCardStatementObligationDetail": {
+        "properties": {
+          "statement_id": {
+            "type": "string",
+            "title": "Statement Id"
+          },
+          "source_status": {
+            "type": "string",
+            "title": "Source Status"
+          },
+          "settlement_remaining_due": {
+            "type": "number",
+            "title": "Settlement Remaining Due"
+          },
+          "remaining_due": {
+            "type": "number",
+            "title": "Remaining Due"
+          },
+          "statement_balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Balance"
+          },
+          "minimum_payment_due": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Payment Due"
+          },
+          "paid_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Amount"
+          },
+          "closing_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing Date"
+          },
+          "is_confirmed": {
+            "type": "boolean",
+            "title": "Is Confirmed"
+          },
+          "cycle_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle State"
+          },
+          "obligation_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obligation State"
+          },
+          "reminder_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder Reason"
+          },
+          "amount_kind": {
+            "type": "string",
+            "const": "settlement_remaining_due",
+            "title": "Amount Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statement_id",
+          "source_status",
+          "settlement_remaining_due",
+          "remaining_due",
+          "is_confirmed",
+          "amount_kind"
+        ],
+        "title": "LedgerCardStatementObligationDetail"
+      },
       "LedgerCardStatementPreviewItem": {
         "properties": {
           "account_id": {
@@ -29063,6 +30024,29 @@
           "account_name": {
             "type": "string",
             "title": "Account Name"
+          },
+          "card_network": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "visa",
+              "mastercard",
+              "amex",
+              "unionpay",
+              "jcb"
+            ],
+            "title": "Card Network"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
           },
           "currency": {
             "type": "string",
@@ -29086,6 +30070,7 @@
         "required": [
           "account_id",
           "account_name",
+          "card_network",
           "currency",
           "forecast"
         ],
@@ -29111,6 +30096,103 @@
           "count"
         ],
         "title": "LedgerCardStatementReadResponse"
+      },
+      "LedgerCardStatementUpcomingPaymentItem": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "card_network": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "visa",
+              "mastercard",
+              "amex",
+              "unionpay",
+              "jcb"
+            ],
+            "title": "Card Network"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "due_date": {
+            "type": "string",
+            "title": "Due Date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "upcoming",
+              "due",
+              "overdue"
+            ],
+            "title": "Status"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "source_type": {
+            "type": "string",
+            "const": "card_statement",
+            "title": "Source Type"
+          },
+          "detail_snapshot": {
+            "$ref": "#/components/schemas/LedgerCardStatementObligationDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_name",
+          "card_network",
+          "source_id",
+          "occurrence_key",
+          "name",
+          "amount",
+          "currency",
+          "due_date",
+          "status",
+          "scope_fingerprint",
+          "source_type",
+          "detail_snapshot"
+        ],
+        "title": "LedgerCardStatementUpcomingPaymentItem"
       },
       "LedgerCreateRequest": {
         "properties": {
@@ -29178,6 +30260,230 @@
         "title": "LedgerDeleteResponse",
         "description": "Deletion response for ledgers."
       },
+      "LedgerInstallmentObligationDetail": {
+        "properties": {
+          "frequency": {
+            "type": "string",
+            "title": "Frequency"
+          },
+          "source_status": {
+            "type": "string",
+            "title": "Source Status"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name"
+          },
+          "category_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Path"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post"
+          },
+          "payment_number": {
+            "type": "integer",
+            "title": "Payment Number"
+          },
+          "installments_total": {
+            "type": "integer",
+            "title": "Installments Total"
+          },
+          "installments_paid": {
+            "type": "integer",
+            "title": "Installments Paid"
+          },
+          "remaining_payments": {
+            "type": "integer",
+            "title": "Remaining Payments"
+          },
+          "total_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Amount"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "fee_per_period": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Per Period"
+          },
+          "source_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Transaction Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "frequency",
+          "source_status",
+          "auto_post",
+          "payment_number",
+          "installments_total",
+          "installments_paid",
+          "remaining_payments"
+        ],
+        "title": "LedgerInstallmentObligationDetail"
+      },
+      "LedgerInstallmentUpcomingPaymentItem": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "card_network": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "visa",
+              "mastercard",
+              "amex",
+              "unionpay",
+              "jcb"
+            ],
+            "title": "Card Network"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "due_date": {
+            "type": "string",
+            "title": "Due Date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "upcoming",
+              "due",
+              "overdue"
+            ],
+            "title": "Status"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "source_type": {
+            "type": "string",
+            "const": "installment",
+            "title": "Source Type"
+          },
+          "detail_snapshot": {
+            "$ref": "#/components/schemas/LedgerInstallmentObligationDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_name",
+          "card_network",
+          "source_id",
+          "occurrence_key",
+          "name",
+          "amount",
+          "currency",
+          "due_date",
+          "status",
+          "scope_fingerprint",
+          "source_type",
+          "detail_snapshot"
+        ],
+        "title": "LedgerInstallmentUpcomingPaymentItem"
+      },
       "LedgerListResponse": {
         "properties": {
           "items": {
@@ -29199,6 +30505,137 @@
         ],
         "title": "LedgerListResponse",
         "description": "List response for ledgers."
+      },
+      "LedgerObligationAvailability": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "unavailable"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerObligationProjectionIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "LedgerObligationAvailability"
+      },
+      "LedgerObligationProjectionIssue": {
+        "properties": {
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "installment",
+              "subscription",
+              "card_statement"
+            ],
+            "title": "Source Type"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_type",
+          "code",
+          "reason"
+        ],
+        "title": "LedgerObligationProjectionIssue"
+      },
+      "LedgerObligationQueryScope": {
+        "properties": {
+          "entity_scope": {
+            "type": "string",
+            "title": "Entity Scope"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "horizon_start": {
+            "type": "string",
+            "title": "Horizon Start"
+          },
+          "horizon_date": {
+            "type": "string",
+            "title": "Horizon Date"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "include_overdue": {
+            "type": "boolean",
+            "title": "Include Overdue"
+          },
+          "source_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "installment",
+                "subscription",
+                "card_statement"
+              ]
+            },
+            "type": "array",
+            "title": "Source Types"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_scope",
+          "as_of",
+          "horizon_start",
+          "horizon_date",
+          "timezone",
+          "include_overdue",
+          "source_types",
+          "scope_fingerprint"
+        ],
+        "title": "LedgerObligationQueryScope"
       },
       "LedgerPaymentOccurrenceItem": {
         "properties": {
@@ -29449,6 +30886,37 @@
       },
       "LedgerRecentSpendingItem": {
         "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "card_network": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "visa",
+              "mastercard",
+              "amex",
+              "unionpay",
+              "jcb"
+            ],
+            "title": "Card Network"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -29545,6 +31013,9 @@
         },
         "type": "object",
         "required": [
+          "account_id",
+          "account_name",
+          "card_network",
           "id",
           "amount",
           "currency",
@@ -29684,8 +31155,7 @@
           },
           "subscriptions": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/LedgerSubscriptionReadItem"
             },
             "type": "array",
             "title": "Subscriptions"
@@ -29699,12 +31169,261 @@
         ],
         "title": "LedgerSubscriptionDuplicateGroup"
       },
+      "LedgerSubscriptionObligationDetail": {
+        "properties": {
+          "frequency": {
+            "type": "string",
+            "title": "Frequency"
+          },
+          "source_status": {
+            "type": "string",
+            "title": "Source Status"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name"
+          },
+          "category_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Path"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post"
+          },
+          "billing_anchor_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Anchor Date"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          }
+        },
+        "type": "object",
+        "required": [
+          "frequency",
+          "source_status",
+          "auto_post",
+          "active"
+        ],
+        "title": "LedgerSubscriptionObligationDetail"
+      },
+      "LedgerSubscriptionReadItem": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "card_network": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "visa",
+              "mastercard",
+              "amex",
+              "unionpay",
+              "jcb"
+            ],
+            "title": "Card Network"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_name",
+          "card_network",
+          "id",
+          "name",
+          "amount",
+          "currency"
+        ],
+        "title": "LedgerSubscriptionReadItem"
+      },
+      "LedgerSubscriptionUpcomingPaymentItem": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "card_network": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "visa",
+              "mastercard",
+              "amex",
+              "unionpay",
+              "jcb"
+            ],
+            "title": "Card Network"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "due_date": {
+            "type": "string",
+            "title": "Due Date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "upcoming",
+              "due",
+              "overdue"
+            ],
+            "title": "Status"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "source_type": {
+            "type": "string",
+            "const": "subscription",
+            "title": "Source Type"
+          },
+          "detail_snapshot": {
+            "$ref": "#/components/schemas/LedgerSubscriptionObligationDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_name",
+          "card_network",
+          "source_id",
+          "occurrence_key",
+          "name",
+          "amount",
+          "currency",
+          "due_date",
+          "status",
+          "scope_fingerprint",
+          "source_type",
+          "detail_snapshot"
+        ],
+        "title": "LedgerSubscriptionUpcomingPaymentItem"
+      },
       "LedgerSubscriptionsReadResponse": {
         "properties": {
           "subscriptions": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/LedgerSubscriptionReadItem"
             },
             "type": "array",
             "title": "Subscriptions"
@@ -29733,59 +31452,6 @@
           "duplicate_groups"
         ],
         "title": "LedgerSubscriptionsReadResponse"
-      },
-      "LedgerUpcomingPaymentItem": {
-        "properties": {
-          "source_type": {
-            "type": "string",
-            "enum": [
-              "installment",
-              "subscription",
-              "card_statement"
-            ],
-            "title": "Source Type"
-          },
-          "source_id": {
-            "type": "string",
-            "title": "Source Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "amount": {
-            "type": "number",
-            "title": "Amount"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "due_date": {
-            "type": "string",
-            "title": "Due Date"
-          },
-          "account_id": {
-            "type": "string",
-            "title": "Account Id"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          }
-        },
-        "type": "object",
-        "required": [
-          "source_type",
-          "source_id",
-          "name",
-          "amount",
-          "currency",
-          "due_date",
-          "account_id",
-          "status"
-        ],
-        "title": "LedgerUpcomingPaymentItem"
       },
       "LedgerUpcomingPaymentSummary": {
         "properties": {
@@ -29817,9 +31483,30 @@
       },
       "LedgerUpcomingPaymentsReadResponse": {
         "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/LedgerObligationAvailability"
+          },
           "obligations": {
             "items": {
-              "$ref": "#/components/schemas/LedgerUpcomingPaymentItem"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/LedgerSubscriptionUpcomingPaymentItem"
+                },
+                {
+                  "$ref": "#/components/schemas/LedgerInstallmentUpcomingPaymentItem"
+                },
+                {
+                  "$ref": "#/components/schemas/LedgerCardStatementUpcomingPaymentItem"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "source_type",
+                "mapping": {
+                  "card_statement": "#/components/schemas/LedgerCardStatementUpcomingPaymentItem",
+                  "installment": "#/components/schemas/LedgerInstallmentUpcomingPaymentItem",
+                  "subscription": "#/components/schemas/LedgerSubscriptionUpcomingPaymentItem"
+                }
+              }
             },
             "type": "array",
             "title": "Obligations"
@@ -29844,6 +31531,29 @@
             "type": "string",
             "title": "Horizon Date"
           },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "source_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "installment",
+                "subscription",
+                "card_statement"
+              ]
+            },
+            "type": "array",
+            "title": "Source Types"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "query_scope": {
+            "$ref": "#/components/schemas/LedgerObligationQueryScope"
+          },
           "summary": {
             "items": {
               "$ref": "#/components/schemas/LedgerUpcomingPaymentSummary"
@@ -29854,12 +31564,17 @@
         },
         "type": "object",
         "required": [
+          "availability",
           "obligations",
           "count",
           "horizon_days",
           "include_overdue",
           "as_of",
           "horizon_date",
+          "timezone",
+          "source_types",
+          "scope_fingerprint",
+          "query_scope",
           "summary"
         ],
         "title": "LedgerUpcomingPaymentsReadResponse"

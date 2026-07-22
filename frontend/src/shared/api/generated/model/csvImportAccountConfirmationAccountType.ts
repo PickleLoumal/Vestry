@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type CsvImportAccountConfirmationAccountType = 'asset' | 'liability' | null
+export type CsvImportAccountConfirmationAccountType = 'asset' | 'liability' | 'credit_card' | null

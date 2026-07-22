@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { LedgerAccountRepaymentSummaryCardNetwork } from './ledgerAccountRepaymentSummaryCardNetwork'
+import type { LedgerAccountRepaymentSummaryCardLast4 } from './ledgerAccountRepaymentSummaryCardLast4'
 import type { LedgerAccountRepaymentSummaryDueDate } from './ledgerAccountRepaymentSummaryDueDate'
 import type { LedgerAccountRepaymentSummaryAmountDue } from './ledgerAccountRepaymentSummaryAmountDue'
 import type { LedgerAccountRepaymentSummaryMinimumPaymentDue } from './ledgerAccountRepaymentSummaryMinimumPaymentDue'
@@ -13,6 +15,8 @@ import type { LedgerAccountRepaymentSummaryAmountKind } from './ledgerAccountRep
 export interface LedgerAccountRepaymentSummary {
   account_id: string
   account_name: string
+  card_network: LedgerAccountRepaymentSummaryCardNetwork
+  card_last4?: LedgerAccountRepaymentSummaryCardLast4
   currency: string
   due_date?: LedgerAccountRepaymentSummaryDueDate
   amount_due?: LedgerAccountRepaymentSummaryAmountDue

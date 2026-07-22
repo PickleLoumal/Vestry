@@ -5,10 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { LedgerSubscriptionDuplicateGroupSubscriptionsItem } from './ledgerSubscriptionDuplicateGroupSubscriptionsItem'
+import type { LedgerSubscriptionReadItem } from './ledgerSubscriptionReadItem'
 
 export interface LedgerSubscriptionDuplicateGroup {
   group_id: string
   reason: string
-  subscriptions: LedgerSubscriptionDuplicateGroupSubscriptionsItem[]
+  subscriptions: LedgerSubscriptionReadItem[]
 }

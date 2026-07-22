@@ -6,9 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 
-/**
- * Resolved tag row for the MPVP budget plan.
- */
 export interface BudgetPlanTagItem {
   tag: string
   allocated_amount: number

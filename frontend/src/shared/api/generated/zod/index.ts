@@ -1004,6 +1004,7 @@ export const getDreamProfileMemoryDreamProfileGetResponse = zod
     user_id: zod.string(),
     title: zod.string(),
     current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    current_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
     exists: zod.boolean().optional(),
     content_markdown: zod.string(),
     source: zod.union([zod.string(), zod.null()]).optional(),
@@ -1042,6 +1043,7 @@ export const patchDreamProfileMemoryDreamProfilePatchResponse = zod
     user_id: zod.string(),
     title: zod.string(),
     current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    current_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
     exists: zod.boolean().optional(),
     content_markdown: zod.string(),
     source: zod.union([zod.string(), zod.null()]).optional(),
@@ -1049,6 +1051,152 @@ export const patchDreamProfileMemoryDreamProfilePatchResponse = zod
     updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   })
   .describe("Current user's independent Dream financial profile block.")
+
+/**
+ * @summary Get Dream Profile Status
+ */
+export const getDreamProfileStatusMemoryDreamProfileStatusGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getDreamProfileStatusMemoryDreamProfileStatusGetResponseExistsDefault = false
+
+export const getDreamProfileStatusMemoryDreamProfileStatusGetResponseHasUnseenChangesDefault = false
+
+export const getDreamProfileStatusMemoryDreamProfileStatusGetResponse = zod
+  .object({
+    exists: zod.boolean().optional(),
+    current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    current_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
+    last_seen_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    last_seen_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
+    has_unseen_changes: zod.boolean().optional(),
+    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  })
+  .describe("Current Dream revision and the authenticated user's durable view cursor.")
+
+/**
+ * @summary Update Dream Profile Read State
+ */
+export const updateDreamProfileReadStateMemoryDreamProfileReadStatePutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateDreamProfileReadStateMemoryDreamProfileReadStatePutBody = zod
+  .object({
+    through_revision_id: zod.string().uuid(),
+  })
+  .describe('Advance the Dream view cursor through one rendered revision.')
+
+export const updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponseExistsDefault = false
+
+export const updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponseHasUnseenChangesDefault = false
+
+export const updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponse = zod
+  .object({
+    exists: zod.boolean().optional(),
+    current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    current_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
+    last_seen_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    last_seen_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
+    has_unseen_changes: zod.boolean().optional(),
+    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  })
+  .describe("Current Dream revision and the authenticated user's durable view cursor.")
+
+/**
+ * @summary Compare Dream Profile
+ */
+export const compareDreamProfileMemoryDreamProfileCompareGetQueryParams = zod.object({
+  head_revision_id: zod.string().uuid(),
+  base_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+})
+
+export const compareDreamProfileMemoryDreamProfileCompareGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const compareDreamProfileMemoryDreamProfileCompareGetResponseBaseRevisionNoMin = 0
+
+export const compareDreamProfileMemoryDreamProfileCompareGetResponseHeadRevisionNoMin = 0
+
+export const compareDreamProfileMemoryDreamProfileCompareGetResponse = zod
+  .object({
+    base: zod
+      .object({
+        revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        revision_no: zod
+          .number()
+          .min(compareDreamProfileMemoryDreamProfileCompareGetResponseBaseRevisionNoMin),
+        title: zod.string(),
+        content_markdown: zod.string(),
+        source: zod.union([zod.string(), zod.null()]).optional(),
+        created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        evaluation_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        evaluation_decision: zod.union([zod.string(), zod.null()]).optional(),
+        automation_id: zod.union([zod.string(), zod.null()]).optional(),
+        automation_run_id: zod.union([zod.string(), zod.null()]).optional(),
+        automation_attempt_id: zod.union([zod.string(), zod.null()]).optional(),
+      })
+      .describe('Renderer-neutral Dream document snapshot.'),
+    head: zod
+      .object({
+        revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        revision_no: zod
+          .number()
+          .min(compareDreamProfileMemoryDreamProfileCompareGetResponseHeadRevisionNoMin),
+        title: zod.string(),
+        content_markdown: zod.string(),
+        source: zod.union([zod.string(), zod.null()]).optional(),
+        created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        evaluation_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        evaluation_decision: zod.union([zod.string(), zod.null()]).optional(),
+        automation_id: zod.union([zod.string(), zod.null()]).optional(),
+        automation_run_id: zod.union([zod.string(), zod.null()]).optional(),
+        automation_attempt_id: zod.union([zod.string(), zod.null()]).optional(),
+      })
+      .describe('Renderer-neutral Dream document snapshot.'),
+  })
+  .describe('Two Dream snapshots suitable for any future diff renderer.')
+
+/**
+ * @summary Get Dream Profile Evaluation
+ */
+export const getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetParams =
+  zod.object({
+    evaluation_id: zod.string().uuid(),
+  })
+
+export const getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponseBaseRevisionNoMin = 0
+
+export const getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponse = zod
+  .object({
+    evaluation_id: zod.string().uuid(),
+    base_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    base_revision_no: zod
+      .number()
+      .min(
+        getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponseBaseRevisionNoMin
+      ),
+    decision: zod.enum(['update', 'no_change', 'blocked']),
+    status: zod.enum(['planned', 'recorded', 'committed']),
+    evaluated_claims: zod.array(zod.string()).optional(),
+    conflicts: zod.array(zod.string()).optional(),
+    stale_claims: zod.array(zod.string()).optional(),
+    evidence_refs: zod.array(zod.string()).optional(),
+    automation_id: zod.union([zod.string(), zod.null()]).optional(),
+    automation_run_id: zod.union([zod.string(), zod.null()]).optional(),
+    automation_attempt_id: zod.union([zod.string(), zod.null()]).optional(),
+    committed_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    created_at: zod.string().datetime({}),
+    committed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  })
+  .describe('Auditable decision and provenance behind one Dream evaluation.')
 
 /**
  * @summary Edit Curated Memory
@@ -1720,6 +1868,10 @@ export const recentSpendingReadTransactionsRecentSpendingGetHeader = zod.object(
 export const recentSpendingReadTransactionsRecentSpendingGetResponse = zod.object({
   items: zod.array(
     zod.object({
+      account_id: zod.string(),
+      account_name: zod.string(),
+      card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+      card_last4: zod.union([zod.string(), zod.null()]).optional(),
       id: zod.string(),
       amount: zod.number(),
       currency: zod.string(),
@@ -3121,23 +3273,7 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
       .object({
         id: zod.string().describe('Ledger account ID'),
         name: zod.string().describe('Account name'),
-        type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
-        subtype: zod
-          .union([
-            zod.enum([
-              'checking',
-              'savings',
-              'cash',
-              'e_wallet',
-              'goal_savings',
-              'credit_card',
-              'loan',
-              'line_of_credit',
-            ]),
-            zod.null(),
-          ])
-          .optional()
-          .describe('Optional semantic subtype for the account'),
+        type: zod.string().describe('Primary account type (asset, liability, or credit_card)'),
         currency_code: zod.string().describe('Currency code'),
         current_balance: zod
           .number()
@@ -3354,7 +3490,6 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       id: zod.string(),
       name: zod.string(),
       type: zod.string(),
-      subtype: zod.union([zod.string(), zod.null()]).optional(),
       currency_code: zod.string(),
       current_balance: zod.number(),
       current_balance_reporting: zod.union([zod.number(), zod.null()]).optional(),
@@ -3363,7 +3498,7 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       include_net_worth: zod.boolean(),
       notes: zod.union([zod.string(), zod.null()]).optional(),
       card_network: zod
-        .string()
+        .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
         .default(readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault),
       card_last4: zod.union([zod.string(), zod.null()]).optional(),
       credit_card: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
@@ -3373,6 +3508,8 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
           zod.object({
             account_id: zod.string(),
             account_name: zod.string(),
+            card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+            card_last4: zod.union([zod.string(), zod.null()]).optional(),
             currency: zod.string(),
             due_date: zod.union([zod.string(), zod.null()]).optional(),
             amount_due: zod.union([zod.number(), zod.null()]).optional(),
@@ -3392,6 +3529,8 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
     zod.object({
       account_id: zod.string(),
       account_name: zod.string(),
+      card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+      card_last4: zod.union([zod.string(), zod.null()]).optional(),
       currency: zod.string(),
       due_date: zod.union([zod.string(), zod.null()]).optional(),
       amount_due: zod.union([zod.number(), zod.null()]).optional(),
@@ -3423,6 +3562,8 @@ export const readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGe
       zod.object({
         account_id: zod.string(),
         account_name: zod.string(),
+        card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+        card_last4: zod.union([zod.string(), zod.null()]).optional(),
         currency: zod.string(),
         forecast: zod.object({
           statement_amount: zod.union([zod.number(), zod.null()]).optional(),
@@ -3980,23 +4121,7 @@ export const getAccountAccountsAccountIdGetResponse = zod
   .object({
     id: zod.string().describe('Ledger account ID'),
     name: zod.string().describe('Account name'),
-    type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
-    subtype: zod
-      .union([
-        zod.enum([
-          'checking',
-          'savings',
-          'cash',
-          'e_wallet',
-          'goal_savings',
-          'credit_card',
-          'loan',
-          'line_of_credit',
-        ]),
-        zod.null(),
-      ])
-      .optional()
-      .describe('Optional semantic subtype for the account'),
+    type: zod.string().describe('Primary account type (asset, liability, or credit_card)'),
     currency_code: zod.string().describe('Currency code'),
     current_balance: zod
       .number()
@@ -4195,10 +4320,10 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe('Currency code (e.g., HKD, USD)'),
-    account_role: zod
-      .union([zod.enum(['asset', 'liability']), zod.null()])
+    account_type: zod
+      .union([zod.enum(['asset', 'liability', 'credit_card']), zod.null()])
       .optional()
-      .describe('Account role (for example: asset, savings, wallet, card)'),
+      .describe('Primary account type (asset, liability, or credit_card)'),
     include_net_worth: zod
       .union([zod.boolean(), zod.null()])
       .optional()
@@ -4212,21 +4337,6 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe('Safe display-only last four digits of the payment card'),
-    subtype: zod
-      .union([
-        zod.enum([
-          'checking',
-          'savings',
-          'cash',
-          'e_wallet',
-          'credit_card',
-          'loan',
-          'line_of_credit',
-        ]),
-        zod.null(),
-      ])
-      .optional()
-      .describe('Optional semantic subtype for the account'),
     credit_card: zod
       .union([
         zod.object({
@@ -4336,23 +4446,7 @@ export const updateAccountAccountsAccountIdPutResponse = zod
           .object({
             id: zod.string().describe('Ledger account ID'),
             name: zod.string().describe('Account name'),
-            type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
-            subtype: zod
-              .union([
-                zod.enum([
-                  'checking',
-                  'savings',
-                  'cash',
-                  'e_wallet',
-                  'goal_savings',
-                  'credit_card',
-                  'loan',
-                  'line_of_credit',
-                ]),
-                zod.null(),
-              ])
-              .optional()
-              .describe('Optional semantic subtype for the account'),
+            type: zod.string().describe('Primary account type (asset, liability, or credit_card)'),
             currency_code: zod.string().describe('Currency code'),
             current_balance: zod
               .number()
@@ -4621,24 +4715,9 @@ export const createAccountAccountsPostBody = zod
   .object({
     name: zod.string().min(1).max(createAccountAccountsPostBodyNameMax),
     account_type: zod
-      .enum(['asset', 'liability'])
+      .enum(['asset', 'liability', 'credit_card'])
       .default(createAccountAccountsPostBodyAccountTypeDefault)
       .describe('Account type'),
-    subtype: zod
-      .union([
-        zod.enum([
-          'checking',
-          'savings',
-          'cash',
-          'e_wallet',
-          'credit_card',
-          'loan',
-          'line_of_credit',
-        ]),
-        zod.null(),
-      ])
-      .optional()
-      .describe('Optional semantic subtype for the account'),
     currency_code: zod
       .string()
       .min(createAccountAccountsPostBodyCurrencyCodeMin)
@@ -4771,23 +4850,7 @@ export const createAccountAccountsPostResponse = zod
           .object({
             id: zod.string().describe('Ledger account ID'),
             name: zod.string().describe('Account name'),
-            type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
-            subtype: zod
-              .union([
-                zod.enum([
-                  'checking',
-                  'savings',
-                  'cash',
-                  'e_wallet',
-                  'goal_savings',
-                  'credit_card',
-                  'loan',
-                  'line_of_credit',
-                ]),
-                zod.null(),
-              ])
-              .optional()
-              .describe('Optional semantic subtype for the account'),
+            type: zod.string().describe('Primary account type (asset, liability, or credit_card)'),
             currency_code: zod.string().describe('Currency code'),
             current_balance: zod
               .number()
@@ -5362,6 +5425,9 @@ export const readUpcomingPaymentsLedgersUpcomingPaymentsGetQueryParams = zod.obj
   include_overdue: zod
     .boolean()
     .default(readUpcomingPaymentsLedgersUpcomingPaymentsGetQueryIncludeOverdueDefault),
+  source_types: zod
+    .union([zod.array(zod.enum(['subscription', 'installment', 'card_statement'])), zod.null()])
+    .optional(),
 })
 
 export const readUpcomingPaymentsLedgersUpcomingPaymentsGetHeader = zod.object({
@@ -5369,23 +5435,131 @@ export const readUpcomingPaymentsLedgersUpcomingPaymentsGetHeader = zod.object({
 })
 
 export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object({
+  availability: zod.object({
+    state: zod.enum(['available', 'partial', 'unavailable']),
+    reason: zod.union([zod.string(), zod.null()]).optional(),
+    issues: zod
+      .array(
+        zod.object({
+          source_type: zod.enum(['installment', 'subscription', 'card_statement']),
+          source_id: zod.union([zod.string(), zod.null()]).optional(),
+          code: zod.string(),
+          reason: zod.string(),
+        })
+      )
+      .optional(),
+  }),
   obligations: zod.array(
-    zod.object({
-      source_type: zod.enum(['installment', 'subscription', 'card_statement']),
-      source_id: zod.string(),
-      name: zod.string(),
-      amount: zod.number(),
-      currency: zod.string(),
-      due_date: zod.string(),
-      account_id: zod.string(),
-      status: zod.string(),
-    })
+    zod.union([
+      zod.object({
+        account_id: zod.string(),
+        account_name: zod.string(),
+        card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+        card_last4: zod.union([zod.string(), zod.null()]).optional(),
+        source_id: zod.string(),
+        occurrence_key: zod.string(),
+        name: zod.string(),
+        amount: zod.number(),
+        currency: zod.string(),
+        due_date: zod.string(),
+        status: zod.enum(['upcoming', 'due', 'overdue']),
+        scope_fingerprint: zod.string(),
+        source_type: zod.literal('subscription'),
+        detail_snapshot: zod.object({
+          frequency: zod.string(),
+          source_status: zod.string(),
+          category_id: zod.union([zod.string(), zod.null()]).optional(),
+          category_name: zod.union([zod.string(), zod.null()]).optional(),
+          category_path: zod.union([zod.string(), zod.null()]).optional(),
+          tags: zod.array(zod.string()).optional(),
+          auto_post: zod.boolean(),
+          billing_anchor_date: zod.union([zod.string(), zod.null()]).optional(),
+          source_url: zod.union([zod.string(), zod.null()]).optional(),
+          active: zod.boolean(),
+        }),
+      }),
+      zod.object({
+        account_id: zod.string(),
+        account_name: zod.string(),
+        card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+        card_last4: zod.union([zod.string(), zod.null()]).optional(),
+        source_id: zod.string(),
+        occurrence_key: zod.string(),
+        name: zod.string(),
+        amount: zod.number(),
+        currency: zod.string(),
+        due_date: zod.string(),
+        status: zod.enum(['upcoming', 'due', 'overdue']),
+        scope_fingerprint: zod.string(),
+        source_type: zod.literal('installment'),
+        detail_snapshot: zod.object({
+          frequency: zod.string(),
+          source_status: zod.string(),
+          category_id: zod.union([zod.string(), zod.null()]).optional(),
+          category_name: zod.union([zod.string(), zod.null()]).optional(),
+          category_path: zod.union([zod.string(), zod.null()]).optional(),
+          tags: zod.array(zod.string()).optional(),
+          auto_post: zod.boolean(),
+          payment_number: zod.number(),
+          installments_total: zod.number(),
+          installments_paid: zod.number(),
+          remaining_payments: zod.number(),
+          total_amount: zod.union([zod.number(), zod.null()]).optional(),
+          original_amount: zod.union([zod.number(), zod.null()]).optional(),
+          fee_per_period: zod.union([zod.number(), zod.null()]).optional(),
+          source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+        }),
+      }),
+      zod.object({
+        account_id: zod.string(),
+        account_name: zod.string(),
+        card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+        card_last4: zod.union([zod.string(), zod.null()]).optional(),
+        source_id: zod.string(),
+        occurrence_key: zod.string(),
+        name: zod.string(),
+        amount: zod.number(),
+        currency: zod.string(),
+        due_date: zod.string(),
+        status: zod.enum(['upcoming', 'due', 'overdue']),
+        scope_fingerprint: zod.string(),
+        source_type: zod.literal('card_statement'),
+        detail_snapshot: zod.object({
+          statement_id: zod.string(),
+          source_status: zod.string(),
+          settlement_remaining_due: zod.number(),
+          remaining_due: zod.number(),
+          statement_balance: zod.union([zod.number(), zod.null()]).optional(),
+          minimum_payment_due: zod.union([zod.number(), zod.null()]).optional(),
+          paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+          closing_date: zod.union([zod.string(), zod.null()]).optional(),
+          is_confirmed: zod.boolean(),
+          cycle_state: zod.union([zod.string(), zod.null()]).optional(),
+          obligation_state: zod.union([zod.string(), zod.null()]).optional(),
+          reminder_reason: zod.union([zod.string(), zod.null()]).optional(),
+          amount_kind: zod.literal('settlement_remaining_due'),
+        }),
+      }),
+    ])
   ),
   count: zod.number(),
   horizon_days: zod.number(),
   include_overdue: zod.boolean(),
   as_of: zod.string(),
   horizon_date: zod.string(),
+  timezone: zod.string(),
+  source_types: zod.array(zod.enum(['installment', 'subscription', 'card_statement'])),
+  scope_fingerprint: zod.string(),
+  query_scope: zod.object({
+    entity_scope: zod.string(),
+    as_of: zod.string(),
+    horizon_start: zod.string(),
+    horizon_date: zod.string(),
+    timezone: zod.string(),
+    include_overdue: zod.boolean(),
+    source_types: zod.array(zod.enum(['installment', 'subscription', 'card_statement'])),
+    scope_fingerprint: zod.string(),
+  }),
   summary: zod.array(
     zod.object({
       source_type: zod.string(),
@@ -5743,41 +5917,54 @@ export const upsertBudgetBudgetsPutResponse = zod
  */
 export const getBudgetPlanBudgetsPlanGetQueryParams = zod.object({
   month: zod.string().describe('Budget month in YYYY-MM format'),
-  as_of_date: zod
-    .union([zod.string().date(), zod.null()])
-    .optional()
-    .describe('User-local date used for pacing and spend cut-off'),
+  as_of_date: zod.string().date().describe('User-local date used for pacing and spend cut-off'),
 })
 
 export const getBudgetPlanBudgetsPlanGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const getBudgetPlanBudgetsPlanGetResponseTagAllocatedAmountDefault = 0
-
-export const getBudgetPlanBudgetsPlanGetResponse = zod
-  .object({
-    month: zod.string(),
-    source_type: zod.enum(['override', 'template', 'empty']),
-    effective_month: zod.union([zod.string(), zod.null()]).optional(),
-    total_amount: zod.number(),
-    currency: zod.string(),
-    allocated_amount: zod.number(),
-    tag_allocated_amount: zod.number().optional(),
-    unallocated_amount: zod.number(),
-    spent: zod.number(),
-    remaining: zod.number(),
-    utilization_pct: zod.number(),
-    period_start: zod.string(),
-    period_end: zod.string(),
-    as_of_date: zod.string(),
-    period_day_count: zod.number(),
-    elapsed_day_count: zod.number(),
-    remaining_day_count: zod.number(),
-    period_daily_budget_amount: zod.number(),
-    daily_budget_amount: zod.number(),
-    pace: zod
-      .object({
+export const getBudgetPlanBudgetsPlanGetResponse = zod.union([
+  zod
+    .object({
+      issues: zod.array(zod.string()).optional(),
+      query_scope: zod
+        .object({
+          ledger_id: zod.string(),
+          month: zod.string(),
+          as_of: zod.string(),
+          timezone: zod.string(),
+          reporting_currency: zod.string(),
+          category_grain: zod.literal('root_expense'),
+          respect_budget_exclusion: zod.boolean(),
+        })
+        .describe('Canonical identity of one budget-plan read.'),
+      scope_fingerprint: zod.string(),
+      ledger_id: zod.string(),
+      timezone: zod.string(),
+      month: zod.string(),
+      availability: zod.literal('available'),
+      unavailable_reason: zod.null().optional(),
+      source_revision: zod.string(),
+      source_type: zod.enum(['override', 'template']),
+      effective_month: zod.string(),
+      total_amount: zod.number(),
+      currency: zod.string(),
+      allocated_amount: zod.number(),
+      tag_allocated_amount: zod.number(),
+      unallocated_amount: zod.number(),
+      spent: zod.number(),
+      remaining: zod.number(),
+      utilization_pct: zod.number(),
+      period_start: zod.string(),
+      period_end: zod.string(),
+      as_of_date: zod.string(),
+      period_day_count: zod.number(),
+      elapsed_day_count: zod.number(),
+      remaining_day_count: zod.number(),
+      period_daily_budget_amount: zod.number(),
+      daily_budget_amount: zod.number(),
+      pace: zod.object({
         status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
         expected_amount: zod.number(),
         expected_pct: zod.number(),
@@ -5809,11 +5996,9 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
         historical_projected_p75_amount: zod.union([zod.number(), zod.null()]).optional(),
         historical_eta_date: zod.union([zod.string(), zod.null()]).optional(),
         historical_unavailable_reason: zod.union([zod.string(), zod.null()]).optional(),
-      })
-      .describe('Dynamic monthly budget pacing and historical run-out risk.'),
-    categories: zod.array(
-      zod
-        .object({
+      }),
+      categories: zod.array(
+        zod.object({
           category_id: zod.string(),
           category_name: zod.string(),
           allocated_amount: zod.number(),
@@ -5824,11 +6009,19 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
           period_daily_budget_amount: zod.number(),
           daily_budget_amount: zod.number(),
         })
-        .describe('Resolved category row for the MPVP budget plan.')
-    ),
-    tags: zod.array(
-      zod
-        .object({
+      ),
+      leaf_allocations: zod
+        .array(
+          zod.object({
+            category_id: zod.string(),
+            parent_category_id: zod.string(),
+            name: zod.string(),
+            amount: zod.number(),
+          })
+        )
+        .optional(),
+      tags: zod.array(
+        zod.object({
           tag: zod.string(),
           allocated_amount: zod.number(),
           spent: zod.number(),
@@ -5838,10 +6031,35 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod
           period_daily_budget_amount: zod.number(),
           daily_budget_amount: zod.number(),
         })
-        .describe('Resolved tag row for the MPVP budget plan.')
-    ),
-  })
-  .describe('Resolved monthly global budget plan.')
+      ),
+    })
+    .describe('A real effective plan whose financial facts may be consumed.'),
+  zod
+    .object({
+      issues: zod.array(zod.string()).optional(),
+      query_scope: zod
+        .object({
+          ledger_id: zod.string(),
+          month: zod.string(),
+          as_of: zod.string(),
+          timezone: zod.string(),
+          reporting_currency: zod.string(),
+          category_grain: zod.literal('root_expense'),
+          respect_budget_exclusion: zod.boolean(),
+        })
+        .describe('Canonical identity of one budget-plan read.'),
+      scope_fingerprint: zod.string(),
+      ledger_id: zod.string(),
+      timezone: zod.string(),
+      month: zod.string(),
+      availability: zod.literal('unavailable'),
+      unavailable_reason: zod.literal('no_effective_plan'),
+      source_revision: zod.null().optional(),
+      source_type: zod.literal('empty'),
+      effective_month: zod.null().optional(),
+    })
+    .describe('No effective plan; deliberately contains no financial quantities.'),
+])
 
 /**
  * @summary Save Budget Plan
@@ -5890,17 +6108,33 @@ export const saveBudgetPlanBudgetsPlanPutBody = zod
   })
   .describe('Save a complete budget plan snapshot.')
 
-export const saveBudgetPlanBudgetsPlanPutResponseTagAllocatedAmountDefault = 0
-
 export const saveBudgetPlanBudgetsPlanPutResponse = zod
   .object({
+    issues: zod.array(zod.string()).optional(),
+    query_scope: zod
+      .object({
+        ledger_id: zod.string(),
+        month: zod.string(),
+        as_of: zod.string(),
+        timezone: zod.string(),
+        reporting_currency: zod.string(),
+        category_grain: zod.literal('root_expense'),
+        respect_budget_exclusion: zod.boolean(),
+      })
+      .describe('Canonical identity of one budget-plan read.'),
+    scope_fingerprint: zod.string(),
+    ledger_id: zod.string(),
+    timezone: zod.string(),
     month: zod.string(),
-    source_type: zod.enum(['override', 'template', 'empty']),
-    effective_month: zod.union([zod.string(), zod.null()]).optional(),
+    availability: zod.literal('available'),
+    unavailable_reason: zod.null().optional(),
+    source_revision: zod.string(),
+    source_type: zod.enum(['override', 'template']),
+    effective_month: zod.string(),
     total_amount: zod.number(),
     currency: zod.string(),
     allocated_amount: zod.number(),
-    tag_allocated_amount: zod.number().optional(),
+    tag_allocated_amount: zod.number(),
     unallocated_amount: zod.number(),
     spent: zod.number(),
     remaining: zod.number(),
@@ -5913,72 +6147,76 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
     remaining_day_count: zod.number(),
     period_daily_budget_amount: zod.number(),
     daily_budget_amount: zod.number(),
-    pace: zod
-      .object({
-        status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
-        expected_amount: zod.number(),
-        expected_pct: zod.number(),
-        actual_pct: zod.number(),
-        delta_pct: zod.number(),
-        reserve_amount: zod.number(),
-        deficit_amount: zod.number(),
-        expected_basis: zod.enum(['planned', 'historical_blend']),
-        historical_blend_weight: zod.number(),
-        projected_month_end_amount: zod.union([zod.number(), zod.null()]).optional(),
-        projected_remaining_spend: zod.number(),
-        headroom_ratio: zod.union([zod.number(), zod.null()]).optional(),
-        eta_date: zod.union([zod.string(), zod.null()]).optional(),
-        eta_status: zod.string(),
-        eta_basis: zod.enum(['actual', 'historical', 'current_rate', 'none']),
-        projection_method: zod.enum(['historical', 'current_rate']),
-        historical_risk_pct: zod.union([zod.number(), zod.null()]).optional(),
-        historical_risk_band: zod
-          .union([zod.enum(['low', 'watch', 'high', 'critical']), zod.null()])
-          .optional(),
-        historical_sample_count: zod.number(),
-        historical_expected_sample_count: zod.number(),
-        historical_expected_required_sample_count: zod.number(),
-        historical_required_sample_count: zod.number(),
-        historical_effective_sample_count: zod.number(),
-        historical_window_months: zod.number(),
-        historical_projected_p25_amount: zod.union([zod.number(), zod.null()]).optional(),
-        historical_projected_p50_amount: zod.union([zod.number(), zod.null()]).optional(),
-        historical_projected_p75_amount: zod.union([zod.number(), zod.null()]).optional(),
-        historical_eta_date: zod.union([zod.string(), zod.null()]).optional(),
-        historical_unavailable_reason: zod.union([zod.string(), zod.null()]).optional(),
-      })
-      .describe('Dynamic monthly budget pacing and historical run-out risk.'),
+    pace: zod.object({
+      status: zod.enum(['on_pace', 'reserve', 'deficit', 'past', 'future', 'no_budget']),
+      expected_amount: zod.number(),
+      expected_pct: zod.number(),
+      actual_pct: zod.number(),
+      delta_pct: zod.number(),
+      reserve_amount: zod.number(),
+      deficit_amount: zod.number(),
+      expected_basis: zod.enum(['planned', 'historical_blend']),
+      historical_blend_weight: zod.number(),
+      projected_month_end_amount: zod.union([zod.number(), zod.null()]).optional(),
+      projected_remaining_spend: zod.number(),
+      headroom_ratio: zod.union([zod.number(), zod.null()]).optional(),
+      eta_date: zod.union([zod.string(), zod.null()]).optional(),
+      eta_status: zod.string(),
+      eta_basis: zod.enum(['actual', 'historical', 'current_rate', 'none']),
+      projection_method: zod.enum(['historical', 'current_rate']),
+      historical_risk_pct: zod.union([zod.number(), zod.null()]).optional(),
+      historical_risk_band: zod
+        .union([zod.enum(['low', 'watch', 'high', 'critical']), zod.null()])
+        .optional(),
+      historical_sample_count: zod.number(),
+      historical_expected_sample_count: zod.number(),
+      historical_expected_required_sample_count: zod.number(),
+      historical_required_sample_count: zod.number(),
+      historical_effective_sample_count: zod.number(),
+      historical_window_months: zod.number(),
+      historical_projected_p25_amount: zod.union([zod.number(), zod.null()]).optional(),
+      historical_projected_p50_amount: zod.union([zod.number(), zod.null()]).optional(),
+      historical_projected_p75_amount: zod.union([zod.number(), zod.null()]).optional(),
+      historical_eta_date: zod.union([zod.string(), zod.null()]).optional(),
+      historical_unavailable_reason: zod.union([zod.string(), zod.null()]).optional(),
+    }),
     categories: zod.array(
-      zod
-        .object({
-          category_id: zod.string(),
-          category_name: zod.string(),
-          allocated_amount: zod.number(),
-          spent: zod.number(),
-          remaining: zod.number(),
-          utilization_pct: zod.number(),
-          allocation_pct: zod.number(),
-          period_daily_budget_amount: zod.number(),
-          daily_budget_amount: zod.number(),
-        })
-        .describe('Resolved category row for the MPVP budget plan.')
+      zod.object({
+        category_id: zod.string(),
+        category_name: zod.string(),
+        allocated_amount: zod.number(),
+        spent: zod.number(),
+        remaining: zod.number(),
+        utilization_pct: zod.number(),
+        allocation_pct: zod.number(),
+        period_daily_budget_amount: zod.number(),
+        daily_budget_amount: zod.number(),
+      })
     ),
-    tags: zod.array(
-      zod
-        .object({
-          tag: zod.string(),
-          allocated_amount: zod.number(),
-          spent: zod.number(),
-          remaining: zod.number(),
-          utilization_pct: zod.number(),
-          allocation_pct: zod.number(),
-          period_daily_budget_amount: zod.number(),
-          daily_budget_amount: zod.number(),
+    leaf_allocations: zod
+      .array(
+        zod.object({
+          category_id: zod.string(),
+          parent_category_id: zod.string(),
+          name: zod.string(),
+          amount: zod.number(),
         })
-        .describe('Resolved tag row for the MPVP budget plan.')
+      )
+      .optional(),
+    tags: zod.array(
+      zod.object({
+        tag: zod.string(),
+        allocated_amount: zod.number(),
+        spent: zod.number(),
+        remaining: zod.number(),
+        utilization_pct: zod.number(),
+        allocation_pct: zod.number(),
+        period_daily_budget_amount: zod.number(),
+        daily_budget_amount: zod.number(),
+      })
     ),
   })
-  .describe('Resolved monthly global budget plan.')
+  .describe('A real effective plan whose financial facts may be consumed.')
 
 /**
  * @summary Budget Comparison
@@ -7841,14 +8079,36 @@ export const readSubscriptionsSummarySubscriptionsReadSummaryGetHeader = zod.obj
 })
 
 export const readSubscriptionsSummarySubscriptionsReadSummaryGetResponse = zod.object({
-  subscriptions: zod.array(zod.record(zod.string(), zod.unknown())),
+  subscriptions: zod.array(
+    zod.object({
+      account_id: zod.string(),
+      account_name: zod.string(),
+      card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+      card_last4: zod.union([zod.string(), zod.null()]).optional(),
+      id: zod.string(),
+      name: zod.string(),
+      amount: zod.number(),
+      currency: zod.string(),
+    })
+  ),
   count: zod.number(),
   active_only: zod.boolean(),
   duplicate_groups: zod.array(
     zod.object({
       group_id: zod.string(),
       reason: zod.string(),
-      subscriptions: zod.array(zod.record(zod.string(), zod.unknown())),
+      subscriptions: zod.array(
+        zod.object({
+          account_id: zod.string(),
+          account_name: zod.string(),
+          card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+          card_last4: zod.union([zod.string(), zod.null()]).optional(),
+          id: zod.string(),
+          name: zod.string(),
+          amount: zod.number(),
+          currency: zod.string(),
+        })
+      ),
     })
   ),
 })
@@ -15667,20 +15927,8 @@ export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBody = z
             zod.null(),
           ])
           .optional(),
-        account_type: zod.union([zod.enum(['asset', 'liability']), zod.null()]).optional(),
-        subtype: zod
-          .union([
-            zod.enum([
-              'checking',
-              'savings',
-              'cash',
-              'e_wallet',
-              'credit_card',
-              'loan',
-              'line_of_credit',
-            ]),
-            zod.null(),
-          ])
+        account_type: zod
+          .union([zod.enum(['asset', 'liability', 'credit_card']), zod.null()])
           .optional(),
         currency: zod
           .union([
