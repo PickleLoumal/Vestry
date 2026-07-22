@@ -68,11 +68,12 @@ export function MonthlyBudgetUsageCard() {
     useReportingCurrency()
   const month = getCurrentBudgetMonthValue(timezone)
   const { data, isLoading, isError } = useBudgetPlan(month)
+  const plan = data?.availability === 'available' ? data : null
 
   const currency = reportingCurrency ?? ''
-  const budget = data?.total_amount ?? 0
-  const spent = data?.spent ?? 0
-  const rows = (data?.categories ?? [])
+  const budget = plan?.total_amount ?? 0
+  const spent = plan?.spent ?? 0
+  const rows = (plan?.categories ?? [])
     .filter((category) => category.allocated_amount > 0 || category.spent > 0)
     .slice(0, 4)
 

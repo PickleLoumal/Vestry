@@ -39,7 +39,7 @@ export function OverviewBudgetPaceCard({
     )
   }
 
-  if (!plan) {
+  if (!plan || plan.availability !== 'available') {
     return <MonthlyPaceCompactEmptyCard className={className} />
   }
 

@@ -13,6 +13,22 @@ vi.mock('@/components/transactions/api', () => ({
 }))
 
 const BUDGET_PLAN: BudgetPlanResponse = {
+  availability: 'available',
+  unavailable_reason: null,
+  issues: [],
+  query_scope: {
+    ledger_id: 'ledger-test',
+    month: '2026-01',
+    as_of: '2026-01-02',
+    timezone: 'Asia/Hong_Kong',
+    reporting_currency: 'HKD',
+    category_grain: 'root_expense',
+    respect_budget_exclusion: true,
+  },
+  scope_fingerprint: 'scope-test',
+  source_revision: 'revision-test',
+  ledger_id: 'ledger-test',
+  timezone: 'Asia/Hong_Kong',
   month: '2026-01',
   source_type: 'override',
   effective_month: '2026-01',
@@ -64,6 +80,7 @@ const BUDGET_PLAN: BudgetPlanResponse = {
     historical_unavailable_reason: 'insufficient_history',
   },
   categories: [],
+  leaf_allocations: [],
   tags: [],
 }
 

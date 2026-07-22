@@ -56,6 +56,7 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
   })
   const { data: report } = quantQuery
   const { data: budgetPlan } = useBudgetPlan(month, { asOfDate: today })
+  const availableBudgetPlan = budgetPlan?.availability === 'available' ? budgetPlan : null
   const todaySummaryQuery = useTransactionSummary({
     startDate: today,
     endDate: today,
@@ -65,9 +66,9 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
   const block = useMemo(
     () =>
       reportingCurrency
-        ? buildExpenseKpiBlock(report ?? null, budgetPlan ?? null, reportingCurrency)
+        ? buildExpenseKpiBlock(report ?? null, availableBudgetPlan, reportingCurrency)
         : null,
-    [budgetPlan, report, reportingCurrency]
+    [availableBudgetPlan, report, reportingCurrency]
   )
 
   if (!block || !reportingCurrency) return null

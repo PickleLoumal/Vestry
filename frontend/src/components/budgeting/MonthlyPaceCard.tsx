@@ -104,8 +104,7 @@ function getPaceProjectionLabel(pace: BudgetPlanPace, currency: string): string 
   const amount = moneyDisplayString(pace.projected_month_end_amount, currency, {
     minimumFractionDigits: 2,
   })
-  const basis = pace.projection_method === 'historical' ? 'historical median' : 'current rate'
-  return `Projected ${amount} by month end · ${basis}`
+  return `Projected ${amount} by month end`
 }
 
 function getPaceProjectionRangeLabel(pace: BudgetPlanPace, currency: string): string | null {

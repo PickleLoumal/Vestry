@@ -249,6 +249,22 @@ export const BUDGET_APPROVAL_DEMO = {
 } as const
 
 export const DEMO_APPROVAL_PACE_PLAN: BudgetPlanResponse = {
+  availability: 'available',
+  unavailable_reason: null,
+  issues: [],
+  query_scope: {
+    ledger_id: 'demo-ledger',
+    month: '2026-06',
+    as_of: '2026-06-15',
+    timezone: 'Asia/Hong_Kong',
+    reporting_currency: 'HKD',
+    category_grain: 'root_expense',
+    respect_budget_exclusion: true,
+  },
+  scope_fingerprint: 'demo-scope',
+  source_revision: 'demo-revision',
+  ledger_id: 'demo-ledger',
+  timezone: 'Asia/Hong_Kong',
   month: '2026-06',
   source_type: 'template',
   effective_month: '2026-06',
@@ -300,6 +316,7 @@ export const DEMO_APPROVAL_PACE_PLAN: BudgetPlanResponse = {
     historical_unavailable_reason: null,
   },
   categories: [],
+  leaf_allocations: [],
   tags: [],
 }
 

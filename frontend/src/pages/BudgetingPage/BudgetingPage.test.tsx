@@ -38,6 +38,14 @@ vi.mock('@/shared/api/budgetPlan', () => ({
   useSaveBudgetPlan: budgetPlanMocks.useSaveBudgetPlan,
 }))
 
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ currency: 'HKD', isLoading: false }),
+}))
+
 vi.mock('@/shared/api/generated/endpoints/budgets/budgets', () => ({
   getBudgetComparisonBudgetsComparisonGetQueryKey:
     budgetsApiMocks.getBudgetComparisonBudgetsComparisonGetQueryKey,
@@ -60,6 +68,22 @@ vi.mock('sonner', () => ({
 }))
 
 const PLAN_PAYLOAD = {
+  availability: 'available' as const,
+  unavailable_reason: null,
+  issues: [],
+  query_scope: {
+    ledger_id: 'ledger-test',
+    month: '2026-04',
+    as_of: '2026-04-02',
+    timezone: 'Asia/Hong_Kong',
+    reporting_currency: 'HKD',
+    category_grain: 'root_expense',
+    respect_budget_exclusion: true,
+  },
+  scope_fingerprint: 'scope-test',
+  source_revision: 'revision-test',
+  ledger_id: 'ledger-test',
+  timezone: 'Asia/Hong_Kong',
   month: '2026-04',
   source_type: 'template',
   effective_month: '2026-04',
@@ -134,6 +158,7 @@ const PLAN_PAYLOAD = {
       daily_budget_amount: 68.97,
     },
   ],
+  leaf_allocations: [],
   tags: [
     {
       tag: '固定支出',
@@ -269,9 +294,7 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('12.7% over pace')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: /pace marker at 3 percent/i })).toBeInTheDocument()
     expect(screen.getByText('Runs out around Apr 8')).toBeInTheDocument()
-    expect(
-      screen.getByText('Projected 22,000.00 HKD by month end · historical median')
-    ).toBeInTheDocument()
+    expect(screen.getByText('Projected 22,000.00 HKD by month end')).toBeInTheDocument()
     expect(screen.getByText('Likely range 20,500.00 HKD–24,000.00 HKD')).toBeInTheDocument()
     expect(screen.getByText('579.31 HKD/day available · 0.89× coverage')).toBeInTheDocument()
     expect(screen.getByText('83.3% run-out risk')).toBeInTheDocument()
@@ -351,9 +374,7 @@ describe('BudgetingPage', () => {
     fireEvent.change(screen.getByLabelText('Global monthly budget'), { target: { value: '0' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save budget' }))
 
-    expect(toastMocks.error).toHaveBeenCalledWith(
-      'Enter a valid positive global monthly budget.'
-    )
+    expect(toastMocks.error).toHaveBeenCalledWith('Enter a valid positive global monthly budget.')
     expect(savePlanMutateAsync).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: 'Only this month' })).not.toBeInTheDocument()
   })
