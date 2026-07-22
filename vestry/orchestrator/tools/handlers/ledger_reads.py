@@ -7,6 +7,13 @@ from typing import Any
 
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.orchestrator.tools.evidence import _attach_evidence
+from vestry.presentation.schemas.ledger_reads import (
+    LedgerAccountsReadResponse,
+    LedgerCardStatementReadResponse,
+    LedgerRecentSpendingReadResponse,
+    LedgerSubscriptionsReadResponse,
+    LedgerUpcomingPaymentsReadResponse,
+)
 
 
 def _parse_optional_string_list(value: Any) -> list[str] | None:
@@ -38,21 +45,33 @@ def build_ledger_read_handlers() -> dict[str, Any]:
             match_query=arguments.get("match_query"),
             period=str(arguments.get("period") or "this_week"),
         )
+        result = LedgerRecentSpendingReadResponse.model_validate(result).model_dump(
+            mode="json"
+        )
         return _attach_evidence("ledger_recent_spending_read", result)
 
     async def ledger_accounts_read(_arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().accounts_summary()
+        result = LedgerAccountsReadResponse.model_validate(result).model_dump(
+            mode="json"
+        )
         return _attach_evidence("ledger_accounts_read", result)
 
     async def ledger_subscriptions_read(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().subscriptions_summary(
             active_only=bool(arguments.get("active_only", True))
         )
+        result = LedgerSubscriptionsReadResponse.model_validate(result).model_dump(
+            mode="json"
+        )
         return _attach_evidence("ledger_subscriptions_read", result)
 
     async def ledger_card_statement_read(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().card_statement_preview(
             account_id=arguments.get("account_id")
+        )
+        result = LedgerCardStatementReadResponse.model_validate(result).model_dump(
+            mode="json"
         )
         return _attach_evidence("ledger_card_statement_read", result)
 
@@ -62,6 +81,10 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         result = await LedgerReadService().upcoming_payments(
             horizon_days=int(arguments.get("horizon_days") or 7),
             include_overdue=bool(arguments.get("include_overdue", True)),
+            source_types=_parse_optional_string_list(arguments.get("source_types")),
+        )
+        result = LedgerUpcomingPaymentsReadResponse.model_validate(result).model_dump(
+            mode="json"
         )
         return _attach_evidence("ledger_upcoming_payments_read", result)
 

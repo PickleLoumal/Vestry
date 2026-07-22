@@ -47,8 +47,10 @@ def _add_currency_evidence(
     metadata: dict[str, Any] | None = None,
     temporal_scope: str | None = None,
     entity_scope: str | None = None,
+    aggregation: str | None = None,
     measure: str | None = None,
     derivation: dict[str, Any] | None = None,
+    raw_fields: Any | None = None,
 ) -> None:
     numeric = _coerce_decimal(value)
     if numeric is None:
@@ -71,8 +73,10 @@ def _add_currency_evidence(
             "metadata": metadata,
             "temporal_scope": temporal_scope,
             "entity_scope": entity_scope,
+            "aggregation": aggregation,
             "measure": measure,
             "derivation": derivation,
+            "raw_fields": raw_fields,
         }
     )
 
@@ -140,6 +144,113 @@ def _canonical_tag(value: Any) -> str:
 def _clean_metadata(raw: dict[str, Any]) -> dict[str, Any] | None:
     cleaned = {key: value for key, value in raw.items() if value not in (None, "")}
     return cleaned or None
+
+
+def _metadata_with_account_identity(
+    raw: dict[str, Any],
+    account: dict[str, Any],
+    *,
+    account_id: str = "",
+    account_name: str = "",
+) -> dict[str, Any]:
+    """Keep the canonical four-field account snapshot on every account-backed fact."""
+
+    return {
+        **(_clean_metadata(raw) or {}),
+        "account_id": str(account.get("account_id") or account_id).strip(),
+        "account_name": str(account.get("account_name") or account_name).strip(),
+        "card_network": str(account.get("card_network") or "generic").strip(),
+        "card_last4": str(account.get("card_last4") or "").strip() or None,
+    }
+
+
+def _nested_value(
+    row: dict[str, Any],
+    detail: dict[str, Any],
+    key: str,
+) -> Any:
+    """Read a canonical obligation field with legacy-detail compatibility."""
+
+    value = row.get(key)
+    return detail.get(key) if value in (None, "") else value
+
+
+def _upcoming_query_scope(payload: dict[str, Any]) -> dict[str, Any]:
+    raw_scope = payload.get("query_scope")
+    query_scope = dict(raw_scope) if isinstance(raw_scope, dict) else {}
+    for key in (
+        "entity_scope",
+        "as_of",
+        "horizon_start",
+        "horizon_date",
+        "timezone",
+        "include_overdue",
+        "source_types",
+    ):
+        if query_scope.get(key) in (None, "") and payload.get(key) not in (None, ""):
+            query_scope[key] = payload.get(key)
+    return query_scope
+
+
+def _upcoming_scope_payload(query_scope: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: query_scope.get(key)
+        for key in (
+            "entity_scope",
+            "as_of",
+            "horizon_start",
+            "horizon_date",
+            "timezone",
+            "include_overdue",
+            "source_types",
+        )
+    }
+
+
+def _upcoming_scope_fingerprint(
+    payload: dict[str, Any],
+    obligation: dict[str, Any] | None = None,
+) -> str:
+    if obligation is not None:
+        direct = str(obligation.get("scope_fingerprint") or "").strip()
+        if direct:
+            return direct
+    query_scope = _upcoming_query_scope(payload)
+    return str(
+        query_scope.get("scope_fingerprint")
+        or payload.get("scope_fingerprint")
+        or ""
+    ).strip()
+
+
+def _upcoming_temporal_scope(query_scope: dict[str, Any]) -> str | None:
+    as_of = str(query_scope.get("as_of") or "").strip()
+    horizon_date = str(query_scope.get("horizon_date") or "").strip()
+    if as_of and horizon_date:
+        return f"{as_of}/{horizon_date}"
+    return as_of or horizon_date or None
+
+
+def _obligation_entity_type(source_type: str) -> str:
+    return {
+        "subscription": "subscription",
+        "installment": "installment",
+        "card_statement": "statement",
+    }.get(source_type, "payment")
+
+
+def _obligation_calculation_method(source_type: str) -> str:
+    return {
+        "subscription": (
+            "Projected subscription payment occurrence from the canonical "
+            "subscription schedule"
+        ),
+        "installment": (
+            "Projected installment payment occurrence from the canonical "
+            "installment schedule"
+        ),
+        "card_statement": "Actionable finalized card-statement remaining due",
+    }.get(source_type, "Upcoming payment obligation from ledger records")
 
 
 def _recent_spending_summary_metadata(
@@ -245,14 +356,9 @@ def extract_recent_spending_read_evidence(
         currency = str(item.get("currency") or "")
         description = _safe_name(item.get("description"), "Expense")
         tx_date = str(item.get("transaction_date") or "").strip()
-        account_name = _safe_name(
-            item.get("source_account") or item.get("destination_account"),
-            "",
-        )
-        account_id = str(
-            item.get("source_account_id") or item.get("destination_account_id") or ""
-        ).strip()
-        metadata = _clean_metadata(
+        account_name = str(item.get("account_name") or "").strip()
+        account_id = str(item.get("account_id") or "").strip()
+        metadata = _metadata_with_account_identity(
             {
                 "transaction_id": str(
                     item.get("id") or item.get("transaction_id") or ""
@@ -264,11 +370,12 @@ def extract_recent_spending_read_evidence(
                 "transaction_description": description,
                 "transaction_type": "expense",
                 "transaction_date": tx_date,
-                "account_id": account_id,
-                "account_name": account_name,
                 "category": str(item.get("category") or "").strip(),
                 "category_id": str(item.get("category_id") or "").strip(),
-            }
+            },
+            item,
+            account_id=account_id,
+            account_name=account_name,
         )
         label = f"{description} expense"
         if tx_date:
@@ -299,21 +406,19 @@ def extract_accounts_read_evidence(
         name = _safe_name(account.get("name"), "Account")
         currency = str(account.get("currency_code") or "")
         account_id = str(account.get("id") or "").strip()
-        account_metadata = _clean_metadata(
+        account_metadata = _metadata_with_account_identity(
             {
                 "entity_type": "account",
                 "source_record_key": account_id,
-                "account_id": account_id,
-                "account_name": name,
                 "account_type": str(account.get("type") or "").strip(),
-                "account_subtype": str(account.get("subtype") or "").strip(),
-                "card_network": str(account.get("card_network") or "").strip(),
-                "card_last4": str(account.get("card_last4") or "").strip(),
                 "currency": currency,
                 "last_activity_date": str(
                     account.get("last_activity_date") or ""
                 ).strip(),
-            }
+            },
+            account,
+            account_id=account_id,
+            account_name=name,
         )
         _add_currency_evidence(
             rows,
@@ -356,7 +461,7 @@ def extract_accounts_read_evidence(
                 group="card_repayment_summary",
                 source="calc",
                 kind="derived",
-                metadata=_clean_metadata(
+                metadata=_metadata_with_account_identity(
                     {
                         "entity_type": "statement",
                         "source_record_key": (
@@ -367,12 +472,6 @@ def extract_accounts_read_evidence(
                         "statement_id": str(
                             repayment.get("statement_id") or ""
                         ).strip(),
-                        "account_id": str(
-                            repayment.get("account_id") or account_id
-                        ).strip(),
-                        "account_name": str(
-                            repayment.get("account_name") or name
-                        ).strip(),
                         "amount_kind": str(
                             repayment.get("amount_kind") or ""
                         ).strip(),
@@ -382,7 +481,10 @@ def extract_accounts_read_evidence(
                         "currency": str(
                             repayment.get("currency") or currency
                         ).strip(),
-                    }
+                    },
+                    repayment,
+                    account_id=account_id,
+                    account_name=name,
                 ),
                 temporal_scope=str(repayment.get("due_date") or "").strip() or None,
                 entity_scope=str(repayment.get("account_id") or account_id),
@@ -415,6 +517,14 @@ def extract_subscriptions_read_evidence(
             api_endpoint="GET /subscriptions/read-summary",
             calculation_method="Ledger subscription recurring amount",
             group="subscriptions",
+            metadata=_metadata_with_account_identity(
+                {
+                    "entity_type": "subscription",
+                    "source_record_key": str(subscription.get("id") or "").strip(),
+                    "source_id": str(subscription.get("id") or "").strip(),
+                },
+                subscription,
+            ),
         )
 
     for group_idx, duplicate_group in enumerate(payload.get("duplicate_groups") or []):
@@ -439,6 +549,16 @@ def extract_subscriptions_read_evidence(
                 calculation_method="Conservative duplicate subscription detection",
                 group="subscription_duplicates",
                 kind="derived",
+                metadata=_metadata_with_account_identity(
+                    {
+                        "entity_type": "subscription",
+                        "source_record_key": str(
+                            subscription.get("id") or ""
+                        ).strip(),
+                        "source_id": str(subscription.get("id") or "").strip(),
+                    },
+                    subscription,
+                ),
             )
 
     return _materialize_observations(rows)
@@ -471,17 +591,18 @@ def extract_card_statement_read_evidence(
                 group="card_statement_forecast",
                 source="calc",
                 kind="derived",
-                metadata=_clean_metadata(
+                metadata=_metadata_with_account_identity(
                     {
                         "entity_type": "statement",
                         "source_record_key": account_id,
-                        "account_id": account_id,
-                        "account_name": account_name,
                         "amount_kind": "open_cycle_forecast",
                         "due_date": str(forecast.get("due_date") or "").strip(),
                         "status": "forecast",
                         "currency": currency,
-                    }
+                    },
+                    card,
+                    account_id=account_id,
+                    account_name=account_name,
                 ),
                 temporal_scope=str(forecast.get("due_date") or "").strip() or None,
                 entity_scope=account_id or account_name,
@@ -498,17 +619,18 @@ def extract_card_statement_read_evidence(
                 group="card_statement_forecast",
                 source="calc",
                 kind="derived",
-                metadata=_clean_metadata(
+                metadata=_metadata_with_account_identity(
                     {
                         "entity_type": "statement",
                         "source_record_key": account_id,
-                        "account_id": account_id,
-                        "account_name": account_name,
                         "amount_kind": "open_cycle_new_charges",
                         "due_date": str(forecast.get("due_date") or "").strip(),
                         "status": "forecast",
                         "currency": currency,
-                    }
+                    },
+                    card,
+                    account_id=account_id,
+                    account_name=account_name,
                 ),
                 temporal_scope=str(forecast.get("due_date") or "").strip() or None,
                 entity_scope=account_id or account_name,
@@ -528,22 +650,21 @@ def extract_card_statement_read_evidence(
                     "Existing closed credit card statement less recorded payments"
                 ),
                 group="card_statement_pending",
-                metadata=_clean_metadata(
+                metadata=_metadata_with_account_identity(
                     {
                         "entity_type": "statement",
                         "source_record_key": str(
                             pending.get("id") or ""
                         ).strip(),
                         "statement_id": str(pending.get("id") or "").strip(),
-                        "account_id": str(
-                            pending.get("account_id") or account_id
-                        ).strip(),
-                        "account_name": account_name,
                         "amount_kind": "settlement_remaining_due",
                         "due_date": str(pending.get("due_date") or "").strip(),
                         "status": str(pending.get("status") or "").strip(),
                         "currency": currency,
-                    }
+                    },
+                    card,
+                    account_id=str(pending.get("account_id") or account_id).strip(),
+                    account_name=account_name,
                 ),
                 temporal_scope=str(pending.get("due_date") or "").strip() or None,
                 entity_scope=str(pending.get("account_id") or account_id),
@@ -557,12 +678,45 @@ def extract_upcoming_payments_read_evidence(
     payload: dict[str, Any],
 ) -> list[EvidenceObservation]:
     rows: list[dict[str, Any]] = []
+    query_scope = _upcoming_query_scope(payload)
+    query_temporal_scope = _upcoming_temporal_scope(query_scope)
+    query_scope_fingerprint = _upcoming_scope_fingerprint(payload)
+    obligation_rows: list[tuple[int, dict[str, Any]]] = []
 
     for idx, obligation in enumerate(payload.get("obligations") or []):
         if not isinstance(obligation, dict):
             continue
+        obligation_rows.append((idx, obligation))
+        raw_detail = (
+            obligation.get("detail_snapshot")
+            or obligation.get("detail")
+            or obligation.get("details")
+        )
+        detail = raw_detail if isinstance(raw_detail, dict) else {}
         name = _safe_name(obligation.get("name"), "Payment")
-        due_date = str(obligation.get("due_date") or "").strip()
+        due_date = str(_nested_value(obligation, detail, "due_date") or "").strip()
+        source_type = str(
+            _nested_value(obligation, detail, "source_type") or ""
+        ).strip()
+        source_id = str(
+            _nested_value(obligation, detail, "source_id") or ""
+        ).strip()
+        occurrence_key = str(
+            _nested_value(obligation, detail, "occurrence_key") or ""
+        ).strip()
+        source_record_key = str(
+            _nested_value(obligation, detail, "source_record_key")
+            or occurrence_key
+            or source_id
+            or ""
+        ).strip()
+        account_id = str(
+            _nested_value(obligation, detail, "account_id") or ""
+        ).strip()
+        account_name = str(
+            _nested_value(obligation, detail, "account_name") or ""
+        ).strip()
+        scope_fingerprint = _upcoming_scope_fingerprint(payload, obligation)
         label = f"{name} due"
         if due_date:
             label = f"{label} ({due_date})"
@@ -573,34 +727,121 @@ def extract_upcoming_payments_read_evidence(
             currency=str(obligation.get("currency") or ""),
             locator=f"obligations.{idx}.amount",
             api_endpoint="GET /ledgers/upcoming-payments",
-            calculation_method="Upcoming payment obligation from ledger records",
+            calculation_method=_obligation_calculation_method(source_type),
             group="upcoming_payments",
-            metadata=_clean_metadata(
+            metadata=_metadata_with_account_identity(
                 {
-                    "entity_type": (
-                        "statement"
-                        if obligation.get("source_type") == "card_statement"
-                        else "payment"
+                    "entity_type": _obligation_entity_type(source_type),
+                    "name": name,
+                    "source_record_key": source_record_key,
+                    "source_id": source_id,
+                    "occurrence_key": occurrence_key,
+                    "transaction_id": _nested_value(
+                        obligation, detail, "transaction_id"
                     ),
-                    "source_record_key": str(
-                        obligation.get("source_id") or ""
-                    ).strip(),
-                    "source_id": str(obligation.get("source_id") or "").strip(),
-                    "account_id": str(
-                        obligation.get("account_id") or ""
-                    ).strip(),
-                    "account_name": name,
                     "due_date": due_date,
-                    "status": str(obligation.get("status") or "").strip(),
-                    "source_type": str(
-                        obligation.get("source_type") or ""
+                    "status": str(
+                        _nested_value(obligation, detail, "status") or ""
                     ).strip(),
+                    "source_type": source_type,
+                    "source_status": _nested_value(
+                        obligation, detail, "source_status"
+                    ),
                     "currency": str(obligation.get("currency") or "").strip(),
-                }
+                    "frequency": _nested_value(obligation, detail, "frequency"),
+                    "category_id": _nested_value(
+                        obligation, detail, "category_id"
+                    ),
+                    "category": (
+                        _nested_value(obligation, detail, "category")
+                        or _nested_value(obligation, detail, "category_path")
+                        or _nested_value(obligation, detail, "category_name")
+                    ),
+                    "category_name": _nested_value(
+                        obligation, detail, "category_name"
+                    ),
+                    "category_path": _nested_value(
+                        obligation, detail, "category_path"
+                    ),
+                    "tags": _nested_value(obligation, detail, "tags"),
+                    "auto_post": _nested_value(obligation, detail, "auto_post"),
+                    "query_scope_fingerprint": scope_fingerprint,
+                    "scope_fingerprint": scope_fingerprint,
+                    "scope_kind": "obligation_query",
+                    "scope_payload": _upcoming_scope_payload(query_scope),
+                    "as_of": query_scope.get("as_of"),
+                    "horizon_date": query_scope.get("horizon_date"),
+                    "timezone": query_scope.get("timezone"),
+                    "include_overdue": query_scope.get("include_overdue"),
+                    "source_types": query_scope.get("source_types"),
+                    "billing_anchor_date": _nested_value(
+                        obligation, detail, "billing_anchor_date"
+                    ),
+                    "source_url": _nested_value(obligation, detail, "source_url"),
+                    "active": _nested_value(obligation, detail, "active"),
+                    "payment_number": _nested_value(
+                        obligation, detail, "payment_number"
+                    ),
+                    "installments_total": _nested_value(
+                        obligation, detail, "installments_total"
+                    ),
+                    "installments_paid": _nested_value(
+                        obligation, detail, "installments_paid"
+                    ),
+                    "remaining_payments": _nested_value(
+                        obligation, detail, "remaining_payments"
+                    ),
+                    "total_amount": _nested_value(
+                        obligation, detail, "total_amount"
+                    ),
+                    "original_amount": _nested_value(
+                        obligation, detail, "original_amount"
+                    ),
+                    "fee_per_period": _nested_value(
+                        obligation, detail, "fee_per_period"
+                    ),
+                    "source_transaction_id": _nested_value(
+                        obligation, detail, "source_transaction_id"
+                    ),
+                    "statement_id": _nested_value(
+                        obligation, detail, "statement_id"
+                    ),
+                    "closing_date": _nested_value(
+                        obligation, detail, "closing_date"
+                    ),
+                    "statement_balance": _nested_value(
+                        obligation, detail, "statement_balance"
+                    ),
+                    "remaining_due": _nested_value(
+                        obligation, detail, "remaining_due"
+                    ),
+                    "minimum_payment_due": _nested_value(
+                        obligation, detail, "minimum_payment_due"
+                    ),
+                    "paid_amount": _nested_value(
+                        obligation, detail, "paid_amount"
+                    ),
+                    "is_confirmed": _nested_value(
+                        obligation, detail, "is_confirmed"
+                    ),
+                    "amount_kind": _nested_value(
+                        obligation, detail, "amount_kind"
+                    ),
+                    "raw_fields_binding": "source_record",
+                    "temporal_source_field": "due_date",
+                },
+                obligation,
+                account_id=account_id,
+                account_name=account_name,
             ),
             temporal_scope=due_date or None,
-            entity_scope=str(obligation.get("source_id") or "") or name,
+            entity_scope=(
+                f"{source_type}:{source_id}"
+                if source_type and source_id
+                else source_id or name
+            ),
             measure="payment_obligation",
+            raw_fields=obligation,
         )
 
     for idx, summary in enumerate(payload.get("summary") or []):
@@ -608,6 +849,29 @@ def extract_upcoming_payments_read_evidence(
             continue
         currency = str(summary.get("currency") or "")
         source_type = _safe_name(summary.get("source_type"), "payment")
+        input_locators = tuple(
+            f"obligations.{obligation_idx}.amount"
+            for obligation_idx, obligation in obligation_rows
+            if str(obligation.get("source_type") or "").strip() == source_type
+            and str(obligation.get("currency") or "").strip().upper()
+            == currency.strip().upper()
+            and _coerce_decimal(obligation.get("amount")) is not None
+        )
+        expected_count = _coerce_decimal(summary.get("count"))
+        derivation = None
+        if input_locators and (
+            expected_count is None or expected_count == Decimal(len(input_locators))
+        ):
+            derivation = {
+                "expression": " + ".join(
+                    f"x{input_index}" for input_index in range(len(input_locators))
+                ),
+                "evaluator_version": "decimal-expression-v1",
+                "inputs": tuple(
+                    {"locator": locator} for locator in input_locators
+                ),
+            }
+        summary_entity_scope = f"upcoming:{source_type}:{currency.upper()}"
         _add_currency_evidence(
             rows,
             label=f"Upcoming {source_type} total ({currency})",
@@ -620,6 +884,30 @@ def extract_upcoming_payments_read_evidence(
             ),
             group="upcoming_payments_summary",
             kind="derived",
+            metadata=_clean_metadata(
+                {
+                    "entity_type": "payment_obligation_summary",
+                    "source_type": source_type,
+                    "currency": currency,
+                    "obligation_count": summary.get("count"),
+                    "query_scope_fingerprint": query_scope_fingerprint,
+                    "scope_fingerprint": query_scope_fingerprint,
+                    "scope_kind": "obligation_query",
+                    "scope_payload": _upcoming_scope_payload(query_scope),
+                    "as_of": query_scope.get("as_of"),
+                    "horizon_date": query_scope.get("horizon_date"),
+                    "timezone": query_scope.get("timezone"),
+                    "include_overdue": query_scope.get("include_overdue"),
+                    "source_types": query_scope.get("source_types"),
+                    "raw_fields_binding": "source_record",
+                }
+            ),
+            temporal_scope=query_temporal_scope,
+            entity_scope=summary_entity_scope,
+            aggregation="sum",
+            measure="payment_obligation",
+            derivation=derivation,
+            raw_fields=summary,
         )
 
     return _materialize_observations(rows)
@@ -631,6 +919,8 @@ def extract_budget_plan_evidence(
     """Expose the complete current budget-plan read model as attributable evidence."""
 
     rows: list[dict[str, Any]] = []
+    if payload.get("availability") == "unavailable":
+        return _materialize_observations(rows)
     currency = str(payload.get("currency") or "").strip().upper()
     month = str(payload.get("month") or "").strip()
     if len(currency) != 3:

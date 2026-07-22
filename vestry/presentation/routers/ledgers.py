@@ -7,13 +7,13 @@ Provides ledger settings and ledger-scoped analytics endpoints.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from vestry.application.services.ledger_reads import LedgerReadService
-from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
@@ -72,11 +72,16 @@ async def read_upcoming_payments(
     current_user: CurrentUser = Depends(get_current_user),
     horizon_days: int = Query(7, ge=0, le=365),
     include_overdue: bool = Query(True),
+    source_types: list[
+        Literal["subscription", "installment", "card_statement"]
+    ]
+    | None = Query(None),
 ) -> LedgerUpcomingPaymentsReadResponse:
     with ledger_owner_scope(current_user.actor):
         payload = await LedgerReadService().upcoming_payments(
             horizon_days=horizon_days,
             include_overdue=include_overdue,
+            source_types=source_types,
         )
     return LedgerUpcomingPaymentsReadResponse.model_validate(payload)
 

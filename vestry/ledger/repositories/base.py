@@ -9,17 +9,24 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from vestry.config import settings
+from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.db import session_scope
 from vestry.ledger.models import LedgerModel
 from vestry.ledger.tenancy import get_ledger_owner_user_id
-from vestry.ledger.business_date import ledger_business_date
 
 
 class LedgerRepositoryBase:
     """Base class with shared ledger resolution helpers."""
 
-    def __init__(self, ledger_id: str | None = None, *, owner_user_id: str | None = None) -> None:
+    def __init__(
+        self,
+        ledger_id: str | None = None,
+        *,
+        owner_user_id: str | None = None,
+    ) -> None:
         # Kept for backward compatibility in callers; most flows now use
         # canonical single-ledger resolution.
         self._ledger_id = ledger_id
@@ -72,9 +79,13 @@ class LedgerRepositoryBase:
             if explicit_exists is not None:
                 return explicit
 
-        existing_query = select(LedgerModel).order_by(LedgerModel.created_at.asc()).limit(1)
+        existing_query = (
+            select(LedgerModel).order_by(LedgerModel.created_at.asc()).limit(1)
+        )
         if self._owner_user_id:
-            existing_query = existing_query.where(LedgerModel.owner_user_id == self._owner_user_id)
+            existing_query = existing_query.where(
+                LedgerModel.owner_user_id == self._owner_user_id
+            )
         existing = await session.scalar(existing_query)
         if existing is not None:
             return existing.id
@@ -87,3 +98,9 @@ class LedgerRepositoryBase:
         session.add(default_ledger)
         await session.flush()
         return default_ledger.id
+
+    async def resolved_ledger_id(self) -> str:
+        """Return the actor-scoped canonical ledger identity used by this adapter."""
+
+        async with session_scope() as session:
+            return str(await self._resolve_ledger_id(session))
