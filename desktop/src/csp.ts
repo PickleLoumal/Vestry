@@ -46,14 +46,18 @@ export function buildDesktopCsp(
   }
 
   const scriptSources = ["'self'"]
+  const workerSources = ["'self'"]
   if (options.allowViteDev) {
     // Vite injects an inline React Refresh preamble in dev. Keep production CSP strict.
     scriptSources.push("'unsafe-inline'")
+    // Vite's HMR client coordinates tabs through a blob-backed SharedWorker.
+    workerSources.push('blob:')
   }
 
   return [
     "default-src 'self'",
     `script-src ${scriptSources.join(' ')}`,
+    `worker-src ${workerSources.join(' ')}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
     `img-src 'self' data: blob: ${REMOTE_ICON_IMAGE_SOURCES.join(' ')}`,
