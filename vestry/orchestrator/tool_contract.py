@@ -19,6 +19,7 @@ DisplayFormatter: TypeAlias = Callable[[Any], str]
 ToolDescriptionBuilder: TypeAlias = Callable[[Any], str] | str
 ToolPromptBuilder: TypeAlias = Callable[[Any], str] | str
 EvidenceExtractor: TypeAlias = Callable[[dict[str, Any]], list[EvidenceObservation]]
+ModelOutputProjector: TypeAlias = Callable[[Any], Any]
 EvidenceSource = Literal["quant", "calc", "scout", "ledger", "web", "user"]
 ToolCapabilityKind: TypeAlias = Literal[
     "skill",
@@ -96,6 +97,7 @@ class ToolResultSpec:
         "evidence_only",
         "interaction_ref",
     ] = "full"
+    model_projector: ModelOutputProjector | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import pytest
 
@@ -358,6 +359,125 @@ def test_budget_plan_uses_compact_evidence_model_view() -> None:
 
     assert tool_def.results.never_persist is True
     assert tool_def.results.model_view == "evidence_only"
+
+
+@pytest.mark.asyncio
+async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from vestry.orchestrator.tools.handlers import budget as budget_handlers
+
+    class FakeBudgetRepo:
+        async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
+            assert month == "2026-07"
+            assert as_of_date == date(2026, 7, 22)
+            return {
+                "availability": "available",
+                "unavailable_reason": None,
+                "issues": [],
+                "query_scope": {
+                    "ledger_id": "ledger-test",
+                    "month": month,
+                    "as_of": "2026-07-22",
+                    "timezone": "Asia/Hong_Kong",
+                    "reporting_currency": "HKD",
+                    "category_grain": "root_expense",
+                    "respect_budget_exclusion": True,
+                },
+                "scope_fingerprint": "scope-test",
+                "source_revision": "revision-test",
+                "ledger_id": "ledger-test",
+                "timezone": "Asia/Hong_Kong",
+                "month": month,
+                "source_type": "template",
+                "effective_month": month,
+                "total_amount": 20_000.0,
+                "currency": "HKD",
+                "allocated_amount": 19_900.0,
+                "tag_allocated_amount": 19_900.0,
+                "unallocated_amount": 100.0,
+                "spent": 19_047.62,
+                "remaining": 952.38,
+                "utilization_pct": 95.24,
+                "period_start": "2026-07-01",
+                "period_end": "2026-07-31",
+                "as_of_date": "2026-07-22",
+                "period_day_count": 31,
+                "elapsed_day_count": 21,
+                "remaining_day_count": 10,
+                "period_daily_budget_amount": 645.16,
+                "daily_budget_amount": 95.24,
+                "pace": {
+                    "status": "deficit",
+                    "expected_amount": 13_548.39,
+                    "expected_pct": 67.74,
+                    "actual_pct": 95.24,
+                    "delta_pct": 27.5,
+                    "reserve_amount": 0.0,
+                    "deficit_amount": 5_499.23,
+                    "expected_basis": "planned",
+                    "historical_blend_weight": 0.0,
+                    "projected_month_end_amount": 28_121.49,
+                    "projected_remaining_spend": 9_073.87,
+                    "headroom_ratio": 0.1,
+                    "eta_date": "2026-07-25",
+                    "eta_status": "runs_out_before_month_end",
+                    "eta_basis": "current_rate",
+                    "projection_method": "current_rate",
+                    "historical_risk_pct": None,
+                    "historical_risk_band": None,
+                    "historical_sample_count": 0,
+                    "historical_expected_sample_count": 0,
+                    "historical_expected_required_sample_count": 3,
+                    "historical_required_sample_count": 5,
+                    "historical_effective_sample_count": 0.0,
+                    "historical_window_months": 6,
+                    "historical_projected_p25_amount": None,
+                    "historical_projected_p50_amount": None,
+                    "historical_projected_p75_amount": None,
+                    "historical_eta_date": None,
+                    "historical_unavailable_reason": "insufficient_history",
+                },
+                "categories": [],
+                "leaf_allocations": [],
+                "tags": [],
+            }
+
+    monkeypatch.setattr(budget_handlers, "LedgerBudgetRepository", FakeBudgetRepo)
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    handler = registry.custom_tool_handlers["budget_get_plan"]
+    tool_def = next(
+        item for item in registry.tool_defs if item.name == "budget_get_plan"
+    )
+
+    raw_output = await handler({"month": "2026-07", "as_of": "2026-07-22"})
+    materialized = _materialize_model_evidence(
+        tool_name="budget_get_plan",
+        output=raw_output,
+    )
+    prepared = prepare_tool_result(
+        call_id="budget-call",
+        tool_name="budget_get_plan",
+        output=materialized,
+        tool_def=tool_def,
+        tool_result_store=None,
+        tool_runtime_state=None,
+        session_id="budget-session",
+        summary="Budget plan",
+    )
+
+    assert prepared.model_output["summary_text"]
+    assert prepared.model_output["evidence"]
+    assert any(
+        item.get("label") == "Monthly budget"
+        for item in prepared.model_output["evidence"]
+    )
 
 
 def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:

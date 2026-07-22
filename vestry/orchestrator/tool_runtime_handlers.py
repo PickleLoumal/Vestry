@@ -13,6 +13,7 @@ from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.orchestrator.langgraph.types import freeze_json_value, thaw_json_value
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_scheduler import get_active_tool_provider_turn
 from vestry.runtime.durable_intent import DurableIntentCheckpointStore
 
@@ -192,6 +193,15 @@ def build_runtime_tool_handlers(
                         call_id=call_id,
                         output=output,
                     )
+
+            if (
+                isinstance(output, dict)
+                and "evidence" not in output
+                and output.get("error") is not True
+                and tool_def is not None
+                and tool_def.evidence.extractors
+            ):
+                output = attach_tool_evidence(_name, output, tool_def.evidence)
 
             if not isinstance(output, dict):
                 return {"value": output}

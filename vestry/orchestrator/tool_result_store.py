@@ -394,6 +394,18 @@ def project_model_output(output: Any, model_view: str) -> Any:
     return projected
 
 
+def project_tool_model_output(output: Any, tool_def: ToolDef | None) -> Any:
+    """Apply a tool-owned bounded projection before generic model views."""
+
+    results = tool_def.results if tool_def is not None else None
+    if results is not None and results.model_projector is not None:
+        return results.model_projector(output)
+    return project_model_output(
+        output,
+        results.model_view if results is not None else "full",
+    )
+
+
 def prepare_tool_result(
     *,
     call_id: str,
@@ -408,7 +420,6 @@ def prepare_tool_result(
     summary: str,
 ) -> PreparedToolResult:
     results = tool_def.results if tool_def is not None else None
-    model_view = results.model_view if results is not None else "full"
     existing = (
         tool_runtime_state.replacement_for_call(call_id)
         if tool_runtime_state is not None
@@ -431,7 +442,7 @@ def prepare_tool_result(
                     model_char_count=len(serialized_payload),
                     reference=reference,
                 )
-        model_output = project_model_output(output, model_view)
+        model_output = project_tool_model_output(output, tool_def)
         serialized_output = _serialize_json(model_output)
         return PreparedToolResult(
             event_output=output,
@@ -448,7 +459,7 @@ def prepare_tool_result(
         results.fetch_tool_name if results is not None else "tool_result_fetch"
     )
     reference_kind = results.reference_kind if results is not None else "json_ref"
-    model_facing = project_model_output(output, model_view)
+    model_facing = project_tool_model_output(output, tool_def)
     serialized_model = _serialize_json(model_facing)
     model_size = len(serialized_model)
 
@@ -516,4 +527,5 @@ __all__ = [
     "build_tool_result_preview",
     "prepare_tool_result",
     "project_model_output",
+    "project_tool_model_output",
 ]
