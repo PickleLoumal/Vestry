@@ -41,6 +41,7 @@ class _SemanticModel(BaseModel):
 
 
 Confidence = Annotated[float, Field(ge=0.0, le=1.0)]
+RowNumber = Annotated[int, Field(strict=True, ge=1)]
 
 
 class CsvSemanticClassification(str, Enum):
@@ -56,11 +57,11 @@ class CsvSemanticClassification(str, Enum):
 
 
 class CsvSemanticDecision(_SemanticModel):
-    row_number: int = Field(ge=1)
+    row_number: RowNumber
     classification: CsvSemanticClassification
     confidence: Confidence
     reason: str = Field(min_length=1)
-    related_row_numbers: tuple[int, ...] = ()
+    related_row_numbers: tuple[RowNumber, ...] = ()
     source_account: str | None = None
     destination_account: str | None = None
     requires_user_confirmation: bool = False
@@ -69,8 +70,6 @@ class CsvSemanticDecision(_SemanticModel):
     def validate_relationship_shape(self) -> CsvSemanticDecision:
         if self.row_number in self.related_row_numbers:
             raise ValueError("a semantic decision cannot relate a row to itself")
-        if any(row_number < 1 for row_number in self.related_row_numbers):
-            raise ValueError("related row numbers must be positive")
         return self
 
 
