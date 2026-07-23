@@ -17,6 +17,13 @@ frontend/.env.*
 
 # Local docs, agent configs, vector/data artifacts (not versioned)
 docs/
+# Keep the canonical Vestry Loop architecture contract versionable while the
+# rest of the local docs workspace remains ignored.
+!docs/
+docs/*
+!docs/architecture/
+docs/architecture/*
+!docs/architecture/vestry-loop.md
 .agent/
 .agents/
 # Keep explicitly listed repo-owned Vestry skills versionable.

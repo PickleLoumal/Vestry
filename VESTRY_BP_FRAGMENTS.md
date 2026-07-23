@@ -114,9 +114,10 @@ Five interlocking subsystems (all implemented in repo) make the above trustworth
    vs-invest NPV/IRR), `ScoringEngine` (burn mean/median/std/MAD/volatility, z-score anomalies,
    liquidity scoring). Multi-currency/FX, credit-card statement cycles, installments, subscriptions,
    budgets, piggy banks, reconciliation.
-2. **Probabilistic layer** — LangGraph pipeline: bootstrap → planning → retrieval → tool execution →
-   synthesis (Strategist) → deterministic attribution verification → finalize. ScoutAgent (web/x search, market
-   data) + QuantAgent + Strategist. **86 skill playbooks** loaded on demand (institutional finance
+2. **Probabilistic layer** — framework-free Vestry Loop: session-owned turn coordination →
+   request-scoped retrieval → dynamic model/tool loop → deterministic attribution verification →
+   finalize. Scout (web/search and market data) + Quant + Strategist capabilities are exposed as
+   request-scoped tools, with professional skill playbooks loaded on demand (institutional finance,
    research, investing, personal finance, behavioral/psychology, travel).
 3. **Trust layer** — every quant/scout output materializes run-scoped, revisioned evidence; the
    compiler binds atomic answer claims and exact spans to that evidence, and Guardian validates
