@@ -109,7 +109,7 @@ def build_tool_pool_request(
     )
 
 
-def build_orchestrator_tool_pool_request(
+def build_vestry_loop_tool_pool_request(
     *,
     provider: str | None = None,
     model: str | None = None,
@@ -117,20 +117,7 @@ def build_orchestrator_tool_pool_request(
     return build_tool_pool_request(
         provider=provider,
         model=model,
-        route="orchestrator",
-        mode="analysis",
-    )
-
-
-def build_langgraph_tool_pool_request(
-    *,
-    provider: str | None = None,
-    model: str | None = None,
-) -> ToolPoolRequest:
-    return build_tool_pool_request(
-        provider=provider,
-        model=model,
-        route="langgraph",
+        route="vestry_loop",
         mode="chat",
     )
 

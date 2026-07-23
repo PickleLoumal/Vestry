@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from vestry.attribution.scope import canonical_scope_payload
 from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
@@ -29,6 +30,51 @@ def attach_tool_evidence(
         observations: list[EvidenceObservation] = []
         for extractor in spec.extractors:
             observations.extend(extractor(enriched))
+        health = enriched.get("health")
+        health_status = (
+            str(health.get("status") or "").strip().lower()
+            if isinstance(health, dict)
+            else ""
+        )
+        if health_status in {"partial", "empty", "unavailable"}:
+            observations.append(
+                EvidenceObservation(
+                    source="ledger",
+                    kind="context",
+                    label="Data availability",
+                    display_value=health_status.title(),
+                    locator="health.status",
+                    scope="user_financial",
+                    confidence=1.0,
+                    metadata={"health_status": health_status},
+                )
+            )
+        raw_query_scope = enriched.get("query_scope")
+        if isinstance(raw_query_scope, dict) and tool_name != "quant_eval_formula":
+            scope_payload = canonical_scope_payload(raw_query_scope)
+            scope_fingerprint = str(
+                raw_query_scope.get("scope_fingerprint")
+                or enriched.get("scope_fingerprint")
+                or ""
+            ).strip()
+            scoped_observations: list[EvidenceObservation] = []
+            for observation in observations:
+                scoped_observations.append(
+                    observation.model_copy(
+                        update={
+                            "metadata": {
+                                **(observation.metadata or {}),
+                                "scope_kind": (
+                                    observation.metadata or {}
+                                ).get("scope_kind", "financial_query"),
+                                "scope_payload": scope_payload,
+                                "scope_fingerprint": scope_fingerprint,
+                                "ledger_id": scope_payload.get("ledger_id"),
+                            }
+                        }
+                    )
+                )
+            observations = scoped_observations
         verifiable_observations: list[EvidenceObservation] = []
         for observation in observations:
             if observation.numeric_value is None or observation.derivation is not None:

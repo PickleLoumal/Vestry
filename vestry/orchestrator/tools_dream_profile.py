@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import date
 from typing import Any, Literal, Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vestry.agents.dream.evidence import extract_dream_snapshot_evidence
 from vestry.application.services.dream_identity import resolve_runtime_dream_identity
+from vestry.attribution.scope import scope_fingerprint
 from vestry.orchestrator.runtime_context import (
     get_runtime_automation_attempt_id,
     get_runtime_automation_id,
@@ -31,6 +34,7 @@ DREAM_PROFILE_SNAPSHOT_READ_TOOL_NAME = "dream_profile_snapshot_read"
 DREAM_PROFILE_COMMIT_TOOL_NAME = "dream_profile_commit"
 DREAM_PROFILE_SKILL_ID = "dream-profile"
 _DREAM_SNAPSHOT_MODEL_MAX_CHARS = 48_000
+_SHA256_PATTERN = r"^[a-f0-9]{64}$"
 
 
 _DREAM_SNAPSHOT_EVIDENCE = ToolEvidenceSpec(
@@ -84,17 +88,17 @@ class _DreamToolResult(BaseModel):
 
 class _DreamBlockResult(_DreamToolResult):
     block_id: str
-    content_hash: str
+    content_hash: str = Field(pattern=_SHA256_PATTERN)
     markdown: str
 
 
 class _DreamSnapshotProfileResult(_DreamToolResult):
     title: str
-    title_hash: str
+    title_hash: str = Field(pattern=_SHA256_PATTERN)
     current_revision_id: str | None
     current_revision_no: int
     exists: bool
-    document_hash: str
+    document_hash: str = Field(pattern=_SHA256_PATTERN)
     blocks: list[_DreamBlockResult]
 
 
@@ -110,17 +114,58 @@ class _DreamContextSectionResult(_DreamToolResult):
 
 class _DreamContextResult(_DreamToolResult):
     as_of: str
+    timezone: str
     observed_at: str
     sections: dict[str, _DreamContextSectionResult]
 
 
+class _DreamQueryScopeResult(_DreamToolResult):
+    ledger_id: str
+    entity_scope: str
+    as_of: str
+    timezone: str
+    reporting_currency: str | None
+    source_types: list[str]
+    scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def validate_scope_identity(self) -> _DreamQueryScopeResult:
+        if self.entity_scope != f"ledger:{self.ledger_id}":
+            raise ValueError("Dream query scope ledger identity mismatch")
+        date.fromisoformat(self.as_of)
+        try:
+            ZoneInfo(self.timezone)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("Dream query scope timezone is invalid") from exc
+        if self.reporting_currency is not None and (
+            len(self.reporting_currency) != 3
+            or not self.reporting_currency.isalpha()
+            or not self.reporting_currency.isupper()
+        ):
+            raise ValueError("Dream query scope currency is not canonical")
+        expected = scope_fingerprint(
+            self.model_dump(exclude={"scope_fingerprint"})
+        )
+        if self.scope_fingerprint != expected:
+            raise ValueError("Dream query scope fingerprint mismatch")
+        return self
+
+
 class _DreamSnapshotResult(_DreamToolResult):
     schema_version: Literal[2]
-    snapshot_id: str
+    snapshot_id: str = Field(pattern=_SHA256_PATTERN)
     availability: Literal["available", "partial", "unavailable"]
     profile: _DreamSnapshotProfileResult
     context: _DreamContextResult
-    context_fingerprint: str
+    context_fingerprint: str = Field(pattern=_SHA256_PATTERN)
+    query_scope: _DreamQueryScopeResult
+    scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def validate_scope_fingerprint(self) -> _DreamSnapshotResult:
+        if self.scope_fingerprint != self.query_scope.scope_fingerprint:
+            raise ValueError("Dream result scope fingerprint mismatch")
+        return self
 
 
 class _DreamCommitIssueResult(_DreamToolResult):
@@ -132,7 +177,7 @@ class _DreamCommitProfileResult(_DreamToolResult):
     title: str
     current_revision_id: str | None
     current_revision_no: int
-    document_hash: str
+    document_hash: str = Field(pattern=_SHA256_PATTERN)
     exists: bool
 
 
@@ -146,54 +191,188 @@ class _DreamCommitResult(_DreamToolResult):
 
 
 def _project_dream_snapshot_for_model(output: Any) -> Any:
-    """Keep complete Dream semantics or fail closed before provider context."""
+    """Keep identity and bounded edit context without leaking raw ledger numbers."""
 
     if not isinstance(output, dict):
         return output
     evidence_projection = project_model_output(output, "evidence_only")
+    raw_profile = output.get("profile")
+    profile = dict(raw_profile) if isinstance(raw_profile, dict) else {}
+    raw_blocks = profile.pop("blocks", [])
+    blocks = raw_blocks if isinstance(raw_blocks, list) else []
+    raw_context = output.get("context")
+    context: dict[str, Any] = {}
+    if isinstance(raw_context, dict):
+        context = {
+            key: raw_context[key]
+            for key in ("as_of", "timezone", "observed_at")
+            if key in raw_context
+        }
+        raw_sections = raw_context.get("sections")
+        if isinstance(raw_sections, dict):
+            context["sections"] = {
+                key: {
+                    field: section[field]
+                    for field in (
+                        "key",
+                        "availability",
+                        "source",
+                        "as_of",
+                        "observed_at",
+                        "reason",
+                    )
+                    if isinstance(section, dict) and field in section
+                }
+                for key, section in raw_sections.items()
+                if isinstance(section, dict)
+            }
+
     projected = {
         key: output[key]
         for key in (
             "schema_version",
             "snapshot_id",
             "availability",
-            "profile",
-            "context",
             "context_fingerprint",
+            "query_scope",
+            "scope_fingerprint",
             "summary",
             "tool_name",
         )
         if key in output
     }
-    projected["projection"] = {
-        "state": "complete",
-        "max_chars": _DREAM_SNAPSHOT_MODEL_MAX_CHARS,
-    }
+    projected["profile"] = profile
+    projected["context"] = context
     compact_evidence = evidence_projection.get("evidence")
     if isinstance(compact_evidence, list):
-        projected["evidence"] = compact_evidence
-    serialized = json.dumps(
-        projected,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        default=str,
-    )
-    if len(serialized) <= _DREAM_SNAPSHOT_MODEL_MAX_CHARS:
-        return projected
-    return {
-        "schema_version": output.get("schema_version", 2),
-        "availability": "unavailable",
-        "tool_name": output.get("tool_name", DREAM_PROFILE_SNAPSHOT_READ_TOOL_NAME),
-        "summary": output.get(
-            "summary",
-            "Dream snapshot is unavailable to the model for this attempt",
-        ),
-        "projection": {
-            "state": "unavailable",
-            "reason": "model_projection_limit_exceeded",
-            "max_chars": _DREAM_SNAPSHOT_MODEL_MAX_CHARS,
-        },
+        projected["evidence"] = [
+            {
+                **item,
+                "dream_ref": _dream_evidence_ref(item.get("field")),
+            }
+            for item in compact_evidence
+            if isinstance(item, dict)
+        ]
+
+    projected_blocks: list[dict[str, Any]] = []
+    omitted_block_ids: list[str] = []
+    projection = {
+        "state": "complete",
+        "max_chars": _DREAM_SNAPSHOT_MODEL_MAX_CHARS,
+        "omitted_block_ids": omitted_block_ids,
+        "omitted_evidence_count": 0,
     }
+    projected["projection"] = projection
+    for raw_block in blocks:
+        if not isinstance(raw_block, dict):
+            continue
+        candidate = dict(raw_block)
+        trial = {
+            **projected,
+            "profile": {**profile, "blocks": [*projected_blocks, candidate]},
+        }
+        if _json_chars(trial) <= _DREAM_SNAPSHOT_MODEL_MAX_CHARS:
+            projected_blocks.append(candidate)
+            continue
+        block_id = str(candidate.get("block_id") or "").strip()
+        omitted_block_ids.append(block_id)
+        placeholder = {
+            "block_id": block_id,
+            "content_hash": candidate.get("content_hash"),
+            "markdown": "",
+            "projection_state": "omitted",
+        }
+        placeholder_trial = {
+            **projected,
+            "profile": {**profile, "blocks": [*projected_blocks, placeholder]},
+        }
+        if _json_chars(placeholder_trial) <= _DREAM_SNAPSHOT_MODEL_MAX_CHARS:
+            projected_blocks.append(placeholder)
+    projected["profile"] = {**profile, "blocks": projected_blocks}
+    if omitted_block_ids:
+        projection["state"] = "partial"
+
+    # A large evidence catalog can independently cross the provider limit.
+    # Keep the earliest deterministic facts and report exactly how much was
+    # omitted; the immutable source snapshot retains the full catalog.
+    evidence = projected.get("evidence")
+    while (
+        _json_chars(projected) > _DREAM_SNAPSHOT_MODEL_MAX_CHARS
+        and isinstance(evidence, list)
+        and evidence
+    ):
+        evidence.pop()
+        projection["state"] = "partial"
+        projection["omitted_evidence_count"] += 1
+
+    if _json_chars(projected) > _DREAM_SNAPSHOT_MODEL_MAX_CHARS:
+        projected["profile"]["blocks"] = []
+        projection["state"] = "partial"
+        projection["all_blocks_omitted"] = True
+    if _json_chars(projected) > _DREAM_SNAPSHOT_MODEL_MAX_CHARS:
+        projected.pop("summary", None)
+        projected["profile"].pop("title", None)
+        projection["omitted_profile_text"] = True
+    if _json_chars(projected) > _DREAM_SNAPSHOT_MODEL_MAX_CHARS:
+        # Pathological metadata must still degrade to a usable immutable
+        # identity rather than returning an over-limit or anonymous result.
+        projected = {
+            key: projected[key]
+            for key in (
+                "schema_version",
+                "snapshot_id",
+                "availability",
+                "context_fingerprint",
+                "query_scope",
+                "scope_fingerprint",
+                "tool_name",
+            )
+            if key in projected
+        }
+        projected["profile"] = {
+            key: profile[key]
+            for key in (
+                "title_hash",
+                "current_revision_id",
+                "current_revision_no",
+                "exists",
+                "document_hash",
+            )
+            if key in profile
+        }
+        projected["context"] = {
+            key: context[key]
+            for key in ("as_of", "timezone", "observed_at")
+            if key in context
+        }
+        projected["projection"] = {
+            "state": "partial",
+            "max_chars": _DREAM_SNAPSHOT_MODEL_MAX_CHARS,
+            "all_text_omitted": True,
+        }
+    return projected
+
+
+def _json_chars(value: Any) -> int:
+    return len(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            default=str,
+        )
+    )
+
+
+def _dream_evidence_ref(value: Any) -> str | None:
+    locator = str(value or "").strip()
+    prefix = "context.sections."
+    marker = ".value."
+    if not locator.startswith(prefix) or marker not in locator:
+        return None
+    section_and_path = locator[len(prefix) :]
+    section, path = section_and_path.split(marker, 1)
+    return f"{section}.{path}" if section and path else None
 
 
 def make_dream_profile_tool_defs(
@@ -242,6 +421,7 @@ def make_dream_profile_tool_defs(
         semantics=ToolSemanticsSpec(is_read_only=lambda _request: True),
         results=ToolResultSpec(
             output_schema=_DreamSnapshotResult.model_json_schema(),
+            validate_output=_DreamSnapshotResult.model_validate,
             max_result_chars=_DREAM_SNAPSHOT_MODEL_MAX_CHARS,
             persist_above_chars=None,
             never_persist=True,
@@ -276,7 +456,14 @@ def make_dream_profile_tool_defs(
                 },
                 "evidence_refs": {
                     "type": "array",
-                    "items": {"type": "string"},
+                    "items": {
+                        "type": "string",
+                        "description": (
+                            "Scalar Dream context path. Updates must prefix every "
+                            "path with its zero-based operation index, for example "
+                            "0:financial_position.liquid_assets."
+                        ),
+                    },
                     "maxItems": 100,
                 },
             },
@@ -297,6 +484,7 @@ def make_dream_profile_tool_defs(
         semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
         results=ToolResultSpec(
             output_schema=_DreamCommitResult.model_json_schema(),
+            validate_output=_DreamCommitResult.model_validate,
             persist_above_chars=None,
         ),
         catalog=ToolCatalogSpec(

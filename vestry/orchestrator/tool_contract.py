@@ -20,6 +20,7 @@ ToolDescriptionBuilder: TypeAlias = Callable[[Any], str] | str
 ToolPromptBuilder: TypeAlias = Callable[[Any], str] | str
 EvidenceExtractor: TypeAlias = Callable[[dict[str, Any]], list[EvidenceObservation]]
 ModelOutputProjector: TypeAlias = Callable[[Any], Any]
+ToolResultValidator: TypeAlias = Callable[[Any], Any]
 EvidenceSource = Literal["quant", "calc", "scout", "ledger", "web", "user"]
 ToolCapabilityKind: TypeAlias = Literal[
     "skill",
@@ -86,6 +87,7 @@ class ToolPermissionSpec:
 @dataclass(frozen=True, slots=True)
 class ToolResultSpec:
     output_schema: dict[str, Any] | None = None
+    validate_output: ToolResultValidator | None = None
     max_result_chars: int = 30_000
     persist_above_chars: int | None = 12_000
     never_persist: bool = False

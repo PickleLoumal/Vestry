@@ -49,6 +49,7 @@ def resolve_effective_tool_call(
     registry: ToolRegistry,
     runtime_state: ToolRuntimeState,
     provider: str | None,
+    enabled_tool_names: frozenset[str] = frozenset(),
 ) -> EffectiveToolCall:
     provenance: dict[str, Any] | None = None
     if wire_tool_name == USE_TOOL_NAME:
@@ -119,6 +120,17 @@ def resolve_effective_tool_call(
                 (
                     f"Capability {tool_def.name!r} is searchable; discover it "
                     "with tool_search and call it through use_tool."
+                ),
+                details={"tool_ref": tool_def.tool_ref},
+            )
+        if enabled_tool_names and not any(
+            tool_def.matches_name(name) for name in enabled_tool_names
+        ):
+            raise ToolInvocationResolutionError(
+                "capability_not_admitted",
+                (
+                    f"Capability {tool_def.name!r} is outside this turn's "
+                    "durable admission snapshot."
                 ),
                 details={"tool_ref": tool_def.tool_ref},
             )

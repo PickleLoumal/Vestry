@@ -29,9 +29,10 @@ class _FakeResponsesClient:
 
 @pytest.mark.asyncio
 async def test_loop_starts_complete_calls_before_provider_completion() -> None:
-    from vestry.orchestrator.responses_loop import ResponsesAgentLoop
+    from vestry.runtime.loop.model_loop import ModelToolLoop
 
     handler_calls: list[str] = []
+    handler_call_ids: list[str] = []
     tool_a_started = asyncio.Event()
     tool_b_started = asyncio.Event()
 
@@ -84,19 +85,25 @@ async def test_loop_starts_complete_calls_before_provider_completion() -> None:
 
             return _generator()
 
-    async def _tool_a(arguments: dict[str, object]) -> dict[str, object]:
+    async def _tool_a(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
         del arguments
         handler_calls.append("tool_a")
+        handler_call_ids.append(call_id)
         tool_a_started.set()
         return {"summary": "ran tool_a"}
 
-    async def _tool_b(arguments: dict[str, object]) -> dict[str, object]:
+    async def _tool_b(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
         del arguments
         handler_calls.append("tool_b")
+        handler_call_ids.append(call_id)
         tool_b_started.set()
         return {"summary": "ran tool_b"}
 
-    loop = ResponsesAgentLoop(
+    loop = ModelToolLoop(
         client=_StreamingClient(),
         custom_tool_handlers={
             "tool_a": _tool_a,
@@ -107,17 +114,18 @@ async def test_loop_starts_complete_calls_before_provider_completion() -> None:
     _ = [
         event
         async for event in loop.run(
-            model="grok-test",
+            model="gemini-test",
             input=[{"role": "user", "content": "Run both tools"}],
         )
     ]
 
     assert handler_calls == ["tool_a", "tool_b"]
+    assert handler_call_ids == ["call_1", "call_2"]
 
 
 @pytest.mark.asyncio
 async def test_tool_result_streams_while_provider_turn_is_still_open() -> None:
-    from vestry.orchestrator.responses_loop import ResponsesAgentLoop, RuntimeToolEnd
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
 
     release_provider = asyncio.Event()
     provider_completed = False
@@ -153,14 +161,17 @@ async def test_tool_result_streams_while_provider_turn_is_still_open() -> None:
 
             return _generator()
 
-    async def _fast_tool(_arguments: dict[str, object]) -> dict[str, object]:
+    async def _fast_tool(
+        _arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
+        assert call_id == "call_fast"
         return {"summary": "visible immediately"}
 
-    stream = ResponsesAgentLoop(
+    stream = ModelToolLoop(
         client=_GatedClient(),
         custom_tool_handlers={"fast_tool": _fast_tool},
     ).run(
-        model="grok-test",
+        model="gemini-test",
         input=[{"role": "user", "content": "run"}],
     )
 
@@ -173,16 +184,16 @@ async def test_tool_result_streams_while_provider_turn_is_still_open() -> None:
 
 
 @pytest.mark.asyncio
-async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None:
-    from vestry.orchestrator.responses_loop import (
-        ResponsesAgentLoop,
+async def test_model_tool_loop_parallel_tools_emit_deterministic_events() -> None:
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
         RuntimeCompleted,
         RuntimeTextDelta,
         RuntimeToolEnd,
     )
-    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
-    from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
 
     client = _FakeResponsesClient(
         streams=[
@@ -217,18 +228,24 @@ async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None
     active = 0
     max_active = 0
 
-    async def _tool_a(arguments: dict[str, object]) -> dict[str, object]:
+    async def _tool_a(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
         nonlocal active, max_active
         del arguments
+        assert call_id == "call_1"
         active += 1
         max_active = max(max_active, active)
         await asyncio.sleep(0.03)
         active -= 1
         return {"summary": "ran tool_a"}
 
-    async def _tool_b(arguments: dict[str, object]) -> dict[str, object]:
+    async def _tool_b(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
         nonlocal active, max_active
         del arguments
+        assert call_id == "call_2"
         active += 1
         max_active = max(max_active, active)
         await asyncio.sleep(0.01)
@@ -285,12 +302,12 @@ async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None
                 semantics=ToolSemanticsSpec(),
             ),
         ),
-        request_ctx=build_orchestrator_tool_pool_request(
-            provider="xai", model="grok-test"
+        request_ctx=build_vestry_loop_tool_pool_request(
+            provider="gemini", model="gemini-test"
         ),
     )
 
-    loop = ResponsesAgentLoop(
+    loop = ModelToolLoop(
         client=client,
         tool_registry=registry,
         scheduler_max_concurrency=2,
@@ -299,7 +316,7 @@ async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None
     events = [
         event
         async for event in loop.run(
-            model="grok-test",
+            model="gemini-test",
             input=[{"role": "user", "content": "Run both tools"}],
             tools=registry.tools,
         )
@@ -338,19 +355,17 @@ async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_does_not_execute_calls_after_permission_pause() -> (
-    None
-):
-    from vestry.orchestrator.responses_loop import (
-        ResponsesAgentLoop,
+async def test_model_tool_loop_does_not_execute_calls_after_permission_pause() -> None:
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
+    from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
         RuntimeToolEnd,
         RuntimeToolPermissionRequest,
         RuntimeToolStart,
     )
-    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
-    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
-    from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
 
     client = _FakeResponsesClient(
         streams=[
@@ -379,17 +394,26 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
 
     executed: list[str] = []
 
-    async def _tool_a(arguments: dict[str, object]) -> dict[str, object]:
+    async def _tool_a(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
         del arguments
+        assert call_id == "call_ready_1"
         executed.append("tool_a")
         return {"summary": "ran tool_a"}
 
-    async def _tool_b(arguments: dict[str, object]) -> dict[str, object]:
+    async def _tool_b(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
         del arguments
+        assert call_id == "call_ready_2"
         executed.append("tool_b")
         return {"summary": "ran tool_b"}
 
-    async def _approval_tool(arguments: dict[str, object]) -> dict[str, object]:
+    async def _approval_tool(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
+        assert call_id == "call_ask_1"
         return {"arguments": arguments}
 
     registry = ResponseToolRegistry(
@@ -468,19 +492,19 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
                 semantics=ToolSemanticsSpec(),
             ),
         ),
-        request_ctx=build_orchestrator_tool_pool_request(
-            provider="xai", model="grok-test"
+        request_ctx=build_vestry_loop_tool_pool_request(
+            provider="gemini", model="gemini-test"
         ),
     )
 
-    loop = ResponsesAgentLoop(
+    loop = ModelToolLoop(
         client=client,
         tool_registry=registry,
         tool_permission_store=InMemoryToolPermissionStore(),
     )
 
     stream = loop.run(
-        model="grok-test",
+        model="gemini-test",
         input=[
             {
                 "role": "user",
@@ -491,7 +515,7 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
         metadata={
             "session_id": "sess-1",
             "actor": "tester",
-            "provider": "xai",
+            "provider": "gemini",
         },
     )
     non_reasoning_events = []

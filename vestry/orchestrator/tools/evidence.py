@@ -12,6 +12,7 @@ from typing import Any
 
 from vestry.agents.ledger.evidence import (
     extract_accounts_read_evidence,
+    extract_budget_plan_definition_evidence,
     extract_budget_plan_evidence,
     extract_card_statement_read_evidence,
     extract_recent_spending_read_evidence,
@@ -41,7 +42,7 @@ from vestry.agents.quant.engine_evidence import (
     extract_runway_projection_evidence,
     extract_stress_test_evidence,
 )
-from vestry.agents.quant.evidence import extract_quant_evidence
+from vestry.agents.quant.evidence import extract_goal_evidence, extract_quant_evidence
 from vestry.agents.scout.evidence import extract_scout_evidence
 from vestry.agents.travel.evidence import extract_travel_evidence
 from vestry.attribution.tool_evidence import EvidenceObservation
@@ -105,7 +106,7 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         source_override="quant",
     ),
     "quant_get_goals": ToolEvidenceConfig(
-        extractors=(extract_no_evidence,),
+        extractors=(extract_goal_evidence,),
         summary="Listing goals",
     ),
     "ledger_recent_spending_read": ToolEvidenceConfig(
@@ -129,8 +130,12 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         summary="Upcoming payments",
     ),
     "budget_get_plan": ToolEvidenceConfig(
-        extractors=(extract_budget_plan_evidence,),
+        extractors=(extract_budget_plan_definition_evidence,),
         summary="Budget plan",
+    ),
+    "budget_analyze_execution": ToolEvidenceConfig(
+        extractors=(extract_budget_plan_evidence,),
+        summary="Budget execution",
     ),
     "quant_eval_formula": ToolEvidenceConfig(
         extractors=(extract_formula_evidence,),
@@ -279,6 +284,7 @@ def _attach_evidence(
             default_summary=config.summary,
         ),
     )
+
 
 # ---------------------------------------------------------------------------
 # Tool definitions (JSON Schema for Responses API)

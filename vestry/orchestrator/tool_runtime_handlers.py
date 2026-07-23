@@ -1,21 +1,32 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
+from uuid import UUID
 
 from pydantic_core import to_jsonable_python
 
 from vestry.attribution.contracts import EvidenceDraft
+from vestry.attribution.formula_constants import normalize_typed_formula_constant
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import ToolResultSnapshot
-from vestry.attribution.tool_evidence import MaterializedToolEvidence
-from vestry.orchestrator.langgraph.types import freeze_json_value, thaw_json_value
+from vestry.attribution.tool_evidence import (
+    MaterializedToolEvidence,
+    source_revision_for_tool_result,
+)
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_scheduler import get_active_tool_provider_turn
-from vestry.runtime.durable_intent import DurableIntentCheckpointStore
+from vestry.runtime.durable_intent import (
+    DurableIntentCheckpointStore,
+    DurableToolExecutionAttempt,
+    stable_payload_sha256,
+)
+from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 
 
 class RuntimeToolHandler(Protocol):
@@ -29,7 +40,49 @@ class RuntimeToolHandler(Protocol):
     ) -> Awaitable[dict[str, Any]]: ...
 
 
+class _InternalRuntimeToolHandler(Protocol):
+    """Re-entrant handler contract used by read singleflight leaders."""
+
+    def __call__(
+        self,
+        arguments: dict[str, Any],
+        *,
+        call_id: str,
+        _singleflight: bool = True,
+        _provider_turn: int | None = None,
+        _read_only: bool | None = None,
+        _attempt: DurableToolExecutionAttempt | None = None,
+    ) -> Awaitable[dict[str, Any]]: ...
+
+
 ToolResultSnapshotSink = Callable[[ToolResultSnapshot], Awaitable[None]]
+
+
+@dataclass(slots=True)
+class _ReadFlight:
+    task: asyncio.Task[dict[str, Any]]
+    leader_attempt_id: UUID | None = None
+    waiters: int = 0
+
+
+def _observe_flight_completion(task: asyncio.Task[dict[str, Any]]) -> None:
+    if not task.cancelled():
+        task.exception()
+
+
+def _tool_failure_output(tool_name: str, exc: Exception) -> dict[str, Any]:
+    output: dict[str, Any] = {
+        "error": True,
+        "error_type": exc.__class__.__name__,
+        "error_message": str(exc),
+        "summary": (f"Tool '{tool_name}' failed: {exc.__class__.__name__}: {exc}"),
+    }
+    detail_builder = getattr(exc, "to_detail", None)
+    if callable(detail_builder):
+        detail = detail_builder()
+        if isinstance(detail, dict):
+            output["error_detail"] = thaw_json_value(freeze_json_value(detail))
+    return output
 
 
 def _formula_arguments_with_quantity_context(
@@ -41,31 +94,63 @@ def _formula_arguments_with_quantity_context(
     if not isinstance(extra_context, dict) or not extra_context:
         return arguments
     quantity_context: dict[str, dict[str, Any]] = {}
+    scope_context: dict[str, dict[str, Any]] = {}
+    input_errors: dict[str, str] = {}
     for name, raw in extra_context.items():
         if not isinstance(raw, dict):
-            raise ValueError(f"Formula input {name!r} must be an object")
+            input_errors[str(name)] = f"Formula input {name!r} must be an object"
+            continue
         alias = raw.get("evidence_alias")
-        if not isinstance(alias, str) or not alias.strip():
-            raise ValueError(f"Formula input {name!r} requires evidence_alias")
-        evidence = attribution_run.evidence_for_alias(alias.strip())
-        if evidence is None:
-            raise ValueError(
-                f"Formula input {name!r} references an unknown evidence alias"
-            )
-        if evidence.quantity is None:
-            raise ValueError(
-                f"Formula input {name!r} has no canonical quantity identity"
-            )
+        if isinstance(alias, str) and alias.strip():
+            evidence = attribution_run.evidence_for_alias(alias.strip())
+            if evidence is None:
+                input_errors[str(name)] = (
+                    f"Formula input {name!r} references an unknown evidence alias"
+                )
+                continue
+            if evidence.quantity is None:
+                input_errors[str(name)] = (
+                    f"Formula input {name!r} has no canonical quantity identity"
+                )
+                continue
+            try:
+                supplied = Decimal(str(raw.get("value")))
+            except (InvalidOperation, TypeError, ValueError):
+                input_errors[str(name)] = (
+                    f"Formula input {name!r} is not an exact decimal"
+                )
+                continue
+            if supplied != evidence.quantity.decimal_value:
+                input_errors[str(name)] = (
+                    f"Formula input {name!r} value differs from its evidence alias"
+                )
+                continue
+            quantity_context[str(name)] = evidence.quantity.model_dump(mode="python")
+            scope_payload = evidence.metadata.get("scope_payload")
+            scope_fingerprint = str(
+                evidence.metadata.get("scope_fingerprint") or ""
+            ).strip()
+            if isinstance(scope_payload, dict) and scope_fingerprint:
+                scope_context[str(name)] = {
+                    "scope_status": "scoped",
+                    **scope_payload,
+                    "scope_fingerprint": scope_fingerprint,
+                }
+            else:
+                scope_context[str(name)] = {"scope_status": "unscoped"}
+            continue
         try:
-            supplied = Decimal(str(raw.get("value")))
-        except (InvalidOperation, TypeError, ValueError) as exc:
-            raise ValueError(f"Formula input {name!r} is not an exact decimal") from exc
-        if supplied != evidence.quantity.decimal_value:
-            raise ValueError(
-                f"Formula input {name!r} value differs from its evidence alias"
-            )
-        quantity_context[str(name)] = evidence.quantity.model_dump(mode="python")
-    return {**arguments, "_quantity_context": quantity_context}
+            _, quantity = normalize_typed_formula_constant(str(name), raw)
+        except ValueError as exc:
+            input_errors[str(name)] = str(exc)
+            continue
+        quantity_context[str(name)] = quantity.model_dump(mode="python")
+    return {
+        **arguments,
+        "_quantity_context": quantity_context,
+        "_scope_context": scope_context,
+        "_input_errors": input_errors,
+    }
 
 
 def build_runtime_tool_handlers(
@@ -84,12 +169,14 @@ def build_runtime_tool_handlers(
 ) -> dict[str, RuntimeToolHandler]:
     """Bind raw tool handlers to one run's canonical evidence ledger.
 
-    The execution adapter must pass the provider ``call_id`` as a keyword.
-    Stable call identity is required for retry-idempotent evidence IDs and is
-    intentionally not inferred from tool arguments or completion order.
+    The execution adapter must pass the provider ``call_id`` as a keyword for
+    its event envelope.  When the durable journal recognizes a semantic retry,
+    evidence and persistence stay bound to the journal's canonical call ID.
     """
 
     wrapped: dict[str, RuntimeToolHandler] = {}
+    internal_wrapped: dict[str, _InternalRuntimeToolHandler] = {}
+    read_flights: dict[tuple[int, str, str], _ReadFlight] = {}
     defs_by_name = {
         name: tool_def
         for tool_def in tool_defs
@@ -104,17 +191,29 @@ def build_runtime_tool_handlers(
             call_id: str,
             _name: str = tool_name,
             _handler: ToolHandler = handler,
+            _singleflight: bool = True,
+            _provider_turn: int | None = None,
+            _read_only: bool | None = None,
+            _attempt: DurableToolExecutionAttempt | None = None,
         ) -> dict[str, Any]:
             if not call_id.strip():
                 raise ValueError("runtime tool handler requires a non-empty call_id")
             tool_def = defs_by_name.get(_name)
-            try:
-                read_only = bool(
-                    tool_def is not None
-                    and tool_def.semantics.is_read_only(dict(arguments))
-                )
-            except Exception:
-                read_only = False
+            if _read_only is None:
+                try:
+                    read_only = bool(
+                        tool_def is not None
+                        and tool_def.semantics.is_read_only(dict(arguments))
+                    )
+                except Exception:
+                    read_only = False
+            else:
+                read_only = _read_only
+            provider_turn = (
+                get_active_tool_provider_turn()
+                if _provider_turn is None
+                else _provider_turn
+            )
             journal_enabled = bool(
                 intent_store is not None
                 and intent_user_id
@@ -122,20 +221,94 @@ def build_runtime_tool_handlers(
                 and intent_run_id
                 and intent_lease_id
             )
+            attempt = _attempt
+            if journal_enabled and attempt is None:
+                assert intent_store is not None
+                attempt = DurableToolExecutionAttempt.create(
+                    provider_call_id=call_id,
+                    provider_turn=provider_turn,
+                    tool_name=_name,
+                    arguments=arguments,
+                    read_only=read_only,
+                )
+                await intent_store.admit_tool_execution_attempt(
+                    user_id=intent_user_id or "",
+                    session_id=intent_session_id or "",
+                    run_id=intent_run_id or "",
+                    lease_id=intent_lease_id or "",
+                    attempt=attempt,
+                )
+            if read_only and _singleflight:
+                # A provider retry may use a fresh call ID for the same read.
+                # The run-owned task is the execution identity; every waiter
+                # still returns through its own provider call/event envelope.
+                semantic_key = (
+                    provider_turn,
+                    _name,
+                    stable_payload_sha256(dict(arguments)),
+                )
+                flight = read_flights.get(semantic_key)
+                if flight is None:
+                    task = asyncio.create_task(
+                        internal_wrapped[_name](
+                            arguments,
+                            call_id=call_id,
+                            _singleflight=False,
+                            _provider_turn=provider_turn,
+                            _read_only=True,
+                            _attempt=attempt,
+                        ),
+                        name=f"vestry-read:{_name}:{provider_turn}",
+                    )
+                    task.add_done_callback(_observe_flight_completion)
+                    flight = _ReadFlight(
+                        task=task,
+                        leader_attempt_id=(
+                            attempt.attempt_id if attempt is not None else None
+                        ),
+                    )
+                    read_flights[semantic_key] = flight
+                elif journal_enabled:
+                    assert intent_store is not None
+                    assert attempt is not None
+                    await intent_store.record_tool_execution_stage(
+                        user_id=intent_user_id or "",
+                        session_id=intent_session_id or "",
+                        run_id=intent_run_id or "",
+                        lease_id=intent_lease_id or "",
+                        attempt=attempt,
+                        stage="deduplicated",
+                        related_attempt_id=flight.leader_attempt_id,
+                    )
+                flight.waiters += 1
+                try:
+                    shared_output = await asyncio.shield(flight.task)
+                finally:
+                    flight.waiters -= 1
+                    if flight.task.cancelled():
+                        read_flights.pop(semantic_key, None)
+                    elif flight.waiters == 0 and not flight.task.done():
+                        flight.task.cancel()
+                        read_flights.pop(semantic_key, None)
+                cloned_output = thaw_json_value(freeze_json_value(shared_output))
+                if not isinstance(cloned_output, dict):
+                    raise TypeError("runtime tool output must be a JSON object")
+                return cloned_output
             decision = None
             if journal_enabled:
                 assert intent_store is not None
+                assert attempt is not None
                 decision = await intent_store.begin_tool_execution(
                     user_id=intent_user_id or "",
                     session_id=intent_session_id or "",
                     run_id=intent_run_id or "",
                     lease_id=intent_lease_id or "",
-                    call_id=call_id,
-                    provider_turn=get_active_tool_provider_turn(),
-                    tool_name=_name,
-                    arguments=arguments,
-                    read_only=read_only,
+                    attempt=attempt,
                 )
+            journal_call_id = (
+                decision.journal_call_id if decision is not None else call_id
+            )
+            executed_now = False
             if decision is not None and decision.action == "uncertain":
                 output: Any = {
                     "error": True,
@@ -151,6 +324,19 @@ def build_runtime_tool_handlers(
             elif decision is not None and decision.action == "replay":
                 output = decision.output
             else:
+                executed_now = True
+                if journal_enabled:
+                    assert intent_store is not None
+                    assert attempt is not None
+                    await intent_store.record_tool_execution_stage(
+                        user_id=intent_user_id or "",
+                        session_id=intent_session_id or "",
+                        run_id=intent_run_id or "",
+                        lease_id=intent_lease_id or "",
+                        attempt=attempt,
+                        stage="physical_started",
+                        journal_call_id=journal_call_id,
+                    )
                 try:
                     handler_arguments = (
                         _formula_arguments_with_quantity_context(
@@ -166,33 +352,76 @@ def build_runtime_tool_handlers(
                         temporal_mode="iso8601",
                         timedelta_mode="iso8601",
                     )
+                except asyncio.CancelledError:
+                    if journal_enabled:
+                        assert intent_store is not None
+                        assert attempt is not None
+                        await intent_store.record_tool_execution_stage(
+                            user_id=intent_user_id or "",
+                            session_id=intent_session_id or "",
+                            run_id=intent_run_id or "",
+                            lease_id=intent_lease_id or "",
+                            attempt=attempt,
+                            stage="physical_cancelled",
+                            journal_call_id=journal_call_id,
+                            outcome="cancelled",
+                        )
+                    raise
                 except Exception as exc:
-                    summary = (
-                        f"Tool '{_name}' failed: {exc.__class__.__name__}: {exc}"
+                    output = _tool_failure_output(_name, exc)
+                except BaseException as exc:
+                    if journal_enabled:
+                        assert intent_store is not None
+                        assert attempt is not None
+                        await intent_store.record_tool_execution_stage(
+                            user_id=intent_user_id or "",
+                            session_id=intent_session_id or "",
+                            run_id=intent_run_id or "",
+                            lease_id=intent_lease_id or "",
+                            attempt=attempt,
+                            stage="physical_failed",
+                            journal_call_id=journal_call_id,
+                            outcome=exc.__class__.__name__,
+                        )
+                    raise
+
+            if (
+                isinstance(output, dict)
+                and output.get("error") is not True
+                and tool_def is not None
+                and tool_def.results.validate_output
+            ):
+                try:
+                    tool_def.results.validate_output(output)
+                except Exception as exc:
+                    output = _tool_failure_output(_name, exc)
+
+            if journal_enabled and executed_now:
+                assert intent_store is not None
+                assert attempt is not None
+                source_revision = (
+                    source_revision_for_tool_result(
+                        tool_name=_name,
+                        payload=output,
                     )
-                    output = {
-                        "error": True,
-                        "error_type": exc.__class__.__name__,
-                        "error_message": str(exc),
-                        "summary": summary,
-                    }
-                    detail_builder = getattr(exc, "to_detail", None)
-                    if callable(detail_builder):
-                        detail = detail_builder()
-                        if isinstance(detail, dict):
-                            output["error_detail"] = thaw_json_value(
-                                freeze_json_value(detail)
-                            )
-                if journal_enabled:
-                    assert intent_store is not None
-                    await intent_store.complete_tool_execution(
-                        user_id=intent_user_id or "",
-                        session_id=intent_session_id or "",
-                        run_id=intent_run_id or "",
-                        lease_id=intent_lease_id or "",
-                        call_id=call_id,
-                        output=output,
-                    )
+                    if isinstance(output, dict) and output.get("error") is not True
+                    else None
+                )
+                await intent_store.complete_tool_execution(
+                    user_id=intent_user_id or "",
+                    session_id=intent_session_id or "",
+                    run_id=intent_run_id or "",
+                    lease_id=intent_lease_id or "",
+                    attempt=attempt,
+                    journal_call_id=journal_call_id,
+                    output=output,
+                    source_revision=source_revision,
+                    outcome=(
+                        "error"
+                        if isinstance(output, dict) and output.get("error") is True
+                        else "success"
+                    ),
+                )
 
             if (
                 isinstance(output, dict)
@@ -226,7 +455,7 @@ def build_runtime_tool_handlers(
                 for item in raw_evidence
             )
             handles = attribution_run.ingest_tool_result(
-                call_id=call_id,
+                call_id=journal_call_id,
                 tool_name=_name,
                 drafts=drafts,
             )
@@ -241,7 +470,7 @@ def build_runtime_tool_handlers(
                         user_id=snapshot_user_id,
                         session_id=attribution_run.session_id,
                         run_id=attribution_run.run_id,
-                        call_id=call_id,
+                        call_id=journal_call_id,
                         tool_name=_name,
                         arguments=arguments,
                         payload=output,
@@ -299,13 +528,12 @@ def build_runtime_tool_handlers(
                             + ", ".join(sorted(unknown))
                         )
                     artifact = dict(raw_artifact)
-                    artifact["source_ids"] = sorted(
-                        {*supplied, *current_source_ids}
-                    )
+                    artifact["source_ids"] = sorted({*supplied, *current_source_ids})
                     linked_artifacts.append(artifact)
                 enriched["_artifacts"] = linked_artifacts
             return enriched
 
+        internal_wrapped[tool_name] = _wrapped
         wrapped[tool_name] = _wrapped
 
     return wrapped

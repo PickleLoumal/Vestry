@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -110,6 +111,84 @@ async def test_runtime_tool_error_preserves_structured_validation_detail() -> No
 
 
 @pytest.mark.asyncio
+async def test_runtime_tool_rejects_output_that_breaks_owning_contract() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    async def invalid_handler(_arguments):
+        return {"availability": "available"}
+
+    def validate_output(output):
+        if "query_scope" not in output:
+            raise ValueError("query_scope is required")
+
+    tool_def = ToolDef(
+        name="contractual_read",
+        input_schema={"type": "object", "properties": {}},
+        handler=invalid_handler,
+        description_builder="Read a contractual result",
+        results=ToolResultSpec(validate_output=validate_output),
+    )
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"contractual_read": invalid_handler},
+        tool_defs=(tool_def,),
+        attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
+    )["contractual_read"]
+
+    output = await handler({}, call_id="call-contract")
+
+    assert output["error"] is True
+    assert output["error_type"] == "ValueError"
+    assert output["error_message"] == "query_scope is required"
+
+
+@pytest.mark.asyncio
+async def test_read_singleflight_keeps_the_selected_handler_identity() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_contract import ToolDef
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    calls: list[str] = []
+
+    async def first_handler(_arguments):
+        calls.append("first")
+        return {"selected": "first"}
+
+    async def second_handler(_arguments):
+        calls.append("second")
+        return {"selected": "second"}
+
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={
+            "first_read": first_handler,
+            "second_read": second_handler,
+        },
+        tool_defs=(
+            ToolDef(
+                name="first_read",
+                input_schema={"type": "object", "properties": {}},
+                handler=first_handler,
+            ),
+            ToolDef(
+                name="second_read",
+                input_schema={"type": "object", "properties": {}},
+                handler=second_handler,
+            ),
+        ),
+        attribution_run=AttributionRun.open(
+            run_id="run-handler-identity",
+            session_id="session-handler-identity",
+        ),
+    )
+
+    output = await handlers["first_read"]({}, call_id="call-first")
+
+    assert output == {"selected": "first"}
+    assert calls == ["first"]
+
+
+@pytest.mark.asyncio
 async def test_runtime_tool_output_crosses_the_json_event_boundary() -> None:
     from vestry.attribution.run import AttributionRun
     from vestry.attribution.tool_evidence import tool_result_payload_hash
@@ -195,9 +274,17 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
 
     output = await handler(
         {
-            "formulas": [{"formula": "expense / 30"}],
+            "formulas": [{"formula": "expense / elapsed_days"}],
             "extra_context": {
-                "expense": {"value": "900.00", "evidence_alias": handle.alias}
+                "expense": {"value": "900.00", "evidence_alias": handle.alias},
+                "elapsed_days": {
+                    "value": 30,
+                    "dimension": "day",
+                    "provenance": "analysis_horizon",
+                    "start_date": "2026-07-01",
+                    "end_date": "2026-07-30",
+                    "day_count": "inclusive",
+                },
             },
         },
         call_id="call-formula",
@@ -211,6 +298,23 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
         },
         call_id="call-mismatch",
     )
+    bad_horizon = await handler(
+        {
+            "formulas": [{"formula": "expense / elapsed_days"}],
+            "extra_context": {
+                "expense": {"value": "900.00", "evidence_alias": handle.alias},
+                "elapsed_days": {
+                    "value": 29,
+                    "dimension": "day",
+                    "provenance": "analysis_horizon",
+                    "start_date": "2026-07-01",
+                    "end_date": "2026-07-30",
+                    "day_count": "inclusive",
+                },
+            },
+        },
+        call_id="call-bad-horizon",
+    )
 
     assert output == {"results": []}
     quantity_context = received[0]["_quantity_context"]
@@ -218,9 +322,20 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
     assert quantity_context["expense"]["dimension"] == "currency"
     assert quantity_context["expense"]["canonical_unit"] == "HKD"
     assert quantity_context["expense"]["currency"] == "HKD"
-    assert mismatch["error"] is True
-    assert "differs from its evidence alias" in mismatch["error_message"]
-    assert len(received) == 1
+    assert quantity_context["elapsed_days"]["dimension"] == "duration"
+    assert quantity_context["elapsed_days"]["canonical_unit"] == "day"
+    assert received[0]["_scope_context"]["expense"] == {
+        "scope_status": "unscoped"
+    }
+    assert mismatch == {"results": []}
+    assert "differs from its evidence alias" in received[1]["_input_errors"][
+        "expense"
+    ]
+    assert bad_horizon == {"results": []}
+    assert "differs from its analysis horizon" in received[2]["_input_errors"][
+        "elapsed_days"
+    ]
+    assert len(received) == 3
 
 
 @pytest.mark.asyncio
@@ -230,12 +345,20 @@ async def test_quant_deep_scan_handler_accepts_cashflow_months_alias(
     from vestry.orchestrator.tools.handlers import quant as quant_handlers_module
 
     async def _fake_deep_scan_impl(
-        *, agent, cash_flow_months: int
+        *, agent: object, cash_flow_months: int
     ) -> dict[str, object]:
+        del agent
         return {
-            "agent": agent,
+            "report": {},
             "cash_flow_months": cash_flow_months,
         }
+
+    class _Repo:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-test"
+
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
 
     monkeypatch.setattr(
         quant_handlers_module,
@@ -243,7 +366,9 @@ async def test_quant_deep_scan_handler_accepts_cashflow_months_alias(
         _fake_deep_scan_impl,
     )
 
-    handlers = quant_handlers_module.build_quant_handlers(quant_agent="fake-agent")
+    handlers = quant_handlers_module.build_quant_handlers(
+        quant_agent=SimpleNamespace(sql_repo=_Repo())
+    )
     result = await handlers["quant_deep_scan"]({"cashflow_months": "6"})
 
     assert result["cash_flow_months"] == 6

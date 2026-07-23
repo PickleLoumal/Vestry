@@ -12,7 +12,10 @@ from vestry.orchestrator.tool_policy import (
     ToolPermissionRule,
     build_default_tool_policy_engine,
 )
-from vestry.orchestrator.tool_pool import ToolPoolRequest, build_orchestrator_tool_pool_request
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    build_vestry_loop_tool_pool_request,
+)
 
 
 async def _noop_handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -25,7 +28,9 @@ def _context_for(tool_def: ToolDef) -> ToolPermissionContext:
         tool_name=tool_def.name,
         arguments={},
         tool_def=tool_def,
-        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+        request_ctx=build_vestry_loop_tool_pool_request(
+            provider="xai", model="grok-test"
+        ),
     )
 
 
@@ -100,7 +105,7 @@ def _automation_context(
         request_ctx=ToolPoolRequest(
             provider="xai",
             model="grok-test",
-            route="langgraph",
+            route="vestry_loop",
             mode="automation",
             enabled_tool_names=frozenset({tool_def.name}),
             automation_id="automation-1",
@@ -175,7 +180,7 @@ def test_automation_policy_denies_read_only_tool_outside_empty_allowlist() -> No
         request_ctx=ToolPoolRequest(
             provider="xai",
             model="grok-test",
-            route="langgraph",
+            route="vestry_loop",
             mode="automation",
             automation_id="automation-1",
             automation_user_id="tenant-1",

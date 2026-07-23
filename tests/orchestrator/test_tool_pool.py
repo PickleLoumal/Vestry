@@ -13,8 +13,7 @@ from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     ToolRegistry,
     assemble_tool_pool,
-    build_langgraph_tool_pool_request,
-    build_orchestrator_tool_pool_request,
+    build_vestry_loop_tool_pool_request,
 )
 
 
@@ -137,7 +136,9 @@ def test_assemble_tool_pool_uses_request_context_predicates() -> None:
                 input_schema={},
                 handler=NativeToolAdapter(name="x_search"),
                 description_builder="Search X.",
-                semantics=ToolSemanticsSpec(is_enabled=lambda request: request.provider == "xai"),
+                semantics=ToolSemanticsSpec(
+                    is_enabled=lambda request: request.provider == "xai"
+                ),
             ),
         )
     )
@@ -167,7 +168,7 @@ def test_tool_registry_get_resolves_aliases() -> None:
     assert resolved.name == "market_snapshot"
 
 
-def test_create_all_tools_preserves_legacy_registry_shape() -> None:
+def test_create_all_tools_exposes_core_and_defers_searchable_capabilities() -> None:
     from vestry.orchestrator.tools import create_all_tools
 
     registry = create_all_tools(
@@ -187,26 +188,28 @@ def test_create_all_tools_preserves_legacy_registry_shape() -> None:
     assert "quant_get_balance" in function_names
     assert "propose_transaction" in function_names
 
-    balance_tool = next(tool for tool in function_tools if tool["name"] == "quant_get_balance")
+    balance_tool = next(
+        tool for tool in function_tools if tool["name"] == "quant_get_balance"
+    )
     assert balance_tool["strict"] is False
     assert balance_tool["parameters"]["type"] == "object"
     assert isinstance(balance_tool["description"], str)
-    installment_tool = next(tool for tool in function_tools if tool["name"] == "propose_installment")
-    assert "ask_user_question for every missing installment" in installment_tool["description"]
-    assert "including name" in installment_tool["description"]
-    assert "Never ask installment intake fields in a plain-text reply" in installment_tool["description"]
-    assert "Do not default currency/frequency/category/tags" in installment_tool["description"]
-    assert "currency" in installment_tool["parameters"]["required"]
-    assert "frequency" in installment_tool["parameters"]["required"]
-    assert "category_id" in installment_tool["parameters"]["required"]
-    assert "tags" in installment_tool["parameters"]["required"]
-    assert "next_due_date" not in installment_tool["parameters"]["required"]
+    # Searchable proposal capabilities are intentionally absent from the
+    # provider's initial schema payload. The model resolves them through
+    # tool_search/use_tool only when needed.
+    assert "propose_installment" not in function_names
+    installment_def = registry.get_tool_def("propose_installment")
+    assert installment_def is not None
+    assert installment_def.catalog.exposure == "searchable"
+    assert "propose_installment" in registry.custom_tool_handlers
     assert "quant_get_balance" in registry.custom_tool_handlers
 
 
-def test_request_scoped_tool_registry_disables_native_web_search_unless_enabled() -> None:
-    from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
+def test_scope_tool_registry_for_turn_disables_native_web_search_unless_enabled() -> (
+    None
+):
     from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.execution import scope_tool_registry_for_turn
 
     registry = ResponseToolRegistry(
         tools=[],
@@ -237,17 +240,17 @@ def test_request_scoped_tool_registry_disables_native_web_search_unless_enabled(
                 description_builder="Get balance.",
             ),
         ),
-        request_ctx=build_langgraph_tool_pool_request(
+        request_ctx=build_vestry_loop_tool_pool_request(
             provider="gemini",
             model="gemini-test",
         ),
     )
 
-    disabled = _request_scoped_tool_registry(
+    disabled = scope_tool_registry_for_turn(
         registry,
         request_metadata={"native_web_search_enabled": False},
     )
-    enabled = _request_scoped_tool_registry(
+    enabled = scope_tool_registry_for_turn(
         registry,
         request_metadata={"native_web_search_enabled": True},
     )
@@ -266,7 +269,7 @@ def test_request_scoped_tool_registry_disables_native_web_search_unless_enabled(
             "description": "Get balance.",
             "parameters": {"type": "object", "properties": {}},
             "strict": False,
-        }
+        },
     ]
     assert enabled.tools[0] == {"type": "web_search"}
     assert enabled.tools[1] == {"type": "x_search"}
@@ -274,9 +277,9 @@ def test_request_scoped_tool_registry_disables_native_web_search_unless_enabled(
     assert enabled.tools[3]["name"] == "quant_get_balance"
 
 
-def test_request_scoped_tool_registry_keeps_deferred_tool_handlers() -> None:
-    from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
+def test_scope_tool_registry_for_turn_keeps_deferred_tool_handlers() -> None:
     from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.execution import scope_tool_registry_for_turn
 
     registry = ResponseToolRegistry(
         tools=[],
@@ -299,13 +302,13 @@ def test_request_scoped_tool_registry_keeps_deferred_tool_handlers() -> None:
                 catalog=ToolCatalogSpec(exposure="searchable"),
             ),
         ),
-        request_ctx=build_langgraph_tool_pool_request(
+        request_ctx=build_vestry_loop_tool_pool_request(
             provider="gemini",
             model="gemini-test",
         ),
     )
 
-    scoped = _request_scoped_tool_registry(
+    scoped = scope_tool_registry_for_turn(
         registry,
         request_metadata={"native_web_search_enabled": True},
     )
@@ -320,8 +323,8 @@ def test_request_scoped_tool_registry_keeps_deferred_tool_handlers() -> None:
 
 
 def test_automation_resume_keeps_explicit_native_web_tool_enabled() -> None:
-    from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
     from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.execution import scope_tool_registry_for_turn
 
     registry = ResponseToolRegistry(
         tools=[],
@@ -337,7 +340,7 @@ def test_automation_resume_keeps_explicit_native_web_tool_enabled() -> None:
         request_ctx=ToolPoolRequest(
             provider="xai",
             model="grok-test",
-            route="langgraph",
+            route="vestry_loop",
             mode="automation",
             enabled_tool_names=frozenset({"web_search"}),
             automation_id="automation-1",
@@ -347,7 +350,7 @@ def test_automation_resume_keeps_explicit_native_web_tool_enabled() -> None:
 
     # Detached permission continuations do not rebuild the original boolean
     # web-search flag, but they do restore the frozen enabled-tool snapshot.
-    scoped = _request_scoped_tool_registry(
+    scoped = scope_tool_registry_for_turn(
         registry,
         request_metadata={},
     )
@@ -393,21 +396,19 @@ def test_ask_user_question_error_display_uses_short_summary() -> None:
     )
     ask_tool = registry.get_tool_def("ask_user_question")
     assert ask_tool is not None
+    error_summary = (
+        "ask_user_question failed: ValueError: Each question must ask exactly "
+        "one decision; split compound clarifications into separate questions"
+    )
 
     display = build_tool_result_display(
         ask_tool,
         tool_name="ask_user_question",
-        summary=(
-            "ask_user_question failed: ValueError: Each question must ask exactly one decision; "
-            "split compound clarifications into separate questions"
-        ),
+        summary=error_summary,
         output={
             "kind": "tool_error",
             "error_code": "tool_execution_failed",
-            "summary": (
-                "ask_user_question failed: ValueError: Each question must ask exactly one decision; "
-                "split compound clarifications into separate questions"
-            ),
+            "summary": error_summary,
         },
         status="error",
     )
@@ -415,25 +416,15 @@ def test_ask_user_question_error_display_uses_short_summary() -> None:
     assert display["label"] == "Double checking question"
 
 
-def test_default_tool_pool_request_builders_encode_route_and_mode() -> None:
-    orchestrator_request = build_orchestrator_tool_pool_request(
-        provider="xai",
-        model="grok-test",
-    )
-    langgraph_request = build_langgraph_tool_pool_request(
+def test_default_vestry_loop_tool_pool_request_encodes_route_and_mode() -> None:
+    vestry_loop_request = build_vestry_loop_tool_pool_request(
         provider="gemini",
         model="gemini-test",
     )
 
-    assert orchestrator_request == ToolPoolRequest(
-        provider="xai",
-        model="grok-test",
-        route="orchestrator",
-        mode="analysis",
-    )
-    assert langgraph_request == ToolPoolRequest(
+    assert vestry_loop_request == ToolPoolRequest(
         provider="gemini",
         model="gemini-test",
-        route="langgraph",
+        route="vestry_loop",
         mode="chat",
     )

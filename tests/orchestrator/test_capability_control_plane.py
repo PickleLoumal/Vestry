@@ -156,15 +156,48 @@ def test_use_tool_resolves_to_granted_target_and_validates_target_schema() -> No
     assert resolved.tool_def is target
 
 
+def test_direct_tool_outside_durable_admission_is_rejected() -> None:
+    admitted = ToolDef(
+        name="quant_get_balance",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Get balance.",
+    )
+    hidden = ToolDef(
+        name="quant_get_expenses",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Get expenses.",
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-hidden",
+            wire_tool_name="quant_get_expenses",
+            wire_arguments={},
+            registry=ToolRegistry((admitted, hidden)),
+            runtime_state=ToolRuntimeState(),
+            provider="xai",
+            enabled_tool_names=frozenset({"quant_get_balance"}),
+        )
+
+    assert raised.value.code == "capability_not_admitted"
+
+
 async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
-    from vestry.orchestrator.responses_loop import ResponsesAgentLoop, RuntimeToolEnd
     from vestry.orchestrator.tool_search import build_tool_search_handler
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
 
     executions: list[dict[str, object]] = []
 
-    async def target_handler(arguments: dict[str, object]) -> dict[str, object]:
+    async def target_handler(
+        arguments: dict[str, object],
+        *,
+        call_id: str,
+    ) -> dict[str, object]:
+        assert call_id == "use-1"
         executions.append(dict(arguments))
         return {"summary": "compared", "value": 42}
 
@@ -184,6 +217,15 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
     search = _tool_search_def(handler=build_tool_search_handler(base_catalog))
     use_tool = _use_tool_def()
     all_defs = (target, search, use_tool)
+
+    async def search_handler(
+        arguments: dict[str, object],
+        *,
+        call_id: str,
+    ) -> dict[str, object]:
+        assert call_id == "search-1"
+        assert search.custom_handler is not None
+        return await search.custom_handler(arguments)
 
     class Client:
         def __init__(self) -> None:
@@ -222,14 +264,14 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
     registry = ResponseToolRegistry(
         tools=[search.render_tool(), use_tool.render_tool()],
         custom_tool_handlers={
-            "tool_search": search.custom_handler,
+            "tool_search": search_handler,
             target.name: target_handler,
         },
         tool_defs=all_defs,
     )
     events = [
         event
-        async for event in ResponsesAgentLoop(
+        async for event in ModelToolLoop(
             client=client, tool_registry=registry
         ).run(
             model="glm-test",
@@ -261,8 +303,8 @@ def test_direct_and_use_tool_apply_the_same_target_permission_policy() -> None:
     from dataclasses import replace
 
     from vestry.infrastructure.clients.responses_types import ResponseToolCall
-    from vestry.orchestrator.responses_loop import ResponsesAgentLoop
     from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.model_loop import ModelToolLoop
 
     target = ToolDef(
         name="sensitive_analysis",
@@ -281,7 +323,7 @@ def test_direct_and_use_tool_apply_the_same_target_permission_policy() -> None:
             custom_tool_handlers={tool_def.name: _handler},
             tool_defs=(tool_def,),
         )
-        return ResponsesAgentLoop(
+        return ModelToolLoop(
             client=object(),
             tool_registry=registry,
             tool_runtime_state=state,

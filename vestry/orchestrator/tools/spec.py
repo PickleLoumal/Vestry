@@ -9,6 +9,16 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from vestry.application.services.budget_plan import (
+    budget_execution_output_schema,
+    budget_plan_output_schema,
+    validate_budget_execution_tool_output,
+    validate_budget_tool_output,
+)
+from vestry.application.services.quant_tool_contract import (
+    quant_tool_output_schema,
+    validate_quant_tool_result,
+)
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
@@ -25,6 +35,12 @@ from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tools.evidence import (
     _evidence_spec_for_tool,
     _tool_display_name,
+)
+from vestry.orchestrator.tools.model_projection import (
+    project_budget_diagnostics_for_model,
+    project_budget_execution_for_model,
+    project_budget_plan_for_model,
+    project_subscriptions_for_model,
 )
 from vestry.orchestrator.tools_remember import (
     REMEMBER_TOOL_NAME,
@@ -216,12 +232,12 @@ _BUDGET_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="budget_get_plan",
         description=(
-            "Read the canonical effective monthly budget plan and its execution state "
-            "from the ledger at a stated as-of date. Returns source identity, query "
-            "scope, complete category and budget-tag allocations, spend, remaining "
-            "budget, pace, and ETA. This tool does not infer historical targets or "
-            "create changes; use quant_get_budget_diagnostics for historical fit and "
-            "propose_budget_plan for approval-gated replacement snapshots."
+            "Read the canonical authored monthly budget definition at a stated as-of "
+            "date. Returns source identity plus complete category and budget-tag "
+            "allocations, but no spend, utilization, pace, forecast, or historical "
+            "statistics. Use this before approval-gated replacement proposals; use "
+            "budget_analyze_execution for current-month performance and "
+            "quant_get_budget_diagnostics for historical fit."
         ),
         parameters={
             "type": "object",
@@ -240,7 +256,61 @@ _BUDGET_TOOLS: list[dict[str, Any]] = [
             "required": ["month", "as_of"],
             "additionalProperties": False,
         },
-    )
+    ),
+    _function_tool(
+        name="budget_analyze_execution",
+        description=(
+            "Analyze one effective monthly budget against ledger spending at an explicit "
+            "as-of date. Returns overall pace, forecast and remaining-day metrics plus "
+            "a complete category/tag cross-section. Every scope includes budget, spent, "
+            "remaining and utilization; overspent, near-exhausted and top-spend scopes "
+            "also include daily allowances, allocation share and overspend detail. This "
+            "tool does not infer next-month targets or mutate the plan."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "month": {
+                    "type": "string",
+                    "description": "Target month in YYYY-MM format.",
+                },
+                "as_of": {
+                    "type": "string",
+                    "description": (
+                        "Required inclusive user-local cut-off date in YYYY-MM-DD."
+                    ),
+                },
+                "focus_category_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 12,
+                    "description": (
+                        "Optional exact category IDs whose daily and allocation detail "
+                        "must be included even when they are not risk scopes."
+                    ),
+                },
+                "focus_categories": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 12,
+                    "description": (
+                        "Optional exact root-category names from the request or a prior "
+                        "plan read whose detailed execution metrics are needed."
+                    ),
+                },
+                "focus_tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 12,
+                    "description": (
+                        "Optional budget tags whose detailed execution metrics are needed."
+                    ),
+                },
+            },
+            "required": ["month", "as_of"],
+            "additionalProperties": False,
+        },
+    ),
 ]
 
 
@@ -317,7 +387,10 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "Read-only: list recurring subscriptions and conservative duplicate "
             "groups. Use this for 'what subscriptions do I have' and 'which "
             "subscriptions are duplicated' instead of subscription_search unless the "
-            "user is preparing a subscription edit."
+            "user is preparing a subscription edit. Each current recurring charge is "
+            "returned beside its cadence and evidence alias. The ledger amount is not "
+            "an external annual-plan quote: an exact annual offer requires its own "
+            "evidence-producing source before quant_eval_formula may use it."
         ),
         parameters={
             "type": "object",
@@ -553,6 +626,17 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "when categories contains a root category path."
                     ),
                 },
+                "category_view": {
+                    "type": "string",
+                    "enum": ["root", "leaf", "full_path"],
+                    "description": (
+                        "Output category grain, independent from category_match: "
+                        "root rolls descendants into their root; leaf keeps stable "
+                        "leaf identities; full_path keeps the complete path. When "
+                        "omitted, root matching uses root view and exact matching uses "
+                        "full_path."
+                    ),
+                },
             },
             "additionalProperties": False,
         },
@@ -627,6 +711,15 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "default": "exact",
                     "description": "exact matches a full path; root includes descendants.",
                 },
+                "category_view": {
+                    "type": "string",
+                    "enum": ["root", "leaf", "full_path"],
+                    "description": (
+                        "Output category grain, independent from the include/exclude "
+                        "range. When omitted, root matching uses root view and exact "
+                        "matching uses full_path."
+                    ),
+                },
             },
             "additionalProperties": False,
         },
@@ -658,7 +751,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "an explicit as-of date. Returns root-category distributions, volatility, "
             "sparsity, fixed candidates, cash-flow summary, savings rate, and liquidity "
             "coverage. This is diagnostic evidence, not the canonical current plan and "
-            "not a mutation tool; use budget_get_plan for current plan execution state."
+            "not a mutation tool; use budget_get_plan for authored allocations and "
+            "budget_analyze_execution for current-month performance."
         ),
         parameters={
             "type": "object",
@@ -676,6 +770,15 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 "as_of": {
                     "type": "string",
                     "description": "User-local YYYY-MM-DD analysis cut-off.",
+                },
+                "detail": {
+                    "type": "string",
+                    "enum": ["summary", "monthly"],
+                    "default": "summary",
+                    "description": (
+                        "summary groups decision statistics per category; monthly also "
+                        "projects each complete-month sample with its evidence alias."
+                    ),
                 },
             },
             "required": ["as_of"],
@@ -804,10 +907,12 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         name="quant_eval_formula",
         description=(
             "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, "
-            "remaining÷days, percent-of-total). Evaluates expressions over the live ledger "
-            "snapshot (net_worth, liquid_assets, total_assets, total_liabilities, …) plus "
-            "attributed inputs passed in extra_context. Each ad hoc input must include its "
-            "current-turn evidence alias. Inputs and declared outputs are dimension-checked; "
+            "remaining÷days, percent-of-total). Every financial input must be passed in "
+            "extra_context with its current-turn evidence alias; the calculator never reads "
+            "the ledger itself. Semantic constants must use a replayable typed provenance. "
+            "Use the months_per_year unit conversion for annual/monthly arithmetic; do "
+            "not construct 12 from repeated literal 1 values. "
+            "Inputs, scopes, and declared outputs are dimension-checked; "
             "an invalid formula returns a local formula error and publishes no evidence, while "
             "other formulas in the same batch can still succeed. Use this instead of "
             "mental math whenever the user needs a specific computed figure. Optional "
@@ -849,6 +954,7 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                                     "percentage",
                                     "ratio",
                                     "month",
+                                    "day",
                                     "count",
                                 ],
                                 "default": "scalar",
@@ -861,8 +967,15 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                             "currency": {
                                 "type": "string",
                                 "description": (
-                                    "Three-letter ISO currency when unit=currency; "
-                                    "defaults to the ledger reporting currency."
+                                    "Required three-letter ISO currency when unit=currency."
+                                ),
+                            },
+                            "per_unit": {
+                                "type": "string",
+                                "enum": ["day", "month", "year"],
+                                "description": (
+                                    "Optional denominator for rate outputs, for example day "
+                                    "for a currency-per-day daily average."
                                 ),
                             },
                             "scope_relation": {
@@ -890,12 +1003,41 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                                 "type": "string",
                                 "pattern": "^e_[a-f0-9]{20}$",
                             },
+                            "dimension": {
+                                "type": "string",
+                                "enum": ["day", "month", "scalar"],
+                            },
+                            "provenance": {
+                                "type": "string",
+                                "enum": ["analysis_horizon", "unit_conversion"],
+                            },
+                            "start_date": {
+                                "type": "string",
+                                "description": "ISO start date for analysis_horizon.",
+                            },
+                            "end_date": {
+                                "type": "string",
+                                "description": "ISO end date for analysis_horizon.",
+                            },
+                            "day_count": {
+                                "type": "string",
+                                "enum": ["inclusive", "exclusive_start"],
+                            },
+                            "conversion": {
+                                "type": "string",
+                                "enum": ["ratio_to_percentage", "months_per_year"],
+                            },
                         },
-                        "required": ["value", "evidence_alias"],
+                        "required": ["value"],
                     },
                     "description": (
-                        "Optional ad hoc inputs. Every value must name the current-turn "
-                        "evidence alias that owns that exact quantity."
+                        "Named inputs. Financial quantities require evidence_alias. A remaining "
+                        "day count instead requires dimension=day, provenance=analysis_horizon, "
+                        "start_date, end_date, and day_count; ratio-to-percent conversion uses "
+                        "dimension=scalar, provenance=unit_conversion, conversion=ratio_to_percentage, "
+                        "and value=100. Annual/monthly conversion uses value=12, dimension=month, "
+                        "provenance=unit_conversion, conversion=months_per_year. Bare formula "
+                        "literals other than 0 and 1 are rejected."
                     ),
                 },
             },
@@ -1678,6 +1820,7 @@ _PROPOSAL_LOOKUP_CAPABILITIES: dict[str, ToolCapabilityKind] = {
 _EVIDENCE_ONLY_TOOL_NAMES = frozenset(
     {
         "budget_get_plan",
+        "budget_analyze_execution",
         "quant_deep_scan",
         "quant_get_balance",
         "quant_get_expenses",
@@ -1685,6 +1828,10 @@ _EVIDENCE_ONLY_TOOL_NAMES = frozenset(
         "quant_get_cashflow",
         "quant_get_budget_diagnostics",
         "quant_simulate_spending",
+        "quant_analyze_drawdown",
+        "quant_account_snapshot",
+        "quant_get_goals",
+        "quant_eval_formula",
         "market_snapshot",
         "market_quote_history",
         "market_fx_rates",
@@ -1707,18 +1854,44 @@ _NO_PERSIST_FINANCIAL_TOOL_NAMES = frozenset(
 )
 
 
+def _quant_output_validator(name: str):
+    def validate(payload: Any) -> dict[str, Any]:
+        return validate_quant_tool_result(name, payload)
+
+    return validate
+
+
 def _results_spec_for(name: str) -> ToolResultSpec:
     if name in _INLINE_ARTIFACT_TOOL_NAMES:
         return ToolResultSpec(never_persist=True)
     if name in _NO_PERSIST_FINANCIAL_TOOL_NAMES:
+        if name == "budget_get_plan":
+            output_schema = budget_plan_output_schema()
+            validate_output = validate_budget_tool_output
+            model_projector = project_budget_plan_for_model
+        elif name == "budget_analyze_execution":
+            output_schema = budget_execution_output_schema()
+            validate_output = validate_budget_execution_tool_output
+            model_projector = project_budget_execution_for_model
+        elif name.startswith("quant_"):
+            output_schema = quant_tool_output_schema(name)
+            validate_output = _quant_output_validator(name)
+            model_projector = (
+                project_budget_diagnostics_for_model
+                if name == "quant_get_budget_diagnostics"
+                else None
+            )
+        else:
+            output_schema = None
+            validate_output = None
+            model_projector = None
         return ToolResultSpec(
+            output_schema=output_schema,
+            validate_output=validate_output,
             model_view=(
-                "analysis"
-                if name == "quant_deep_scan"
-                else "evidence_only"
-                if name in _EVIDENCE_ONLY_TOOL_NAMES
-                else "full"
+                "evidence_only" if name in _EVIDENCE_ONLY_TOOL_NAMES else "full"
             ),
+            model_projector=model_projector,
             never_persist=True,
         )
     if name in _EVIDENCE_ONLY_TOOL_NAMES:
@@ -1868,7 +2041,16 @@ def _ledger_read_tool_def(
         ),
         results=ToolResultSpec(
             never_persist=True,
-            model_view="evidence_only" if name == "budget_get_plan" else "full",
+            model_view=(
+                "evidence_only"
+                if name in {"budget_get_plan", "ledger_subscriptions_read"}
+                else "full"
+            ),
+            model_projector=(
+                project_subscriptions_for_model
+                if name == "ledger_subscriptions_read"
+                else None
+            ),
         ),
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),
