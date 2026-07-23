@@ -438,6 +438,7 @@ describe('StructuredStrategistRow', () => {
     )
 
     expect(container.querySelector('[data-final-answer-body]')).toHaveTextContent('Live answer')
+    expect(container.querySelector('[data-final-answer-body]')).toHaveClass('vestry-chat-markdown')
     expect(container.querySelector('[data-answer-surface="preview"]')).toBeInTheDocument()
     expect(container.querySelector('[data-answer-preview]')).toBeInTheDocument()
     expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
@@ -473,22 +474,17 @@ describe('StructuredStrategistRow', () => {
     expect(text.indexOf('Read ledger')).toBeLessThan(text.indexOf('Final answer'))
   })
 
-  it('anchors a permission card at its timeline position and delegates the decision', () => {
+  it('renders timeline permissions as compact work events', () => {
     const pending = toolPermission()
-    const onToolPermissionDecision = vi.fn()
     renderRow(
       buildMessage({
         toolPermissions: [pending],
         runTimeline: [{ kind: 'permission', callId: pending.callId, permission: pending }],
-      }),
-      { onToolPermissionDecision }
+      })
     )
 
-    expect(screen.getByTestId('tool-permission-call-1')).toHaveTextContent(
-      'delete_transaction:pending'
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'allow tool' }))
-    expect(onToolPermissionDecision).toHaveBeenCalledWith(42, pending, true)
+    expect(screen.queryByTestId('tool-permission-call-1')).not.toBeInTheDocument()
+    expect(screen.getByTestId('tool-activity-row')).toHaveTextContent('Waiting for authorization')
   })
 
   it('renders a proposal card only at its proposal_ref block', () => {

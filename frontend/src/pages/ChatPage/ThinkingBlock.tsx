@@ -6,10 +6,10 @@ import type { LogChunk, NormalizedToolDisplay, UsageSummary } from '@/shared/api
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { hasActiveRunTimelineCandidate, RunActivityTimeline } from './RunActivityTimeline'
+import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
+import { RunActivityTimeline, hasActiveRunTimelineCandidate } from './RunActivityTimeline'
 import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
 import type { ReasoningDeltaEvent, RunTimelineItem, ThinkingTimelineEvent } from './types'
-import { syncAnchorTailSpacerDom } from './useChatScroll'
 
 type MetadataValue = Record<string, unknown>
 
@@ -48,52 +48,6 @@ type ExpenseTableData = {
 type AskedQuestionDisplayItem = {
   question: string
   answer: string | null
-}
-
-const readPixelHeight = (element: HTMLElement | null): number => {
-  const raw = element?.style.height ?? ''
-  const value = Number.parseFloat(raw)
-  return Number.isFinite(value) ? value : 0
-}
-
-type ThinkingToggleMetrics = {
-  scroller: HTMLElement
-  reserve: HTMLElement | null
-  beforeScrollTop: number
-}
-
-const captureThinkingToggleMetrics = (button: HTMLElement): ThinkingToggleMetrics | null => {
-  const thinkingPanel = button.closest('[data-thinking-panel]')
-  const scroller = thinkingPanel?.closest('[data-chat-scroll-container]') as HTMLElement | null
-  const reserve = scroller?.querySelector('[data-chat-collapse-reserve]') as HTMLElement | null
-  if (!scroller) {
-    return null
-  }
-
-  return {
-    scroller,
-    reserve,
-    beforeScrollTop: scroller.scrollTop,
-  }
-}
-
-/**
- * Toggle compensation runs synchronously (layout effect) so a collapse near the
- * max scroll position cannot clamp scrollTop before the spacer is fixed up. The
- * spacer itself is recomputed with the shared absolute anchor formula — the old
- * incremental (before − delta) math drifted and silently ate the anchor scroll
- * bound whenever it clamped at 0 or a stream resize landed inside the window.
- */
-const adjustThinkingToggleSpacer = (metrics: ThinkingToggleMetrics | null) => {
-  if (!metrics) {
-    return
-  }
-  const { scroller, reserve, beforeScrollTop } = metrics
-  if (reserve) {
-    reserve.style.height = '0px'
-  }
-  syncAnchorTailSpacerDom(scroller)
-  scroller.scrollTop = beforeScrollTop
 }
 
 type ToolDisplayMetadata = NormalizedToolDisplay
@@ -1060,8 +1014,10 @@ const extractToolDisplayData = (
 const META_ROW_GAP_CLASS = 'gap-3'
 const META_LABEL_COL_CLASS = 'w-14 shrink-0'
 /** Tool headers stay inline: verb + name with CSS gap (flex collapses bare whitespace). */
-const TOOL_HEADER_VERB_CLASS = 'shrink-0 text-[13px] font-normal text-zinc-400 py-0.5'
+const TOOL_HEADER_VERB_CLASS = 'shrink-0 font-normal text-zinc-400'
 const TOOL_HEADER_ROW_CLASS = 'inline-flex min-w-0 max-w-full items-baseline gap-1.5'
+const THINKING_SUMMARY_CLASS =
+  'vestry-type-normal inline-flex items-baseline text-zinc-500 transition-colors'
 
 /** Fade in/out for timeline rows — matches expand/collapse easing in this file */
 const THINKING_TIMELINE_EASE = [0.23, 1, 0.32, 1] as const
@@ -1218,7 +1174,6 @@ const TOOL_DEFAULT_SUMMARY_LABELS = new Set(
     'Prepay vs invest comparison',
     'Anomaly detection',
     'Burn rate statistics',
-    'Researching destination costs',
     'Building travel budget',
     'Comparing travel scenarios',
     'Calculating travel recovery plan',
@@ -1331,7 +1286,7 @@ const renderStepAction = (action: string) => {
         <>
           <span className="text-zinc-400 font-normal">Failed</span>{' '}
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>{' '}
-          <span className="text-zinc-400 text-[11px] truncate max-w-[200px]">{m[2]}</span>
+          <span className="vestry-type-small text-zinc-400 truncate max-w-[200px]">{m[2]}</span>
         </>
       ),
     ],
@@ -1677,10 +1632,8 @@ const renderAlignedToolHeaderAction = (
   if (completed) {
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
-        <span className="shrink-0 text-[13px] font-normal text-zinc-700 py-0.5">
-          {TOOL_FINISHED_VERB}
-        </span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="shrink-0 font-normal text-zinc-700">{TOOL_FINISHED_VERB}</span>{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span className="font-mono text-[12px] text-zinc-500 tracking-tight">{completed[1]}</span>
           {chevron}
         </span>
@@ -1692,7 +1645,7 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Calling', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{calling[1]}</span>
           {chevron}
         </span>
@@ -1704,7 +1657,7 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Executing', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{executing[1]}</span>
           {chevron}
         </span>
@@ -1717,7 +1670,7 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Asking', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           {count ? <span>{count}</span> : null}
           {count ? ' ' : null}
           <span className={count ? 'text-zinc-500' : undefined}>
@@ -1732,8 +1685,8 @@ const renderAlignedToolHeaderAction = (
   if (askedQuestion) {
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
-        <span className="shrink-0 text-[13px] font-normal text-zinc-700 py-0.5">Asked</span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="shrink-0 font-normal text-zinc-700">Asked</span>{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span>{askedQuestion[1]}</span>{' '}
           <span className="text-zinc-500">
             {askedQuestion[1] === '1' ? 'question' : 'questions'}
@@ -1748,7 +1701,7 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText(matchedSkills[1], isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span>{matchedSkills[2]}</span>{' '}
           <span className="text-zinc-500">{matchedSkills[2] === '1' ? 'skill' : 'skills'}</span>
           {chevron}
@@ -1761,9 +1714,11 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         <span className={TOOL_HEADER_VERB_CLASS}>Failed</span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{failed[1]}</span>
-          <span className="text-zinc-400 text-[11px] truncate max-w-[200px]">{failed[2]}</span>
+          <span className="vestry-type-small text-zinc-400 truncate max-w-[200px]">
+            {failed[2]}
+          </span>
           {chevron}
         </span>
       </div>
@@ -1773,17 +1728,17 @@ const renderAlignedToolHeaderAction = (
     const [verb, ...detailParts] = action.split(/\s+/)
     const detail = detailParts.join(' ')
     return (
-      <div className={TOOL_HEADER_ROW_CLASS}>
-        {renderStatusText(verb, true, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <span className="inline-flex items-baseline gap-1.5 text-zinc-700">
+        {renderStatusText(verb, true, 'shrink-0 font-normal text-zinc-400')}
+        <span className="min-w-0 flex items-baseline gap-1.5">
           {detail}
           {chevron}
         </span>
-      </div>
+      </span>
     )
   }
   return (
-    <span className="inline-flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+    <span className="inline-flex items-baseline gap-1.5 text-zinc-700">
       {renderStepAction(action)}
       {chevron}
     </span>
@@ -1846,7 +1801,7 @@ const renderStructuredToolHeaderAction = (
 
   if (display.transparent_wrapper && label) {
     return (
-      <span className="flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <span className="flex items-baseline gap-1.5 text-zinc-700">
         {renderStatusText(label, isActive, '')}
         {chevron}
       </span>
@@ -1872,10 +1827,12 @@ const renderStructuredToolHeaderAction = (
   return (
     <div className={TOOL_HEADER_ROW_CLASS}>
       {renderStatusText(verb, isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-      <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
-        <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{name}</span>
+      <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
+        <span className="text-zinc-400 underline decoration-1 decoration-dotted decoration-zinc-400 underline-offset-2">
+          {name}
+        </span>
         {detail ? (
-          <span className="text-zinc-400 text-[11px] truncate max-w-[240px]">{detail}</span>
+          <span className="vestry-type-small text-zinc-400 truncate max-w-[240px]">{detail}</span>
         ) : null}
         {chevron}
       </span>
@@ -1889,6 +1846,7 @@ export const ToolActivityRow = ({
   isActive = false,
 }: { step: LogChunk; isActive?: boolean }) => {
   const [isExpanded, setIsExpanded] = useState(false)
+  const prepareLayoutChange = useChatScrollLayoutChange(isExpanded)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
   const { currency: reportingCurrency } = useReportingCurrency()
@@ -2262,24 +2220,32 @@ export const ToolActivityRow = ({
       {hasMetadata ? (
         <button
           type="button"
-          onClick={() => setIsExpanded((v) => !v)}
+          onClick={() => {
+            const nextExpanded = !isExpanded
+            prepareLayoutChange(nextExpanded)
+            setIsExpanded(nextExpanded)
+          }}
           aria-expanded={isExpanded}
           aria-controls={panelId}
           aria-label={askedQuestionItems.length > 0 ? displayAction : undefined}
-          className="group flex w-full items-baseline justify-between gap-4 text-left focus-visible:outline-none cursor-pointer"
+          data-work-status-text
+          className="vestry-type-normal group flex w-full items-baseline justify-between gap-4 text-left focus-visible:outline-none cursor-pointer"
         >
           <div className="min-w-0 flex-1">{header}</div>
           {headerMeta && (
-            <span className="shrink-0 text-[11px] text-zinc-400 select-none whitespace-nowrap">
+            <span className="vestry-type-small shrink-0 text-zinc-400 select-none whitespace-nowrap">
               {headerMeta}
             </span>
           )}
         </button>
       ) : (
-        <div className="flex items-baseline justify-between gap-4 text-[13px] text-zinc-700 leading-relaxed">
+        <div
+          className="vestry-type-normal flex items-baseline justify-between gap-4 text-zinc-700"
+          data-work-status-text
+        >
           <div className="min-w-0 flex-1">{staticHeader}</div>
           {headerMeta && (
-            <span className="text-[11px] text-zinc-400 select-none whitespace-nowrap">
+            <span className="vestry-type-small text-zinc-400 select-none whitespace-nowrap">
               {headerMeta}
             </span>
           )}
@@ -2360,6 +2326,12 @@ const thinkingDurationMsFromTimestamps = (
   return span
 }
 
+const liveThinkingDurationMs = (thinkingStartMs: number, nowMs = Date.now()): number => {
+  if (!Number.isFinite(thinkingStartMs) || thinkingStartMs < 1_000_000_000_000) return 0
+  if (!Number.isFinite(nowMs) || nowMs <= thinkingStartMs) return 0
+  return nowMs - thinkingStartMs
+}
+
 /** RAG "Retrieved … context" rows — hidden from the timeline (older sessions may still have them). */
 const RETRIEVED_CONTEXT_ACTION_RE = /^Retrieved [\w_]+ context$/
 
@@ -2401,32 +2373,15 @@ const ThinkingBlockComponent = ({
   const [elapsed, setElapsed] = useState(0)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  const latestReserveRef = useRef<HTMLElement | null>(null)
-  const pendingToggleMetricsRef = useRef<ThinkingToggleMetrics | null>(null)
+  const prepareLayoutChange = useChatScrollLayoutChange(isExpanded)
+  const isExpandedRef = useRef(isExpanded)
+  isExpandedRef.current = isExpanded
   useLayoutEffect(() => {
-    if (isComplete && collapseOnComplete) {
+    if (isComplete && collapseOnComplete && isExpandedRef.current) {
+      prepareLayoutChange(false)
       setIsExpanded(false)
     }
-  }, [collapseOnComplete, isComplete])
-  useLayoutEffect(() => {
-    const metrics = pendingToggleMetricsRef.current
-    if (!metrics) {
-      return
-    }
-    pendingToggleMetricsRef.current = null
-    adjustThinkingToggleSpacer(metrics)
-  }, [isExpanded])
-  useEffect(
-    () => () => {
-      const reserve = latestReserveRef.current
-      const reserveHeightBefore = readPixelHeight(reserve)
-      if (reserve && reserveHeightBefore > 0) {
-        reserve.style.height = '0px'
-      }
-    },
-    []
-  )
+  }, [collapseOnComplete, isComplete, prepareLayoutChange])
   useEffect(() => {
     if (!isComplete) {
       return
@@ -2462,6 +2417,15 @@ const ThinkingBlockComponent = ({
     }
     setElapsed(resolved)
   }, [isComplete, steps, completedDurationMs, startTime])
+  useEffect(() => {
+    if (isComplete) {
+      return
+    }
+    const updateElapsed = () => setElapsed(liveThinkingDurationMs(startTime))
+    updateElapsed()
+    const timer = window.setInterval(updateElapsed, 1000)
+    return () => window.clearInterval(timer)
+  }, [isComplete, startTime])
 
   const interleaved = useMemo(() => {
     const logSteps = steps.filter(isLogChunk)
@@ -2489,13 +2453,7 @@ const ThinkingBlockComponent = ({
         .map((s) => getCallId(s) as string)
     )
 
-    const isGraphInfraNoise = (step: LogChunk): boolean => {
-      const meta = (step.metadata ?? {}) as Record<string, unknown>
-      if (meta.phase && meta.status) return true
-      if (meta.graph) return true
-      if (step.action === 'Response ready') return true
-      return false
-    }
+    const isRuntimeInfraNoise = (step: LogChunk): boolean => step.action === 'Response ready'
 
     const segments: InterleavedSegment[] = []
     for (const event of steps) {
@@ -2503,7 +2461,7 @@ const ThinkingBlockComponent = ({
       if (!isLogChunk(event)) continue
 
       if (event.action === 'Model reasoning') continue
-      if (isGraphInfraNoise(event)) continue
+      if (isRuntimeInfraNoise(event)) continue
       if (isUserHiddenRuntimeSkillStep(event)) continue
       if (RETRIEVED_CONTEXT_ACTION_RE.test(event.action.trim())) continue
       if (event.action.startsWith('Calling ')) {
@@ -2545,6 +2503,7 @@ const ThinkingBlockComponent = ({
     !isComplete && !hasActiveRunTimelineItem ? interleaved.length - 1 : -1
 
   const elapsedDuration = formatElapsedDuration(elapsed)
+  const workingDurationLabel = `Working for ${elapsedDuration}`
 
   const runCostLabel = useMemo(
     () => formatRunCostSummary(usage, pricingModelId),
@@ -2569,13 +2528,6 @@ const ThinkingBlockComponent = ({
     ].join('\n')
   }, [usage, pricingModelId, runCostLabel])
 
-  useLayoutEffect(() => {
-    const root = rootRef.current
-    const scroller = root?.closest('[data-chat-scroll-container]') as HTMLElement | null
-    const reserve = scroller?.querySelector('[data-chat-collapse-reserve]') as HTMLElement | null
-    latestReserveRef.current = reserve
-  })
-
   const timelineFadeTransition = shouldReduceMotion
     ? { duration: 0 }
     : { duration: THINKING_TIMELINE_FADE_SEC, ease: THINKING_TIMELINE_EASE }
@@ -2583,7 +2535,7 @@ const ThinkingBlockComponent = ({
   const timeline = (
     <div>
       {interleaved.length > 0 ? (
-        <div className="space-y-3 py-0.5">
+        <div className="space-y-1.5 py-0.5">
           <AnimatePresence mode="popLayout">
             {interleaved.map((seg, i) => {
               const step = seg.step
@@ -2626,76 +2578,46 @@ const ThinkingBlockComponent = ({
 
   if (!hasContent && !isComplete) {
     return (
-      <div ref={rootRef} className="my-4" data-thinking-panel>
-        <span className="flex items-center text-left">
-          <span className="inline-flex items-baseline gap-1 text-sm text-zinc-800">
-            <span className="inline-flex items-baseline">
-              <Shimmer as="span">Working</Shimmer>
-            </span>
-          </span>
+      <div className="vestry-chat-working my-4" data-thinking-panel>
+        <span data-thinking-summary className={THINKING_SUMMARY_CLASS}>
+          <Shimmer as="span" textSwapOnChange={false}>
+            {workingDurationLabel}
+          </Shimmer>
         </span>
       </div>
     )
   }
 
   return (
-    <div ref={rootRef} className="my-4" data-thinking-panel>
-      {isComplete ? (
-        <>
-          <button
-            type="button"
-            onClick={(event) => {
-              pendingToggleMetricsRef.current = captureThinkingToggleMetrics(event.currentTarget)
-              setIsExpanded((value) => !value)
-            }}
-            aria-expanded={isExpanded}
-            aria-controls={panelId}
-            className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
-          >
-            <span
-              className="py-0 text-sm text-zinc-500 group-hover:text-zinc-800 transition-colors"
-              title={runCostTitle}
-            >
-              Worked for {elapsedDuration}
-            </span>
-            <motion.span
-              aria-hidden="true"
-              animate={{ rotate: isExpanded ? 90 : 0 }}
-              transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
-              className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity"
-            >
-              <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
-            </motion.span>
-          </button>
-          {previewWindow}
-        </>
-      ) : (
-        <>
-          <button
-            type="button"
-            onClick={(event) => {
-              pendingToggleMetricsRef.current = captureThinkingToggleMetrics(event.currentTarget)
-              setIsExpanded((v) => !v)
-            }}
-            aria-expanded={isExpanded}
-            aria-controls={panelId}
-            className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
-          >
-            <span className="text-sm text-zinc-800 inline-flex items-baseline gap-1">
-              <span className="inline-flex items-baseline">Working</span>
-            </span>
-            <motion.span
-              aria-hidden="true"
-              animate={{ rotate: isExpanded ? 90 : 0 }}
-              transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
-              className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity"
-            >
-              <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
-            </motion.span>
-          </button>
-          {previewWindow}
-        </>
-      )}
+    <div className="vestry-chat-working my-4" data-thinking-panel>
+      <button
+        type="button"
+        onClick={() => {
+          const nextExpanded = !isExpanded
+          prepareLayoutChange(nextExpanded)
+          setIsExpanded(nextExpanded)
+        }}
+        aria-expanded={isExpanded}
+        aria-controls={panelId}
+        className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
+      >
+        <span
+          data-thinking-summary
+          className={`${THINKING_SUMMARY_CLASS} group-hover:text-zinc-800`}
+          title={isComplete ? runCostTitle : undefined}
+        >
+          {isComplete ? `Worked for ${elapsedDuration}` : workingDurationLabel}
+        </span>
+        <motion.span
+          aria-hidden="true"
+          animate={{ rotate: isExpanded ? 90 : 0 }}
+          transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
+          className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity"
+        >
+          <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
+        </motion.span>
+      </button>
+      {previewWindow}
     </div>
   )
 }

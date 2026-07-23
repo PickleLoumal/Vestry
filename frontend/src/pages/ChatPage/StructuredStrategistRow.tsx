@@ -5,7 +5,7 @@ import {
 } from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { AttributedAnswerRenderer, FormulaAccordion } from '@/components/widgets'
+import { AttributedAnswerRenderer } from '@/components/widgets'
 import { postHocVerificationWaveDurationMs } from '@/lib/postHocVerificationAnimation'
 import { hasPostHocVerifiableNumericEvidence } from '@/lib/postHocVerificationCoverage'
 import { customFetch } from '@/shared/api/fetcher'
@@ -27,6 +27,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   type ReactElement,
   type ReactNode,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -54,6 +55,8 @@ const shouldShowToolPermissionCard = (permission: ToolPermissionState): boolean 
 
 export interface StructuredStrategistRowProps {
   msg: ChatMessage
+  dockedToolPermissionCallId?: string
+  dockedProposalGroupId?: string
   onApproveProposalGroup?: (
     messageId: number,
     groupId: string,
@@ -126,7 +129,7 @@ type ProposalGroup = NonNullable<ChatMessage['proposalGroups']>[number]
  * projection may briefly expose both surfaces. One ordered map handles both paths without duplicate
  * cards or history-only ordering drift.
  */
-const mergeProposalGroupsForDisplay = (
+export const mergeProposalGroupsForDisplay = (
   runTimeline: RunTimelineItem[],
   hydratedGroups: ProposalGroup[]
 ): ProposalGroup[] => {
@@ -323,7 +326,7 @@ const NarrativeSection = ({
         animate={{ opacity: 1 }}
         exit={kind === 'preview' && !shouldReduceMotion ? { opacity: 0 } : undefined}
         transition={{ duration: shouldReduceMotion ? 0 : 0.1, ease: [0.23, 1, 0.32, 1] }}
-        className={className}
+        className={`vestry-chat-markdown ${className}`}
         data-final-answer-body
         data-answer-surface={kind}
       >
@@ -803,8 +806,10 @@ const MessageFooterToolbar = ({
   )
 }
 
-export const StructuredStrategistRow = ({
+export const StructuredStrategistRow = memo(function StructuredStrategistRow({
   msg,
+  dockedToolPermissionCallId,
+  dockedProposalGroupId,
   onApproveProposalGroup,
   onApproveProposalGroupItem,
   onRejectProposalGroup,
@@ -813,8 +818,8 @@ export const StructuredStrategistRow = ({
   onToolPermissionDecision,
   onFeedback,
   onRegenerate,
-  showLogo = true,
-}: StructuredStrategistRowProps) => {
+  showLogo = false,
+}: StructuredStrategistRowProps) {
   const [postHocRecord, setPostHocRecord] = useState<PostHocVerificationRecord | null>(() =>
     msg.postHocVerification?.result.graphHash === msg.attribution?.graph_hash
       ? msg.postHocVerification
@@ -825,38 +830,58 @@ export const StructuredStrategistRow = ({
   const runTimeline = msg.runTimeline ?? []
   const proposalGroups = msg.proposalGroups ?? []
   const toolPermissions = msg.toolPermissions ?? []
-  const visibleToolPermissions = toolPermissions.filter(
-    (permission) =>
-      permission.toolName !== ASK_USER_QUESTION_TOOL_NAME &&
-      !permission.toolName.startsWith('propose_') &&
-      shouldShowToolPermissionCard(permission)
+  const visibleToolPermissions = useMemo(
+    () =>
+      toolPermissions.filter(
+        (permission) =>
+          permission.callId !== dockedToolPermissionCallId &&
+          permission.toolName !== ASK_USER_QUESTION_TOOL_NAME &&
+          !permission.toolName.startsWith('propose_') &&
+          shouldShowToolPermissionCard(permission)
+      ),
+    [dockedToolPermissionCallId, toolPermissions]
   )
   const messageScopeId = `message-${msg.id}`
-  const sourceUrls = [
-    ...new Set(
-      msg.attribution?.sources.flatMap((source) => (source.uri ? [source.uri] : [])) ?? []
-    ),
-  ]
-  const formulaMap = Object.fromEntries(
-    (msg.attribution?.formulas ?? []).map((formula) => [formula.formula_id, formula.expression])
+  const sourceUrls = useMemo(
+    () => [
+      ...new Set(
+        msg.attribution?.sources.flatMap((source) => (source.uri ? [source.uri] : [])) ?? []
+      ),
+    ],
+    [msg.attribution?.sources]
   )
-  const hasFormulas = Object.keys(formulaMap).length > 0
-  const verificationWaveCharacterCount = Math.max(
-    1,
-    ...(msg.attribution?.evidence ?? [])
-      .filter((evidence) => evidence.quantity !== null)
-      .map((evidence) => Array.from(evidence.display_value).length)
+  const verificationWaveCharacterCount = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...(msg.attribution?.evidence ?? [])
+          .filter((evidence) => evidence.quantity !== null)
+          .map((evidence) => Array.from(evidence.display_value).length)
+      ),
+    [msg.attribution?.evidence]
   )
   const canActOnProposalGroups = msg.sseComplete !== false
-  const timelinePermissionIds = new Set(
-    runTimeline.flatMap((item) =>
-      item.kind === 'permission' || item.kind === 'ask_question' ? [item.callId] : []
-    )
+  const timelinePermissionIds = useMemo(
+    () =>
+      new Set(
+        runTimeline.flatMap((item) =>
+          item.kind === 'permission' || item.kind === 'ask_question' ? [item.callId] : []
+        )
+      ),
+    [runTimeline]
   )
-  const hasTimelineError = runTimeline.some((item) => item.kind === 'error')
-  const displayedProposalGroups = mergeProposalGroupsForDisplay(runTimeline, proposalGroups)
-  const fallbackToolPermissions = visibleToolPermissions.filter(
-    (permission) => !timelinePermissionIds.has(permission.callId)
+  const hasTimelineError = useMemo(
+    () => runTimeline.some((item) => item.kind === 'error'),
+    [runTimeline]
+  )
+  const displayedProposalGroups = useMemo(
+    () => mergeProposalGroupsForDisplay(runTimeline, proposalGroups),
+    [proposalGroups, runTimeline]
+  )
+  const fallbackToolPermissions = useMemo(
+    () =>
+      visibleToolPermissions.filter((permission) => !timelinePermissionIds.has(permission.callId)),
+    [timelinePermissionIds, visibleToolPermissions]
   )
 
   useEffect(() => {
@@ -940,6 +965,7 @@ export const StructuredStrategistRow = ({
           proposalGroup={proposalGroup}
           messageId={msg.id}
           canAct={canActOnProposalGroups}
+          hideActions={proposalGroup.group_id === dockedProposalGroupId}
           onApproveProposalGroup={onApproveProposalGroup}
           onApproveProposalGroupItem={onApproveProposalGroupItem}
           onRejectProposalGroup={onRejectProposalGroup}
@@ -1032,15 +1058,26 @@ export const StructuredStrategistRow = ({
 
       case 'permission': {
         const permission = latestPermission(item)
+        const action =
+          permission.status === 'pending'
+            ? 'Waiting for authorization'
+            : permission.status === 'denied'
+              ? 'Authorization declined'
+              : 'Tool authorized'
         return (
-          <div className="max-w-3xl">
-            <ToolPermissionCard
-              permission={permission}
-              onDecision={(_callId, approved) =>
-                onToolPermissionDecision(msg.id, latestPermission(item), approved)
-              }
-            />
-          </div>
+          <ToolActivityRow
+            isActive={isActive && permission.status === 'pending'}
+            step={{
+              type: 'log',
+              agent: 'orchestrator',
+              action,
+              metadata: {
+                tool: permission.toolName,
+                call_id: permission.callId,
+                status: permission.status,
+              },
+            }}
+          />
         )
       }
 
@@ -1111,12 +1148,6 @@ export const StructuredStrategistRow = ({
         onToolPermissionDecision={onToolPermissionDecision}
       />
 
-      {!msg.isLoading && hasFormulas && (
-        <div className="max-w-5xl">
-          <FormulaAccordion formulas={formulaMap} />
-        </div>
-      )}
-
       <MessageFooterToolbar
         sourceUrls={sourceUrls}
         msg={msg}
@@ -1128,4 +1159,4 @@ export const StructuredStrategistRow = ({
       />
     </div>
   )
-}
+})

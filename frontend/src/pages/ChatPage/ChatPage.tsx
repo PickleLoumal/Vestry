@@ -6,6 +6,11 @@ import {
 } from '@/components/layout/appSidebarResizeLifecycle'
 import GradualBlur from '@/components/ui/GradualBlur'
 import {
+  VESTRY_DECISION_VISIBLE_MS,
+  type VestryDecisionOutcome,
+  VestryDecisionPill,
+} from '@/components/ui/VestryDecisionBar'
+import {
   CsvImportCard,
   type CsvImportSession,
   CsvImportWorkspace,
@@ -55,21 +60,17 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
-import {
-  type ReactNode,
-  type UIEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
+import type { AgentActivityState } from './AgentActivityPill'
 import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
+import { ChatScrollLayoutProvider } from './ChatScrollLayoutContext'
 import { type ChatSourceBrowseEntry, ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
 import { type ChatTranscriptView, ChatTranscriptViewMenu } from './ChatTranscriptViewMenu'
-import { StructuredStrategistRow } from './StructuredStrategistRow'
+import { isToolTimelineItemTerminal } from './RunActivityTimeline'
+import { StructuredStrategistRow, mergeProposalGroupsForDisplay } from './StructuredStrategistRow'
+import { ToolPermissionCard } from './ToolPermissionCard'
 import { TranscriptRow } from './TranscriptRow'
 import { getStorageItem, resolveTimelineToolPermission, setStorageItem } from './chatStreamUtils'
 import { type SuggestedTask, pickRandomSuggestedTasks } from './suggestedTasks'
@@ -199,6 +200,11 @@ export default function ChatPage({
   const [csvWorkspaceOpen, setCsvWorkspaceOpen] = useState(false)
   const [csvActionPending, setCsvActionPending] = useState(false)
   const [csvImportError, setCsvImportError] = useState<string | null>(null)
+  const [toolPermissionOutcome, setToolPermissionOutcome] = useState<{
+    callId: string
+    outcome: VestryDecisionOutcome
+  } | null>(null)
+  const [isAgentActivityResumeDelayed, setIsAgentActivityResumeDelayed] = useState(false)
   const csvApprovalKeysRef = useRef<Record<string, string>>({})
   const composerReserveObserverRef = useRef<ResizeObserver | null>(null)
   const composerReserveNodeRef = useRef<HTMLDivElement | null>(null)
@@ -330,6 +336,8 @@ export default function ChatPage({
     handleRegenerate,
     handleScroll,
     handleUserScrollIntent,
+    beginLayoutChange,
+    finishLayoutChange,
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
@@ -429,6 +437,10 @@ export default function ChatPage({
       ;(activeMessageRef as { current: HTMLDivElement | null }).current = node
     },
     [activeMessageRef]
+  )
+  const scrollLayoutCoordinator = useMemo(
+    () => ({ beginLayoutChange, finishLayoutChange }),
+    [beginLayoutChange, finishLayoutChange]
   )
 
   const handleComposerReserveRef = useCallback((node: HTMLDivElement | null) => {
@@ -576,7 +588,135 @@ export default function ChatPage({
     }
     return null
   }, [chatHistory])
+  const pendingToolPermission = useMemo(() => {
+    for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
+      const message = chatHistory[messageIndex]
+      if (!message || message.role !== 'strategist') continue
+      const permissions = message.toolPermissions ?? []
+      const permissionsByCallId = new Map(
+        permissions.map((permission) => [permission.callId, permission] as const)
+      )
+      const timelinePermissionCallIds = new Set<string>()
+
+      for (let itemIndex = (message.runTimeline ?? []).length - 1; itemIndex >= 0; itemIndex -= 1) {
+        const item = message.runTimeline?.[itemIndex]
+        if (!item || item.kind !== 'permission') continue
+        timelinePermissionCallIds.add(item.callId)
+        const permission = resolveTimelineToolPermission(
+          item.permission,
+          permissionsByCallId.get(item.callId)
+        )
+        if (permission.status === 'pending' && !permission.toolName.startsWith('propose_')) {
+          return { message, permission }
+        }
+      }
+
+      for (
+        let permissionIndex = permissions.length - 1;
+        permissionIndex >= 0;
+        permissionIndex -= 1
+      ) {
+        const permission = permissions[permissionIndex]
+        if (
+          permission &&
+          !timelinePermissionCallIds.has(permission.callId) &&
+          permission.toolName !== ASK_USER_QUESTION_TOOL_NAME &&
+          !permission.toolName.startsWith('propose_') &&
+          permission.status === 'pending'
+        ) {
+          return { message, permission }
+        }
+      }
+    }
+    return null
+  }, [chatHistory])
+  const latestComposerProposal = useMemo(() => {
+    for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
+      const message = chatHistory[messageIndex]
+      if (!message || message.role !== 'strategist') continue
+      const groups = mergeProposalGroupsForDisplay(
+        message.runTimeline ?? [],
+        message.proposalGroups ?? []
+      )
+      for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex -= 1) {
+        const proposalGroup = groups[groupIndex]
+        if (
+          proposalGroup?.kind === 'transaction_batch' ||
+          proposalGroup?.kind === 'create_installment' ||
+          proposalGroup?.kind === 'settle_installment'
+        ) {
+          return { message, proposalGroup }
+        }
+      }
+    }
+    return null
+  }, [chatHistory])
   const hasPendingQuestion = pendingQuestion !== null
+  const agentActivityState = useMemo<AgentActivityState | null>(() => {
+    if (
+      !isProcessing ||
+      pendingQuestion ||
+      pendingToolPermission ||
+      latestComposerProposal ||
+      toolPermissionOutcome ||
+      isAgentActivityResumeDelayed
+    ) {
+      return null
+    }
+
+    const activeMessage = [...chatHistory]
+      .reverse()
+      .find((message) => message.role === 'strategist' && message.sseComplete === false)
+    const timeline = activeMessage?.runTimeline ?? []
+
+    if (timeline.some((item) => item.kind === 'tool' && !isToolTimelineItemTerminal(item))) {
+      return 'solving'
+    }
+    if (timeline.some((item) => item.kind === 'thinking' && item.status === 'streaming')) {
+      return 'thinking'
+    }
+    if (
+      timeline.length === 0 &&
+      (activeMessage?.reasoningText?.trim() ||
+        activeMessage?.thinkingSteps?.some((step) => step.type === 'reasoning_delta'))
+    ) {
+      return 'thinking'
+    }
+    return 'searching'
+  }, [
+    chatHistory,
+    isProcessing,
+    latestComposerProposal,
+    pendingQuestion,
+    pendingToolPermission,
+    isAgentActivityResumeDelayed,
+    toolPermissionOutcome,
+  ])
+
+  useEffect(() => {
+    setToolPermissionOutcome(null)
+    setIsAgentActivityResumeDelayed(false)
+  }, [sessionId])
+
+  useEffect(() => {
+    if (!toolPermissionOutcome) return
+    const callId = toolPermissionOutcome.callId
+    const timeoutId = window.setTimeout(() => {
+      setToolPermissionOutcome((current) => (current?.callId === callId ? null : current))
+      setIsAgentActivityResumeDelayed(true)
+    }, VESTRY_DECISION_VISIBLE_MS)
+
+    return () => window.clearTimeout(timeoutId)
+  }, [toolPermissionOutcome])
+
+  useEffect(() => {
+    if (!isAgentActivityResumeDelayed) return
+    const timeoutId = window.setTimeout(
+      () => setIsAgentActivityResumeDelayed(false),
+      prefersReducedMotion ? 180 : 280
+    )
+    return () => window.clearTimeout(timeoutId)
+  }, [isAgentActivityResumeDelayed, prefersReducedMotion])
 
   useEffect(() => {
     if (hasPendingQuestion) {
@@ -589,17 +729,9 @@ export default function ChatPage({
     onInteractionStateChange?.({ isProcessing, hasPendingQuestion })
   }, [hasPendingQuestion, isProcessing, isSessionHistoryLoading, onInteractionStateChange])
 
-  /** Ignore wheel/touch/pointer inside the work panel so collapsing it cannot trigger a second scroll jump. */
-  const guardedTranscriptScrollIntent = useCallback(
-    (event: UIEvent) => {
-      const t = event.target
-      if (t instanceof Element && t.closest('[data-thinking-panel]')) {
-        return
-      }
-      handleUserScrollIntent()
-    },
-    [handleUserScrollIntent]
-  )
+  const handleTranscriptScrollIntent = useCallback(() => {
+    handleUserScrollIntent()
+  }, [handleUserScrollIntent])
 
   useEffect(() => {
     if (isOnboarding) {
@@ -690,6 +822,105 @@ export default function ChatPage({
               />
             </div>
           ) : null}
+          <AnimatePresence mode="wait">
+            {pendingToolPermission ? (
+              <motion.div
+                key={pendingToolPermission.permission.callId}
+                initial={{
+                  opacity: 0,
+                  scale: prefersReducedMotion ? 1 : 0.98,
+                }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  scale: prefersReducedMotion ? 1 : 0.98,
+                  transition: {
+                    duration: prefersReducedMotion ? 0.12 : 0.2,
+                    ease: 'easeInOut',
+                  },
+                }}
+                transition={{
+                  duration: prefersReducedMotion ? 0.12 : 0.2,
+                  delay: prefersReducedMotion ? 0.12 : 0.2,
+                  ease: 'easeInOut',
+                }}
+                className="pointer-events-auto absolute inset-x-0 bottom-full z-20 w-full pb-2"
+              >
+                <div
+                  data-testid="pending-tool-permission-dock"
+                  className="mx-auto w-full max-w-[700px]"
+                >
+                  <ToolPermissionCard
+                    permission={pendingToolPermission.permission}
+                    onDecision={async (_callId, approved) => {
+                      await handleToolPermissionDecision(
+                        pendingToolPermission.message.id,
+                        pendingToolPermission.permission,
+                        approved
+                      )
+                      setToolPermissionOutcome({
+                        callId: pendingToolPermission.permission.callId,
+                        outcome: approved ? 'authorized' : 'declined',
+                      })
+                    }}
+                  />
+                </div>
+              </motion.div>
+            ) : toolPermissionOutcome ? (
+              <motion.div
+                key={`${toolPermissionOutcome.callId}-${toolPermissionOutcome.outcome}`}
+                initial={{
+                  opacity: 0,
+                  scale: prefersReducedMotion ? 1 : 0.98,
+                }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+                transition={{
+                  duration: prefersReducedMotion ? 0.12 : 0.2,
+                  ease: 'easeInOut',
+                }}
+                className="pointer-events-auto absolute inset-x-0 bottom-full z-20 mx-auto w-fit pb-4"
+              >
+                <VestryDecisionPill outcome={toolPermissionOutcome.outcome} />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+          <AnimatePresence>
+            {latestComposerProposal ? (
+              <motion.div
+                key={latestComposerProposal.proposalGroup.group_id}
+                initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  scale: prefersReducedMotion ? 1 : 0.98,
+                  transition: {
+                    duration: prefersReducedMotion ? 0.12 : 0.2,
+                    ease: 'easeInOut',
+                  },
+                }}
+                transition={{
+                  duration: prefersReducedMotion ? 0.12 : 0.2,
+                  delay: prefersReducedMotion ? 0.12 : 0.2,
+                  ease: 'easeInOut',
+                }}
+                data-testid="proposal-decision-dock"
+                className="mx-auto mb-2 w-full max-w-[700px]"
+              >
+                <ToolPermissionCard
+                  proposalGroup={latestComposerProposal.proposalGroup}
+                  messageId={latestComposerProposal.message.id}
+                  canAct={latestComposerProposal.message.sseComplete !== false}
+                  decisionOnly
+                  onApproveProposalGroup={handleApproveProposalGroup}
+                  onApproveProposalGroupItem={handleApproveProposalGroupItem}
+                  onRejectProposalGroup={handleRejectProposalGroup}
+                  onRejectProposalGroupItem={handleRejectProposalGroupItem}
+                  onEditProposalGroupItem={handleEditProposalGroupItem}
+                />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
           <ChatInput
             input={input}
             setInput={setInput}
@@ -708,6 +939,7 @@ export default function ChatPage({
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
             composerPlaceholder={composerPlaceholder}
+            agentActivityState={agentActivityState}
           />
         </div>
       ) : null}
@@ -719,7 +951,7 @@ export default function ChatPage({
       data-testid="chat-page-surface"
       data-chat-page-mode={mode}
       className={cn(
-        'flex h-full min-h-0 flex-1 flex-col overflow-hidden text-[15px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white',
+        'vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white',
         isOnboarding ? 'relative z-10 bg-transparent' : 'bg-white'
       )}
     >
@@ -735,9 +967,12 @@ export default function ChatPage({
             /* EMPTY SESSION: greeting → centered composer → suggestion pills below. */
             <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">
               <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
+                initial={prefersReducedMotion ? false : { opacity: 0.92 }}
+                animate={{ opacity: 1 }}
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.16,
+                  ease: [0.23, 1, 0.32, 1],
+                }}
                 className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col overflow-y-auto scrollbar-hide"
               >
                 <div className="flex min-h-full flex-col items-center justify-center py-10 md:py-14">
@@ -750,7 +985,7 @@ export default function ChatPage({
                   >
                     <VestryLogo variant="muted" className="size-full" />
                   </motion.span>
-                  <h1 className="mb-0 mt-7 text-center text-[20px] leading-[1.15] tracking-[-0.02em] text-zinc-900 [font-family:var(--font-family-sans)] md:text-[24px]">
+                  <h1 className="vestry-type-display vestry-text-primary mb-0 mt-7 text-center [font-family:var(--font-family-sans)]">
                     {emptyStateGreeting}
                   </h1>
 
@@ -776,9 +1011,9 @@ export default function ChatPage({
                                   },
                                 }}
                                 className={cn(
-                                  'group inline-flex h-8 items-center rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)] transition-[background-color,box-shadow] duration-150 ease-out hover:bg-zinc-100 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_0_rgba(0,0,0,0.06)]',
+                                  'group inline-flex h-8 items-center rounded-full bg-[rgba(255,255,255,0.6)] shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)] transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white',
                                   isApplied
-                                    ? 'min-w-0 shrink-0 grow-0 bg-zinc-100 shadow-[0_0_0_1px_rgba(0,0,0,0.1),0_1px_2px_-1px_rgba(0,0,0,0.08)]'
+                                    ? 'min-w-0 shrink-0 grow-0 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.035),0_0_0_1px_rgba(0,0,0,0.06)]'
                                     : 'min-w-0 max-w-full shrink'
                                 )}
                               >
@@ -896,109 +1131,117 @@ export default function ChatPage({
                   <div
                     ref={scrollContainerRef}
                     onScroll={handleScroll}
-                    onWheel={guardedTranscriptScrollIntent}
-                    onTouchMove={guardedTranscriptScrollIntent}
-                    onPointerDown={guardedTranscriptScrollIntent}
+                    onWheel={handleTranscriptScrollIntent}
+                    onTouchMove={handleTranscriptScrollIntent}
+                    onPointerDown={handleTranscriptScrollIntent}
                     data-chat-scroll-container
                     className={cn(
                       'absolute inset-0 overflow-y-auto scrollbar-hide',
                       transcriptView !== 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'
                     )}
                   >
-                    <div
-                      ref={scrollContentRef}
-                      className={cn(
-                        'px-8 pt-12 md:px-16',
-                        showOnboardingIntro && 'flex min-h-full items-center pt-0'
-                      )}
-                      style={{
-                        paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
-                      }}
-                    >
+                    <ChatScrollLayoutProvider coordinator={scrollLayoutCoordinator}>
                       <div
+                        ref={scrollContentRef}
                         className={cn(
-                          'mx-auto w-full',
-                          showOnboardingIntro
-                            ? 'flex max-w-5xl items-center justify-center'
-                            : 'max-w-3xl'
+                          'px-8 pt-12 md:px-16',
+                          showOnboardingIntro && 'flex min-h-full items-center pt-0'
                         )}
+                        style={{
+                          paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
+                        }}
                       >
-                        {showOnboardingIntro ? (
-                          <motion.section
-                            data-testid="onboarding-intro"
-                            aria-label="onboarding introduction"
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                            className="w-full max-w-3xl text-left"
-                          >
-                            <StructuredStrategistRow
-                              msg={onboardingGuideMessage}
-                              onToolPermissionDecision={handleToolPermissionDecision}
-                              showLogo={false}
-                            />
-                          </motion.section>
-                        ) : (
-                          <div>
-                            <AnimatePresence initial={false}>
-                              {chatHistory.map((msg, index) => (
-                                <motion.div
-                                  key={msg.id}
-                                  data-chat-message-role={msg.role}
-                                  initial={prefersReducedMotion ? false : { opacity: 0, y: 3 }}
-                                  animate={{ opacity: 1, y: 0 }}
-                                  transition={{
-                                    duration: prefersReducedMotion ? 0 : 0.12,
-                                    ease: [0.23, 1, 0.32, 1],
-                                  }}
-                                  className={cn(
-                                    index > 0 &&
-                                      (msg.role === 'strategist' &&
-                                      chatHistory[index - 1]?.role === 'user'
-                                        ? 'mt-8 md:mt-10'
-                                        : 'mt-16 md:mt-24')
-                                  )}
-                                >
-                                  <div
-                                    ref={
-                                      index === latestTurnAnchorIndex
-                                        ? handleActiveMessageRef
-                                        : undefined
-                                    }
-                                    data-chat-active-turn-anchor={
-                                      index === latestTurnAnchorIndex ? true : undefined
-                                    }
-                                  >
-                                    {msg.role === 'strategist' ? (
-                                      <StructuredStrategistRow
-                                        msg={msg}
-                                        onApproveProposalGroup={handleApproveProposalGroup}
-                                        onApproveProposalGroupItem={handleApproveProposalGroupItem}
-                                        onRejectProposalGroup={handleRejectProposalGroup}
-                                        onRejectProposalGroupItem={handleRejectProposalGroupItem}
-                                        onEditProposalGroupItem={handleEditProposalGroupItem}
-                                        onFeedback={handleMessageFeedback}
-                                        onToolPermissionDecision={handleToolPermissionDecision}
-                                        onRegenerate={isOnboarding ? undefined : handleRegenerate}
-                                        showLogo={!isOnboarding}
-                                      />
-                                    ) : (
-                                      <TranscriptRow
-                                        msg={msg}
-                                        onEditMessage={isOnboarding ? undefined : handleEditMessage}
-                                      />
+                        <div
+                          className={cn(
+                            'mx-auto w-full',
+                            showOnboardingIntro
+                              ? 'flex max-w-5xl items-center justify-center'
+                              : 'max-w-3xl'
+                          )}
+                        >
+                          {showOnboardingIntro ? (
+                            <motion.section
+                              data-testid="onboarding-intro"
+                              aria-label="onboarding introduction"
+                              initial={{ opacity: 0, y: 10 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                              className="w-full max-w-3xl text-left"
+                            >
+                              <StructuredStrategistRow
+                                msg={onboardingGuideMessage}
+                                onToolPermissionDecision={handleToolPermissionDecision}
+                                showLogo={false}
+                              />
+                            </motion.section>
+                          ) : (
+                            <div>
+                              <AnimatePresence initial={false}>
+                                {chatHistory.map((msg, index) => (
+                                  <motion.div
+                                    key={msg.id}
+                                    data-chat-message-role={msg.role}
+                                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                                    animate={{ opacity: 1 }}
+                                    transition={{
+                                      duration: prefersReducedMotion ? 0 : 0.12,
+                                      ease: [0.23, 1, 0.32, 1],
+                                    }}
+                                    className={cn(
+                                      index > 0 &&
+                                        (msg.role === 'strategist' &&
+                                        chatHistory[index - 1]?.role === 'user'
+                                          ? 'mt-8 md:mt-10'
+                                          : 'mt-16 md:mt-24')
                                     )}
-                                  </div>
-                                </motion.div>
-                              ))}
-                            </AnimatePresence>
-                          </div>
-                        )}
-                        <div ref={messagesEndRef} />
-                        <div ref={tailSpacerRef} data-chat-tail-spacer aria-hidden />
-                        <div data-chat-collapse-reserve aria-hidden />
+                                  >
+                                    <div
+                                      ref={
+                                        index === latestTurnAnchorIndex
+                                          ? handleActiveMessageRef
+                                          : undefined
+                                      }
+                                    >
+                                      {msg.role === 'strategist' ? (
+                                        <StructuredStrategistRow
+                                          msg={msg}
+                                          dockedToolPermissionCallId={
+                                            pendingToolPermission?.permission.callId
+                                          }
+                                          dockedProposalGroupId={
+                                            latestComposerProposal?.proposalGroup.group_id
+                                          }
+                                          onApproveProposalGroup={handleApproveProposalGroup}
+                                          onApproveProposalGroupItem={
+                                            handleApproveProposalGroupItem
+                                          }
+                                          onRejectProposalGroup={handleRejectProposalGroup}
+                                          onRejectProposalGroupItem={handleRejectProposalGroupItem}
+                                          onEditProposalGroupItem={handleEditProposalGroupItem}
+                                          onFeedback={handleMessageFeedback}
+                                          onToolPermissionDecision={handleToolPermissionDecision}
+                                          onRegenerate={isOnboarding ? undefined : handleRegenerate}
+                                          showLogo={false}
+                                        />
+                                      ) : (
+                                        <TranscriptRow
+                                          msg={msg}
+                                          onEditMessage={
+                                            isOnboarding ? undefined : handleEditMessage
+                                          }
+                                        />
+                                      )}
+                                    </div>
+                                  </motion.div>
+                                ))}
+                              </AnimatePresence>
+                            </div>
+                          )}
+                          <div ref={messagesEndRef} />
+                          <div ref={tailSpacerRef} aria-hidden />
+                        </div>
                       </div>
-                    </div>
+                    </ChatScrollLayoutProvider>
                   </div>
 
                   <div

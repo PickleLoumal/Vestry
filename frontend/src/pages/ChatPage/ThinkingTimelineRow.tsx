@@ -1,13 +1,15 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useId, useLayoutEffect, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { RunTimelineItem } from './types'
 
 type ThinkingItem = Extract<RunTimelineItem, { kind: 'thinking' }>
 
 const PANEL_MAX_HEIGHT_PX = 320
 const COLLAPSE_TRANSITION_SEC = 0.18
+const SCROLL_BOTTOM_EPSILON_PX = 8
+const USER_SCROLL_INTENT_WINDOW_MS = 900
 const EASE = [0.23, 1, 0.32, 1] as const
 
 const thoughtLabel = (durationMs: number | null | undefined): string => {
@@ -45,6 +47,9 @@ export const ThinkingTimelineRow = ({
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const followLatestRef = useRef(true)
+  const lastUserScrollIntentRef = useRef(0)
   const streaming = item.status === 'streaming'
   const live = streaming && isActive
   const hasText = Boolean(item.text.trim())
@@ -57,14 +62,43 @@ export const ThinkingTimelineRow = ({
     }
   }, [streaming])
 
+  useLayoutEffect(() => {
+    const container = scrollContainerRef.current
+    if (!live || !expanded || !container || !followLatestRef.current) {
+      return
+    }
+    container.scrollTop = Math.max(0, container.scrollHeight - container.clientHeight)
+  }, [expanded, item.text, live])
+
+  const markUserScrollIntent = useCallback(() => {
+    lastUserScrollIntentRef.current = Date.now()
+  }, [])
+
+  const handleScroll = useCallback(() => {
+    const container = scrollContainerRef.current
+    if (
+      !container ||
+      Date.now() - lastUserScrollIntentRef.current >= USER_SCROLL_INTENT_WINDOW_MS
+    ) {
+      return
+    }
+    const distanceFromBottom = container.scrollHeight - container.clientHeight - container.scrollTop
+    followLatestRef.current = distanceFromBottom <= SCROLL_BOTTOM_EPSILON_PX
+  }, [])
+
   if (!hasText && !live) {
     return null
   }
 
   if (!hasText) {
     return (
-      <div className="py-0" data-thinking-timeline-row data-thinking-status={item.status}>
-        <Shimmer as="span" className="text-[13px] text-zinc-500" textSwapOnChange={false}>
+      <div
+        className="vestry-type-normal py-0"
+        data-thinking-timeline-row
+        data-thinking-status={item.status}
+        data-work-status-text
+      >
+        <Shimmer as="span" className="text-sm text-zinc-500" textSwapOnChange={false}>
           Thinking
         </Shimmer>
       </div>
@@ -78,16 +112,17 @@ export const ThinkingTimelineRow = ({
         onClick={() => setUserExpanded((current) => !(current ?? live))}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="group flex items-center gap-2 text-left focus-visible:outline-none cursor-pointer"
+        data-work-status-text
+        className="vestry-type-normal group flex items-center gap-2 text-left focus-visible:outline-none cursor-pointer"
       >
         {live ? (
-          <Shimmer as="span" className="text-[13px] text-zinc-500">
+          <Shimmer as="span" className="text-sm text-zinc-500">
             Thinking
           </Shimmer>
         ) : streaming ? (
-          <span className="text-[13px] text-zinc-500">Thinking</span>
+          <span className="text-sm text-zinc-500">Thinking</span>
         ) : (
-          <span className="text-[13px] text-zinc-500 group-hover:text-zinc-700 transition-colors">
+          <span className="text-sm text-zinc-500 group-hover:text-zinc-700 transition-colors">
             {completedLabel(item)}
           </span>
         )}
@@ -114,8 +149,19 @@ export const ThinkingTimelineRow = ({
             }
             className="overflow-hidden"
           >
-            <div className="mt-2 max-h-72 overflow-y-auto border-l border-zinc-200 pl-3">
-              <p className="whitespace-pre-wrap text-[12px] leading-relaxed text-zinc-400">
+            <div
+              ref={scrollContainerRef}
+              data-thinking-scroll-container
+              onScroll={handleScroll}
+              onWheel={markUserScrollIntent}
+              onTouchMove={markUserScrollIntent}
+              onPointerDown={markUserScrollIntent}
+              className="mt-2 max-h-72 overflow-y-auto border-l border-zinc-200 pl-3"
+            >
+              <p
+                className="vestry-type-normal whitespace-pre-wrap text-zinc-400"
+                data-work-status-text
+              >
                 {item.text}
               </p>
             </div>

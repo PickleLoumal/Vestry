@@ -71,7 +71,81 @@ const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' 
     </div>
   ) : null
 
-describe('RunActivityTimeline parallel tool groups', () => {
+describe('RunActivityTimeline tool groups', () => {
+  it('centers the collapsed group chevron against the summary line', () => {
+    render(
+      <RunActivityTimeline
+        messageScopeId="message-centered-summary"
+        renderItem={renderTimelineItem}
+        items={[
+          tool({
+            callId: 'analysis-1',
+            label: 'Loaded first tool',
+            collapseKind: 'default',
+          }),
+          tool({
+            callId: 'analysis-2',
+            label: 'Loaded second tool',
+            collapseKind: 'default',
+          }),
+        ]}
+      />
+    )
+
+    const toggle = screen.getByRole('button', { name: /Loaded 2 tools/i })
+    expect(toggle).toHaveClass('items-center')
+    expect(toggle.querySelector('[data-tool-group-summary]')).toHaveClass('items-center')
+  })
+
+  it('collapses adjacent completed tools into one expandable group', async () => {
+    const user = userEvent.setup()
+    render(
+      <RunActivityTimeline
+        messageScopeId="message-consecutive-tools"
+        renderItem={renderTimelineItem}
+        items={[
+          tool({
+            callId: 'command-1',
+            label: 'Ran first command',
+            collapseKind: 'default',
+            capabilityKind: 'command',
+          }),
+          tool({
+            callId: 'command-2',
+            label: 'Ran second command',
+            collapseKind: 'default',
+            capabilityKind: 'command',
+          }),
+          tool({
+            callId: 'read-1',
+            label: 'Read ledger',
+            collapseKind: 'read',
+            capabilityKind: 'read',
+          }),
+        ]}
+      />
+    )
+
+    const toggle = screen.getByRole('button', { name: /Ran 2 commands, read 1 book/i })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    const group = screen.getByTestId('consecutive-tool-group-command-1')
+    expect(group).toHaveAttribute('data-run-timeline-item', 'tool_group')
+
+    await user.click(toggle)
+
+    const panelId = toggle.getAttribute('aria-controls')
+    const panel = panelId ? document.getElementById(panelId) : null
+    if (!panel) {
+      throw new Error('Expected the consecutive tool group panel')
+    }
+    expect(panel).not.toHaveAttribute('hidden')
+    expect(
+      within(panel)
+        .getAllByTestId(/^tool-row-/)
+        .map((row) => row.dataset.testid)
+    ).toEqual(['tool-row-command-1', 'tool-row-command-2', 'tool-row-read-1'])
+  })
+
   it('marks only the latest running item active and ignores stale or terminal rows', () => {
     const activityById = new Map<string, boolean>()
     const preparing: RunTimelineItem = {
@@ -286,6 +360,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
         collapseKind: 'read',
         capabilityKind: 'read',
         state: 'running',
+        userFacingName: 'Ledger',
         executionGroup: { id: 'parallel-mixed', mode: 'parallel', index: 0, size: 2 },
       }),
       tool({
@@ -306,10 +381,10 @@ describe('RunActivityTimeline parallel tool groups', () => {
     )
 
     const toggle = screen.getByRole('button', {
-      name: /Reading 1 book, searching 1 source/i,
+      name: /Reading Ledger/i,
     })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-active]')).toBeInTheDocument()
     expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
     const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
     expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeNull()
@@ -354,6 +429,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
       collapseKind: 'search',
       capabilityKind: 'search',
       state: 'running',
+      userFacingName: 'Account Search',
       executionGroup: { id: 'parallel-auto', mode: 'parallel', index: 0, size: 2 },
     })
     const { rerender } = render(
@@ -363,9 +439,10 @@ describe('RunActivityTimeline parallel tool groups', () => {
         items={[active]}
       />
     )
-    expect(
-      screen.getByRole('button', { name: /Searching 1 source, running 1 tool/i })
-    ).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /Searching Account Search/i })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
 
     rerender(
       <RunActivityTimeline

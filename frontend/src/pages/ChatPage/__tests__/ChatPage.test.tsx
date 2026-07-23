@@ -690,6 +690,80 @@ describe('ChatPage (event-sourced)', () => {
     expect(screen.getAllByRole('button', { name: /Asked 1 question/ })).toHaveLength(1)
   })
 
+  it('docks a pending tool permission above the composer instead of inside the work timeline', async () => {
+    const sessionId = 'docked-tool-permission'
+    const { container } = renderChatPage({ fixedSessionId: sessionId })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
+    const permission = {
+      callId: 'call-delete-transaction',
+      toolName: 'dream_profile_commit',
+      decision: 'ask' as const,
+      status: 'pending' as const,
+      reason: 'This tool can modify state and requires approval before execution.',
+      matchedRule: 'mutating-tool',
+      arguments: {
+        base_revision_id: 'revision-1',
+        evidence_refs: ['financial_position.savings_rate_percent'],
+        operations: [{ op: 'replace', path: '/financial_position' }],
+        snapshot_id: 'snapshot-1',
+      },
+    }
+
+    act(() => {
+      transcriptStore?.dispatch(
+        sessionId,
+        chatPageActions.replaceHistory([
+          {
+            id: 1,
+            role: 'strategist',
+            content: '',
+            timestamp: '10:00:00',
+            isLoading: true,
+            sseComplete: false,
+            toolPermissions: [permission],
+            runTimeline: [
+              {
+                kind: 'permission',
+                callId: permission.callId,
+                permission,
+              },
+            ],
+          },
+        ])
+      )
+    })
+
+    const dock = await screen.findByTestId('pending-tool-permission-dock')
+    expect(dock).toHaveTextContent('Vestry Agent would like to update your personal profile.')
+    expect(dock).not.toHaveTextContent('Base Revision Id')
+    expect(dock).not.toHaveTextContent('Policy match')
+    expect(dock).toHaveClass('mx-auto', 'max-w-[700px]')
+    expect(dock.parentElement).toHaveClass('absolute', 'bottom-full')
+    const composerInput = screen.getByLabelText('chat-input')
+    expect(
+      Boolean(dock.compareDocumentPosition(composerInput) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true)
+    expect(dock.parentElement?.nextElementSibling).toContainElement(composerInput)
+    expect(container.querySelector('[data-run-timeline-item="permission"]')).toHaveTextContent(
+      'Waiting for authorization'
+    )
+    expect(
+      screen.getAllByText('Vestry Agent would like to update your personal profile.')
+    ).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }))
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('pending-tool-permission-dock')).not.toBeInTheDocument()
+    )
+    expect(await screen.findByText('Authorized')).toBeInTheDocument()
+    expect(sentOps()).toContainEqual({
+      op: 'tool_permission',
+      call_id: permission.callId,
+      approved: true,
+    })
+  })
+
   it('docks a timeline-only pending question before its tool-permission effect arrives', async () => {
     const sessionId = 'timeline-only-question'
     const { container } = renderChatPage({ mode: 'onboarding', fixedSessionId: sessionId })

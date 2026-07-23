@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -49,10 +49,70 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
   useReportingCurrency: () => ({ reportingCurrency: 'HKD' }),
 }))
 
+import { ChatScrollLayoutProvider } from '../ChatScrollLayoutContext'
 import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
 import { ThinkingTimelineRow } from '../ThinkingTimelineRow'
 
 describe('ThinkingBlock', () => {
+  it('follows streaming thought text internally until the user scrolls away', () => {
+    const initialItem = {
+      kind: 'thinking' as const,
+      itemId: 'thinking-scroll',
+      text: 'First line',
+      status: 'streaming' as const,
+    }
+    const { container, rerender } = render(<ThinkingTimelineRow item={initialItem} isActive />)
+    const scrollContainer = container.querySelector<HTMLDivElement>(
+      '[data-thinking-scroll-container]'
+    )
+    expect(scrollContainer).not.toBeNull()
+    if (!scrollContainer) return
+
+    let scrollHeight = 500
+    Object.defineProperty(scrollContainer, 'scrollHeight', {
+      configurable: true,
+      get: () => scrollHeight,
+    })
+    Object.defineProperty(scrollContainer, 'clientHeight', {
+      configurable: true,
+      value: 200,
+    })
+    Object.defineProperty(scrollContainer, 'scrollTop', {
+      configurable: true,
+      writable: true,
+      value: 0,
+    })
+
+    rerender(
+      <ThinkingTimelineRow item={{ ...initialItem, text: 'First line\nSecond line' }} isActive />
+    )
+    expect(scrollContainer.scrollTop).toBe(300)
+
+    fireEvent.wheel(scrollContainer)
+    scrollContainer.scrollTop = 100
+    fireEvent.scroll(scrollContainer)
+    scrollHeight = 700
+    rerender(
+      <ThinkingTimelineRow
+        item={{ ...initialItem, text: 'First line\nSecond line\nThird line' }}
+        isActive
+      />
+    )
+    expect(scrollContainer.scrollTop).toBe(100)
+
+    fireEvent.wheel(scrollContainer)
+    scrollContainer.scrollTop = 500
+    fireEvent.scroll(scrollContainer)
+    scrollHeight = 800
+    rerender(
+      <ThinkingTimelineRow
+        item={{ ...initialItem, text: 'First line\nSecond line\nThird line\nFourth line' }}
+        isActive
+      />
+    )
+    expect(scrollContainer.scrollTop).toBe(600)
+  })
+
   it('expands a resolved question row into read-only question and stable-id answer details', async () => {
     const user = userEvent.setup()
 
@@ -146,22 +206,26 @@ describe('ThinkingBlock', () => {
 
   it('collapses completed thinking by default and toggles the preview from the summary button', async () => {
     const user = userEvent.setup()
+    const beginLayoutChange = vi.fn()
+    const finishLayoutChange = vi.fn()
 
     render(
-      <ThinkingBlock
-        steps={[
-          {
-            type: 'log',
-            agent: 'orchestrator',
-            action: 'Analysis complete',
-            timestamp: 1,
-            elapsed_ms: 1000,
-            metadata: {},
-          },
-        ]}
-        startTime={0}
-        isComplete
-      />
+      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
+        <ThinkingBlock
+          steps={[
+            {
+              type: 'log',
+              agent: 'orchestrator',
+              action: 'Analysis complete',
+              timestamp: 1,
+              elapsed_ms: 1000,
+              metadata: {},
+            },
+          ]}
+          startTime={0}
+          isComplete
+        />
+      </ChatScrollLayoutProvider>
     )
 
     expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
@@ -169,10 +233,14 @@ describe('ThinkingBlock', () => {
     await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
 
     expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
+    expect(beginLayoutChange).toHaveBeenCalledTimes(1)
+    expect(finishLayoutChange).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
 
     expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
+    expect(beginLayoutChange).toHaveBeenCalledTimes(2)
+    expect(finishLayoutChange).toHaveBeenCalledTimes(2)
   })
 
   it('formats completed work duration as integer hours, minutes, and seconds', () => {
@@ -274,11 +342,25 @@ describe('ThinkingBlock', () => {
     await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
   })
 
-  it('uses Working as the empty live status', () => {
-    render(<ThinkingBlock steps={[]} startTime={0} isComplete={false} />)
+  it('shows a live timer in the empty Working status', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-07-23T03:00:10.000Z'))
+      render(
+        <ThinkingBlock
+          steps={[]}
+          startTime={new Date('2026-07-23T03:00:00.000Z').getTime()}
+          isComplete={false}
+        />
+      )
 
-    expect(screen.getByText('Working')).toBeInTheDocument()
-    expect(screen.queryByText('Thinking')).not.toBeInTheDocument()
+      expect(screen.getByText('Working for 10s')).toBeInTheDocument()
+      act(() => vi.advanceTimersByTime(2000))
+      expect(screen.getByText('Working for 12s')).toBeInTheDocument()
+      expect(screen.queryByText('Thinking')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps a completed block expanded when it still contains a pending interaction', () => {
@@ -421,7 +503,10 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getByText('Working')).not.toHaveAttribute('data-testid', 'thinking-shimmer')
+    expect(screen.getByText('Working for 0s')).not.toHaveAttribute(
+      'data-testid',
+      'thinking-shimmer'
+    )
     expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Loading')
     expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Loading')
     expect(screen.getByText('2 tools, reading 1 book')).toBeInTheDocument()
@@ -890,6 +975,7 @@ describe('ThinkingBlock', () => {
 
     const header = screen.getByTitle(/Estimated synthesis cost \(gemini-3.5-flash\)/)
     expect(header).toHaveTextContent('Worked for 1s')
+    expect(header.closest('[data-thinking-panel]')).toHaveClass('vestry-chat-working')
     expect(header).not.toHaveTextContent(/~\$0\.03/)
     expect(header).toHaveAttribute('title', expect.stringMatching(/17,530 input/))
   })
