@@ -13,7 +13,7 @@ import uuid
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import asyncpg
 
@@ -1797,13 +1797,23 @@ class MemoryService:
             similarity=similarity,
         )
 
-    async def _generate_embedding(self, text: str) -> str | None:
+    async def _generate_embedding(
+        self,
+        text: str,
+        *,
+        input_type: Literal["query", "document"],
+        user_id: str | None,
+    ) -> str | None:
         """Generate embedding string for a text, or None if no embedder."""
-        import asyncio
-
         if not self._embedder:
             return None
-        embedding = (await asyncio.to_thread(self._embedder, [text]))[0]
+        embedding = (
+            await self._embedder.embed(
+                [text],
+                input_type=input_type,
+                user_id=user_id,
+            )
+        ).embeddings[0]
         return f"[{','.join(str(x) for x in embedding)}]"
 
     @staticmethod
@@ -2743,7 +2753,12 @@ class MemoryService:
         """Store one interaction in the canonical conversation table."""
         import json as json_lib
 
-        emb_str = await self._generate_embedding(interaction.query)
+        owner = user_id or self._interaction_user_id(interaction)
+        emb_str = await self._generate_embedding(
+            interaction.query,
+            input_type="document",
+            user_id=owner,
+        )
         answer_plain_text = (
             interaction.document.plain_text if interaction.document is not None else ""
         )
@@ -2779,7 +2794,6 @@ class MemoryService:
             else None
         )
 
-        owner = user_id or self._interaction_user_id(interaction)
         async with self._connection() as conn:
             async with conn.transaction():
                 active_branch_id = None
@@ -2935,8 +2949,12 @@ class MemoryService:
         """Write an interaction to rag_memory_short with importance_weight and TTL."""
         import json as json_lib
 
-        emb_str = await self._generate_embedding(interaction.query)
         owner = user_id or self._memory_owner_user_id(interaction)
+        emb_str = await self._generate_embedding(
+            interaction.query,
+            input_type="document",
+            user_id=owner,
+        )
         answer_plain_text = (
             interaction.document.plain_text if interaction.document is not None else ""
         )
@@ -3043,7 +3061,11 @@ class MemoryService:
         import json as json_lib
 
         embed_text = f"{digest.summary} {' '.join(digest.key_insights)}"
-        emb_str = await self._generate_embedding(embed_text)
+        emb_str = await self._generate_embedding(
+            embed_text,
+            input_type="document",
+            user_id=get_ledger_owner_user_id() or self._default_user_id,
+        )
         tool_runtime_state_json = (
             json_lib.dumps(digest.tool_runtime_state)
             if digest.tool_runtime_state
@@ -3102,7 +3124,9 @@ class MemoryService:
         import json as json_lib
 
         emb_str = await self._generate_embedding(
-            f"{entity.entity_name} {entity.entity_type} {entity.entity_value or ''}"
+            f"{entity.entity_name} {entity.entity_type} {entity.entity_value or ''}",
+            input_type="document",
+            user_id=get_ledger_owner_user_id() or self._default_user_id,
         )
         metadata_json = json_lib.dumps(entity.metadata) if entity.metadata else "{}"
 
@@ -3729,18 +3753,21 @@ class MemoryService:
         Returns:
             List of Interactions with similarity scores, ordered by similarity
         """
-        import asyncio
-
         if not self._embedder:
             logger.debug("similarity_search_skipped", reason="embedder_unavailable")
             return []
 
-        # Generate query embedding in a thread to avoid blocking the event loop
-        embedding = (await asyncio.to_thread(self._embedder, [query]))[0]
+        owner = user_id or self._default_user_id
+        embedding = (
+            await self._embedder.embed(
+                [query],
+                input_type="query",
+                user_id=owner,
+            )
+        ).embeddings[0]
         emb_str = f"[{','.join(str(x) for x in embedding)}]"
 
         async with self._connection() as conn:
-            owner = user_id or self._default_user_id
             if exclude_session_id:
                 rows = await conn.fetch(
                     """
@@ -3960,7 +3987,12 @@ class MemoryService:
         if not self._embedder:
             return []
 
-        emb_str = await self._generate_embedding(query)
+        owner = user_id or self._default_user_id
+        emb_str = await self._generate_embedding(
+            query,
+            input_type="query",
+            user_id=owner,
+        )
         if emb_str is None:
             return []
 
@@ -3969,7 +4001,6 @@ class MemoryService:
         if exclude_session_id:
             params.append(exclude_session_id)
             where_clauses.append(f"l.session_id != ${len(params)}")
-        owner = user_id or self._default_user_id
         params.append(owner)
         where_clauses.append(
             "EXISTS ("
@@ -4102,7 +4133,12 @@ class MemoryService:
         if not self._embedder:
             return []
 
-        emb_str = await self._generate_embedding(query)
+        owner = user_id or self._default_user_id
+        emb_str = await self._generate_embedding(
+            query,
+            input_type="query",
+            user_id=owner,
+        )
         if emb_str is None:
             return []
 
@@ -4111,7 +4147,6 @@ class MemoryService:
         if entity_types:
             params.append(entity_types)
             filters.append(f"entity_type = ANY(${len(params)})")
-        owner = user_id or self._default_user_id
         params.append(owner)
         owner_param = len(params)
         filters.append(

@@ -42,6 +42,7 @@ from vestry.presentation.routers import (
     accounts,
     admin,
     admin_auth,
+    admin_credit_billing,
     agents,
     ai_usage,
     attribution_evaluations,
@@ -263,6 +264,7 @@ def create_app() -> FastAPI:
     app.include_router(memory.router)
     app.include_router(admin_auth.router)
     app.include_router(admin.router, tags=["Admin"])
+    app.include_router(admin_credit_billing.router)
     app.include_router(
         transactions.router, prefix="/transactions", tags=["Transactions"]
     )

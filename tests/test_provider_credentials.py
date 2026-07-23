@@ -12,7 +12,9 @@ from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
 from vestry.runtime.provider_credentials import (
     decrypt_secret,
     encrypt_secret,
+    normalize_user_managed_provider,
     provider_credentials_scope,
+    resolve_platform_billed_credential,
     resolve_provider_api_key,
 )
 
@@ -55,6 +57,21 @@ def test_bound_user_never_falls_back_to_deployment_key() -> None:
         assert resolve_provider_api_key("xai") == "user-a-key"
 
 
+def test_platform_billed_providers_ignore_actor_byok_scope() -> None:
+    with provider_credentials_scope({"glm": "legacy-user-key"}):
+        credential = resolve_platform_billed_credential(
+            "glm",
+            deployment_fallback="vestry-platform-key",
+            provider_account_id="glm-platform-default",
+        )
+
+    assert credential is not None
+    assert credential.api_key == "vestry-platform-key"
+    assert credential.provider_account_id == "glm-platform-default"
+    with pytest.raises(ValueError, match="Vestry-funded"):
+        normalize_user_managed_provider("glm")
+
+
 @pytest.mark.asyncio
 async def test_cached_xai_client_uses_the_current_users_key(
     monkeypatch: pytest.MonkeyPatch,
@@ -70,7 +87,7 @@ async def test_cached_xai_client_uses_the_current_users_key(
 
     monkeypatch.setattr(xai_responses, "record_ai_usage", ignore_usage)
     client = XAIResponsesClient()
-    client._http = httpx.AsyncClient(  # noqa: SLF001 - verifies client boundary
+    client._http = httpx.AsyncClient(
         base_url="https://api.x.ai/v1",
         transport=httpx.MockTransport(handler),
     )

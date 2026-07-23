@@ -9,10 +9,10 @@ from pydantic import BaseModel, Field
 
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
 from vestry.runtime.provider_credentials import (
-    SUPPORTED_PROVIDERS,
+    USER_MANAGED_PROVIDERS,
     clear_credential,
     credential_status,
-    normalize_provider,
+    normalize_user_managed_provider,
     store_credential,
 )
 
@@ -30,7 +30,7 @@ class StoreCredentialRequest(BaseModel):
 
 def _provider_or_404(provider: str) -> str:
     try:
-        return normalize_provider(provider)
+        return normalize_user_managed_provider(provider)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -73,4 +73,4 @@ async def delete_provider_credential(
     return Response(status_code=204)
 
 
-__all__ = ["SUPPORTED_PROVIDERS", "router"]
+__all__ = ["USER_MANAGED_PROVIDERS", "router"]

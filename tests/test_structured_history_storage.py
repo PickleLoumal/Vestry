@@ -57,6 +57,24 @@ def _deterministic_embedding(text: str, dim: int) -> list[float]:
     return vec[:dim]
 
 
+class _FakeVoyageEmbedder:
+    def __init__(self, dim: int) -> None:
+        self._dim = dim
+
+    async def embed(
+        self,
+        texts: list[str],
+        *,
+        input_type: str,
+        user_id: str | None,
+    ) -> SimpleNamespace:
+        return SimpleNamespace(
+            embeddings=[
+                _deterministic_embedding(text, self._dim) for text in texts
+            ]
+        )
+
+
 async def _rag_connect_or_skip() -> str:
     dsn = get_settings().rag_dsn
     try:
@@ -471,9 +489,7 @@ async def test_retrieve_similar_round_trips_attributed_answer(
     memory_service: MemoryService,
 ):
     dim = get_settings().rag_embedding_dim
-    memory_service._embedder = lambda texts: [
-        _deterministic_embedding(t, dim) for t in texts
-    ]
+    memory_service._embedder = _FakeVoyageEmbedder(dim)
 
     unique_q = f"retrieve-similar-struct-{uuid.uuid4().hex}"
     other_sid = f"sim-{uuid.uuid4().hex[:12]}"
@@ -521,9 +537,7 @@ async def test_retrieve_context_keeps_answered_question_decisions(
     memory_service: MemoryService,
 ):
     dim = get_settings().rag_embedding_dim
-    memory_service._embedder = lambda texts: [
-        _deterministic_embedding(t, dim) for t in texts
-    ]
+    memory_service._embedder = _FakeVoyageEmbedder(dim)
 
     session_id = f"context-main-{uuid.uuid4().hex[:8]}"
     other_session_id = f"context-other-{uuid.uuid4().hex[:8]}"

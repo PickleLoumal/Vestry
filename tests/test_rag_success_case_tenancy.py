@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -67,8 +68,16 @@ async def test_success_case_query_applies_current_user_visibility_scope() -> Non
     seen: dict[str, object] = {}
 
     class _Embedder:
-        def __call__(self, _texts: list[str]) -> list[list[float]]:
-            return [[0.1, 0.2]]
+        async def embed(
+            self,
+            _texts: list[str],
+            *,
+            input_type: str,
+            user_id: str | None,
+        ) -> SimpleNamespace:
+            assert input_type == "query"
+            assert user_id == "demo-user"
+            return SimpleNamespace(embeddings=[[0.1, 0.2]])
 
     class _Connection:
         async def fetch(self, sql: str, *args: object) -> list[object]:

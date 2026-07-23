@@ -200,6 +200,22 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("glm_model", "GLM_MODEL"),
         description="Default GLM chat model.",
     )
+    glm_provider_account_id: str = Field(
+        default="glm-platform-default",
+        validation_alias=AliasChoices(
+            "glm_provider_account_id",
+            "GLM_PROVIDER_ACCOUNT_ID",
+        ),
+        description="Stable provider billing-account identity for Vestry-funded GLM.",
+    )
+    glm_provider_billing_timezone: str = Field(
+        default="UTC",
+        validation_alias=AliasChoices(
+            "glm_provider_billing_timezone",
+            "GLM_PROVIDER_BILLING_TIMEZONE",
+        ),
+        description="IANA billing timezone used by the GLM provider account.",
+    )
     glm_fallback_model: str | None = Field(
         default="glm-5.1",
         validation_alias=AliasChoices(
@@ -876,8 +892,26 @@ class Settings(BaseSettings):
         description="Voyage AI API key for semantic embeddings",
     )
     voyage_model: str = Field(
-        default="voyage-3",
-        description="Voyage AI embedding model (voyage-3 or voyage-finance-2)",
+        default="voyage-finance-2",
+        description="Vestry-funded Voyage embedding model.",
+    )
+    voyage_provider_account_id: str = Field(
+        default="voyage-platform-default",
+        validation_alias=AliasChoices(
+            "voyage_provider_account_id",
+            "VOYAGE_PROVIDER_ACCOUNT_ID",
+        ),
+        description=(
+            "Stable provider billing-account identity for Vestry-funded Voyage."
+        ),
+    )
+    voyage_provider_billing_timezone: str = Field(
+        default="UTC",
+        validation_alias=AliasChoices(
+            "voyage_provider_billing_timezone",
+            "VOYAGE_PROVIDER_BILLING_TIMEZONE",
+        ),
+        description="IANA billing timezone used by the Voyage provider account.",
     )
 
     # =====================================================

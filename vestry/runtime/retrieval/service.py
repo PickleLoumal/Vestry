@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
+from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.rag.collections import DEFAULT_COLLECTIONS
 from vestry.infrastructure.rag.models import KnowledgeEntry, MemoryContext
 from vestry.runtime import RetrievalItem
@@ -381,15 +382,19 @@ class ContextRetrievalService:
             )
 
         started_at = self._perf_counter()
-        rows = await self.rag_store.query(
-            collection_name,
-            request.query.text,
-            n_results=config.n_results,
-            filter_dict=dict(config.filter_dict) or None,
-            owner_user_id=(
-                request.query.user_id if source == "success_cases" else None
-            ),
-        )
+        with ai_usage_scope(
+            user_id=request.query.user_id,
+            scenario="voyage_embedding",
+        ):
+            rows = await self.rag_store.query(
+                collection_name,
+                request.query.text,
+                n_results=config.n_results,
+                filter_dict=dict(config.filter_dict) or None,
+                owner_user_id=(
+                    request.query.user_id if source == "success_cases" else None
+                ),
+            )
         duration_ms = max(0, int((self._perf_counter() - started_at) * 1000))
 
         return SourceRetrievalResult(

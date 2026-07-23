@@ -155,6 +155,8 @@ class RagStore:
         documents: list[str],
         metadatas: list[dict[str, Any]] | None = None,
         ids: list[str] | None = None,
+        *,
+        billing_user_id: str | None = None,
     ) -> None:
         """
         Upsert documents into a collection.
@@ -171,9 +173,12 @@ class RagStore:
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        # Generate embeddings in a thread to avoid blocking the event loop
-        import asyncio
-        embeddings = await asyncio.to_thread(self._embedder, documents)
+        embedding_result = await self._embedder.embed(
+            documents,
+            input_type="document",
+            user_id=billing_user_id,
+        )
+        embeddings = embedding_result.embeddings
 
         # Prepare data
         if ids is None:
@@ -243,6 +248,7 @@ class RagStore:
                 }
             ],
             ids=[f"case:feedback:{interaction.interaction_id}"],
+            billing_user_id=user_id,
         )
 
     async def mark_success_case_validation(
@@ -295,9 +301,12 @@ class RagStore:
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        # Generate query embedding in a thread to avoid blocking the event loop
-        import asyncio
-        query_embedding = (await asyncio.to_thread(self._embedder, [query_text]))[0]
+        embedding_result = await self._embedder.embed(
+            [query_text],
+            input_type="query",
+            user_id=owner_user_id,
+        )
+        query_embedding = embedding_result.embeddings[0]
         emb_str = f"[{','.join(str(x) for x in query_embedding)}]"
 
         filter_json = json.dumps(filter_dict) if filter_dict else None

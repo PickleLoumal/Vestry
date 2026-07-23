@@ -23,9 +23,9 @@ The shape mirrors Claude Code's `memdir` semantics where useful:
 
 from __future__ import annotations
 
-import asyncio
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, AsyncIterator, Iterable
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 import asyncpg
@@ -133,13 +133,25 @@ class CuratedMemoryService:
                 f"expected one of {sorted(_VALID_SOURCES)}"
             )
 
-    async def _embed(self, text: str) -> str | None:
+    async def _embed(
+        self,
+        text: str,
+        *,
+        input_type: Literal["query", "document"],
+        user_id: str,
+    ) -> str | None:
         """Return the pgvector literal for ``text``, or ``None`` if no
         embedder is configured. Same on-the-wire format as the rest of
         ``MemoryService`` (``[v1,v2,...]``)."""
         if not self._embedder:
             return None
-        vector = (await asyncio.to_thread(self._embedder, [text]))[0]
+        vector = (
+            await self._embedder.embed(
+                [text],
+                input_type=input_type,
+                user_id=user_id,
+            )
+        ).embeddings[0]
         return f"[{','.join(str(x) for x in vector)}]"
 
     @staticmethod
@@ -189,7 +201,11 @@ class CuratedMemoryService:
         self._validate_source(source)
 
         embed_text = f"{title}\n\n{body}".strip()
-        emb_str = await self._embed(embed_text)
+        emb_str = await self._embed(
+            embed_text,
+            input_type="document",
+            user_id=user_id,
+        )
 
         async with self._conn_or_borrow(conn) as conn:
             row = await conn.fetchrow(
@@ -281,7 +297,11 @@ class CuratedMemoryService:
                 self._validate_memory_type(memory_type)
 
                 emb_text = f"{new_title}\n\n{new_body}".strip()
-                emb_str = await self._embed(emb_text)
+                emb_str = await self._embed(
+                    emb_text,
+                    input_type="document",
+                    user_id=user_id,
+                )
 
                 new_row = await conn.fetchrow(
                     """
@@ -359,7 +379,11 @@ class CuratedMemoryService:
         self._validate_memory_type(memory_type)
 
         emb_text = f"{new_title}\n\n{new_body}".strip()
-        emb_str = await self._embed(emb_text)
+        emb_str = await self._embed(
+            emb_text,
+            input_type="document",
+            user_id=user_id,
+        )
 
         new_row = await conn.fetchrow(
             """
@@ -538,7 +562,11 @@ class CuratedMemoryService:
         if memory_type is not None:
             self._validate_memory_type(memory_type)
 
-        emb_str = await self._embed(query_text)
+        emb_str = await self._embed(
+            query_text,
+            input_type="query",
+            user_id=user_id,
+        )
         if emb_str is None:
             return []
 

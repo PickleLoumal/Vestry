@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 import pytest
 
+from vestry.infrastructure.clients import glm_responses as glm_responses_module
 from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
@@ -18,6 +20,53 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseTextDelta,
     ResponseToolCall,
 )
+from vestry.infrastructure.credit_costs import ProviderUsageAttempt
+
+
+@pytest.fixture(autouse=True)
+def recorded_credit_usage(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+    attempt_number = 0
+
+    async def record(**kwargs: Any) -> None:
+        calls.append(kwargs)
+
+    async def start_attempt(**kwargs: Any) -> ProviderUsageAttempt:
+        nonlocal attempt_number
+        attempt_number += 1
+        return ProviderUsageAttempt(
+            id=f"attempt-{attempt_number}",
+            provider="glm",
+            provider_account_id=kwargs["provider_account_id"],
+            model=kwargs["model"],
+            usage_kind="inference",
+            input_type=None,
+            user_id=kwargs["user_id"],
+            billing_scope="user" if kwargs["user_id"] else "platform",
+            scenario=kwargs["scenario"],
+            run_id=kwargs["run_id"],
+            session_id=kwargs["session_id"],
+            provider_pricing_version="zai-on-demand-2026-07-18",
+            request_started_at=datetime(2026, 7, 23, tzinfo=timezone.utc),
+            status="started",
+            payload_hash=f"attempt-hash-{attempt_number}",
+        )
+
+    async def mark_uncertain(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(glm_responses_module, "record_ai_usage", record)
+    monkeypatch.setattr(
+        glm_responses_module,
+        "start_provider_usage_attempt",
+        start_attempt,
+    )
+    monkeypatch.setattr(
+        glm_responses_module,
+        "mark_provider_usage_attempt_uncertain",
+        mark_uncertain,
+    )
+    return calls
 
 
 def _json_response(payload: dict[str, Any]) -> httpx.Response:
@@ -42,6 +91,7 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
         )
         return _json_response(
             {
+                "id": "glm-provider-request-1",
                 "choices": [
                     {"message": {"role": "assistant", "content": '{"ok":true}'}}
                 ],
@@ -71,14 +121,57 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
         "response_format": {"type": "json_object"},
     }
     assert response["output"][0]["content"][0]["text"] == '{"ok":true}'
+    assert response["_provider_request_id"] == "glm-provider-request-1"
 
     await client.close()
 
 
 @pytest.mark.asyncio
-async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
+async def test_glm_credit_receipt_is_strict_and_uses_provider_request_id(
+    recorded_credit_usage: list[dict[str, Any]],
+) -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return _json_response(
+            {
+                "id": "glm-provider-request-strict",
+                "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                "usage": {"prompt_tokens": 2, "completion_tokens": 3},
+            }
+        )
+
+    client = GLMResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    await client.create(
+        model="glm-5.2",
+        input=[{"role": "user", "content": "hello"}],
+        stream=False,
+    )
+
+    assert len(recorded_credit_usage) == 1
+    receipt = recorded_credit_usage[0]
+    assert receipt["provider"] == "glm"
+    assert receipt["model"] == "glm-5.2"
+    assert receipt["usage"] == {"prompt_tokens": 2, "completion_tokens": 3}
+    assert receipt["provider_request_id"] == "glm-provider-request-strict"
+    assert receipt["provider_account_id"] == "glm-platform-default"
+    assert receipt["provider_attempt"].id == "attempt-1"
+    assert receipt["strict_credit_receipt"] is True
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_glm_stream_emits_reasoning_and_replays_tool_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     requests: list[dict[str, Any]] = []
     raw_reasoning = "raw GLM reasoning"
+    receipt_persisted = False
+
+    async def record_receipt(**_kwargs: Any) -> None:
+        nonlocal receipt_persisted
+        receipt_persisted = True
+
+    monkeypatch.setattr(glm_responses_module, "record_ai_usage", record_receipt)
 
     async def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads((await request.aread()).decode())
@@ -174,7 +267,11 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
         stream=True,
         extra_body={"provider_options": {"thinking": True}},
     )
-    events = [event async for event in stream]
+    events = []
+    async for event in stream:
+        if isinstance(event, ResponseToolCall):
+            assert receipt_persisted is True
+        events.append(event)
 
     completed = next(event for event in events if isinstance(event, ResponseCompleted))
     assert any(isinstance(event, ResponseReasoningUpdate) for event in events)
@@ -304,8 +401,7 @@ async def test_glm_failed_followup_does_not_consume_previous_response_state() ->
         return httpx.Response(
             200,
             content=(
-                b'data: {"choices":[{"delta":{"content":"done"}}]}\n\n'
-                b"data: [DONE]\n\n"
+                b'data: {"choices":[{"delta":{"content":"done"}}]}\n\ndata: [DONE]\n\n'
             ),
         )
 

@@ -7,6 +7,9 @@ from decimal import ROUND_HALF_UP, Decimal
 
 USD_TICKS_PER_DOLLAR = 10_000_000_000
 _USD_TICKS_PER_TOKEN_AT_ONE_DOLLAR_PER_MILLION = Decimal("10000")
+GLM_PRICING_VERSION = "zai-on-demand-2026-07-18"
+VOYAGE_PRICING_VERSION = "voyage-finance-2-2026-07-23"
+VOYAGE_FINANCE_2_PER_MILLION_USD = Decimal("0.12")
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,3 +132,30 @@ def estimate_ai_cost_usd_ticks(
         + Decimal(billable_output) * output_rate
     ) * _USD_TICKS_PER_TOKEN_AT_ONE_DOLLAR_PER_MILLION
     return int(ticks.to_integral_value(rounding=ROUND_HALF_UP))
+
+
+def estimate_voyage_embedding_cost_usd_ticks(
+    *,
+    model: str,
+    total_tokens: int,
+) -> int | None:
+    """Estimate Voyage embedding gross cost before account-level promotions."""
+
+    if model.strip().lower() != "voyage-finance-2":
+        return None
+    ticks = (
+        Decimal(max(0, total_tokens))
+        * VOYAGE_FINANCE_2_PER_MILLION_USD
+        * _USD_TICKS_PER_TOKEN_AT_ONE_DOLLAR_PER_MILLION
+    )
+    return int(ticks.to_integral_value(rounding=ROUND_HALF_UP))
+
+
+def provider_pricing_version(*, provider: str, model: str) -> str | None:
+    provider_id = provider.strip().lower()
+    model_id = model.strip().lower()
+    if provider_id == "glm" and (provider_id, model_id) in _PRICING_BY_MODEL:
+        return GLM_PRICING_VERSION
+    if provider_id == "voyage" and model_id == "voyage-finance-2":
+        return VOYAGE_PRICING_VERSION
+    return None

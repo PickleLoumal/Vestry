@@ -12,6 +12,7 @@ import os
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
@@ -26,6 +27,9 @@ from vestry.ledger.tenancy import ledger_owner_scope
 
 ProviderName = Literal["xai", "gemini", "glm", "voyage"]
 SUPPORTED_PROVIDERS: tuple[ProviderName, ...] = ("xai", "gemini", "glm", "voyage")
+UserManagedProviderName = Literal["xai", "gemini"]
+USER_MANAGED_PROVIDERS: tuple[UserManagedProviderName, ...] = ("xai", "gemini")
+PlatformBilledProviderName = Literal["glm", "voyage"]
 
 _UNBOUND = object()
 _credentials_var: ContextVar[Mapping[str, str] | object] = ContextVar(
@@ -40,6 +44,51 @@ def normalize_provider(provider: str) -> ProviderName:
     if value not in SUPPORTED_PROVIDERS:
         raise ValueError(f"Unsupported provider: {provider}")
     return cast(ProviderName, value)
+
+
+def normalize_user_managed_provider(provider: str) -> UserManagedProviderName:
+    normalized = normalize_provider(provider)
+    if normalized not in USER_MANAGED_PROVIDERS:
+        raise ValueError(
+            f"{normalized} is Vestry-funded during beta and does not accept BYOK"
+        )
+    return cast(UserManagedProviderName, normalized)
+
+
+@dataclass(frozen=True, slots=True)
+class PlatformBilledCredential:
+    """Resolved deployment credential plus its stable provider billing account."""
+
+    provider: PlatformBilledProviderName
+    api_key: str
+    provider_account_id: str
+    credential_source: Literal["platform"] = "platform"
+
+
+def resolve_platform_billed_credential(
+    provider: PlatformBilledProviderName,
+    *,
+    explicit: str | None = None,
+    deployment_fallback: str | None = None,
+    provider_account_id: str,
+) -> PlatformBilledCredential | None:
+    """Resolve a Vestry-funded key without consulting actor-scoped BYOK state."""
+
+    key = (explicit or deployment_fallback or "").strip()
+    account_id = provider_account_id.strip()
+    if not key:
+        return None
+    if not account_id:
+        raise RuntimeError(f"{provider} provider billing account id is not configured")
+    if len(account_id) > 128:
+        raise RuntimeError(
+            f"{provider} provider billing account id exceeds 128 characters"
+        )
+    return PlatformBilledCredential(
+        provider=provider,
+        api_key=key,
+        provider_account_id=account_id,
+    )
 
 
 def _master_key() -> bytes:
@@ -108,11 +157,11 @@ async def credential_status(owner_user_id: str) -> dict[ProviderName, bool]:
                 )
             )
     configured = {str(value) for value in rows.scalars().all()}
-    return {provider: provider in configured for provider in SUPPORTED_PROVIDERS}
+    return {provider: provider in configured for provider in USER_MANAGED_PROVIDERS}
 
 
 async def store_credential(owner_user_id: str, provider: str, secret: str) -> None:
-    normalized = normalize_provider(provider)
+    normalized = normalize_user_managed_provider(provider)
     value = secret.strip()
     if not value:
         raise ValueError("API key must not be blank")
@@ -135,7 +184,7 @@ async def store_credential(owner_user_id: str, provider: str, secret: str) -> No
 
 
 async def clear_credential(owner_user_id: str, provider: str) -> None:
-    normalized = normalize_provider(provider)
+    normalized = normalize_user_managed_provider(provider)
     with ledger_owner_scope(owner_user_id):
         async with session_scope() as session:
             await session.execute(
@@ -195,14 +244,18 @@ def provider_credentials_bound() -> bool:
 
 __all__ = [
     "SUPPORTED_PROVIDERS",
+    "USER_MANAGED_PROVIDERS",
+    "PlatformBilledCredential",
     "clear_credential",
     "credential_status",
     "decrypt_secret",
     "encrypt_secret",
     "load_actor_provider_credentials",
     "normalize_provider",
+    "normalize_user_managed_provider",
     "provider_credentials_bound",
     "provider_credentials_scope",
+    "resolve_platform_billed_credential",
     "resolve_provider_api_key",
     "store_credential",
 ]

@@ -9,18 +9,24 @@ outputs, reasoning text, usage, and non-streaming structured output.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import time
 import uuid
 from collections.abc import AsyncGenerator, Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 
 from vestry.config import settings
-from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
+from vestry.infrastructure.ai_usage import (
+    normalized_usage_dict,
+    record_ai_usage,
+    resolve_ai_usage_context,
+)
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_openai_chat,
 )
@@ -36,12 +42,21 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseTextDelta,
     ResponseToolCall,
 )
+from vestry.infrastructure.credit_costs import (
+    ProviderUsageAttempt,
+    mark_provider_usage_attempt_uncertain,
+    start_provider_usage_attempt,
+)
 from vestry.logging import get_logger
-from vestry.runtime.provider_credentials import resolve_provider_api_key
+from vestry.runtime.provider_credentials import (
+    PlatformBilledCredential,
+    resolve_platform_billed_credential,
+)
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
 logger = get_logger(__name__)
 _GLM_MAX_TOKENS = 100_000
+_uncertain_attempt_tasks: set[asyncio.Task[None]] = set()
 
 
 # Continuation states for finished runs are never popped by a follow-up turn,
@@ -184,6 +199,12 @@ class _ToolAccum:
 
 
 @dataclass
+class _AttemptObservation:
+    provider_request_id: str
+    provider_occurred_at: datetime
+
+
+@dataclass
 class _ToolBuffers:
     by_index: dict[int, _ToolAccum] = field(default_factory=dict)
 
@@ -319,6 +340,57 @@ def _finish_reason(data: Mapping[str, Any]) -> str | None:
     return None
 
 
+def _provider_occurred_at(
+    payload: Mapping[str, Any],
+    *,
+    fallback: datetime,
+) -> datetime:
+    raw = payload.get("created")
+    if isinstance(raw, int | float) and not isinstance(raw, bool):
+        try:
+            return datetime.fromtimestamp(raw, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            pass
+    return fallback
+
+
+def _observe_background_attempt_task(task: asyncio.Task[None]) -> None:
+    _uncertain_attempt_tasks.discard(task)
+    if task.cancelled():
+        return
+    error = task.exception()
+    if error is not None:
+        logger.error(
+            "glm_attempt_uncertain_persist_failed",
+            error=str(error),
+        )
+
+
+async def _preserve_uncertain_attempt(
+    attempt: ProviderUsageAttempt,
+    error: BaseException,
+    *,
+    provider_request_id: str | None = None,
+    provider_occurred_at: datetime | None = None,
+) -> None:
+    """Never let task cancellation erase the durable pre-call attempt."""
+
+    kwargs = {
+        "error_code": type(error).__name__,
+        "error_message": str(error) or type(error).__name__,
+        "provider_request_id": provider_request_id,
+        "provider_occurred_at": provider_occurred_at,
+    }
+    if isinstance(error, asyncio.CancelledError):
+        task = asyncio.create_task(
+            mark_provider_usage_attempt_uncertain(attempt, **kwargs)
+        )
+        _uncertain_attempt_tasks.add(task)
+        task.add_done_callback(_observe_background_attempt_task)
+        return
+    await mark_provider_usage_attempt_uncertain(attempt, **kwargs)
+
+
 class GLMResponsesClient:
     def __init__(
         self,
@@ -335,21 +407,28 @@ class GLMResponsesClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._api_key())
+        return self._credential() is not None
 
-    def _api_key(self) -> str | None:
-        return resolve_provider_api_key(
+    def _credential(self) -> PlatformBilledCredential | None:
+        return resolve_platform_billed_credential(
             "glm",
             explicit=self._explicit_api_key,
             deployment_fallback=settings.glm_api_key,
+            provider_account_id=settings.glm_provider_account_id,
         )
 
-    def _require_enabled(self) -> None:
-        if not self.enabled:
+    def _api_key(self) -> str | None:
+        credential = self._credential()
+        return credential.api_key if credential is not None else None
+
+    def _require_enabled(self) -> PlatformBilledCredential:
+        credential = self._credential()
+        if credential is None:
             raise RuntimeError(
                 "GLM API not configured. Set GLM_API_KEY, ZAI_API_KEY, or "
                 "ZHIPU_API_KEY in config/.env.local"
             )
+        return credential
 
     def _get_http(self) -> httpx.AsyncClient:
         if self._http is None or self._http.is_closed:
@@ -521,33 +600,70 @@ class GLMResponsesClient:
         extra_body: dict[str, Any] | None = None,
         continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
-        self._require_enabled()
+        credential = self._require_enabled()
         _ = (include, reasoning, instructions)
         raw_tools = list(tools) if tools is not None else None
         started_at = time.perf_counter()
         if not stream:
-            response = await self._create_non_stream(
-                model=model,
-                input_payload=input,
-                tools=raw_tools,
-                previous_response_id=previous_response_id,
-                continuation_state=continuation_state,
-                temperature=temperature,
-                max_output_tokens=max_output_tokens,
-                text=text,
-                tool_choice=tool_choice,
-                parallel_tool_calls=parallel_tool_calls,
-                extra_body=extra_body,
-            )
-            await record_ai_usage(
+            usage_context = resolve_ai_usage_context(metadata)
+            attempt = await start_provider_usage_attempt(
                 provider="glm",
+                provider_account_id=credential.provider_account_id,
                 model=model,
-                usage=response.get("usage_metadata") or response.get("usage"),
-                metadata=metadata,
-                duration_ms=int((time.perf_counter() - started_at) * 1000),
-                reasoning_effort=_usage_reasoning_effort(model, extra_body),
+                usage_kind="inference",
+                input_type=None,
+                user_id=usage_context.user_id,
+                scenario=usage_context.scenario or "other",
+                run_id=usage_context.run_id,
+                session_id=usage_context.session_id,
             )
-            return response
+            provider_request_id: str | None = None
+            occurred_at = attempt.request_started_at
+            try:
+                response, state, response_id = await self._create_non_stream(
+                    model=model,
+                    input_payload=input,
+                    tools=raw_tools,
+                    previous_response_id=previous_response_id,
+                    continuation_state=continuation_state,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                    text=text,
+                    tool_choice=tool_choice,
+                    parallel_tool_calls=parallel_tool_calls,
+                    extra_body=extra_body,
+                    provider_occurred_fallback=attempt.request_started_at,
+                )
+                provider_request_id = str(response["_provider_request_id"])
+                occurred_at = response["_provider_occurred_at"]
+                await record_ai_usage(
+                    provider="glm",
+                    model=model,
+                    usage=response.get("usage_metadata") or response.get("usage"),
+                    metadata=metadata,
+                    duration_ms=int((time.perf_counter() - started_at) * 1000),
+                    reasoning_effort=_usage_reasoning_effort(model, extra_body),
+                    provider_request_id=provider_request_id,
+                    provider_account_id=credential.provider_account_id,
+                    provider_occurred_at=occurred_at,
+                    provider_attempt=attempt,
+                    strict_credit_receipt=True,
+                )
+                self._commit_conversation(
+                    response_id=response_id,
+                    state=state,
+                    previous_response_id=previous_response_id,
+                )
+                response.pop("_provider_occurred_at", None)
+                return response
+            except BaseException as exc:
+                await _preserve_uncertain_attempt(
+                    attempt,
+                    exc,
+                    provider_request_id=provider_request_id,
+                    provider_occurred_at=occurred_at,
+                )
+                raise
         return self._stream_turn(
             model=model,
             input_payload=input,
@@ -561,7 +677,7 @@ class GLMResponsesClient:
             extra_body=extra_body,
             continuation_state=continuation_state,
             metadata=metadata,
-            started_at=started_at,
+            provider_account_id=credential.provider_account_id,
         )
 
     def _request_body(
@@ -625,7 +741,8 @@ class GLMResponsesClient:
         tool_choice: Any | None,
         parallel_tool_calls: bool | None,
         extra_body: Mapping[str, Any] | None,
-    ) -> dict[str, Any]:
+        provider_occurred_fallback: datetime,
+    ) -> tuple[dict[str, Any], _GLMConversationState, str]:
         state = self._state_for_turn(
             input_payload=input_payload,
             previous_response_id=previous_response_id,
@@ -653,10 +770,25 @@ class GLMResponsesClient:
         message = self._message_from_completion(payload)
         state.messages.append(message)
         response_id = str(uuid.uuid4())
+        response_shape = self._responses_shape_from_completion(payload)
+        response_shape["_provider_occurred_at"] = _provider_occurred_at(
+            payload,
+            fallback=provider_occurred_fallback,
+        )
+        return response_shape, state, response_id
+
+    def _commit_conversation(
+        self,
+        *,
+        response_id: str,
+        state: _GLMConversationState,
+        previous_response_id: str | None,
+    ) -> None:
         self._conversations[response_id] = state
         if previous_response_id is not None:
             self._conversations.pop(previous_response_id, None)
-        return self._responses_shape_from_completion(payload)
+        while len(self._conversations) > _MAX_RETAINED_CONVERSATIONS:
+            self._conversations.pop(next(iter(self._conversations)))
 
     @staticmethod
     def _message_from_completion(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -687,6 +819,9 @@ class GLMResponsesClient:
     def _responses_shape_from_completion(payload: Mapping[str, Any]) -> dict[str, Any]:
         message = GLMResponsesClient._message_from_completion(payload)
         text = message.get("content")
+        provider_request_id = payload.get("id")
+        if not isinstance(provider_request_id, str) or not provider_request_id.strip():
+            provider_request_id = f"glm:{uuid.uuid4()}"
         return {
             "output": [
                 {
@@ -701,9 +836,54 @@ class GLMResponsesClient:
             ],
             "usage": _coerce_usage(payload.get("usage")),
             "usage_metadata": payload.get("usage") or {},
+            "_provider_request_id": provider_request_id,
         }
 
     async def _stream_turn(
+        self,
+        *,
+        provider_account_id: str,
+        model: str,
+        metadata: dict[str, str] | None,
+        **kwargs: Any,
+    ) -> AsyncGenerator[ResponseStreamEvent, None]:
+        usage_context = resolve_ai_usage_context(metadata)
+        attempt = await start_provider_usage_attempt(
+            provider="glm",
+            provider_account_id=provider_account_id,
+            model=model,
+            usage_kind="inference",
+            input_type=None,
+            user_id=usage_context.user_id,
+            scenario=usage_context.scenario or "other",
+            run_id=usage_context.run_id,
+            session_id=usage_context.session_id,
+        )
+        observation = _AttemptObservation(
+            provider_request_id=attempt.fallback_provider_request_id,
+            provider_occurred_at=attempt.request_started_at,
+        )
+        try:
+            async for event in self._stream_turn_accounted(
+                attempt=attempt,
+                provider_account_id=provider_account_id,
+                model=model,
+                metadata=metadata,
+                started_at=time.perf_counter(),
+                observation=observation,
+                **kwargs,
+            ):
+                yield event
+        except BaseException as exc:
+            await _preserve_uncertain_attempt(
+                attempt,
+                exc,
+                provider_request_id=observation.provider_request_id,
+                provider_occurred_at=observation.provider_occurred_at,
+            )
+            raise
+
+    async def _stream_turn_accounted(
         self,
         *,
         model: str,
@@ -719,6 +899,9 @@ class GLMResponsesClient:
         continuation_state: dict[str, Any] | None,
         metadata: dict[str, str] | None,
         started_at: float,
+        attempt: ProviderUsageAttempt,
+        provider_account_id: str,
+        observation: _AttemptObservation,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         state = self._state_for_turn(
             input_payload=input_payload,
@@ -746,6 +929,9 @@ class GLMResponsesClient:
             has_tools=bool(tools),
         )
         response_id = str(uuid.uuid4())
+        provider_request_id = attempt.fallback_provider_request_id
+        observation.provider_request_id = provider_request_id
+        provider_occurred_at = attempt.request_started_at
         assistant_content = ""
         assistant_reasoning_content = ""
         reasoning_started = False
@@ -761,6 +947,7 @@ class GLMResponsesClient:
         assistant_message_started = False
         assistant_item_id = f"glm_message_{response_id}_0"
         emitted_tool_call_count = 0
+        pending_tool_calls: list[ResponseToolCall] = []
         finish_reason: str | None = None
 
         async with self._get_http().stream(
@@ -804,6 +991,16 @@ class GLMResponsesClient:
                             preview=payload[:200],
                         )
                         continue
+
+                    native_request_id = data.get("id")
+                    if isinstance(native_request_id, str) and native_request_id.strip():
+                        provider_request_id = native_request_id.strip()
+                        observation.provider_request_id = provider_request_id
+                    provider_occurred_at = _provider_occurred_at(
+                        data,
+                        fallback=provider_occurred_at,
+                    )
+                    observation.provider_occurred_at = provider_occurred_at
 
                     finish_reason = _finish_reason(data) or finish_reason
                     if isinstance(data.get("usage"), Mapping):
@@ -850,24 +1047,23 @@ class GLMResponsesClient:
                                     output_index=0,
                                 )
                         elif isinstance(event, ResponseToolCall):
-                            # Reserve output index 0 for a possible assistant
-                            # message.  GLM does not reliably label commentary
-                            # versus final text until the turn shape is known,
-                            # but a complete function call is already safe to
-                            # schedule and must not be held behind that decision.
+                            # Tool calls are provider side effects. Keep them
+                            # behind the durable Credit receipt barrier.
                             emitted_tool_call_count += 1
-                            yield ResponseToolCall(
-                                call_id=event.call_id,
-                                tool_name=event.tool_name,
-                                arguments=event.arguments,
-                                item_id=(
-                                    event.item_id
-                                    or (
-                                        f"glm_tool_{response_id}_"
-                                        f"{emitted_tool_call_count}"
-                                    )
-                                ),
-                                output_index=emitted_tool_call_count,
+                            pending_tool_calls.append(
+                                ResponseToolCall(
+                                    call_id=event.call_id,
+                                    tool_name=event.tool_name,
+                                    arguments=event.arguments,
+                                    item_id=(
+                                        event.item_id
+                                        or (
+                                            f"glm_tool_{response_id}_"
+                                            f"{emitted_tool_call_count}"
+                                        )
+                                    ),
+                                    output_index=emitted_tool_call_count,
+                                )
                             )
                         else:
                             yield event
@@ -876,12 +1072,14 @@ class GLMResponsesClient:
             max_tool_calls=max_tool_calls
         ):
             emitted_tool_call_count += 1
-            yield ResponseToolCall(
-                call_id=call_id,
-                tool_name=name,
-                arguments=arguments,
-                item_id=f"glm_tool_{response_id}_{emitted_tool_call_count}",
-                output_index=emitted_tool_call_count,
+            pending_tool_calls.append(
+                ResponseToolCall(
+                    call_id=call_id,
+                    tool_name=name,
+                    arguments=arguments,
+                    item_id=f"glm_tool_{response_id}_{emitted_tool_call_count}",
+                    output_index=emitted_tool_call_count,
+                )
             )
 
         if assistant_message_phase is not None:
@@ -907,11 +1105,6 @@ class GLMResponsesClient:
         elif assistant_msg["content"] is None:
             assistant_msg["content"] = ""
         state.messages.append(assistant_msg)
-        self._conversations[response_id] = state
-        if previous_response_id is not None:
-            self._conversations.pop(previous_response_id, None)
-        while len(self._conversations) > _MAX_RETAINED_CONVERSATIONS:
-            self._conversations.pop(next(iter(self._conversations)))
 
         logger.info(
             "glm_stream_end",
@@ -926,7 +1119,19 @@ class GLMResponsesClient:
             metadata=metadata,
             duration_ms=int((time.perf_counter() - started_at) * 1000),
             reasoning_effort=_usage_reasoning_effort(model, extra_body),
+            provider_request_id=provider_request_id,
+            provider_account_id=provider_account_id,
+            provider_occurred_at=provider_occurred_at,
+            provider_attempt=attempt,
+            strict_credit_receipt=True,
         )
+        self._commit_conversation(
+            response_id=response_id,
+            state=state,
+            previous_response_id=previous_response_id,
+        )
+        for tool_call in pending_tool_calls:
+            yield tool_call
         yield ResponseCompleted(
             response_id=response_id,
             usage=usage,
