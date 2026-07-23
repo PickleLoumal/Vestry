@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from vestry.orchestrator.langgraph.types import ProviderName
+from vestry.runtime.providers.contracts import ProviderName
 
 # GLM-5.2 has three effective product modes. The remaining API values are
 # compatibility aliases: minimal→none, low/medium→high, xhigh→max.

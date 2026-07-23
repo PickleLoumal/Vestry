@@ -14,7 +14,6 @@ from vestry.attribution import (
     CanonicalQuantity,
     EvidenceDraft,
 )
-from vestry.orchestrator.langgraph.types import freeze_json_object
 from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -33,6 +32,7 @@ from vestry.runtime import (
     VerificationEvent,
     WorkActivityEvent,
 )
+from vestry.runtime.json_types import freeze_json_object
 
 
 def _answer():
@@ -247,7 +247,7 @@ def test_answer_and_artifact_events_are_typed_and_round_trip() -> None:
     )
 
 
-def test_verification_event_is_graph_level_not_fact_match_metadata() -> None:
+def test_verification_event_is_run_level_not_fact_match_metadata() -> None:
     answer = _answer()
     event = VerificationEvent(
         run_id="run-runtime",

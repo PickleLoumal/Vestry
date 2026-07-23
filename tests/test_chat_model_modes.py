@@ -4,7 +4,7 @@ from vestry.orchestrator.chat_model_modes import (
     provider_options_for_chat_model_mode,
     resolve_chat_model_mode,
 )
-from vestry.orchestrator.langgraph.types import ProviderName
+from vestry.runtime.providers.contracts import ProviderName
 
 
 def test_resolve_glm_thinking_max_mode() -> None:

@@ -215,6 +215,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
         "output_tokens": 7,
         "reasoning_tokens": 2,
     }
+    assert completed.usage_reported is True
     assert requests[0]["thinking"] == {"type": "enabled", "clear_thinking": False}
     # No profile means no transport-side override; Z.AI applies its documented
     # GLM-5.2 default (max).
@@ -470,4 +471,5 @@ async def test_glm_stream_parses_optional_space_and_eof_tail() -> None:
     ] == ["tail reasoning"]
     completed = next(event for event in events if isinstance(event, ResponseCompleted))
     assert completed.finish_reason == "length"
+    assert completed.usage_reported is False
     await client.close()

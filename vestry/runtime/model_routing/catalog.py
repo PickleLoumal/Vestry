@@ -108,7 +108,6 @@ _SETTINGS_MODEL_KEYS = _keys_for(
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
 )
 
-
 def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
     """Build slot defaults. Env settings are applied in ``defaults_from_settings``."""
 
@@ -270,14 +269,30 @@ def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
 
     out: dict[ModelSlot, tuple[ProviderId, str, bool]] = {}
     for definition in SLOT_DEFINITIONS:
-        if definition.slot is ModelSlot.SKILL_DISCOVERY:
+        if definition.slot is ModelSlot.TURN_OPENING:
             provider, model = _pick(
-                "glm",
+                settings.turn_opening_provider,
+                settings.turn_opening_model,
+                fallback_provider=definition.default_provider,
+                fallback_model=definition.default_model,
+            )
+            enabled = True
+        elif definition.slot is ModelSlot.SKILL_DISCOVERY:
+            provider, model = _pick(
+                settings.skill_discovery_provider,
                 getattr(settings, "skill_discovery_model", None),
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
             )
             enabled = bool(getattr(settings, "skill_discovery_enabled", False))
+        elif definition.slot is ModelSlot.SESSION_TITLE:
+            provider, model = _pick(
+                settings.session_title_provider,
+                settings.session_title_model,
+                fallback_provider=definition.default_provider,
+                fallback_model=definition.default_model,
+            )
+            enabled = True
         elif definition.slot is ModelSlot.TRANSACTION_PARSE:
             # Settings slots are GLM-only; env model ids are interpreted as
             # GLM models and fall back to the catalog default when invalid.

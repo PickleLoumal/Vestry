@@ -1,5 +1,5 @@
 """
-GLM/ZhipuAI Responses-compatible client for Vestry's LangGraph runtime.
+GLM/ZhipuAI Responses-compatible client for the Vestry Loop runtime.
 
 GLM exposes an OpenAI-compatible ``/chat/completions`` API, while Vestry's
 orchestrator consumes a small Responses-like duck type. This module owns that
@@ -756,6 +756,7 @@ class GLMResponsesClient:
             "output_tokens": 0,
             "reasoning_tokens": 0,
         }
+        usage_reported = False
         assistant_message_phase: AssistantMessagePhase | None = None
         assistant_message_started = False
         assistant_item_id = f"glm_message_{response_id}_0"
@@ -805,6 +806,8 @@ class GLMResponsesClient:
                         continue
 
                     finish_reason = _finish_reason(data) or finish_reason
+                    if isinstance(data.get("usage"), Mapping):
+                        usage_reported = True
                     raw_reasoning = _raw_reasoning_text(data)
                     if raw_reasoning:
                         assistant_reasoning_content += raw_reasoning
@@ -928,6 +931,7 @@ class GLMResponsesClient:
             response_id=response_id,
             usage=usage,
             sources=[],
+            usage_reported=usage_reported,
             continuation_state=state.to_continuation_state(),
             finish_reason=finish_reason,
         )

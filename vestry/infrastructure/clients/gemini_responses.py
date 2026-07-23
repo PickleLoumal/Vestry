@@ -2,7 +2,7 @@
 Gemini Responses-compatible client.
 
 Implements the same duck-type interface as XAIResponsesClient so that
-ResponsesAgentLoop can use either client transparently.
+ModelToolLoop can use either client transparently.
 
 Key differences from xAI:
 - Gemini API is stateless; multi-turn context is managed client-side.

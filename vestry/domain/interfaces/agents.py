@@ -8,15 +8,14 @@ Define abstract contracts for all agents to enable:
 
 Following Clean Architecture: Domain layer knows nothing about Infrastructure.
 
-The public chat runtime is defined by ``vestry.runtime`` and orchestrated by
-LangGraph. This module contains agent dependencies only; it does not define a
-second presentation streaming protocol.
+The public chat runtime is defined by ``vestry.runtime`` and owned by the
+Vestry Loop. This module contains specialist-agent dependencies only; it does
+not define a second presentation streaming protocol.
 """
 
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -28,52 +27,10 @@ if TYPE_CHECKING:
     from vestry.agents.scout.models import IntelligencePayload
     from vestry.attribution.contracts import AttributedAnswer
     from vestry.attribution.validation import AttributionValidationReport
-    from vestry.infrastructure.rag.models import MemoryContext
     from vestry.orchestrator.models import (
         QuantDirectives,
         ScoutDirectives,
     )
-    from vestry.orchestrator.responses_loop import RuntimeEvent
-
-
-class IOrchestrator(Protocol):
-    """
-    Interface for the Orchestrator (Router/Planner).
-
-    Responsibilities:
-    - Select tools dynamically
-    - Execute the unified Responses-native analysis loop
-    """
-
-    @abstractmethod
-    def run(
-        self,
-        user_query: str,
-        account_schema: list[str] | None = None,
-        memory_context: MemoryContext | None = None,
-        model: str | None = None,
-        provider: str | None = None,
-    ) -> AsyncGenerator[RuntimeEvent, None]:
-        """
-        Execute unified analysis from the user query.
-
-        Args:
-            user_query: Natural language query from user.
-            account_schema: Top-2 level account names from the ledger.
-            memory_context: Optional conversation history context for follow-up
-                handling.
-            model: Optional model override.
-            provider: LLM provider ("xai" or "gemini"). Defaults to xAI.
-
-        Returns:
-            Async generator of runtime events for the pipeline.
-        """
-        ...
-
-    @abstractmethod
-    async def close(self) -> None:
-        """Clean up resources (LLM clients, etc.)."""
-        ...
 
 
 class IScoutAgent(Protocol):

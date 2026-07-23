@@ -92,7 +92,7 @@ class Settings(BaseSettings):
     )
 
     llm_provider: Literal["xai", "gemini", "glm"] = Field(
-        default="xai",
+        default="glm",
         validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),
         description="LLM provider: xAI/Grok, Google Gemini, or GLM/ZhipuAI.",
     )
@@ -225,14 +225,11 @@ class Settings(BaseSettings):
         description="x.ai agent model (grok-4.3-latest)",
     )
     transaction_parse_model: str = Field(
-        default="grok-4.3-latest",
+        default="glm-5.2",
         validation_alias=AliasChoices(
             "transaction_parse_model", "TRANSACTION_PARSE_MODEL"
         ),
-        description=(
-            "xAI model for /transactions/parse only (always uses xAI Responses; "
-            "not tied to LLM_PROVIDER)"
-        ),
+        description="GLM model for the transaction parsing model slot.",
     )
     xai_reasoning_model: str = Field(
         default="grok-4.3-latest",
@@ -355,6 +352,30 @@ class Settings(BaseSettings):
             "1 + 2) only."
         ),
     )
+    turn_opening_provider: Literal["gemini", "glm"] = Field(
+        default="glm",
+        validation_alias=AliasChoices(
+            "turn_opening_provider",
+            "TURN_OPENING_PROVIDER",
+        ),
+        description="Provider for the admission-route classifier.",
+    )
+    turn_opening_model: str = Field(
+        default="glm-4.7-flash",
+        validation_alias=AliasChoices(
+            "turn_opening_model",
+            "TURN_OPENING_MODEL",
+        ),
+        description="Model for the admission-route classifier.",
+    )
+    skill_discovery_provider: Literal["gemini", "glm"] = Field(
+        default="glm",
+        validation_alias=AliasChoices(
+            "skill_discovery_provider",
+            "SKILL_DISCOVERY_PROVIDER",
+        ),
+        description="Provider for the skill discovery classifier.",
+    )
     skill_discovery_model: str = Field(
         default="glm-4.7-flash",
         validation_alias=AliasChoices("skill_discovery_model", "SKILL_DISCOVERY_MODEL"),
@@ -362,6 +383,22 @@ class Settings(BaseSettings):
             "Model id for the skill discovery classifier. Runs on the GLM/Zhipu "
             "provider (cheap, fast, JSON-friendly)."
         ),
+    )
+    session_title_provider: Literal["gemini", "glm"] = Field(
+        default="glm",
+        validation_alias=AliasChoices(
+            "session_title_provider",
+            "SESSION_TITLE_PROVIDER",
+        ),
+        description="Provider for post-turn session title generation.",
+    )
+    session_title_model: str = Field(
+        default="glm-4.7-flash",
+        validation_alias=AliasChoices(
+            "session_title_model",
+            "SESSION_TITLE_MODEL",
+        ),
+        description="Model for post-turn session title generation.",
     )
 
     # =====================================================

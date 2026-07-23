@@ -3,7 +3,7 @@ DeepSeek wired into Vestry's **Responses-native** orchestrator path.
 
 DeepSeek's HTTP API is OpenAI-compatible ``POST /chat/completions`` only — there is no
 ``/v1/responses`` endpoint. This module still implements the same ``create()`` stream
-contract as :class:`XAIResponsesClient`, so :class:`ResponsesAgentLoop` (the project's
+contract as :class:`XAIResponsesClient`, so :class:`ModelToolLoop` (the project's
 "Responses API" integration surface) is unchanged.
 
 Docs: https://api-docs.deepseek.com/
@@ -233,7 +233,7 @@ class _ToolBuffers:
 
 class DeepSeekResponsesClient:
     """
-    Adapts DeepSeek chat completions streaming to the Responses loop event stream.
+    Adapts DeepSeek chat completions streaming to the model-tool loop event stream.
     """
 
     def __init__(

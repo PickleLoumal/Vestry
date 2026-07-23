@@ -39,9 +39,9 @@ def resolve_provider_client(
     provider_registry: Any,
     prefs: UserModelPreferences | None = None,
 ) -> tuple[Any, ResolvedModelBinding]:
-    """Resolve a LangGraph provider-registry client for ``slot``."""
+    """Resolve a runtime provider-registry client for ``slot``."""
 
-    from vestry.orchestrator.langgraph.types import ProviderName
+    from vestry.runtime.providers.contracts import ProviderName
 
     binding = resolve(slot, prefs=prefs)
     if not binding.enabled:

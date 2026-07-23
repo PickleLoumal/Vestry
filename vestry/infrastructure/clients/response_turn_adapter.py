@@ -1,8 +1,9 @@
-"""Provider adapters for Vestry's canonical typed Responses input.
+"""Provider adapters for Vestry's canonical typed Responses contract.
 
-The orchestrator owns one lossless transcript shape.  Chat Completions and
-Gemini are external Seams, so their lossy wire formats are encoded here rather
-than leaking provider-specific history rules into ContextManager.
+The orchestrator owns one lossless transcript shape. Provider wire formats are
+external Seams, so their lossy input encoding and output reading live here
+rather than leaking provider-specific rules into ``ContextAssembler`` or the
+Vestry Loop.
 """
 
 from __future__ import annotations
@@ -34,6 +35,47 @@ def _json_response(value: object) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {"result": value}
     return parsed if isinstance(parsed, dict) else {"result": parsed}
+
+
+def _field(value: object, name: str) -> object:
+    if isinstance(value, Mapping):
+        return value.get(name)
+    return getattr(value, name, None)
+
+
+def extract_response_text(response: object) -> str:
+    """Read visible assistant text from the canonical Responses shape.
+
+    Provider adapters may expose plain mappings or typed SDK objects. The
+    canonical nested output wins; ``output_text`` is accepted as the compact
+    non-streaming projection used by some adapters and test doubles.
+    """
+
+    output = _field(response, "output")
+    text_parts: list[str] = []
+    if isinstance(output, Sequence) and not isinstance(
+        output, (str, bytes, bytearray)
+    ):
+        for item in output:
+            if _field(item, "type") != "message":
+                continue
+            content = _field(item, "content")
+            if not isinstance(content, Sequence) or isinstance(
+                content, (str, bytes, bytearray)
+            ):
+                continue
+            for part in content:
+                if _field(part, "type") != "output_text":
+                    continue
+                text = _field(part, "text")
+                if isinstance(text, str) and text:
+                    text_parts.append(text)
+    nested_text = "".join(text_parts).strip()
+    if nested_text:
+        return nested_text
+
+    output_text = _field(response, "output_text")
+    return output_text.strip() if isinstance(output_text, str) else ""
 
 
 def responses_input_to_openai_chat(
@@ -179,6 +221,7 @@ def responses_input_to_gemini(
 
 
 __all__ = [
+    "extract_response_text",
     "responses_input_to_gemini",
     "responses_input_to_openai_chat",
 ]

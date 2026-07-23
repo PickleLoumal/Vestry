@@ -21,9 +21,6 @@ Agent Interfaces:
     IScoutAgent, IQuantAgent, IGuardianAgent:
         Contracts for AI agent implementations.
 
-    IOrchestrator:
-        Contract for intent classification and agent routing.
-
 Design Pattern:
     These interfaces use Python's `Protocol` for structural subtyping (duck typing).
     Implementations don't need to explicitly inherit; they only need matching
@@ -46,7 +43,6 @@ Example:
 
 from vestry.domain.interfaces.agents import (
     IGuardianAgent,
-    IOrchestrator,
     IQuantAgent,
     IScoutAgent,
 )
@@ -57,7 +53,6 @@ __all__ = [
     "IGuardianAgent",
     "ILLMClient",
     "IMarketDataClient",
-    "IOrchestrator",
     "IQuantAgent",
     "IScoutAgent",
     "ITransactionRepository",

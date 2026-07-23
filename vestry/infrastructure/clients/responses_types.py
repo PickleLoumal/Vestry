@@ -77,6 +77,10 @@ class ResponseCompleted:
     response_id: str
     usage: dict[str, int]
     sources: list[ResponseSource]
+    # True only when ``usage`` came from an explicit provider response payload.
+    # The safe default keeps legacy/test producers out of strict token
+    # accounting instead of treating locally inferred zeroes as evidence.
+    usage_reported: bool = False
     continuation_state: dict[str, object] | None = None
     cost_usd_ticks: int | None = None
     finish_reason: str | None = None
