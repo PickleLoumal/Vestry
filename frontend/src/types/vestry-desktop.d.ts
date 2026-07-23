@@ -29,6 +29,33 @@ export type DesktopSessionContextMenuAction =
   | 'archive'
   | 'delete'
 
+export interface DesktopPerformanceSnapshot {
+  sampledAt: number
+  processes: Array<{
+    pid: number
+    type: string
+    cpuPercent: number
+    workingSetSizeKb: number
+    peakWorkingSetSizeKb: number
+    privateBytesKb: number
+  }>
+}
+
+export interface DesktopBackupResult {
+  status: 'saved' | 'restored' | 'cancelled'
+  filename?: string
+}
+
+export interface DesktopNavigationState {
+  canGoBack: boolean
+  canGoForward: boolean
+}
+
+export interface DesktopMenuBarPreferences {
+  supported: boolean
+  enabled: boolean
+}
+
 export interface VestryDesktopApi {
   getAppInfo(): Promise<{
     version: string
@@ -36,15 +63,35 @@ export interface VestryDesktopApi {
     architecture: string
     packaged: boolean
     feedback: { enabled: boolean; maxQueuedItems: number; queueTtlDays: number }
+    privacy: {
+      supabaseRegion: string
+      supabaseRetention: string
+      posthogRetention: string
+      sentryRetention: string
+      privacyNoticeUrl: string | null
+      privacyRequestUrl: string | null
+    }
   }>
+  getPerformanceSnapshot(): Promise<DesktopPerformanceSnapshot>
   getTelemetryPreferences(): Promise<{ crashReports: boolean; consentGranted: boolean }>
   setTelemetryPreferences(preferences: {
     crashReports: boolean
     consentGranted: boolean
   }): Promise<void>
+  getMenuBarPreferences(): Promise<DesktopMenuBarPreferences>
+  setMenuBarPreferences(preferences: {
+    enabled: boolean
+  }): Promise<DesktopMenuBarPreferences>
+  onNavigate(callback: (path: string) => void): () => void
   onReportProblem(callback: () => void): () => void
   getBackendStatus(): Promise<DesktopBackendStatus | null>
   restartBackend(): Promise<DesktopBackendStatus | null>
+  exportDataBackup(passphrase: string): Promise<DesktopBackupResult>
+  restoreDataBackup(passphrase: string): Promise<DesktopBackupResult>
+  getNavigationState(): Promise<DesktopNavigationState>
+  goBack(): Promise<void>
+  goForward(): Promise<void>
+  onNavigationStateChanged(callback: (state: DesktopNavigationState) => void): () => void
   onBackendEvent(callback: (status: DesktopBackendStatus) => void): () => void
   getLicenseStatus(): Promise<DesktopLicenseStatus>
   validateLicense(accessToken: string | null): Promise<DesktopLicenseStatus>

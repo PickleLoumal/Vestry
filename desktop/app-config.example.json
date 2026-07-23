@@ -18,11 +18,21 @@
     "maxQueuedItems": 20,
     "queueTtlDays": 7
   },
+  "privacy": {
+    "supabaseRegion": "Hong Kong or the contracted project region",
+    "supabaseRetention": "Account lifetime plus the published deletion window",
+    "posthogRetention": "12 months",
+    "sentryRetention": "90 days",
+    "privacyNoticeUrl": "https://vestry.example/privacy",
+    "privacyRequestUrl": "https://vestry.example/privacy-request"
+  },
   "license": {
     "enforce": false,
     "graceDays": 14
   },
   "updates": {
-    "enabled": false
+    "enabled": true,
+    "channel": "beta",
+    "checkIntervalHours": 4
   }
 }

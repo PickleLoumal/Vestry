@@ -25,6 +25,28 @@ export type SessionContextMenuAction =
   | 'archive'
   | 'delete'
 
+export interface DesktopPerformanceSnapshot {
+  sampledAt: number
+  processes: Array<{
+    pid: number
+    type: string
+    cpuPercent: number
+    workingSetSizeKb: number
+    peakWorkingSetSizeKb: number
+    privateBytesKb: number
+  }>
+}
+
+export interface DesktopBackupResult {
+  status: 'saved' | 'restored' | 'cancelled'
+  filename?: string
+}
+
+export interface DesktopMenuBarPreferences {
+  supported: boolean
+  enabled: boolean
+}
+
 const api = {
   getAppInfo: (): Promise<{
     version: string
@@ -32,8 +54,19 @@ const api = {
     architecture: string
     packaged: boolean
     feedback: { enabled: boolean; maxQueuedItems: number; queueTtlDays: number }
+    privacy: {
+      supabaseRegion: string
+      supabaseRetention: string
+      posthogRetention: string
+      sentryRetention: string
+      privacyNoticeUrl: string | null
+      privacyRequestUrl: string | null
+    }
   }> =>
     ipcRenderer.invoke('app:info'),
+
+  getPerformanceSnapshot: (): Promise<DesktopPerformanceSnapshot> =>
+    ipcRenderer.invoke('performance:snapshot'),
 
   getTelemetryPreferences: (): Promise<{ crashReports: boolean; consentGranted: boolean }> =>
     ipcRenderer.invoke('telemetry:preferences:get'),
@@ -43,6 +76,22 @@ const api = {
     consentGranted: boolean
   }): Promise<void> =>
     ipcRenderer.invoke('telemetry:preferences:set', preferences),
+
+  getMenuBarPreferences: (): Promise<DesktopMenuBarPreferences> =>
+    ipcRenderer.invoke('menu-bar:preferences:get'),
+
+  setMenuBarPreferences: (preferences: {
+    enabled: boolean
+  }): Promise<DesktopMenuBarPreferences> =>
+    ipcRenderer.invoke('menu-bar:preferences:set', preferences),
+
+  onNavigate: (callback: (path: string) => void): (() => void) => {
+    const handler = (_event: unknown, navigationPath: unknown) => {
+      if (typeof navigationPath === 'string') callback(navigationPath)
+    }
+    ipcRenderer.on('navigation:open', handler)
+    return () => ipcRenderer.removeListener('navigation:open', handler)
+  },
 
   onReportProblem: (callback: () => void): (() => void) => {
     const handler = () => callback()
@@ -55,6 +104,12 @@ const api = {
 
   restartBackend: (): Promise<BackendStatus | null> =>
     ipcRenderer.invoke('backend:restart'),
+
+  exportDataBackup: (passphrase: string): Promise<DesktopBackupResult> =>
+    ipcRenderer.invoke('data-backup:export', passphrase),
+
+  restoreDataBackup: (passphrase: string): Promise<DesktopBackupResult> =>
+    ipcRenderer.invoke('data-backup:restore', passphrase),
 
   onBackendEvent: (callback: (status: BackendStatus) => void): (() => void) => {
     const handler = (_event: unknown, status: BackendStatus) => callback(status)

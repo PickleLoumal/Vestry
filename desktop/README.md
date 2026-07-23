@@ -4,15 +4,16 @@ Electron shell that runs the full Vestry stack **locally**: one Python
 sidecar process hosts embedded PostgreSQL (pgvector), applies Alembic
 migrations, serves the FastAPI API, and statically hosts the built React
 frontend — all bound to `127.0.0.1`. The renderer loads
-`http://127.0.0.1:8642/`, so cookies/SSE/WebSockets behave exactly like
-the web app behind the Vite proxy. In dev, Electron loads the Vite renderer
-server instead and proxies API/WebSocket traffic to the same sidecar port.
+an ephemeral `http://127.0.0.1:<port>/` origin in packaged builds, so
+cookies/SSE/WebSockets stay same-origin without trusting other localhost
+services. In dev, Electron loads the Vite renderer server and uses the fixed
+sidecar port required by its proxy.
 
 ```
 Electron main ──spawn──▶ python -m vestry.desktop.serve
                           ├─ embedded PostgreSQL (127.0.0.1:5842, pgdata in app home)
                           ├─ alembic upgrade head
-                          ├─ FastAPI (127.0.0.1:8642)
+                          ├─ FastAPI (127.0.0.1:<ephemeral port>)
                           └─ SPA static hosting (frontend/dist)
 ```
 
@@ -22,16 +23,18 @@ Data home: `~/Library/Application Support/Vestry` (packaged) or
 
 ## Architecture decisions
 
-- **Local-first**: ledger + RAG PostgreSQL run on the user's machine;
-  nothing product-related goes to a server. `VESTRY_RUNTIME_MODE=local_app`
-  drives the existing backend/frontend local-app behavior.
+- **Local-first storage**: ledger + RAG PostgreSQL and uploads live on the
+  user's machine. AI, search, and market-data requests send the prompt and
+  context needed for the user-requested operation to the selected provider.
+  `VESTRY_RUNTIME_MODE=local_app` drives the existing backend/frontend
+  local-app behavior.
 - **BYOK AI**: users paste their own xAI / Gemini / Z.ai / Voyage keys in
-  Profile → "AI provider keys". Keys are encrypted with `safeStorage`
-  (macOS Keychain) and injected into the sidecar environment; the
-  renderer can never read them back.
-- **Supabase = auth/license only**: login uses Supabase (when configured
-  in `config/app-config.json`); the 30-day local session cookie plus the
-  14-day license grace window keep the app usable offline.
+  Profile → "AI provider keys". Keys are encrypted in the local database
+  with an installation key stored in the permission-restricted app data
+  directory; the renderer can never read them back.
+- **Supabase = auth/license/feedback**: login and beta feedback use Supabase
+  when configured in `config/app-config.json`; the 30-day local session
+  cookie plus the 14-day license grace window keep the app usable offline.
 - **AGPL-3.0**: see repo-root `LICENSE` and `THIRD_PARTY_NOTICES.md`
   (OpenBB is AGPL — the project license follows it).
 
@@ -98,7 +101,7 @@ dev database escape hatch).
 
 ```bash
 npm run prepare:resources   # assembles resources/{backend,python,frontend,pg}
-npm run dist                # electron-builder → release/Vestry-<ver>.dmg
+npm run dist                # electron-builder → release/Vestry-<ver>-<arch>.dmg
 ```
 
 `prepare-resources.sh` downloads python-build-standalone (relocatable
@@ -107,17 +110,30 @@ extracts PostgreSQL + pgvector from the `pgembed` wheel, rebuilds the
 frontend in `local_app` mode, and rsyncs the backend source. Everything
 ships in `Resources/` outside the asar so binaries stay executable.
 
-MVP builds are **unsigned** (`identity: null` in `electron-builder.yml`):
-right-click → Open on first launch. Before public release, join the
-Apple Developer Program, remove `identity: null`, and provide
-`APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` for
-notarization.
+Release builds are signed with Developer ID, hardened-runtime enabled, and
+notarized. The `Desktop Beta` workflow fails closed when its signing,
+notarization, renderer, app-config, or Sentry secrets are missing. See
+`RELEASE_RUNBOOK.md` for the tag-driven beta rollout, N-1 → N update drill,
+and rollback procedure.
+
+## Backups and migrations
+
+- Before upgrading an existing installation to new Alembic heads, the sidecar
+  creates and verifies a local snapshot. A failed snapshot blocks migration and
+  startup rather than risking an unprotected schema change.
+- Settings → Privacy & diagnostics can export or restore a passphrase-encrypted
+  `.vestrybackup` containing both databases, uploads, automations, and the local
+  provider-key encryption material. Restore validates the archive first and
+  automatically rolls back from a safety snapshot if it fails.
+- Local pre-migration snapshots retain the newest five copies. Portable exports
+  are retained wherever the user saves them.
 
 ## Updates & license
 
-- `electron-updater` checks GitHub Releases when
-  `updates.enabled=true` in `config/app-config.json` and the `publish`
-  owner/repo in `electron-builder.yml` are real.
+- `electron-updater` checks the `PickleLoumal/Vestry` GitHub Releases beta
+  channel when `updates.enabled=true`. Beta manifests support staged rollout;
+  downloaded updates install on quit, with an explicit restart prompt when
+  ready.
 - License validation (`desktop/src/license.ts`): online Supabase check
   refreshes a cached entitlement; offline the app keeps working for
   `license.graceDays` (default 14). Enforcement is off until

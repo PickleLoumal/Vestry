@@ -1,32 +1,78 @@
 import {
   BrowserWindow,
   Menu,
+  Tray,
   app,
   dialog,
   ipcMain,
+  nativeImage,
   session,
   shell,
+  type IpcMainInvokeEvent,
 } from 'electron'
 import * as Sentry from '@sentry/electron/main'
+import { randomBytes } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { buildDesktopCsp } from './csp'
+import {
+  type DesktopPreferences,
+  normalizeDesktopPreferences,
+} from './desktop-preferences'
 import { currentStatus, validateOnline } from './license'
-import { loadAppConfig, resolveRuntimePaths } from './paths'
+import { loadAppConfig, repoRoot, resolveRuntimePaths } from './paths'
+import {
+  desktopStartupCookieOrigins,
+  encodeCorsAllowedOrigins,
+  isLoopbackHttpUrl,
+  isSafeExternalUrl,
+  isTrustedRendererUrl,
+  originOf,
+} from './security'
 import {
   type DesktopTelemetryPreferences,
   normalizeTelemetryPreferences,
   scrubSentryEvent,
 } from './sentry-scrub'
-import { SidecarManager } from './sidecar'
+import { SidecarManager, findAvailableLoopbackPort } from './sidecar'
+import { setupAutoUpdater } from './updater'
 
 const runtimePaths = resolveRuntimePaths()
 const appConfig = loadAppConfig(runtimePaths.appConfigFile)
+let desktopStartupToken = ''
+const DESKTOP_STARTUP_COOKIE = 'vestry_desktop_startup'
+
+function ensureDesktopStartupToken(dataHome: string): string {
+  const tokenFile = path.join(dataHome, 'desktop_startup_token')
+  try {
+    const existing = fs.readFileSync(tokenFile, 'utf8').trim()
+    if (/^[0-9A-Za-z_-]{43}$/.test(existing)) {
+      fs.chmodSync(dataHome, 0o700)
+      fs.chmodSync(tokenFile, 0o600)
+      return existing
+    }
+  } catch {
+    // Create a new installation-bound token below.
+  }
+  fs.mkdirSync(dataHome, { recursive: true, mode: 0o700 })
+  fs.chmodSync(dataHome, 0o700)
+  const token = randomBytes(32).toString('base64url')
+  fs.writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 })
+  fs.chmodSync(tokenFile, 0o600)
+  return token
+}
 
 function boundedPositiveInteger(value: unknown, fallback: number, maximum: number): number {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.min(maximum, Math.max(1, Math.floor(value)))
     : fallback
+}
+
+function validateBackupPassphrase(value: unknown): string {
+  if (typeof value !== 'string' || value.length < 12 || value.length > 256) {
+    throw new Error('Backup passphrase must contain 12 to 256 characters')
+  }
+  return value
 }
 
 function telemetryPreferencesFile(): string {
@@ -47,6 +93,28 @@ function writeTelemetryPreferences(preferences: DesktopTelemetryPreferences): vo
   const normalized = normalizeTelemetryPreferences(preferences)
   fs.mkdirSync(path.dirname(telemetryPreferencesFile()), { recursive: true })
   fs.writeFileSync(telemetryPreferencesFile(), JSON.stringify(normalized, null, 2), {
+    mode: 0o600,
+  })
+}
+
+function desktopPreferencesFile(): string {
+  return path.join(app.getPath('userData'), 'desktop-preferences.json')
+}
+
+function readDesktopPreferences(): DesktopPreferences {
+  try {
+    return normalizeDesktopPreferences(
+      JSON.parse(fs.readFileSync(desktopPreferencesFile(), 'utf-8'))
+    )
+  } catch {
+    return normalizeDesktopPreferences(null)
+  }
+}
+
+function writeDesktopPreferences(preferences: DesktopPreferences): void {
+  const normalized = normalizeDesktopPreferences(preferences)
+  fs.mkdirSync(path.dirname(desktopPreferencesFile()), { recursive: true })
+  fs.writeFileSync(desktopPreferencesFile(), JSON.stringify(normalized, null, 2), {
     mode: 0o600,
   })
 }
@@ -101,8 +169,10 @@ function initializeDesktopSentry(): void {
 }
 
 let mainWindow: BrowserWindow | null = null
+let menuBarTray: Tray | null = null
 let sidecar: SidecarManager | null = null
 let shuttingDown = false
+let pendingNavigationPath: string | null = null
 
 // Matches the native inset used by Linear/Codex-style macOS window chrome.
 // Keep traffic-light geometry in the main process; renderer layout consumes
@@ -169,6 +239,9 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      experimentalFeatures: false,
     },
   })
 
@@ -179,15 +252,13 @@ function createWindow(): BrowserWindow {
 
   // External links open in the system browser, never in-app.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      void shell.openExternal(url)
-    }
+    openExternalSafely(url)
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (event, url) => {
-    if (!isAllowedOrigin(url)) {
+    if (!isTrustedRendererUrl(url, trustedRendererOrigins(), SPLASH_HTML)) {
       event.preventDefault()
-      if (url.startsWith('http')) void shell.openExternal(url)
+      openExternalSafely(url)
     }
   })
   win.webContents.on('render-process-gone', (_event, details) => {
@@ -207,9 +278,18 @@ function getLiveMainWindow(): BrowserWindow | null {
   return win && !win.isDestroyed() ? win : null
 }
 
-function focusOrCreateMainWindow(): void {
+function focusOrCreateMainWindow(navigationPath?: string): void {
+  if (navigationPath) pendingNavigationPath = navigationPath
   const current = getLiveMainWindow()
   if (current) {
+    const pendingPath = pendingNavigationPath
+    if (
+      pendingPath &&
+      isTrustedRendererUrl(current.webContents.getURL(), trustedRendererOrigins())
+    ) {
+      current.webContents.send('navigation:open', pendingPath)
+      pendingNavigationPath = null
+    }
     if (current.isMinimized()) current.restore()
     current.show()
     current.focus()
@@ -221,20 +301,30 @@ function focusOrCreateMainWindow(): void {
   mainWindow = win
   const status = sidecar.getStatus()
   if (status.state === 'ready' && status.apiPort) {
-    void win.loadURL(getAppUrl(status.apiPort) ?? SPLASH_HTML)
+    const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? '/quant')
+    pendingNavigationPath = null
+    void win.loadURL(appUrl ?? SPLASH_HTML)
   } else {
     void win.loadURL(SPLASH_HTML)
   }
 }
 
-function isAllowedOrigin(url: string): boolean {
-  if (url.startsWith('data:')) return true
-  try {
-    const parsed = new URL(url)
-    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'
-  } catch {
-    return false
-  }
+function openExternalSafely(url: string): void {
+  if (isSafeExternalUrl(url)) void shell.openExternal(url)
+}
+
+function sidecarOrigin(): string | null {
+  const port = sidecar?.preferredApiPort()
+  return port ? `http://127.0.0.1:${port}` : null
+}
+
+function trustedRendererOrigins(): ReadonlySet<string> {
+  const origins = new Set<string>()
+  const devOrigin = originOf(getDevRendererUrl() ?? '')
+  const apiOrigin = sidecarOrigin()
+  if (devOrigin) origins.add(devOrigin)
+  if (apiOrigin) origins.add(apiOrigin)
+  return origins
 }
 
 function getDevRendererUrl(): string | null {
@@ -244,17 +334,18 @@ function getDevRendererUrl(): string | null {
 
   try {
     const url = new URL(raw)
-    if (!isAllowedOrigin(url.href)) return null
+    if (!isLoopbackHttpUrl(url.href)) return null
     return url.href
   } catch {
     return null
   }
 }
 
-function getAppUrl(apiPort: number | null): string | null {
+function getAppUrl(apiPort: number | null, navigationPath = '/quant'): string | null {
   const devRendererUrl = getDevRendererUrl()
-  if (devRendererUrl) return devRendererUrl
-  return apiPort ? `http://127.0.0.1:${apiPort}/quant` : null
+  const baseUrl = devRendererUrl ?? (apiPort ? `http://127.0.0.1:${apiPort}/` : null)
+  if (!baseUrl) return null
+  return new URL(navigationPath, baseUrl).href
 }
 
 // ---------------------------------------------------------------------------
@@ -262,13 +353,16 @@ function getAppUrl(apiPort: number | null): string | null {
 // ---------------------------------------------------------------------------
 
 function installCsp(): void {
+  const localConnectOrigins = [...trustedRendererOrigins()]
   const csp = buildDesktopCsp(appConfig, {
     allowViteDev: getDevRendererUrl() !== null,
+    localConnectOrigins,
   })
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const isLocalDoc =
-      details.resourceType === 'mainFrame' && isAllowedOrigin(details.url)
+      (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame') &&
+      isTrustedRendererUrl(details.url, trustedRendererOrigins())
     if (!isLocalDoc) {
       callback({ responseHeaders: details.responseHeaders })
       return
@@ -282,24 +376,110 @@ function installCsp(): void {
   })
 }
 
+function installPermissionPolicy(): void {
+  session.defaultSession.setPermissionCheckHandler(() => false)
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false)
+  })
+}
+
 // ---------------------------------------------------------------------------
 // IPC surface (must stay in sync with preload.ts)
 // ---------------------------------------------------------------------------
 
+type TrustedIpcHandler = (event: IpcMainInvokeEvent, ...args: any[]) => unknown
+
+function assertTrustedIpcSender(event: IpcMainInvokeEvent): void {
+  const win = getLiveMainWindow()
+  const senderUrl = event.senderFrame?.url
+  if (
+    !win ||
+    event.sender !== win.webContents ||
+    !senderUrl ||
+    !isTrustedRendererUrl(senderUrl, trustedRendererOrigins())
+  ) {
+    throw new Error('IPC request rejected from an untrusted renderer')
+  }
+}
+
+function registerTrustedIpcHandler(channel: string, handler: TrustedIpcHandler): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    assertTrustedIpcSender(event)
+    return handler(event, ...args)
+  })
+}
+
 function registerIpc(): void {
-  ipcMain.handle('backend:status', () => sidecar?.getStatus() ?? null)
-  ipcMain.handle('backend:restart', async () => {
+  registerTrustedIpcHandler('backend:status', () => sidecar?.getStatus() ?? null)
+  registerTrustedIpcHandler('backend:restart', async () => {
     if (!sidecar) return null
     await sidecar.restart(sidecarEnvironment())
     return sidecar.getStatus()
   })
 
-  ipcMain.handle('license:status', () => currentStatus(appConfig))
-  ipcMain.handle('license:validate', (_event, accessToken: unknown) =>
+  registerTrustedIpcHandler('data-backup:export', async (_event, rawPassphrase: unknown) => {
+    const passphrase = validateBackupPassphrase(rawPassphrase)
+    const win = getLiveMainWindow()
+    if (!win || !sidecar) throw new Error('Vestry is not ready to create a backup')
+    const date = new Date().toISOString().slice(0, 10)
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Export encrypted Vestry backup',
+      defaultPath: path.join(app.getPath('documents'), `Vestry-backup-${date}.vestrybackup`),
+      filters: [{ name: 'Vestry encrypted backup', extensions: ['vestrybackup'] }],
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+    })
+    if (result.canceled || !result.filePath) return { status: 'cancelled' as const }
+    const destination = result.filePath.endsWith('.vestrybackup')
+      ? result.filePath
+      : `${result.filePath}.vestrybackup`
+    await sidecar.exportEncryptedBackup(destination, passphrase, app.getVersion())
+    return { status: 'saved' as const, filename: path.basename(destination) }
+  })
+
+  registerTrustedIpcHandler('data-backup:restore', async (_event, rawPassphrase: unknown) => {
+    const passphrase = validateBackupPassphrase(rawPassphrase)
+    const win = getLiveMainWindow()
+    if (!win || !sidecar) throw new Error('Vestry is not ready to restore a backup')
+    const selection = await dialog.showOpenDialog(win, {
+      title: 'Restore encrypted Vestry backup',
+      filters: [{ name: 'Vestry encrypted backup', extensions: ['vestrybackup'] }],
+      properties: ['openFile'],
+    })
+    const source = selection.filePaths[0]
+    if (selection.canceled || !source) return { status: 'cancelled' as const }
+
+    await sidecar.verifyEncryptedBackup(source, passphrase, app.getVersion())
+    const confirmation = await dialog.showMessageBox(win, {
+      type: 'warning',
+      title: 'Restore Vestry backup?',
+      message: 'Restore this encrypted backup?',
+      detail:
+        'Your current local database will be replaced. Vestry creates a verified safety snapshot before making changes and restores it automatically if the import fails.',
+      buttons: ['Cancel', 'Restore backup'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    if (confirmation.response !== 1) return { status: 'cancelled' as const }
+
+    await sidecar.restoreEncryptedBackup(
+      source,
+      passphrase,
+      app.getVersion(),
+      sidecarEnvironment()
+    )
+    const status = sidecar.getStatus()
+    const appUrl = getAppUrl(status.apiPort)
+    if (appUrl) await win.loadURL(appUrl)
+    return { status: 'restored' as const, filename: path.basename(source) }
+  })
+
+  registerTrustedIpcHandler('license:status', () => currentStatus(appConfig))
+  registerTrustedIpcHandler('license:validate', (_event, accessToken: unknown) =>
     validateOnline(appConfig, typeof accessToken === 'string' ? accessToken : null)
   )
 
-  ipcMain.handle('app:info', () => ({
+  registerTrustedIpcHandler('app:info', () => ({
     version: app.getVersion(),
     platform: process.platform,
     architecture: process.arch,
@@ -309,10 +489,29 @@ function registerIpc(): void {
       maxQueuedItems: boundedPositiveInteger(appConfig.feedback?.maxQueuedItems, 20, 20),
       queueTtlDays: boundedPositiveInteger(appConfig.feedback?.queueTtlDays, 7, 7),
     },
+    privacy: {
+      supabaseRegion: appConfig.privacy?.supabaseRegion ?? 'See published Privacy Notice',
+      supabaseRetention: appConfig.privacy?.supabaseRetention ?? 'See published Privacy Notice',
+      posthogRetention: appConfig.privacy?.posthogRetention ?? 'See published Privacy Notice',
+      sentryRetention: appConfig.privacy?.sentryRetention ?? 'See published Privacy Notice',
+      privacyNoticeUrl: appConfig.privacy?.privacyNoticeUrl ?? null,
+      privacyRequestUrl: appConfig.privacy?.privacyRequestUrl ?? null,
+    },
+  }))
+  registerTrustedIpcHandler('performance:snapshot', () => ({
+    sampledAt: Date.now(),
+    processes: app.getAppMetrics().map((metric) => ({
+      pid: metric.pid,
+      type: metric.type,
+      cpuPercent: metric.cpu.percentCPUUsage,
+      workingSetSizeKb: metric.memory.workingSetSize,
+      peakWorkingSetSizeKb: metric.memory.peakWorkingSetSize,
+      privateBytesKb: metric.memory.privateBytes,
+    })),
   }))
 
-  ipcMain.handle('telemetry:preferences:get', () => readTelemetryPreferences())
-  ipcMain.handle('telemetry:preferences:set', async (_event, value: unknown) => {
+  registerTrustedIpcHandler('telemetry:preferences:get', () => readTelemetryPreferences())
+  registerTrustedIpcHandler('telemetry:preferences:set', async (_event, value: unknown) => {
     if (
       typeof value !== 'object' ||
       value === null ||
@@ -339,7 +538,22 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('session-context-menu:show', (event, options: unknown) => {
+  registerTrustedIpcHandler('menu-bar:preferences:get', () =>
+    currentMenuBarPreferences()
+  )
+  registerTrustedIpcHandler('menu-bar:preferences:set', (_event, value: unknown) => {
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      !('enabled' in value) ||
+      typeof value.enabled !== 'boolean'
+    ) {
+      throw new Error('Invalid menu bar preferences')
+    }
+    return setMenuBarEnabled(value.enabled)
+  })
+
+  registerTrustedIpcHandler('session-context-menu:show', (event, options: unknown) => {
     const window = BrowserWindow.fromWebContents(event.sender)
     if (!window || window.isDestroyed()) return null
 
@@ -383,6 +597,7 @@ function registerIpc(): void {
 }
 
 function sidecarEnvironment(): Record<string, string | undefined> {
+  const devOrigin = originOf(getDevRendererUrl() ?? '')
   return {
     VESTRY_DESKTOP_BUILD_ID: app.isPackaged ? app.getVersion() : 'dev',
     VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : '1',
@@ -392,7 +607,25 @@ function sidecarEnvironment(): Record<string, string | undefined> {
         : undefined,
     SENTRY_ENVIRONMENT: appConfig.sentry?.environment ?? 'beta',
     SENTRY_RELEASE: `com.vestry.desktop@${app.getVersion()}`,
+    CORS_ALLOWED_ORIGINS: encodeCorsAllowedOrigins([devOrigin ?? sidecarOrigin()]),
+    VESTRY_DESKTOP_STARTUP_TOKEN: desktopStartupToken,
   }
+}
+
+async function installDesktopStartupCookies(apiPort: number): Promise<void> {
+  await Promise.all(
+    desktopStartupCookieOrigins(apiPort, getDevRendererUrl()).map((origin) =>
+      session.defaultSession.cookies.set({
+        url: `${origin}/`,
+        name: DESKTOP_STARTUP_COOKIE,
+        value: desktopStartupToken,
+        httpOnly: true,
+        secure: false,
+        sameSite: 'strict',
+        path: '/',
+      })
+    )
+  )
 }
 
 function openFeedback(): void {
@@ -404,10 +637,123 @@ function openFeedback(): void {
   }
 }
 
+function menuBarStatusLabel(): string {
+  switch (sidecar?.getStatus().state) {
+    case 'ready':
+      return 'Vestry is ready'
+    case 'failed':
+      return 'Vestry needs attention'
+    case 'starting':
+      return 'Starting local services…'
+    default:
+      return 'Vestry is starting…'
+  }
+}
+
+function buildMenuBarMenu(): Menu {
+  return Menu.buildFromTemplate([
+    { label: menuBarStatusLabel(), enabled: false },
+    { type: 'separator' },
+    {
+      label: 'New chat',
+      accelerator: 'CommandOrControl+N',
+      click: () => focusOrCreateMainWindow('/chat?new=1'),
+    },
+    { label: 'Open Vestry', click: () => focusOrCreateMainWindow() },
+    { type: 'separator' },
+    { label: 'Overview', click: () => focusOrCreateMainWindow('/quant') },
+    { label: 'Transactions', click: () => focusOrCreateMainWindow('/transactions') },
+    { type: 'separator' },
+    {
+      label: 'Settings…',
+      accelerator: 'CommandOrControl+,',
+      click: () => focusOrCreateMainWindow('/settings/desktop'),
+    },
+    { type: 'separator' },
+    { label: 'Quit Vestry', role: 'quit' },
+  ])
+}
+
+function resolveMenuBarIconPath(): string {
+  if (app.isPackaged) {
+    return path.join(runtimePaths.staticDir, 'vestry-icon.png')
+  }
+  return path.join(repoRoot(), 'frontend', 'public', 'vestry-icon.png')
+}
+
+function createMenuBarTray(): Tray {
+  const sourceImage = nativeImage.createFromPath(resolveMenuBarIconPath())
+  if (sourceImage.isEmpty()) {
+    throw new Error('Vestry menu bar icon could not be loaded')
+  }
+  const icon = sourceImage.resize({ width: 16, height: 16, quality: 'best' })
+  icon.setTemplateImage(true)
+
+  const tray = new Tray(icon)
+  tray.setToolTip('Vestry')
+  const openMenu = () => tray.popUpContextMenu(buildMenuBarMenu())
+  tray.on('click', openMenu)
+  tray.on('right-click', openMenu)
+  return tray
+}
+
+function currentMenuBarPreferences(): {
+  supported: boolean
+  enabled: boolean
+} {
+  const supported = process.platform === 'darwin'
+  return {
+    supported,
+    enabled: supported && menuBarTray !== null && !menuBarTray.isDestroyed(),
+  }
+}
+
+function setMenuBarEnabled(
+  enabled: boolean,
+  options: { persist?: boolean; refreshApplicationMenu?: boolean } = {}
+): { supported: boolean; enabled: boolean } {
+  if (process.platform !== 'darwin') {
+    return currentMenuBarPreferences()
+  }
+
+  if (enabled && (!menuBarTray || menuBarTray.isDestroyed())) {
+    menuBarTray = createMenuBarTray()
+  } else if (!enabled && menuBarTray) {
+    menuBarTray.destroy()
+    menuBarTray = null
+  }
+
+  if (options.persist !== false) {
+    writeDesktopPreferences({ menuBarEnabled: enabled })
+  }
+  if (options.refreshApplicationMenu !== false) {
+    installApplicationMenu()
+  }
+  return currentMenuBarPreferences()
+}
+
 function installApplicationMenu(): void {
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(process.platform === 'darwin'
-      ? [{ label: app.name, submenu: [{ role: 'about' as const }, { type: 'separator' as const }, { role: 'quit' as const }] }]
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' as const },
+              { type: 'separator' as const },
+              {
+                label: 'Show in menu bar',
+                type: 'checkbox' as const,
+                checked: currentMenuBarPreferences().enabled,
+                click: (item: Electron.MenuItem) => {
+                  setMenuBarEnabled(item.checked)
+                },
+              },
+              { type: 'separator' as const },
+              { role: 'quit' as const },
+            ],
+          },
+        ]
       : []),
     { role: 'editMenu' },
     { role: 'viewMenu' },
@@ -425,28 +771,13 @@ function installApplicationMenu(): void {
 // ---------------------------------------------------------------------------
 
 async function boot(): Promise<void> {
-  initializeDesktopSentry()
-  installCsp()
-  registerIpc()
-  installApplicationMenu()
-
-  if (app.isPackaged && appConfig.updates?.enabled) {
-    try {
-      const { autoUpdater } = await import('electron-updater')
-      void autoUpdater.checkForUpdatesAndNotify().catch(() => {})
-    } catch {
-      // Updater misconfigured (e.g. placeholder repo) — never block boot.
-    }
-  }
-
-  mainWindow = createWindow()
-  void mainWindow.loadURL(SPLASH_HTML)
-
   // Dev runs get their own data home so experiments never touch real data.
   const dataHome = path.join(
     app.getPath('appData'),
     app.isPackaged ? 'Vestry' : 'Vestry-Dev'
   )
+  desktopStartupToken = ensureDesktopStartupToken(dataHome)
+  const preferredApiPort = app.isPackaged ? await findAvailableLoopbackPort() : undefined
   sidecar = new SidecarManager(
     runtimePaths,
     dataHome,
@@ -459,8 +790,45 @@ async function boot(): Promise<void> {
       },
       onLog: () => {},
     },
-    path.join(app.getPath('logs'), 'vestry-backend.log')
+    path.join(app.getPath('logs'), 'vestry-backend.log'),
+    preferredApiPort,
+    !app.isPackaged
   )
+
+  initializeDesktopSentry()
+  installCsp()
+  installPermissionPolicy()
+  registerIpc()
+  setMenuBarEnabled(readDesktopPreferences().menuBarEnabled, {
+    persist: false,
+    refreshApplicationMenu: false,
+  })
+  installApplicationMenu()
+
+  mainWindow = createWindow()
+  void mainWindow.loadURL(SPLASH_HTML)
+  if (app.isPackaged && appConfig.updates?.enabled) {
+    void setupAutoUpdater(
+      appConfig.updates,
+      mainWindow,
+      path.join(app.getPath('logs'), 'vestry-updates.log'),
+      () => {
+        if (readTelemetryPreferences().crashReports) {
+          Sentry.captureMessage('Desktop update failed', {
+            level: 'error',
+            tags: { stage: 'desktop_update' },
+          })
+        }
+      }
+    ).catch(() => {
+      if (readTelemetryPreferences().crashReports) {
+        Sentry.captureMessage('Desktop updater setup failed', {
+          level: 'error',
+          tags: { stage: 'desktop_update_setup' },
+        })
+      }
+    })
+  }
 
   try {
     // Dev/tsup restarts Electron often; attach to a healthy API when present
@@ -471,9 +839,12 @@ async function boot(): Promise<void> {
     const backendUrl = `http://127.0.0.1:${status.apiPort}/`
     await waitForHealth(`${backendUrl}health`)
 
-    const appUrl = getAppUrl(status.apiPort)
+    const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? '/quant')
+    pendingNavigationPath = null
     if (!appUrl) throw new Error('No renderer URL is available')
-    if (appUrl !== backendUrl) await waitForHealth(appUrl)
+    const devRendererOrigin = originOf(getDevRendererUrl() ?? '')
+    if (devRendererOrigin) await waitForHealth(`${devRendererOrigin}/`)
+    await installDesktopStartupCookies(status.apiPort)
     const win = getLiveMainWindow()
     if (win) await win.loadURL(appUrl)
   } catch (error) {

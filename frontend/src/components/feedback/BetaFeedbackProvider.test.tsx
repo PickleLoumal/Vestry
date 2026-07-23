@@ -57,7 +57,9 @@ describe('BetaFeedbackProvider privacy notice', () => {
       </BetaFeedbackProvider>
     )
 
-    expect(screen.queryByRole('heading', { name: 'Privacy and diagnostics' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Privacy and diagnostics' })
+    ).not.toBeInTheDocument()
 
     authState.status = 'authed'
     view.rerender(
@@ -67,8 +69,9 @@ describe('BetaFeedbackProvider privacy notice', () => {
     )
 
     expect(await screen.findByRole('heading', { name: 'Privacy and diagnostics' })).toBeVisible()
-    expect(screen.getByRole('switch', { name: 'Share product analytics' })).toBeChecked()
-    expect(screen.getByRole('switch', { name: 'Send crash reports' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Share product analytics' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Send crash reports' })).not.toBeChecked()
+    expect(screen.getByText(/sends the prompt and context needed for that request/i)).toBeVisible()
     expect(
       screen.queryByText(/Optional pseudonymous analytics are processed/)
     ).not.toBeInTheDocument()
@@ -80,7 +83,9 @@ describe('BetaFeedbackProvider privacy notice', () => {
       </BetaFeedbackProvider>
     )
 
-    expect(screen.queryByRole('heading', { name: 'Privacy and diagnostics' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Privacy and diagnostics' })
+    ).not.toBeInTheDocument()
   })
 
   it('does not dismiss consent until Electron persistence succeeds', async () => {
