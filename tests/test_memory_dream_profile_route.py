@@ -155,3 +155,59 @@ def test_patch_dream_profile_replaces_the_revisioned_markdown_document(
             "mark_seen": True,
         }
     ]
+
+
+def test_put_dream_profile_read_state_accepts_the_browser_json_contract(
+    monkeypatch,
+) -> None:
+    user_id = uuid4()
+    revision_id = uuid4()
+    mark_seen_calls = []
+    service = SimpleNamespace()
+
+    async def mark_seen(*, user_id: str, revision_id):
+        mark_seen_calls.append({"user_id": user_id, "revision_id": revision_id})
+        return SimpleNamespace(
+            exists=True,
+            current_revision_id=revision_id,
+            current_revision_no=3,
+            last_seen_revision_id=revision_id,
+            last_seen_revision_no=3,
+            has_unseen_changes=False,
+            updated_at=datetime(2026, 5, 2, tzinfo=timezone.utc),
+        )
+
+    service.mark_seen = mark_seen
+    monkeypatch.setattr(
+        memory_dream_service,
+        "DreamProfileService",
+        lambda **_kwargs: service,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        memory_dependencies.settings, "use_curated_memory", True, raising=False
+    )
+    from vestry.presentation.dependencies import providers
+
+    monkeypatch.setattr(
+        providers, "get_memory_service", lambda: SimpleNamespace(), raising=False
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_curated_memory_service",
+        lambda: SimpleNamespace(),
+        raising=False,
+    )
+
+    response = TestClient(_app(user_id)).put(
+        "/memory/dream/profile/read-state",
+        headers={"X-Vestry-User": "1"},
+        json={"through_revision_id": str(revision_id)},
+    )
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["has_unseen_changes"] is False
+    assert response.json()["last_seen_revision_id"] == str(revision_id)
+    assert mark_seen_calls == [
+        {"user_id": str(user_id), "revision_id": revision_id}
+    ]

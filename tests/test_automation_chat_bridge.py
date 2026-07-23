@@ -165,7 +165,7 @@ async def test_session_manager_translates_dispatch_request_into_background_turn(
     submitted = []
     actor = SimpleNamespace(submit=submitted.append)
     manager = SessionManager(
-        chat_service=SimpleNamespace(),  # type: ignore[arg-type]
+        coordinator=SimpleNamespace(),  # type: ignore[arg-type]
         event_store=SimpleNamespace(),  # type: ignore[arg-type]
     )
     monkeypatch.setattr(manager, "get_or_create", AsyncMock(return_value=actor))
@@ -235,7 +235,7 @@ async def test_session_manager_renews_claim_while_automation_turn_is_queued(
     actor = SimpleNamespace(submit=submitted.append)
     heartbeat = AsyncMock(side_effect=[True, False])
     manager = SessionManager(
-        chat_service=SimpleNamespace(),  # type: ignore[arg-type]
+        coordinator=SimpleNamespace(),  # type: ignore[arg-type]
         event_store=SimpleNamespace(),  # type: ignore[arg-type]
     )
     manager.set_automation_heartbeat(heartbeat, interval_seconds=0.001)
@@ -294,7 +294,7 @@ async def test_heartbeat_replays_persisted_terminal_before_stopping(
     heartbeat = AsyncMock(return_value=True)
     actor = SimpleNamespace(submit=lambda _op: None)
     manager = SessionManager(
-        chat_service=SimpleNamespace(),  # type: ignore[arg-type]
+        coordinator=SimpleNamespace(),  # type: ignore[arg-type]
         event_store=event_store,  # type: ignore[arg-type]
         event_listener=lifecycle_listener,
         automation_heartbeat=heartbeat,
@@ -361,7 +361,7 @@ async def test_heartbeat_replays_permission_after_initial_projection_failure() -
 
     heartbeat = AsyncMock(return_value=True)
     manager = SessionManager(
-        chat_service=SimpleNamespace(),  # type: ignore[arg-type]
+        coordinator=SimpleNamespace(),  # type: ignore[arg-type]
         event_store=SimpleNamespace(list_events=AsyncMock(return_value=[permission])),  # type: ignore[arg-type]
         event_listener=listener,
         automation_heartbeat=heartbeat,

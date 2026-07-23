@@ -99,7 +99,7 @@ def _patch_providers(
 
     monkeypatch.setattr(
         providers,
-        "get_langgraph_provider_registry",
+        "get_provider_registry",
         lambda: _StubRegistry(),
         raising=False,
     )

@@ -9,9 +9,9 @@ Services:
     AnalysisService:
         Session/history application service used by the agents router.
 
-    LangGraph chat runtime:
-        The live analysis path is routed through `vestry.runtime.*` and the
-        LangGraph composition root in `vestry.presentation.dependencies`.
+    Vestry Loop runtime:
+        The live analysis path is routed through `vestry.runtime.*` and wired
+        by the composition root in `vestry.presentation.dependencies`.
 
 Dependency Rules:
     - ✅ Can import: Domain layer (entities, interfaces)

@@ -1,6 +1,4 @@
-"""
-Memory-backed session/history access for the LangGraph chat runtime.
-"""
+"""Memory-backed session/history access for the Vestry Loop runtime."""
 
 from __future__ import annotations
 
@@ -278,7 +276,7 @@ class MemorySessionHistoryBackend:
                 error=str(exc),
                 session_id=session_id,
             )
-            return 0
+            raise
 
     async def set_session_title(
         self,

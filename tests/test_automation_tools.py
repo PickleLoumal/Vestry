@@ -28,7 +28,7 @@ def _permission_context(tool, *, mode: str, automation_id: str | None = None):
         request_ctx=ToolPoolRequest(
             provider="xai",
             model="grok-test",
-            route="langgraph",
+            route="vestry_loop",
             mode=mode,
             automation_id=automation_id,
         ),

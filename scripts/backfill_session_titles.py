@@ -43,7 +43,7 @@ from vestry.application.services.session_titles import (
 )
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
-from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
+from vestry.runtime.providers.base import ProviderRegistry
 
 
 @dataclass(frozen=True)
