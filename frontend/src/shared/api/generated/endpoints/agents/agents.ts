@@ -879,7 +879,7 @@ export const useEditProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatch
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Resolve provider + provider-native model for the LangGraph chat runtime.
+ * Resolve the provider and provider-native model for Vestry Loop.
  * @summary Switch Provider
  */
 export type switchProviderAgentsProviderPostResponse200 = {

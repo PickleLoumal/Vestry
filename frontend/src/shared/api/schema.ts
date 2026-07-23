@@ -1869,7 +1869,7 @@ export interface paths {
         put?: never;
         /**
          * Switch Provider
-         * @description Resolve provider + provider-native model for the LangGraph chat runtime.
+         * @description Resolve the provider and provider-native model for Vestry Loop.
          */
         post: operations["switch_provider_agents_provider_post"];
         delete?: never;
@@ -9374,7 +9374,7 @@ export interface components {
         };
         /**
          * ProviderSelectionResponse
-         * @description Resolved provider selection for the new LangGraph chat runtime.
+         * @description Resolved provider selection for Vestry Loop.
          */
         ProviderSelectionResponse: {
             /**

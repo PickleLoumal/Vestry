@@ -1869,7 +1869,7 @@ export interface paths {
         put?: never;
         /**
          * Switch Provider
-         * @description Resolve provider + provider-native model for the LangGraph chat runtime.
+         * @description Resolve the provider and provider-native model for Vestry Loop.
          */
         post: operations["switch_provider_agents_provider_post"];
         delete?: never;
@@ -8195,8 +8195,9 @@ export interface components {
             /**
              * Card Network
              * @default generic
+             * @enum {string}
              */
-            card_network: string;
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
             /** Card Last4 */
             card_last4?: string | null;
             /** Credit Card */
@@ -8213,6 +8214,13 @@ export interface components {
             account_id: string;
             /** Account Name */
             account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Currency */
             currency: string;
             /** Due Date */
@@ -8295,6 +8303,13 @@ export interface components {
             account_id: string;
             /** Account Name */
             account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Currency */
             currency: string;
             forecast: components["schemas"]["LedgerCardStatementForecast"];
@@ -8309,6 +8324,17 @@ export interface components {
         };
         /** LedgerCardStatementUpcomingPaymentItem */
         LedgerCardStatementUpcomingPaymentItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Source Id */
             source_id: string;
             /** Occurrence Key */
@@ -8321,10 +8347,6 @@ export interface components {
             currency: string;
             /** Due Date */
             due_date: string;
-            /** Account Id */
-            account_id: string;
-            /** Account Name */
-            account_name: string;
             /**
              * Status
              * @enum {string}
@@ -8403,6 +8425,17 @@ export interface components {
         };
         /** LedgerInstallmentUpcomingPaymentItem */
         LedgerInstallmentUpcomingPaymentItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Source Id */
             source_id: string;
             /** Occurrence Key */
@@ -8415,10 +8448,6 @@ export interface components {
             currency: string;
             /** Due Date */
             due_date: string;
-            /** Account Id */
-            account_id: string;
-            /** Account Name */
-            account_name: string;
             /**
              * Status
              * @enum {string}
@@ -8574,6 +8603,17 @@ export interface components {
         };
         /** LedgerRecentSpendingItem */
         LedgerRecentSpendingItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Id */
             id: string;
             /** Amount */
@@ -8646,9 +8686,7 @@ export interface components {
             /** Reason */
             reason: string;
             /** Subscriptions */
-            subscriptions: {
-                [key: string]: unknown;
-            }[];
+            subscriptions: components["schemas"]["LedgerSubscriptionReadItem"][];
         };
         /** LedgerSubscriptionObligationDetail */
         LedgerSubscriptionObligationDetail: {
@@ -8673,8 +8711,43 @@ export interface components {
             /** Active */
             active: boolean;
         };
+        /** LedgerSubscriptionReadItem */
+        LedgerSubscriptionReadItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** LedgerSubscriptionUpcomingPaymentItem */
         LedgerSubscriptionUpcomingPaymentItem: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
             /** Source Id */
             source_id: string;
             /** Occurrence Key */
@@ -8687,10 +8760,6 @@ export interface components {
             currency: string;
             /** Due Date */
             due_date: string;
-            /** Account Id */
-            account_id: string;
-            /** Account Name */
-            account_name: string;
             /**
              * Status
              * @enum {string}
@@ -8708,9 +8777,7 @@ export interface components {
         /** LedgerSubscriptionsReadResponse */
         LedgerSubscriptionsReadResponse: {
             /** Subscriptions */
-            subscriptions: {
-                [key: string]: unknown;
-            }[];
+            subscriptions: components["schemas"]["LedgerSubscriptionReadItem"][];
             /** Count */
             count: number;
             /** Active Only */
@@ -9307,7 +9374,7 @@ export interface components {
         };
         /**
          * ProviderSelectionResponse
-         * @description Resolved provider selection for the new LangGraph chat runtime.
+         * @description Resolved provider selection for Vestry Loop.
          */
         ProviderSelectionResponse: {
             /**

@@ -959,13 +959,8 @@ var toAnalysisSseEvent = (event, payload) => {
   });
   switch (event) {
     case "run_started":
-      requireString(record.graph, "graph", event);
+      rejectField(record, "graph", event);
       requireString(record.input, "input", event);
-      requireRecord(record.metadata, event);
-      return envelope();
-    case "phase":
-      requireString(record.phase, "phase", event);
-      requireEnum(record.status, ["started", "completed", "failed"], "status", event);
       requireRecord(record.metadata, event);
       return envelope();
     case "work_update":
@@ -975,6 +970,28 @@ var toAnalysisSseEvent = (event, payload) => {
       requireEnum(record.label_key, ["working"], "label_key", event);
       requireStringArray(record.related_call_ids, "related_call_ids", event);
       requireEnum(record.source, ["runtime_policy"], "source", event);
+      return envelope();
+    case "work_activity":
+      requireString(record.item_id, "item_id", event);
+      requireEnum(
+        record.activity_key,
+        [
+          "preparing",
+          "reviewing_context",
+          "matching_capabilities",
+          "assembling_context",
+          "preparing_verification",
+          "starting_analysis"
+        ],
+        "activity_key",
+        event
+      );
+      requireEnum(record.status, ["started", "completed"], "status", event);
+      if (record.duration_ms !== null) {
+        requireInteger(record.duration_ms, "duration_ms", event);
+      }
+      requireRecord(record.metadata, event);
+      requireEnum(record.source, ["orchestrator"], "source", event);
       return envelope();
     case "retrieval":
       requireEnum(

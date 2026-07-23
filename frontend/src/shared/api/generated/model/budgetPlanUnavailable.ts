@@ -13,9 +13,13 @@ import type { BudgetPlanQueryScope } from './budgetPlanQueryScope'
 export interface BudgetPlanUnavailable {
   issues?: string[]
   query_scope: BudgetPlanQueryScope
+  /** @pattern ^[a-f0-9]{64}$ */
   scope_fingerprint: string
+  /** @minLength 1 */
   ledger_id: string
+  /** @minLength 1 */
   timezone: string
+  /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
   month: string
   availability: 'unavailable'
   unavailable_reason: 'no_effective_plan'

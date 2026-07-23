@@ -10,10 +10,15 @@
  * Canonical identity of one budget-plan read.
  */
 export interface BudgetPlanQueryScope {
+  /** @minLength 1 */
   ledger_id: string
+  /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
   month: string
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
   as_of: string
+  /** @minLength 1 */
   timezone: string
+  /** @pattern ^[A-Z]{3}$ */
   reporting_currency: string
   category_grain: 'root_expense'
   respect_budget_exclusion: boolean

@@ -95,7 +95,7 @@ class ChatStreamRequest(BaseModel):
 
     provider: Literal["xai", "gemini"] | None = Field(
         default=None,
-        description="LLM provider for the LangGraph runtime (xAI or Gemini).",
+        description="LLM provider for Vestry Loop (xAI or Gemini).",
     )
 
     provider_model: str | None = Field(
@@ -176,7 +176,7 @@ class ChatBranchRegenerateRequest(BaseModel):
 
     provider: Literal["xai", "gemini"] | None = Field(
         default=None,
-        description="LLM provider for the LangGraph runtime (xAI or Gemini).",
+        description="LLM provider for Vestry Loop (xAI or Gemini).",
     )
     provider_model: str | None = Field(
         default=None,
@@ -230,9 +230,9 @@ class ExecutionMetadata(BaseModel):
     model_config = ConfigDict(strict=True)
 
     session_id: str | None = Field(default=None, description="Session identifier")
-    executed_nodes: list[str] = Field(
+    execution_stages: list[str] = Field(
         default_factory=list,
-        description="List of graph nodes that were executed",
+        description="Ordered Vestry Loop stages that were executed",
     )
     status: str = Field(default="completed", description="Final execution status")
     total_duration_ms: int = Field(default=0, description="Total execution time in ms")
@@ -458,7 +458,7 @@ class ProviderSelectionRequest(BaseModel):
 
 
 class ProviderSelectionResponse(BaseModel):
-    """Resolved provider selection for the new LangGraph chat runtime."""
+    """Resolved provider selection for Vestry Loop."""
 
     model_config = ConfigDict(strict=True)
 
@@ -492,7 +492,13 @@ class ChatStreamResponseV3(BaseModel):
                 },
                 "result": {},
                 "metadata": {
-                    "executed_nodes": ["entry", "scout", "quant", "guardian", "strategist"],
+                    "execution_stages": [
+                        "admission",
+                        "retrieval",
+                        "agent",
+                        "verification",
+                        "finalize",
+                    ],
                     "status": "completed",
                     "total_duration_ms": 1500,
                 },
@@ -602,6 +608,42 @@ class SessionReadStateResponse(BaseModel):
     last_read_global_seq: int = Field(..., ge=0)
     latest_attention_global_seq: int = Field(..., ge=0)
     is_unread: bool
+
+
+class AccountingJobKindSummaryResponse(BaseModel):
+    """Payload-free completion counts for one run-accounting job kind."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    expected_jobs: int = Field(..., ge=0)
+    registered_jobs: int = Field(..., ge=0)
+    terminal_jobs: int = Field(..., ge=0)
+    failed_jobs: int = Field(..., ge=0)
+    cancelled_jobs: int = Field(..., ge=0)
+
+
+class RunAccountingBarrierResponse(BaseModel):
+    """Owner-scoped post-terminal accounting and quiescence projection."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    contract_version: Literal["vestry.run-accounting-barrier.v1"]
+    contract_fingerprint: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    run_id: str
+    session_id: str
+    terminal_event: Literal["run_completed", "run_failed"]
+    sealed: bool
+    quiescent: bool
+    expected_jobs: int = Field(..., ge=0)
+    registered_jobs: int = Field(..., ge=0)
+    terminal_jobs: int = Field(..., ge=0)
+    failed_jobs: int = Field(..., ge=0)
+    cancelled_jobs: int = Field(..., ge=0)
+    manifest_fingerprint: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    job_kind_summaries: dict[str, AccountingJobKindSummaryResponse] = Field(
+        default_factory=dict
+    )
+    updated_at: datetime
 
 
 class SessionOrganizationUpdate(BaseModel):

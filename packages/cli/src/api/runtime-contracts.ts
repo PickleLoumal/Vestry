@@ -344,17 +344,9 @@ export interface ToolExecutionGroup {
 export type RuntimeStreamEvent =
   | (RuntimeEventBase & {
       event: "run_started";
-      graph: string;
       input: string;
       thread_id: string | null;
       assistant_id: string | null;
-      metadata: Record<string, JsonValue>;
-    })
-  | (RuntimeEventBase & {
-      event: "phase";
-      phase: string;
-      status: "started" | "completed" | "failed";
-      message: string | null;
       metadata: Record<string, JsonValue>;
     })
   | (RuntimeEventBase & {
@@ -365,6 +357,21 @@ export type RuntimeStreamEvent =
       label_key: "working";
       related_call_ids: string[];
       source: "runtime_policy";
+    })
+  | (RuntimeEventBase & {
+      event: "work_activity";
+      item_id: string;
+      activity_key:
+        | "preparing"
+        | "reviewing_context"
+        | "matching_capabilities"
+        | "assembling_context"
+        | "preparing_verification"
+        | "starting_analysis";
+      status: "started" | "completed";
+      duration_ms: number | null;
+      metadata: Record<string, JsonValue>;
+      source: "orchestrator";
     })
   | (RuntimeEventBase & {
       event: "retrieval";

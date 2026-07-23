@@ -18,14 +18,20 @@ import type { BudgetPlanTagItem } from './budgetPlanTagItem'
 export interface BudgetPlanAvailable {
   issues?: string[]
   query_scope: BudgetPlanQueryScope
+  /** @pattern ^[a-f0-9]{64}$ */
   scope_fingerprint: string
+  /** @minLength 1 */
   ledger_id: string
+  /** @minLength 1 */
   timezone: string
+  /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
   month: string
   availability: 'available'
   unavailable_reason?: null
+  /** @minLength 1 */
   source_revision: string
   source_type: BudgetPlanAvailableSourceType
+  /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
   effective_month: string
   total_amount: number
   currency: string

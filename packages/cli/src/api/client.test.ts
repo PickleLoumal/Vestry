@@ -180,7 +180,8 @@ const buildArtifactEvent = (): AnalysisSseEvent => ({
 
 test("parseAnalysisSseFrames parses atomic attributed answers and preserves completed output", () => {
   const chunks = [
-    'event: run_started\ndata: {"event":"run_started","run_id":"run_123","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"How is my runway?","thread_id":"session-1","assistant_id":null,"metadata":{"surface":"cli"}}\n\n',
+    'event: run_started\ndata: {"event":"run_started","run_id":"run_123","sequence":0,"node":"session","input":"How is my runway?","thread_id":"session-1","assistant_id":null,"metadata":{"surface":"cli"}}\n\n',
+    'event: work_activity\ndata: {"event":"work_activity","run_id":"run_123","sequence":1,"node":"retrieval","item_id":"run_123:reviewing_context","activity_key":"reviewing_context","status":"completed","duration_ms":12,"metadata":{"selected_item_count":1},"source":"orchestrator"}\n\n',
     `event: answer_document\ndata: ${JSON.stringify(buildAnswerDocumentEvent().data)}\n\n`,
     `event: run_completed\ndata: ${JSON.stringify(buildRunCompletedEvent().data)}\n\n`,
   ];
@@ -197,10 +198,16 @@ test("parseAnalysisSseFrames parses atomic attributed answers and preserves comp
   assert.equal(remaining, "");
   assert.deepEqual(
     events.map((event) => event.event),
-    ["run_started", "answer_document", "run_completed"]
+    ["run_started", "work_activity", "answer_document", "run_completed"]
   );
 
-  const published = events[1];
+  const activity = events[1];
+  assert.equal(activity?.event, "work_activity");
+  if (activity?.event === "work_activity") {
+    assert.equal(activity.data.activity_key, "reviewing_context");
+  }
+
+  const published = events[2];
   assert.equal(published?.event, "answer_document");
   if (published?.event === "answer_document") {
     assert.equal(published.data.document.plain_text, "Final\n\nStable runway");
@@ -219,6 +226,7 @@ test("parseAnalysisSseFrames rejects unsupported and mismatched frames", () => {
     [
       'event: partial_answer\ndata: {"event":"partial_answer","run_id":"run_123","sequence":1,"node":"synthesis","delta":"unterminated"}\n\n',
       `event: run_completed\ndata: ${JSON.stringify(buildRunFailedEvent("mismatch").data)}\n\n`,
+      'event: run_started\ndata: {"event":"run_started","run_id":"run_legacy","sequence":0,"node":"session","graph":"removed-runtime-identity","input":"legacy"}\n\n',
       `event: artifact\ndata: ${JSON.stringify(buildArtifactEvent().data)}\n\n`,
     ].join("")
   );

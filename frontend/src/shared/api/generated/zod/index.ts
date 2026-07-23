@@ -5924,30 +5924,72 @@ export const getBudgetPlanBudgetsPlanGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getBudgetPlanBudgetsPlanGetResponseQueryScopeMonthRegExp = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+export const getBudgetPlanBudgetsPlanGetResponseQueryScopeAsOfRegExp = new RegExp(
+  '^\\d{4}-\\d{2}-\\d{2}$'
+)
+
+export const getBudgetPlanBudgetsPlanGetResponseQueryScopeReportingCurrencyRegExp = new RegExp(
+  '^[A-Z]{3}$'
+)
+export const getBudgetPlanBudgetsPlanGetResponseScopeFingerprintRegExp = new RegExp(
+  '^[a-f0-9]{64}$'
+)
+
+export const getBudgetPlanBudgetsPlanGetResponseMonthRegExp = new RegExp('^\\d{4}-(0[1-9]|1[0-2])$')
+
+export const getBudgetPlanBudgetsPlanGetResponseEffectiveMonthRegExp = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+
+export const getBudgetPlanBudgetsPlanGetResponseQueryScopeMonthRegExpOne = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+export const getBudgetPlanBudgetsPlanGetResponseQueryScopeAsOfRegExpOne = new RegExp(
+  '^\\d{4}-\\d{2}-\\d{2}$'
+)
+
+export const getBudgetPlanBudgetsPlanGetResponseQueryScopeReportingCurrencyRegExpOne = new RegExp(
+  '^[A-Z]{3}$'
+)
+export const getBudgetPlanBudgetsPlanGetResponseScopeFingerprintRegExpOne = new RegExp(
+  '^[a-f0-9]{64}$'
+)
+
+export const getBudgetPlanBudgetsPlanGetResponseMonthRegExpOne = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+
 export const getBudgetPlanBudgetsPlanGetResponse = zod.union([
   zod
     .object({
       issues: zod.array(zod.string()).optional(),
       query_scope: zod
         .object({
-          ledger_id: zod.string(),
-          month: zod.string(),
-          as_of: zod.string(),
-          timezone: zod.string(),
-          reporting_currency: zod.string(),
+          ledger_id: zod.string().min(1),
+          month: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeMonthRegExp),
+          as_of: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeAsOfRegExp),
+          timezone: zod.string().min(1),
+          reporting_currency: zod
+            .string()
+            .regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeReportingCurrencyRegExp),
           category_grain: zod.literal('root_expense'),
           respect_budget_exclusion: zod.boolean(),
         })
         .describe('Canonical identity of one budget-plan read.'),
-      scope_fingerprint: zod.string(),
-      ledger_id: zod.string(),
-      timezone: zod.string(),
-      month: zod.string(),
+      scope_fingerprint: zod
+        .string()
+        .regex(getBudgetPlanBudgetsPlanGetResponseScopeFingerprintRegExp),
+      ledger_id: zod.string().min(1),
+      timezone: zod.string().min(1),
+      month: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseMonthRegExp),
       availability: zod.literal('available'),
       unavailable_reason: zod.null().optional(),
-      source_revision: zod.string(),
+      source_revision: zod.string().min(1),
       source_type: zod.enum(['override', 'template']),
-      effective_month: zod.string(),
+      effective_month: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseEffectiveMonthRegExp),
       total_amount: zod.number(),
       currency: zod.string(),
       allocated_amount: zod.number(),
@@ -6039,19 +6081,23 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod.union([
       issues: zod.array(zod.string()).optional(),
       query_scope: zod
         .object({
-          ledger_id: zod.string(),
-          month: zod.string(),
-          as_of: zod.string(),
-          timezone: zod.string(),
-          reporting_currency: zod.string(),
+          ledger_id: zod.string().min(1),
+          month: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeMonthRegExpOne),
+          as_of: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeAsOfRegExpOne),
+          timezone: zod.string().min(1),
+          reporting_currency: zod
+            .string()
+            .regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeReportingCurrencyRegExpOne),
           category_grain: zod.literal('root_expense'),
           respect_budget_exclusion: zod.boolean(),
         })
         .describe('Canonical identity of one budget-plan read.'),
-      scope_fingerprint: zod.string(),
-      ledger_id: zod.string(),
-      timezone: zod.string(),
-      month: zod.string(),
+      scope_fingerprint: zod
+        .string()
+        .regex(getBudgetPlanBudgetsPlanGetResponseScopeFingerprintRegExpOne),
+      ledger_id: zod.string().min(1),
+      timezone: zod.string().min(1),
+      month: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseMonthRegExpOne),
       availability: zod.literal('unavailable'),
       unavailable_reason: zod.literal('no_effective_plan'),
       source_revision: zod.null().optional(),
@@ -6108,29 +6154,55 @@ export const saveBudgetPlanBudgetsPlanPutBody = zod
   })
   .describe('Save a complete budget plan snapshot.')
 
+export const saveBudgetPlanBudgetsPlanPutResponseQueryScopeMonthRegExp = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+export const saveBudgetPlanBudgetsPlanPutResponseQueryScopeAsOfRegExp = new RegExp(
+  '^\\d{4}-\\d{2}-\\d{2}$'
+)
+
+export const saveBudgetPlanBudgetsPlanPutResponseQueryScopeReportingCurrencyRegExp = new RegExp(
+  '^[A-Z]{3}$'
+)
+export const saveBudgetPlanBudgetsPlanPutResponseScopeFingerprintRegExp = new RegExp(
+  '^[a-f0-9]{64}$'
+)
+
+export const saveBudgetPlanBudgetsPlanPutResponseMonthRegExp = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+
+export const saveBudgetPlanBudgetsPlanPutResponseEffectiveMonthRegExp = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+
 export const saveBudgetPlanBudgetsPlanPutResponse = zod
   .object({
     issues: zod.array(zod.string()).optional(),
     query_scope: zod
       .object({
-        ledger_id: zod.string(),
-        month: zod.string(),
-        as_of: zod.string(),
-        timezone: zod.string(),
-        reporting_currency: zod.string(),
+        ledger_id: zod.string().min(1),
+        month: zod.string().regex(saveBudgetPlanBudgetsPlanPutResponseQueryScopeMonthRegExp),
+        as_of: zod.string().regex(saveBudgetPlanBudgetsPlanPutResponseQueryScopeAsOfRegExp),
+        timezone: zod.string().min(1),
+        reporting_currency: zod
+          .string()
+          .regex(saveBudgetPlanBudgetsPlanPutResponseQueryScopeReportingCurrencyRegExp),
         category_grain: zod.literal('root_expense'),
         respect_budget_exclusion: zod.boolean(),
       })
       .describe('Canonical identity of one budget-plan read.'),
-    scope_fingerprint: zod.string(),
-    ledger_id: zod.string(),
-    timezone: zod.string(),
-    month: zod.string(),
+    scope_fingerprint: zod
+      .string()
+      .regex(saveBudgetPlanBudgetsPlanPutResponseScopeFingerprintRegExp),
+    ledger_id: zod.string().min(1),
+    timezone: zod.string().min(1),
+    month: zod.string().regex(saveBudgetPlanBudgetsPlanPutResponseMonthRegExp),
     availability: zod.literal('available'),
     unavailable_reason: zod.null().optional(),
-    source_revision: zod.string(),
+    source_revision: zod.string().min(1),
     source_type: zod.enum(['override', 'template']),
-    effective_month: zod.string(),
+    effective_month: zod.string().regex(saveBudgetPlanBudgetsPlanPutResponseEffectiveMonthRegExp),
     total_amount: zod.number(),
     currency: zod.string(),
     allocated_amount: zod.number(),
@@ -9997,7 +10069,7 @@ export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchRes
   .describe('API projection of grouped proposal state.')
 
 /**
- * Resolve provider + provider-native model for the LangGraph chat runtime.
+ * Resolve the provider and provider-native model for Vestry Loop.
  * @summary Switch Provider
  */
 export const switchProviderAgentsProviderPostHeader = zod.object({
@@ -10019,7 +10091,7 @@ export const switchProviderAgentsProviderPostResponse = zod
     provider_model: zod.string(),
     status: zod.literal('ok').default(switchProviderAgentsProviderPostResponseStatusDefault),
   })
-  .describe('Resolved provider selection for the new LangGraph chat runtime.')
+  .describe('Resolved provider selection for Vestry Loop.')
 
 /**
  * List all registered runtime tools for the authenticated actor.

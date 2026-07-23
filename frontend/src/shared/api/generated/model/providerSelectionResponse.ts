@@ -8,7 +8,7 @@
 import type { ProviderSelectionResponseProvider } from './providerSelectionResponseProvider'
 
 /**
- * Resolved provider selection for the new LangGraph chat runtime.
+ * Resolved provider selection for Vestry Loop.
  */
 export interface ProviderSelectionResponse {
   provider: ProviderSelectionResponseProvider

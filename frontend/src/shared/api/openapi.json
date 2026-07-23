@@ -10113,7 +10113,7 @@
           "Agents"
         ],
         "summary": "Switch Provider",
-        "description": "Resolve provider + provider-native model for the LangGraph chat runtime.",
+        "description": "Resolve the provider and provider-native model for Vestry Loop.",
         "operationId": "switch_provider_agents_provider_post",
         "parameters": [
           {
@@ -18950,18 +18950,22 @@
           },
           "scope_fingerprint": {
             "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
             "title": "Scope Fingerprint"
           },
           "ledger_id": {
             "type": "string",
+            "minLength": 1,
             "title": "Ledger Id"
           },
           "timezone": {
             "type": "string",
+            "minLength": 1,
             "title": "Timezone"
           },
           "month": {
             "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
             "title": "Month"
           },
           "availability": {
@@ -18975,6 +18979,7 @@
           },
           "source_revision": {
             "type": "string",
+            "minLength": 1,
             "title": "Source Revision"
           },
           "source_type": {
@@ -18987,6 +18992,7 @@
           },
           "effective_month": {
             "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
             "title": "Effective Month"
           },
           "total_amount": {
@@ -19462,22 +19468,27 @@
         "properties": {
           "ledger_id": {
             "type": "string",
+            "minLength": 1,
             "title": "Ledger Id"
           },
           "month": {
             "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
             "title": "Month"
           },
           "as_of": {
             "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "title": "As Of"
           },
           "timezone": {
             "type": "string",
+            "minLength": 1,
             "title": "Timezone"
           },
           "reporting_currency": {
             "type": "string",
+            "pattern": "^[A-Z]{3}$",
             "title": "Reporting Currency"
           },
           "category_grain": {
@@ -19638,18 +19649,22 @@
           },
           "scope_fingerprint": {
             "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
             "title": "Scope Fingerprint"
           },
           "ledger_id": {
             "type": "string",
+            "minLength": 1,
             "title": "Ledger Id"
           },
           "timezone": {
             "type": "string",
+            "minLength": 1,
             "title": "Timezone"
           },
           "month": {
             "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
             "title": "Month"
           },
           "availability": {
@@ -33109,7 +33124,7 @@
           "provider_model"
         ],
         "title": "ProviderSelectionResponse",
-        "description": "Resolved provider selection for the new LangGraph chat runtime."
+        "description": "Resolved provider selection for Vestry Loop."
       },
       "QuantDeepScanRequest": {
         "properties": {
