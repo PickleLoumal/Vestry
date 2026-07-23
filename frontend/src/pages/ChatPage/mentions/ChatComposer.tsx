@@ -20,7 +20,7 @@ import {
   type EditorState,
   KEY_DOWN_COMMAND,
 } from 'lexical'
-import { useEffect } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import {
   $createAccountMentionNode,
   $isAccountMentionNode,
@@ -28,7 +28,9 @@ import {
 } from './AccountMentionNode'
 import { AccountMentionPlugin } from './AccountMentionPlugin'
 import { serializeCurrentEditor } from './serialization'
-import type { ChatMention } from './types'
+import { type ChatMention, chatMentionsEqual } from './types'
+
+const EXTERNAL_TEXT_SYNC_TAG = 'vestry-chat-composer-external-sync'
 
 const COMPOSER_PLACEHOLDER_BY_VARIANT = {
   welcome: 'Ask anything about your money, @ for accounts',
@@ -63,11 +65,23 @@ function ChangeBridge({
 }: {
   onChange: (payload: { query: string; mentions: ChatMention[] }) => void
 }) {
+  const lastPayloadRef = useRef<{ query: string; mentions: ChatMention[] } | null>(null)
+
   return (
     <OnChangePlugin
-      onChange={(editorState: EditorState) => {
+      ignoreSelectionChange
+      onChange={(editorState: EditorState, _editor, tags) => {
+        if (tags.has(EXTERNAL_TEXT_SYNC_TAG)) return
         editorState.read(() => {
           const payload = serializeCurrentEditor()
+          const previous = lastPayloadRef.current
+          if (
+            previous?.query === payload.query &&
+            chatMentionsEqual(previous.mentions, payload.mentions)
+          ) {
+            return
+          }
+          lastPayloadRef.current = payload
           onChange(payload)
         })
       }}
@@ -176,18 +190,18 @@ function ExternalTextSyncPlugin({ input, mentions }: { input: string; mentions: 
   const [editor] = useLexicalComposerContext()
   useEffect(() => {
     const safeMentions = Array.isArray(mentions) ? mentions : []
+    let current = { query: '', mentions: [] as ChatMention[] }
     editor.getEditorState().read(() => {
-      const current = serializeCurrentEditor()
-      if (current.query === input && current.mentions.length > 0 && safeMentions.length === 0) {
-        return
-      }
-      if (
-        current.query === input &&
-        JSON.stringify(current.mentions) === JSON.stringify(safeMentions)
-      ) {
-        return
-      }
-      editor.update(() => {
+      current = serializeCurrentEditor()
+    })
+    if (current.query === input && current.mentions.length > 0 && safeMentions.length === 0) {
+      return
+    }
+    if (current.query === input && chatMentionsEqual(current.mentions, safeMentions)) {
+      return
+    }
+    editor.update(
+      () => {
         const root = $getRoot()
         root.clear()
         const paragraph = $createParagraphNode()
@@ -207,8 +221,9 @@ function ExternalTextSyncPlugin({ input, mentions }: { input: string; mentions: 
         }
         root.append(paragraph)
         paragraph.selectEnd()
-      })
-    })
+      },
+      { tag: EXTERNAL_TEXT_SYNC_TAG }
+    )
   }, [editor, input, mentions])
   return null
 }
@@ -238,14 +253,17 @@ export function ChatComposer({
   onPayloadChange: (payload: { query: string; mentions: ChatMention[] }) => void
   onSend: () => void
 }) {
-  const initialConfig = {
-    namespace: 'VestryChatComposer',
-    nodes: [AccountMentionNode],
-    editable: !disabled,
-    onError(error: Error) {
-      throw error
-    },
-  }
+  const initialConfig = useMemo(
+    () => ({
+      namespace: 'VestryChatComposer',
+      nodes: [AccountMentionNode],
+      editable: true,
+      onError(error: Error) {
+        throw error
+      },
+    }),
+    []
+  )
 
   return (
     <LexicalComposer initialConfig={initialConfig}>

@@ -12,6 +12,24 @@ export interface ChatMention {
   card_last4?: string | null
 }
 
+export function chatMentionsEqual(left: ChatMention[], right: ChatMention[]): boolean {
+  if (left === right) return true
+  if (left.length !== right.length) return false
+  return left.every((mention, index) => {
+    const other = right[index]
+    return (
+      other !== undefined &&
+      mention.type === other.type &&
+      mention.id === other.id &&
+      mention.label_snapshot === other.label_snapshot &&
+      mention.account_type === other.account_type &&
+      mention.currency_code === other.currency_code &&
+      mention.card_network === other.card_network &&
+      mention.card_last4 === other.card_last4
+    )
+  })
+}
+
 export interface AccountPreviewTransaction {
   id: string
   transaction_type: string

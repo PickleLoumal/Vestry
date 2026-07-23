@@ -132,18 +132,13 @@ const updateMessageById = (
   messageId: number,
   updater: (message: ChatMessage) => ChatMessage
 ): ChatHistoryState => {
-  let found = false
-
-  const nextState = state.map((message) => {
-    if (message.id !== messageId) {
-      return message
-    }
-
-    found = true
-    return updater(message)
-  })
-
-  return found ? nextState : state
+  const index = state.findIndex((message) => message.id === messageId)
+  if (index < 0) return state
+  const nextMessage = updater(state[index])
+  if (nextMessage === state[index]) return state
+  const nextState = state.slice()
+  nextState[index] = nextMessage
+  return nextState
 }
 
 const removeLoadingMessage = (state: ChatHistoryState, messageId: number): ChatHistoryState =>

@@ -142,8 +142,8 @@ export interface StartBranchTurnInput {
 const DEFAULT_MAX_SESSIONS = 4
 // Parsing a growing Markdown tail at ~50fps competes with scrolling and the
 // thinking timeline. The first delta still paints immediately; later deltas
-// are coalesced to a fluid 25fps, then flushed synchronously at run boundaries.
-const ANSWER_PREVIEW_THROTTLE_MS = 40
+// are coalesced to ~16fps, then flushed synchronously at run boundaries.
+const ANSWER_PREVIEW_THROTTLE_MS = 64
 
 export class ChatTranscriptStore {
   private snapshots = new Map<string, ChatSessionSnapshot>()

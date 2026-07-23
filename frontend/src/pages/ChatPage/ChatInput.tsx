@@ -2,15 +2,20 @@ import { PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowUp, Mic, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import { recordInputToNextPaint } from '@/lib/performanceMetrics'
 import { cn } from '@/lib/utils'
+import { AgentActivityPill, type AgentActivityState } from './AgentActivityPill'
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
 import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/ChatComposer'
-import type { ChatMention } from './mentions/types'
+import { type ChatMention, chatMentionsEqual } from './mentions/types'
 
 /** Matches empty-state suggestion pill layout timing. */
 const COMPOSER_LAYOUT_EASE = [0.23, 1, 0.32, 1] as const
+const COMPOSER_PARENT_SYNC_DELAY_MS = 250
+const EMPTY_MENTIONS: ChatMention[] = []
+const NOOP_SET_MENTIONS = (_mentions: ChatMention[]) => {}
 
 /**
  * Smooth height for Lexical-driven composer growth (pill apply / multi-line).
@@ -73,13 +78,15 @@ interface ChatInputProps {
   composerPlaceholder?: string | null
   /** Keeps only the conversational surface for guided flows such as onboarding. */
   focusMode?: boolean
+  /** Live agent phase rendered directly above the composer. */
+  agentActivityState?: AgentActivityState | null
 }
 
-export const ChatInput = ({
-  input,
+export const ChatInput = memo(function ChatInput({
+  input: externalInput,
   setInput,
-  mentions = [],
-  setMentions = () => {},
+  mentions: externalMentions = EMPTY_MENTIONS,
+  setMentions = NOOP_SET_MENTIONS,
   isProcessing,
   handleSend,
   onStopGeneration,
@@ -94,48 +101,94 @@ export const ChatInput = ({
   composerPlaceholderVariant = 'followUp',
   composerPlaceholder = null,
   focusMode = false,
-}: ChatInputProps) => {
+  agentActivityState = null,
+}: ChatInputProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const prefersReducedMotion = useReducedMotion()
   const animateComposerHeight = !focusMode && !prefersReducedMotion
   const { measureRef, height: composerHeight } = useComposerHeightAnimation(animateComposerHeight)
+  const [input, setComposerInput] = useState(externalInput)
+  const [mentions, setComposerMentions] = useState(externalMentions)
   const payloadRef = useRef<{ query: string; mentions: ChatMention[] }>({
-    query: input,
-    mentions,
+    query: externalInput,
+    mentions: externalMentions,
   })
+  const parentSyncTimeoutRef = useRef<number | null>(null)
 
   useEffect(() => {
-    payloadRef.current = { query: input, mentions }
-  }, [input, mentions])
+    const current = payloadRef.current
+    if (current.query === externalInput && chatMentionsEqual(current.mentions, externalMentions)) {
+      return
+    }
+    if (parentSyncTimeoutRef.current !== null) {
+      window.clearTimeout(parentSyncTimeoutRef.current)
+      parentSyncTimeoutRef.current = null
+    }
+    payloadRef.current = { query: externalInput, mentions: externalMentions }
+    setComposerInput(externalInput)
+    setComposerMentions((currentMentions) =>
+      chatMentionsEqual(currentMentions, externalMentions) ? currentMentions : externalMentions
+    )
+  }, [externalInput, externalMentions])
 
-  const handleSendClick = () => {
+  useEffect(
+    () => () => {
+      if (parentSyncTimeoutRef.current !== null) {
+        window.clearTimeout(parentSyncTimeoutRef.current)
+      }
+    },
+    []
+  )
+
+  const handleSendClick = useCallback(() => {
     const payload = payloadRef.current
     const q = String(payload.query ?? '')
     if (q.trim()) {
       handleSend(payload)
     }
-  }
+  }, [handleSend])
 
-  const updateMentions =
-    typeof setMentions === 'function' ? setMentions : (_mentions: ChatMention[]) => {}
-  const handleComposerSend = () => {
+  const handleComposerSend = useCallback(() => {
     const payload = payloadRef.current
     const q = String(payload.query ?? '')
     if (q.trim()) {
       handleSend(payload)
     }
-  }
+  }, [handleSend])
+
+  const handlePayloadChange = useCallback(
+    (payload: { query: string; mentions: ChatMention[] }) => {
+      recordInputToNextPaint()
+      payloadRef.current = payload
+      setComposerInput(payload.query)
+      setComposerMentions((currentMentions) =>
+        chatMentionsEqual(currentMentions, payload.mentions) ? currentMentions : payload.mentions
+      )
+      if (parentSyncTimeoutRef.current !== null) {
+        window.clearTimeout(parentSyncTimeoutRef.current)
+      }
+      parentSyncTimeoutRef.current = window.setTimeout(() => {
+        parentSyncTimeoutRef.current = null
+        setMentions(payload.mentions)
+        setInput(payload.query)
+      }, COMPOSER_PARENT_SYNC_DELAY_MS)
+    },
+    [setInput, setMentions]
+  )
 
   return (
-    <div className="w-full pointer-events-none flex flex-col items-center">
+    <div className="pointer-events-none relative flex w-full flex-col items-center">
+      <div className="pointer-events-auto absolute inset-x-0 bottom-full z-10 flex justify-center">
+        <AgentActivityPill state={agentActivityState} />
+      </div>
       <div className={cn('pointer-events-auto relative w-full max-w-3xl', containerClassName)}>
         <div
           data-chat-input-mode={focusMode ? 'focus' : 'default'}
           className={cn(
-            'relative flex border bg-white transition-[border-color,box-shadow] duration-200 ease-out',
+            'relative flex border border-transparent bg-[rgba(255,255,255,0.6)] shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)] transition-[border-color,box-shadow] duration-200 ease-out focus-within:border-transparent focus-within:shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)]',
             focusMode
-              ? 'min-h-11 flex-row items-center gap-3 rounded-full border-zinc-200 py-2 pl-5 pr-2 shadow-[0_12px_35px_-24px_rgba(0,0,0,0.28)] focus-within:border-zinc-300 focus-within:shadow-[0_14px_38px_-24px_rgba(0,0,0,0.34)]'
-              : 'flex-col rounded-[20px] border-zinc-200/85 shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)] focus-within:border-zinc-200/85 focus-within:shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]'
+              ? 'min-h-11 flex-row items-center gap-3 rounded-full py-2 pl-5 pr-2'
+              : 'flex-col rounded-[20px]'
           )}
         >
           <motion.div
@@ -150,10 +203,7 @@ export const ChatInput = ({
             // Overflow stays visible so the @ mention menu (absolute / drop-up) is not clipped.
             className={cn(focusMode && 'min-w-0 flex-1')}
           >
-            <div
-              ref={measureRef}
-              className={focusMode ? 'min-w-0' : 'px-2.5 pb-1 pt-3'}
-            >
+            <div ref={measureRef} className={focusMode ? 'min-w-0' : 'px-2.5 pb-1 pt-3'}>
               {isEditingMessage ? (
                 <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[12px] leading-normal text-zinc-500">
                   <span>Editing previous message</span>
@@ -177,11 +227,7 @@ export const ChatInput = ({
                 canSend={input.trim().length > 0}
                 focusKey={focusKey}
                 compact={focusMode}
-                onPayloadChange={(payload) => {
-                  payloadRef.current = payload
-                  updateMentions(payload.mentions)
-                  setInput(payload.query)
-                }}
+                onPayloadChange={handlePayloadChange}
                 onSend={handleComposerSend}
               />
             </div>
@@ -302,4 +348,4 @@ export const ChatInput = ({
       </div>
     </div>
   )
-}
+})
