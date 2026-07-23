@@ -445,7 +445,6 @@ def _tool_measurements() -> tuple[
         dependency = _NoopDependency()
         registry = create_tool_registry(
             dependency,
-            dependency,
             proposal_service=dependency,
         )
         registry_source = "construction_only_fallback"

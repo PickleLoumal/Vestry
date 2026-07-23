@@ -309,7 +309,6 @@ def test_ledger_read_tools_register_as_read_only() -> None:
 
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=ProposalService(store=InMemoryProposalStore(), executors={}),
     )
     names = {

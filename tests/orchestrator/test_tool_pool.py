@@ -41,12 +41,6 @@ def test_assemble_tool_pool_filters_by_enabled_names_and_keeps_handlers() -> Non
                 description_builder="Search X.",
             ),
             ToolDef(
-                name="travel_destination_cost_search",
-                input_schema={"type": "object", "properties": {}},
-                handler=_expenses_handler,
-                description_builder="Research destination costs.",
-            ),
-            ToolDef(
                 name="quant_get_balance",
                 input_schema={"type": "object", "properties": {}},
                 handler=_balance_handler,
@@ -190,7 +184,6 @@ def test_create_all_tools_exposes_core_and_defers_searchable_capabilities() -> N
 
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=None,
     )
 
@@ -245,10 +238,10 @@ def test_scope_tool_registry_for_turn_disables_native_web_search_unless_enabled(
                 description_builder="Search X.",
             ),
             ToolDef(
-                name="travel_destination_cost_search",
+                name="quant_get_expenses",
                 input_schema={"type": "object", "properties": {}},
                 handler=_expenses_handler,
-                description_builder="Research destination costs.",
+                description_builder="Get expenses.",
             ),
             ToolDef(
                 name="quant_get_balance",
@@ -275,8 +268,8 @@ def test_scope_tool_registry_for_turn_disables_native_web_search_unless_enabled(
     assert disabled.tools == [
         {
             "type": "function",
-            "name": "travel_destination_cost_search",
-            "description": "Research destination costs.",
+            "name": "quant_get_expenses",
+            "description": "Get expenses.",
             "parameters": {"type": "object", "properties": {}},
             "strict": False,
         },
@@ -290,7 +283,7 @@ def test_scope_tool_registry_for_turn_disables_native_web_search_unless_enabled(
     ]
     assert enabled.tools[0] == {"type": "web_search"}
     assert enabled.tools[1] == {"type": "x_search"}
-    assert enabled.tools[2]["name"] == "travel_destination_cost_search"
+    assert enabled.tools[2]["name"] == "quant_get_expenses"
     assert enabled.tools[3]["name"] == "quant_get_balance"
 
 
@@ -380,7 +373,6 @@ def test_create_all_tools_uses_stable_search_and_dispatch_protocol() -> None:
 
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=None,
     )
 
@@ -408,7 +400,6 @@ def test_ask_user_question_error_display_uses_short_summary() -> None:
 
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=None,
     )
     ask_tool = registry.get_tool_def("ask_user_question")

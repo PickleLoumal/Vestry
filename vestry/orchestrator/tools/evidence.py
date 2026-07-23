@@ -221,11 +221,6 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         summary="Burn rate statistics",
         source_override="quant",
     ),
-    "travel_destination_cost_search": ToolEvidenceConfig(
-        extractors=(extract_travel_evidence,),
-        summary="Researching destination costs",
-        source_override="scout",
-    ),
     "travel_budget_builder": ToolEvidenceConfig(
         extractors=(extract_travel_evidence,),
         summary="Building travel budget",

@@ -50,10 +50,6 @@ class _FakeQuant:
     pass
 
 
-class _FakeScout:
-    pass
-
-
 # ---------------------------------------------------------------------------
 # A. Characterization golden — MUST PASS NOW (default `full` = byte-identical)
 # ---------------------------------------------------------------------------
@@ -256,7 +252,7 @@ def test_prepare_tool_result_replay_keeps_the_compact_model_view() -> None:
 
 
 def test_financial_runtime_tools_do_not_persist_results() -> None:
-    registry = create_all_tools(quant_agent=_FakeQuant(), scout_agent=_FakeScout())
+    registry = create_all_tools(quant_agent=_FakeQuant())
     tool_defs = {tool_def.name: tool_def for tool_def in registry.tool_defs}
 
     for name in (
@@ -335,7 +331,6 @@ def test_quant_tools_opt_into_evidence_only() -> None:
 
     reg = ot.create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=None,
     )
     defs_by_name = {td.name: td for td in reg.tool_defs}
@@ -355,7 +350,6 @@ def test_budget_plan_uses_compact_evidence_model_view() -> None:
 
     registry = ot.create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=None,
     )
     tool_def = next(
@@ -478,7 +472,6 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
     monkeypatch.setattr(budget_handlers, "LedgerBudgetRepository", FakeBudgetRepo)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=None,
     )
     handler = registry.custom_tool_handlers["budget_get_plan"]
@@ -833,7 +826,6 @@ def test_market_tools_opt_into_evidence_only() -> None:
 
     reg = ot.create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=None,
     )
     defs_by_name = {td.name: td for td in reg.tool_defs}

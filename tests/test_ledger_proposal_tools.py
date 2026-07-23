@@ -3361,7 +3361,6 @@ async def test_all_tools_register_proposal_transaction_flow(
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -3461,7 +3460,6 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
     )
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -3546,7 +3544,6 @@ async def test_budget_get_plan_reads_effective_plan(
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -3693,7 +3690,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
     try:
         registry = create_all_tools(
             quant_agent=SimpleNamespace(),
-            scout_agent=SimpleNamespace(),
             proposal_service=proposal_service,
         )
 
@@ -3861,7 +3857,6 @@ async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -3990,7 +3985,6 @@ async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -4127,7 +4121,6 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -4184,7 +4177,6 @@ async def test_propose_installment_creates_single_item_group(
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -4276,7 +4268,6 @@ async def test_propose_installment_statement_conversion_uses_settle_action(
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -4360,7 +4351,6 @@ async def test_propose_installment_resolves_account_and_category_labels(
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 

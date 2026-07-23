@@ -50,7 +50,6 @@ def empty_registry():
 
     return ot.create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=None,
     )
 

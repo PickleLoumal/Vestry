@@ -73,22 +73,6 @@ class _DeferredQuantAgent:
 _DEFERRED_QUANT_AGENT = _DeferredQuantAgent()
 
 
-class _DeferredScoutAgent:
-    """Resolve Scout clients only when an external-intelligence tool executes."""
-
-    async def execute(self, directives: Any) -> Any:
-        return await get_scout_agent().execute(directives)
-
-    async def close(self) -> None:
-        await get_scout_agent().close()
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(get_scout_agent(), name)
-
-
-_DEFERRED_SCOUT_AGENT = _DeferredScoutAgent()
-
-
 @lru_cache(maxsize=1)
 def get_scout_agent() -> IScoutAgent:
     """
@@ -447,14 +431,12 @@ def _get_tool_definition_registry():
     from vestry.orchestrator.tools import create_tool_registry
 
     quant = _DEFERRED_QUANT_AGENT
-    scout = _DEFERRED_SCOUT_AGENT
     proposal = get_proposal_service()
     curated = get_curated_memory_service()
     dream_consolidation_service = get_dream_consolidation_service()
     automation_service = get_automation_service()
     return create_tool_registry(
         quant_agent=quant,
-        scout_agent=scout,
         proposal_service=proposal,
         curated=curated,
         dream_consolidation_service=dream_consolidation_service,

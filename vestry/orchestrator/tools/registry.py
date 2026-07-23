@@ -81,7 +81,6 @@ from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
-    from vestry.agents.scout import ScoutAgent
     from vestry.application.services.dream_consolidation import (
         DreamConsolidationService,
     )
@@ -142,7 +141,6 @@ def _validate_production_tool_contracts(tool_defs: tuple[ToolDef, ...]) -> None:
 
 def create_tool_registry(
     quant_agent: QuantAgent,
-    scout_agent: ScoutAgent,
     proposal_service: Any | None = None,
     *,
     include_runtime_skill_tool: bool = True,
@@ -168,7 +166,7 @@ def create_tool_registry(
         **build_valuation_handlers(quant_agent),
         **build_market_handlers(quant_agent),
         **build_scoring_handlers(quant_agent),
-        **build_travel_handlers(scout_agent),
+        **build_travel_handlers(),
         **build_ledger_read_handlers(),
         ASK_USER_QUESTION_TOOL_NAME: ask_user_question_handler,
         **proposal_handlers,
@@ -307,7 +305,6 @@ def create_tool_registry(
 
 def create_request_tool_pool(
     quant_agent: QuantAgent,
-    scout_agent: ScoutAgent,
     proposal_service: Any | None = None,
     request_ctx: ToolPoolRequest | None = None,
     *,
@@ -318,7 +315,6 @@ def create_request_tool_pool(
 ) -> RequestScopedToolPool:
     registry = create_tool_registry(
         quant_agent=quant_agent,
-        scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
         dream_consolidation_service=dream_consolidation_service,
@@ -330,7 +326,6 @@ def create_request_tool_pool(
 
 def create_all_tools(
     quant_agent: QuantAgent,
-    scout_agent: ScoutAgent,
     proposal_service: Any | None = None,
     request_ctx: ToolPoolRequest | None = None,
     *,
@@ -341,7 +336,6 @@ def create_all_tools(
 ) -> ResponseToolRegistry:
     registry = create_tool_registry(
         quant_agent=quant_agent,
-        scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
         dream_consolidation_service=dream_consolidation_service,

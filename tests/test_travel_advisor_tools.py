@@ -1,38 +1,8 @@
 from __future__ import annotations
 
-from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-
-
-class FakeScoutAgent:
-    def __init__(self) -> None:
-        self.queries: list[str] = []
-
-    async def execute(self, directives):
-        self.queries.append(directives.search_topic)
-        return {
-            "query": directives.search_topic,
-            "summary": f"summary for {directives.search_topic}",
-            "extracted_price": 325,
-            "price_breakdown": {"daily_cost": 325},
-            "source_urls": ["https://example.com/source"],
-        }
-
-
-class FakeScoutTotalOnlyAgent:
-    def __init__(self) -> None:
-        self.queries: list[str] = []
-
-    async def execute(self, directives):
-        self.queries.append(directives.search_topic)
-        return {
-            "query": directives.search_topic,
-            "summary": f"summary for {directives.search_topic}",
-            "extracted_price": 2000,
-            "source_urls": ["https://example.com/total"],
-        }
 
 
 def test_registry_exposes_travel_tools() -> None:
@@ -40,11 +10,9 @@ def test_registry_exposes_travel_tools() -> None:
 
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=FakeScoutAgent(),
         proposal_service=None,
     )
     expected = {
-        "travel_destination_cost_search",
         "travel_budget_builder",
         "travel_scenario_compare",
         "travel_budget_affordability_table",
@@ -92,82 +60,6 @@ def test_travel_affordability_artifact_survives_tool_result_fetch_output() -> No
     assert len(artifacts) == 1
     assert artifacts[0].artifact_id == "travel_budget_affordability_london_rome"
     assert artifacts[0].metadata["inline"] is True
-
-
-@pytest.mark.asyncio
-async def test_destination_cost_search_runs_multiple_research_queries() -> None:
-    from vestry.agents.travel.tools import travel_destination_cost_search_impl
-
-    scout = FakeScoutAgent()
-    result = await travel_destination_cost_search_impl(
-        scout_agent=scout,
-        destination="Tokyo, Japan",
-        origin="Hong Kong",
-        duration_days=7,
-        style="base",
-        lodging_style="normal hotel",
-        currency="HKD",
-        include_flights=True,
-    )
-
-    assert result["destination"] == "Tokyo, Japan"
-    assert result["currency"] == "HKD"
-    assert len(scout.queries) >= 2
-    assert any("travel cost" in query.lower() for query in scout.queries)
-    assert any("cost of living" in query.lower() for query in scout.queries)
-    assert result["confidence"] in {"low", "medium", "high"}
-    assert result["sources"][0]["url"] == "https://example.com/source"
-    assert result["daily_cost_estimates"][0]["amount"] == 325
-    assert [row["name"] for row in result["budget_scenarios"]] == [
-        "minimum",
-        "economy",
-        "comfortable",
-    ]
-    economy = next(
-        row for row in result["budget_scenarios"] if row["name"] == "economy"
-    )
-    assert economy["amount_mid"] == 2275.0
-    assert economy["currency"] == "HKD"
-    assert economy["source_urls"] == ["https://example.com/source"]
-    assert result["missing_inputs"] == []
-
-
-@pytest.mark.asyncio
-async def test_destination_cost_search_does_not_relabel_total_price_as_daily() -> None:
-    from vestry.agents.travel.tools import travel_destination_cost_search_impl
-
-    result = await travel_destination_cost_search_impl(
-        scout_agent=FakeScoutTotalOnlyAgent(),
-        destination="Paris, France",
-        currency="HKD",
-    )
-
-    assert result["daily_cost_estimates"] == []
-    assert result["budget_scenarios"] == []
-    assert "budget_scenarios" in result["missing_inputs"]
-
-
-@pytest.mark.asyncio
-async def test_destination_cost_search_converts_legacy_scout_prices_to_settings_currency(
-    monkeypatch,
-) -> None:
-    from vestry.agents.travel.tools import travel_destination_cost_search_impl
-    from vestry.ledger.repositories.fx import LedgerFxService
-
-    async def fake_rate(_self, from_currency, to_currency, **_kwargs):
-        assert (from_currency, to_currency) == ("HKD", "USD")
-        return Decimal("0.125")
-
-    monkeypatch.setattr(LedgerFxService, "get_rate", fake_rate)
-    result = await travel_destination_cost_search_impl(
-        scout_agent=FakeScoutAgent(),
-        destination="Tokyo, Japan",
-        duration_days=2,
-        currency="USD",
-    )
-
-    assert result["daily_cost_estimates"][0]["amount"] == 40.62
-    assert result["daily_cost_estimates"][0]["currency"] == "USD"
 
 
 @pytest.mark.asyncio

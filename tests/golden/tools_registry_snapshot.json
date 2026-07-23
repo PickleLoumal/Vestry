@@ -276,13 +276,6 @@
       "source_override": "calc",
       "summary": "Building travel budget"
     },
-    "travel_destination_cost_search": {
-      "extractors": [
-        "extract_travel_evidence"
-      ],
-      "source_override": "scout",
-      "summary": "Researching destination costs"
-    },
     "travel_recovery_plan": {
       "extractors": [
         "extract_travel_evidence"
@@ -334,7 +327,6 @@
     "subscription_search",
     "tool_result_fetch",
     "tool_search",
-    "travel_destination_cost_search",
     "use_tool"
   ],
   "handler_keys": [
@@ -394,7 +386,6 @@
     "tool_search",
     "travel_budget_affordability_table",
     "travel_budget_builder",
-    "travel_destination_cost_search",
     "travel_recovery_plan",
     "travel_scenario_compare",
     "valuation_debt_score",
@@ -458,7 +449,6 @@
     "tool_search",
     "travel_budget_affordability_table",
     "travel_budget_builder",
-    "travel_destination_cost_search",
     "travel_recovery_plan",
     "travel_scenario_compare",
     "use_tool",
@@ -5947,98 +5937,6 @@
           },
           "required": [
             "scenarios"
-          ],
-          "type": "object"
-        },
-        "strict": false,
-        "type": "function"
-      }
-    },
-    {
-      "aliases": [],
-      "catalog": {
-        "contract_version": "1",
-        "exposure": "direct",
-        "namespace": "travel",
-        "permission_class": "read",
-        "provider_compatibility": [],
-        "readiness": "ready",
-        "schema_digest": "sha256:850bcff3d56d909f4fa4e26615b95fb22eb85191708eb335d48c461dbbed053a",
-        "tool_ref": "travel_destination_cost_search@1"
-      },
-      "display": {
-        "activity_surface": "work",
-        "capability_kind": "analysis",
-        "collapse_kind": "default",
-        "group": "travel",
-        "interaction_kind": "none",
-        "result_kind": "text",
-        "result_surface": "work",
-        "user_facing_name": "Travel Destination Cost Search"
-      },
-      "evidence": {
-        "default_summary": "Researching destination costs",
-        "extractors": [
-          "extract_travel_evidence"
-        ],
-        "source_override": "scout"
-      },
-      "is_native": false,
-      "name": "travel_destination_cost_search",
-      "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
-      },
-      "results": {
-        "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
-        "model_view": "full",
-        "never_persist": false,
-        "persist_above_chars": 12000,
-        "reference_kind": "json_ref"
-      },
-      "spec": {
-        "description": "Research destination travel costs before giving travel financial advice. Use for food, lodging, local transport, attractions, seasonality, and flight-pricing context; returns source URLs and confidence.",
-        "name": "travel_destination_cost_search",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "currency": {
-              "description": "Output currency; the handler enforces the Settings reporting currency.",
-              "type": "string"
-            },
-            "destination": {
-              "type": "string"
-            },
-            "duration_days": {
-              "type": "integer"
-            },
-            "include_flights": {
-              "default": true,
-              "type": "boolean"
-            },
-            "lodging_style": {
-              "default": "normal hotel",
-              "type": "string"
-            },
-            "origin": {
-              "default": "",
-              "type": "string"
-            },
-            "style": {
-              "default": "base",
-              "enum": [
-                "lean",
-                "base",
-                "comfort",
-                "splurge"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "destination"
           ],
           "type": "object"
         },

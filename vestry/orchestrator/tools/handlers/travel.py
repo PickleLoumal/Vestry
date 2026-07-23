@@ -1,8 +1,4 @@
-"""Travel tool handlers (per-domain factory).
-
-``travel_destination_cost_search`` is backed by the scout agent; the remaining
-travel tools are pure calculators.
-"""
+"""Travel calculator handlers (per-domain factory)."""
 
 from __future__ import annotations
 
@@ -18,7 +14,7 @@ def _travel_tools():
     return tools
 
 
-def build_travel_handlers(scout_agent) -> dict[str, Any]:
+def build_travel_handlers() -> dict[str, Any]:
     async def with_reporting_currency(arguments: dict[str, Any]) -> dict[str, Any]:
         reporting_currency = await LedgerRepository().get_reporting_currency()
         normalized = {**arguments, "currency": reporting_currency}
@@ -31,15 +27,6 @@ def build_travel_handlers(scout_agent) -> dict[str, Any]:
                 for scenario in scenarios
             ]
         return normalized
-
-    async def travel_destination_cost_search(
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]:
-        result = await _travel_tools().travel_destination_cost_search_impl(
-            scout_agent=scout_agent,
-            **(await with_reporting_currency(arguments)),
-        )
-        return _attach_evidence("travel_destination_cost_search", result)
 
     async def travel_budget_builder(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await _travel_tools().travel_budget_builder_impl(
@@ -66,7 +53,6 @@ def build_travel_handlers(scout_agent) -> dict[str, Any]:
         return _attach_evidence("travel_recovery_plan", result)
 
     return {
-        "travel_destination_cost_search": travel_destination_cost_search,
         "travel_budget_builder": travel_budget_builder,
         "travel_scenario_compare": travel_scenario_compare,
         "travel_budget_affordability_table": travel_budget_affordability_table,

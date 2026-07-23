@@ -17,14 +17,9 @@ class _FakeQuant:  # handlers are never invoked; only captured by closures
     pass
 
 
-class _FakeScout:
-    pass
-
-
 def _build_registry():
     return create_all_tools(
         quant_agent=_FakeQuant(),
-        scout_agent=_FakeScout(),
         proposal_service=None,
     )
 

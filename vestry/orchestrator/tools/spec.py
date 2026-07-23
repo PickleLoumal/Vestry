@@ -1515,39 +1515,7 @@ _SCORING_TOOLS: list[dict[str, Any]] = [
 ]
 
 
-_TRAVEL_DESTINATION_COST_SEARCH_TOOL = _function_tool(
-    name="travel_destination_cost_search",
-    description=(
-        "Research destination travel costs before giving travel financial advice. "
-        "Use for food, lodging, local transport, attractions, seasonality, and "
-        "flight-pricing context; returns source URLs and confidence."
-    ),
-    parameters={
-        "type": "object",
-        "properties": {
-            "destination": {"type": "string"},
-            "origin": {"type": "string", "default": ""},
-            "duration_days": {"type": "integer"},
-            "style": {
-                "type": "string",
-                "default": "base",
-                "enum": ["lean", "base", "comfort", "splurge"],
-            },
-            "lodging_style": {"type": "string", "default": "normal hotel"},
-            "currency": {
-                "type": "string",
-                "description": "Output currency; the handler enforces the Settings reporting currency.",
-            },
-            "include_flights": {"type": "boolean", "default": True},
-        },
-        "required": ["destination"],
-        "additionalProperties": False,
-    },
-)
-
-
 _TRAVEL_TOOLS: list[dict[str, Any]] = [
-    _TRAVEL_DESTINATION_COST_SEARCH_TOOL,
     _function_tool(
         name="travel_budget_builder",
         description=(

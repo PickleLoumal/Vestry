@@ -408,7 +408,6 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
 
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
