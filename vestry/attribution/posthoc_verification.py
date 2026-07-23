@@ -12,7 +12,9 @@ from typing import Any, Literal
 from pydantic import Field
 
 from vestry.attribution.contracts import (
+    DETERMINISTIC_FORMULA_TOOL_NAME,
     AttributedAnswer,
+    AttributionGraphSnapshot,
     AttributionIssue,
     AttributionModel,
     EvidenceItem,
@@ -24,13 +26,43 @@ from vestry.attribution.source_locator import (
     resolve_source_locator,
     source_record_identifier,
 )
-from vestry.attribution.source_snapshot import ToolResultSnapshot
+from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.validation import validate_attribution
 
-POSTHOC_ALGORITHM_VERSION = "snapshot-source-v7"
+POSTHOC_ALGORITHM_VERSION = "snapshot-source-v9"
 
 VerificationStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
 CheckStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
+
+
+def required_tool_result_proof_refs(
+    graph: AttributionGraphSnapshot,
+) -> tuple[ToolResultProofRef, ...]:
+    """Return the exact generation-proof closure required by an answer graph."""
+
+    formula_output_ids = {formula.output_evidence_id for formula in graph.formulas}
+    refs = {
+        ToolResultProofRef.from_evidence(item)
+        for item in graph.evidence
+        if _requires_tool_result_proof(
+            item,
+            formula_output_ids=formula_output_ids,
+        )
+    }
+    return tuple(sorted(refs, key=lambda ref: (ref.run_id, ref.call_id)))
+
+
+def _requires_tool_result_proof(
+    item: EvidenceItem,
+    *,
+    formula_output_ids: set[str],
+) -> bool:
+    if item.source == "user":
+        return False
+    return not (
+        item.evidence_id in formula_output_ids
+        and item.tool_name == DETERMINISTIC_FORMULA_TOOL_NAME
+    )
 
 
 class PostHocVerificationCheck(AttributionModel):
@@ -678,12 +710,14 @@ def verify_answer_snapshot(
     formulas_by_output = {
         formula.output_evidence_id: formula for formula in graph.formulas
     }
-    snapshots_by_call: dict[str, ToolResultSnapshot] = {}
-    duplicate_snapshot_calls: set[str] = set()
+    formula_output_ids = set(formulas_by_output)
+    snapshots_by_ref: dict[ToolResultProofRef, ToolResultSnapshot] = {}
+    duplicate_snapshot_refs: set[ToolResultProofRef] = set()
     for snapshot in source_snapshots:
-        if snapshot.call_id in snapshots_by_call:
-            duplicate_snapshot_calls.add(snapshot.call_id)
-        snapshots_by_call[snapshot.call_id] = snapshot
+        ref = ToolResultProofRef.from_snapshot(snapshot)
+        if ref in snapshots_by_ref:
+            duplicate_snapshot_refs.add(ref)
+        snapshots_by_ref[ref] = snapshot
 
     citation_evidence: dict[str, tuple[str, ...]] = {}
     presented_evidence_ids: list[str] = []
@@ -762,7 +796,25 @@ def verify_answer_snapshot(
                 else "The immutable attribution graph contains a blocking error.",
             )
         ]
-        if item.origin_call_id in duplicate_snapshot_calls:
+        proof_ref = ToolResultProofRef.from_evidence(item)
+        requires_tool_result_proof = _requires_tool_result_proof(
+            item,
+            formula_output_ids=formula_output_ids,
+        )
+        if not requires_tool_result_proof:
+            checks.append(
+                _check(
+                    "FORMULA_OUTPUT_SOURCE_PROOF_NOT_APPLICABLE",
+                    "not_applicable",
+                    (
+                        "The compiler-derived output is verified by its stored "
+                        "Decimal formula and generation-proven input proofs."
+                    ),
+                )
+            )
+            source_record = None
+            source_snapshot = None
+        elif proof_ref in duplicate_snapshot_refs:
             checks.append(
                 _check(
                     "DUPLICATE_TOOL_CALL_PROOF",
@@ -776,7 +828,7 @@ def verify_answer_snapshot(
             source_record = None
             source_snapshot = None
         else:
-            source_snapshot = snapshots_by_call.get(item.origin_call_id)
+            source_snapshot = snapshots_by_ref.get(proof_ref)
             source_checks, source_record = _source_checks(
                 item=item,
                 snapshot=source_snapshot,
@@ -947,20 +999,25 @@ def verify_answer_snapshot(
             [item.generated_confidence for item in evidence_results]
         )
 
-    required_call_ids = {
-        evidence_by_id[evidence_id].origin_call_id
+    required_proof_refs = {
+        ToolResultProofRef.from_evidence(evidence_by_id[evidence_id])
         for evidence_id in result_cache
-        if evidence_by_id[evidence_id].source != "user"
+        if _requires_tool_result_proof(
+            evidence_by_id[evidence_id],
+            formula_output_ids=formula_output_ids,
+        )
     }
     proof_inputs = [
         {
             "snapshot_id": snapshot.snapshot_id,
+            "run_id": snapshot.run_id,
             "call_id": snapshot.call_id,
+            "tool_name": snapshot.tool_name,
             "arguments_hash": snapshot.arguments_hash,
             "payload_hash": snapshot.payload_hash,
         }
         for snapshot in sorted(source_snapshots, key=lambda value: value.snapshot_id)
-        if snapshot.call_id in required_call_ids
+        if ToolResultProofRef.from_snapshot(snapshot) in required_proof_refs
     ]
     input_digest = _canonical_digest(
         {
@@ -1004,5 +1061,6 @@ __all__ = [
     "PostHocVerificationCheck",
     "PostHocVerificationRecord",
     "PostHocVerificationResult",
+    "required_tool_result_proof_refs",
     "verify_answer_snapshot",
 ]

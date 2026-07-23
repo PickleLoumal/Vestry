@@ -3,12 +3,22 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
-from vestry.attribution import AnswerAttributor, AttributionRun
-from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
-from vestry.attribution.posthoc_verification import verify_answer_snapshot
+from vestry.application.services.posthoc_verification import PostHocVerificationService
+from vestry.attribution import AnswerAttributor, AttributionRun, ToolResultProofRef
+from vestry.attribution.contracts import (
+    AttributionRunSnapshot,
+    CanonicalQuantity,
+    EvidenceDraft,
+    EvidenceHandle,
+)
+from vestry.attribution.posthoc_verification import (
+    required_tool_result_proof_refs,
+    verify_answer_snapshot,
+)
 from vestry.attribution.scope import scope_fingerprint
 from vestry.attribution.source_locator import source_record_identifier
 from vestry.attribution.source_snapshot import ToolResultSnapshot
@@ -30,8 +40,13 @@ def test_source_record_identifier_prefers_exact_payment_occurrence() -> None:
     )
 
 
-def _answer(*, as_table: bool = False):
-    run = AttributionRun.open(run_id="run-posthoc", session_id="session-posthoc")
+def _answer(
+    *,
+    as_table: bool = False,
+    run_id: str = "run-posthoc",
+    call_id: str = "call-expense-trend",
+):
+    run = AttributionRun.open(run_id=run_id, session_id="session-posthoc")
     payload = {
         "items": [
             {
@@ -51,7 +66,7 @@ def _answer(*, as_table: bool = False):
         payload=payload,
     )
     april, may = run.ingest_tool_result(
-        call_id="call-expense-trend",
+        call_id=call_id,
         tool_name="quant_expense_trend",
         drafts=[
             EvidenceDraft(
@@ -117,16 +132,35 @@ def _answer(*, as_table: bool = False):
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
-        interaction_id="run-posthoc",
+        interaction_id=run_id,
         user_id="user-posthoc",
         session_id="session-posthoc",
-        run_id="run-posthoc",
-        call_id="call-expense-trend",
+        run_id=run_id,
+        call_id=call_id,
         tool_name="quant_expense_trend",
         arguments={},
         payload=payload,
     )
     return answer, snapshot
+
+
+def _run_snapshot_from_answer(answer) -> AttributionRunSnapshot:
+    graph = answer.attribution
+    return AttributionRunSnapshot(
+        run_id=graph.run_id,
+        session_id=graph.session_id,
+        sources=graph.sources,
+        evidence=graph.evidence,
+        evidence_spans=graph.evidence_spans,
+        handles=tuple(
+            EvidenceHandle.create(
+                evidence_id=item.evidence_id,
+                display_value=item.display_value,
+            )
+            for item in graph.evidence
+        ),
+        formulas=graph.formulas,
+    )
 
 
 def test_posthoc_verifies_inline_table_numbers_without_terminal_citations() -> None:
@@ -240,6 +274,188 @@ def test_posthoc_preserves_generated_confidence_when_proof_is_missing() -> None:
     assert result.verified_confidence is None
     assert all(item.verified_confidence is None for item in result.evidence)
     assert all(item.generated_confidence is not None for item in result.evidence)
+
+
+@pytest.mark.asyncio
+async def test_posthoc_resolves_generation_proof_for_cross_turn_evidence() -> None:
+    previous_answer, previous_proof = _answer()
+    current_run = AttributionRun.open(
+        run_id="run-followup",
+        session_id="session-posthoc",
+    )
+    (previous_value,) = current_run.import_snapshot(
+        _run_snapshot_from_answer(previous_answer),
+        evidence_ids=(previous_answer.attribution.evidence[0].evidence_id,),
+    )
+    current_answer = AnswerAttributor.compile(
+        raw_markdown=f"Still [value:{previous_value.alias}].",
+        evidence=current_run.freeze(),
+    )
+
+    class Store:
+        def __init__(self) -> None:
+            self.requested_refs: tuple[ToolResultProofRef, ...] = ()
+
+        async def get_interaction(self, **_kwargs):
+            return SimpleNamespace(
+                document=current_answer.document,
+                attribution=current_answer.attribution,
+            )
+
+        async def recover_completed_interaction_from_events(self, **_kwargs):
+            raise AssertionError("persisted interaction should be used")
+
+        async def get_tool_result_snapshots_for_proofs(self, *, proof_refs, **_kwargs):
+            self.requested_refs = proof_refs
+            return (previous_proof,)
+
+        async def save_posthoc_verification(self, result, **_kwargs):
+            return SimpleNamespace(result=result)
+
+    store = Store()
+    record = await PostHocVerificationService(store).verify(
+        session_id="session-posthoc",
+        interaction_id="run-followup",
+        user_id="user-posthoc",
+    )
+
+    assert record.result.status == "passed"
+    assert store.requested_refs == (
+        ToolResultProofRef(
+            run_id="run-posthoc",
+            call_id="call-expense-trend",
+        ),
+    )
+
+
+def test_posthoc_distinguishes_same_call_id_across_origin_runs() -> None:
+    first_answer, first_proof = _answer(
+        run_id="run-origin-a",
+        call_id="shared-call",
+    )
+    second_answer, second_proof = _answer(
+        run_id="run-origin-b",
+        call_id="shared-call",
+    )
+    current_run = AttributionRun.open(
+        run_id="run-followup",
+        session_id="session-posthoc",
+    )
+    first = current_run.import_snapshot(
+        _run_snapshot_from_answer(first_answer),
+        evidence_ids=(first_answer.attribution.evidence[0].evidence_id,),
+    )[0]
+    second = current_run.import_snapshot(
+        _run_snapshot_from_answer(second_answer),
+        evidence_ids=(second_answer.attribution.evidence[1].evidence_id,),
+    )[0]
+    current_answer = AnswerAttributor.compile(
+        raw_markdown=(
+            f"First [value:{first.alias}], then [value:{second.alias}]."
+        ),
+        evidence=current_run.freeze(),
+    )
+
+    result = verify_answer_snapshot(
+        current_answer,
+        interaction_id="run-followup",
+        source_snapshots=(first_proof, second_proof),
+    )
+
+    assert result.status == "passed"
+
+
+def test_posthoc_verifies_compiler_formula_from_its_input_proofs() -> None:
+    payload = {"gross": "100.00", "travel": "20.00"}
+    content_hash = tool_result_payload_hash(tool_name="ledger", payload=payload)
+    run = AttributionRun.open(
+        run_id="run-auto-formula",
+        session_id="session-posthoc",
+    )
+    gross, travel = run.ingest_tool_result(
+        call_id="call-auto-formula-inputs",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Gross spend",
+                display_value="HKD 100.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="gross",
+                metadata={
+                    "source_content_hash": content_hash,
+                    "source_canonicalization_version": "tool-result-json-v1",
+                },
+            ),
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Travel spend",
+                display_value="HKD 20.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("20.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="travel",
+                metadata={
+                    "source_content_hash": content_hash,
+                    "source_canonicalization_version": "tool-result-json-v1",
+                },
+            ),
+        ],
+    )
+    origin_answer = AnswerAttributor.compile(
+        raw_markdown=(
+            "Remainder is HKD 80.00. "
+            f"[cite:{gross.alias},{travel.alias}]"
+        ),
+        evidence=run.freeze(),
+    )
+    formula_output_id = origin_answer.attribution.formulas[0].output_evidence_id
+    current_run = AttributionRun.open(
+        run_id="run-auto-formula-followup",
+        session_id="session-posthoc",
+    )
+    (imported_output,) = current_run.import_snapshot(
+        _run_snapshot_from_answer(origin_answer),
+        evidence_ids=(formula_output_id,),
+    )
+    current_answer = AnswerAttributor.compile(
+        raw_markdown=f"Remainder is [value:{imported_output.alias}].",
+        evidence=current_run.freeze(),
+    )
+    proof = ToolResultSnapshot.capture(
+        interaction_id="run-auto-formula",
+        user_id="user-posthoc",
+        session_id="session-posthoc",
+        run_id="run-auto-formula",
+        call_id="call-auto-formula-inputs",
+        tool_name="ledger",
+        arguments={},
+        payload=payload,
+    )
+
+    result = verify_answer_snapshot(
+        current_answer,
+        interaction_id="run-auto-formula-followup",
+        source_snapshots=(proof,),
+    )
+
+    assert result.status == "passed"
+    assert {
+        (ref.run_id, ref.call_id)
+        for ref in required_tool_result_proof_refs(current_answer.attribution)
+    } == {("run-auto-formula", "call-auto-formula-inputs")}
 
 
 def test_posthoc_fails_when_transaction_record_binding_changes() -> None:

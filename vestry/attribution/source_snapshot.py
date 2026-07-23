@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
-from vestry.attribution.contracts import AttributionModel
+from vestry.attribution.contracts import AttributionModel, EvidenceItem
 from vestry.attribution.tool_evidence import (
     canonical_tool_result_payload,
     tool_result_payload_hash,
@@ -169,8 +169,24 @@ class ToolResultSnapshot(AttributionModel):
         return self
 
 
+class ToolResultProofRef(AttributionModel):
+    """Stable origin identity for one generation-time tool result proof."""
+
+    run_id: str = Field(min_length=1)
+    call_id: str = Field(min_length=1)
+
+    @classmethod
+    def from_evidence(cls, item: EvidenceItem) -> ToolResultProofRef:
+        return cls(run_id=item.origin_run_id, call_id=item.origin_call_id)
+
+    @classmethod
+    def from_snapshot(cls, snapshot: ToolResultSnapshot) -> ToolResultProofRef:
+        return cls(run_id=snapshot.run_id, call_id=snapshot.call_id)
+
+
 __all__ = [
     "TOOL_EVIDENCE_EXTRACTOR_VERSION",
     "TOOL_RESULT_CANONICALIZATION_VERSION",
+    "ToolResultProofRef",
     "ToolResultSnapshot",
 ]

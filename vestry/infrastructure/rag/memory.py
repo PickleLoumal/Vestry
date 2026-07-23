@@ -46,7 +46,10 @@ if TYPE_CHECKING:
         PostHocVerificationRecord,
         PostHocVerificationResult,
     )
-    from vestry.attribution.source_snapshot import ToolResultSnapshot
+    from vestry.attribution.source_snapshot import (
+        ToolResultProofRef,
+        ToolResultSnapshot,
+    )
     from vestry.infrastructure.rag.curated import CuratedMemoryService
 
 logger = get_logger(__name__)
@@ -1874,31 +1877,48 @@ class MemoryService:
             )
         return persisted
 
-    async def get_tool_result_snapshots(
+    async def get_tool_result_snapshots_for_proofs(
         self,
         *,
         session_id: str,
-        interaction_id: str,
+        proof_refs: tuple[ToolResultProofRef, ...],
         user_id: str | None = None,
     ) -> tuple[ToolResultSnapshot, ...]:
-        """Load private proofs only after confirming interaction ownership."""
+        """Load an exact generation-proof closure after ownership validation."""
 
+        if not proof_refs:
+            return ()
+        ordered_refs = tuple(
+            sorted(
+                set(proof_refs),
+                key=lambda ref: (ref.run_id, ref.call_id),
+            )
+        )
+        run_ids = [ref.run_id for ref in ordered_refs]
+        call_ids = [ref.call_id for ref in ordered_refs]
         owner = user_id or self._default_user_id
         async with self._connection() as conn:
             rows = await conn.fetch(
                 """
+                WITH requested_proofs(run_id, call_id) AS (
+                    SELECT *
+                    FROM unnest($1::text[], $2::text[])
+                )
                 SELECT snapshot.payload
                 FROM rag_tool_result_snapshots AS snapshot
-                JOIN rag_conversations AS interaction
-                  ON interaction.id = snapshot.interaction_id
-                 AND interaction.session_id = snapshot.session_id
-                 AND interaction.user_id = snapshot.user_id
-                WHERE snapshot.interaction_id = $1
-                  AND snapshot.session_id = $2
-                  AND snapshot.user_id = $3
-                ORDER BY snapshot.call_id, snapshot.snapshot_id
+                JOIN requested_proofs AS requested
+                  ON requested.run_id = snapshot.run_id
+                 AND requested.call_id = snapshot.call_id
+                JOIN rag_conversations AS origin
+                  ON origin.id = snapshot.interaction_id
+                 AND origin.session_id = snapshot.session_id
+                 AND origin.user_id = snapshot.user_id
+                WHERE snapshot.session_id = $3
+                  AND snapshot.user_id = $4
+                ORDER BY snapshot.run_id, snapshot.call_id, snapshot.snapshot_id
                 """,
-                interaction_id,
+                run_ids,
+                call_ids,
                 session_id,
                 owner,
             )

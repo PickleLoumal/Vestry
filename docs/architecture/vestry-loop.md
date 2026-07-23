@@ -87,7 +87,11 @@ explicit service and is bypassed only by a fail-closed direct route.
    subscriber delivery. No event may be emitted after a terminal.
 9. **Verification before answer publication.** Draft text may be previewed, but
    the canonical `AnswerDocumentEvent` is published only after deterministic
-   attribution verification and proposal-anchor validation.
+   attribution verification and proposal-anchor validation. Later post-hoc
+   verification resolves the exact Generation-time proof closure from each
+   cited evidence item's origin run and call; it never assumes every proof
+   belongs to the answer's current interaction and never copies an older proof
+   forward.
 10. **Post-terminal work is explicit.** Title generation, memory extraction,
     and shadow evaluation are registered in a durable accounting manifest only
     after the public terminal is durable. The manifest is sealed before any job

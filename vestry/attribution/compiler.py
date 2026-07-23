@@ -15,6 +15,7 @@ from markdown_it.token import Token
 
 from vestry.attribution.anchors import MARKER_RE as _MARKER_RE
 from vestry.attribution.contracts import (
+    DETERMINISTIC_FORMULA_TOOL_NAME,
     AnswerBlock,
     AnswerDocument,
     AnswerSpan,
@@ -1560,7 +1561,7 @@ def _derived_evidence_records(
         evidence_id=evidence_id,
         origin_run_id=snapshot.run_id,
         origin_call_id=f"compiler:{digest[:16]}",
-        tool_name="deterministic_formula_resolver",
+        tool_name=DETERMINISTIC_FORMULA_TOOL_NAME,
         source="calc",
         kind="calculation",
         label="Deterministically derived answer value",

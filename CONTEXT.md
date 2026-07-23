@@ -31,6 +31,23 @@ An Attributed tool run owns tool calls, evidence aliases, formula derivations,
 and result projections for one actor-scoped analysis. Chat and the local tool
 playground are adapters over the same run semantics.
 
+## Generation-time proof
+
+A Generation-time proof is the private, immutable `ToolResultSnapshot` bound to
+the exact Attributed tool run and tool call that produced canonical evidence.
+An answer may cite evidence from an earlier run in the same actor-owned session;
+verification therefore resolves proofs from each evidence item's stable origin
+identity, never from the answer's current interaction ID. Proof resolution is
+limited to the exact origin-run/call closure referenced by the answer graph.
+
+## Cross-turn evidence
+
+Cross-turn evidence is canonical evidence reused by a later answer without
+changing its evidence ID, source revision, source spans, confidence, formula
+dependencies, or Generation-time proof identity. A later Attributed tool run
+may expose a synthesis alias for that same evidence, but the alias is only a
+model-facing handle and does not create a new evidence record or proof.
+
 ## Quantity formula
 
 A Quantity formula combines exact evidence values while preserving each input's

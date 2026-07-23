@@ -29,10 +29,11 @@ from .observability import (
 from .posthoc_verification import (
     PostHocVerificationRecord,
     PostHocVerificationResult,
+    required_tool_result_proof_refs,
     verify_answer_snapshot,
 )
 from .run import AttributionRun, DerivationResolutionError
-from .source_snapshot import ToolResultSnapshot
+from .source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from .tool_evidence import EvidenceObservation
 from .user_evidence import user_quantity_evidence
 from .validation import AttributionValidationReport, validate_attribution
@@ -66,8 +67,10 @@ __all__ = [
     "SentenceCitationGroup",
     "SentenceSpan",
     "TerminalCitationInline",
+    "ToolResultProofRef",
     "ToolResultSnapshot",
     "aggregate_evaluation_observability",
+    "required_tool_result_proof_refs",
     "user_quantity_evidence",
     "validate_attribution",
     "verify_answer_snapshot",

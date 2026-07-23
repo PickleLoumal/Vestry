@@ -19,6 +19,8 @@ ATTRIBUTION_MODEL_CONFIG = ConfigDict(
     str_strip_whitespace=True,
 )
 
+DETERMINISTIC_FORMULA_TOOL_NAME = "deterministic_formula_resolver"
+
 
 class AttributionModel(BaseModel):
     model_config = ATTRIBUTION_MODEL_CONFIG
@@ -1145,6 +1147,7 @@ class EvidenceIdentity:
 
 __all__ = [
     "ATTRIBUTION_MODEL_CONFIG",
+    "DETERMINISTIC_FORMULA_TOOL_NAME",
     "AnswerBlock",
     "AnswerDocument",
     "AnswerSpan",

@@ -23,14 +23,18 @@ from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisco
 from fastapi.responses import JSONResponse
 
 from vestry.application.services.analysis import AnalysisService
+from vestry.application.services.posthoc_verification import (
+    PostHocAnswerNotAttributed,
+    PostHocInteractionNotFound,
+    PostHocVerificationService,
+)
 from vestry.application.services.proposal_models import document_to_proposal_group_api
 from vestry.application.services.proposals import ProposalVersionConflictError
 from vestry.application.services.session_read_state import SessionReadStateService
-from vestry.attribution.contracts import AttributedAnswer, AttributionRunSnapshot
+from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.attribution.posthoc_verification import (
     POSTHOC_ALGORITHM_VERSION,
     PostHocVerificationRecord,
-    verify_answer_snapshot,
 )
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
@@ -1386,51 +1390,20 @@ async def verify_interaction_snapshot(
     if memory_service is None:
         raise HTTPException(status_code=503, detail="Memory service unavailable")
     try:
-        interaction = await memory_service.get_interaction(
+        return await PostHocVerificationService(memory_service).verify(
             session_id=session_id,
             interaction_id=interaction_id,
             user_id=current_user.actor,
         )
-    except KeyError as exc:
-        try:
-            interaction = (
-                await memory_service.recover_completed_interaction_from_events(
-                    session_id=session_id,
-                    interaction_id=interaction_id,
-                    user_id=current_user.actor,
-                )
-            )
-        except KeyError:
-            raise HTTPException(
-                status_code=404,
-                detail="Interaction not found",
-            ) from exc
-    if interaction.document is None or interaction.attribution is None:
+    except PostHocInteractionNotFound as exc:
+        raise HTTPException(
+            status_code=404, detail="Interaction not found"
+        ) from exc
+    except PostHocAnswerNotAttributed as exc:
         raise HTTPException(
             status_code=409,
             detail="Interaction has no attributed answer snapshot",
-        )
-    answer = AttributedAnswer(
-        document=interaction.document,
-        attribution=interaction.attribution,
-    )
-    source_snapshots = await memory_service.get_tool_result_snapshots(
-        session_id=session_id,
-        interaction_id=interaction_id,
-        user_id=current_user.actor,
-    )
-    result = verify_answer_snapshot(
-        answer,
-        interaction_id=interaction_id,
-        source_snapshots=source_snapshots,
-    )
-    try:
-        return await memory_service.save_posthoc_verification(
-            result,
-            user_id=current_user.actor,
-        )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Interaction not found") from exc
+        ) from exc
 
 
 # =============================================================================
