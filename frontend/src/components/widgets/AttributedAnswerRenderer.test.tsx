@@ -442,8 +442,10 @@ describe('AttributedAnswerRenderer', () => {
     expect(details).toHaveTextContent('Dining')
     expect(within(details).queryByRole('heading', { name: 'Category' })).toBeNull()
     expect(screen.getByTestId('citation-transaction-category').closest('dl')).not.toBeNull()
+    const accountPill = details.querySelector('[data-slot="vestry-account-pill"]')
+    expect(accountPill).not.toBeNull()
+    expect(accountPill).toHaveStyle({ fontSize: '12px' })
     for (const pill of [
-      screen.getByTestId('account-filled-identity-pill'),
       screen.getByTestId('citation-transaction-type'),
       screen.getByTestId('citation-transaction-category'),
     ]) {
@@ -668,9 +670,15 @@ describe('AttributedAnswerRenderer', () => {
       'active_months',
       'zero_months',
     ])
+    const evidenceDetails = details.querySelector('[data-evidence-details]')
+    expect(evidenceDetails).toHaveClass('[&_[data-detail-property-row]]:py-1.5')
+    expect(evidenceDetails).not.toHaveClass(
+      '[&_[data-detail-property-icon]]:mt-px',
+      '[&_[data-detail-property-row]]:items-start'
+    )
     for (const icon of propertyIcons) {
-      expect(icon.closest('div')).toHaveClass('items-center')
-      expect(icon.closest('div')).not.toHaveClass('items-start')
+      expect(icon.closest('[data-detail-property-row]')).toHaveClass('items-center')
+      expect(icon.closest('[data-detail-property-icon]')).toBeInTheDocument()
     }
   })
 

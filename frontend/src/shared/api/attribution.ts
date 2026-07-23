@@ -216,7 +216,7 @@ export type AnswerBlock =
     }
   | { type: 'blockquote'; block_id: string; blocks: AnswerBlock[] }
 
-export const AnswerBlockSchema: z.ZodType<AnswerBlock> = z.lazy(() =>
+export const AnswerBlockSchema: z.ZodType<AnswerBlock, z.ZodTypeDef, unknown> = z.lazy(() =>
   z.discriminatedUnion('type', [
     z
       .object({ type: z.literal('paragraph'), block_id: Id, inlines: z.array(InlineNodeSchema) })
@@ -488,7 +488,11 @@ export type AttributedAnswer = {
   attribution: AttributionGraphSnapshot
 }
 
-export const AttributedAnswerSchema: z.ZodType<AttributedAnswer> = z
+export const AttributedAnswerSchema: z.ZodType<
+  AttributedAnswer,
+  z.ZodTypeDef,
+  unknown
+> = z
   .object({ document: AnswerDocumentSchema, attribution: AttributionGraphSnapshotSchema })
   .strict()
   .superRefine((answer, ctx) => validateClosure(answer, ctx))
@@ -617,16 +621,6 @@ const walkBlocks = (blocks: AnswerBlock[], visit: (block: AnswerBlock) => void):
       for (const item of block.items) walkBlocks(item.blocks, visit)
     }
   }
-}
-
-const blockInlines = (block: AnswerBlock): InlineNode[] => {
-  if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'notice') {
-    return block.inlines
-  }
-  if (block.type === 'table') {
-    return [...block.header, ...block.rows.flat()].flatMap((cell) => cell.inlines)
-  }
-  return []
 }
 
 const blockInlineContainers = (
@@ -851,16 +845,15 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
       if (!claimIndex.has(claimId))
         issue(ctx, `Citation group "${group.citation_group_id}" references unknown claim`)
     }
-    const groupEdges = group.edge_ids.flatMap((edgeId) => {
+    for (const edgeId of group.edge_ids) {
       const edge = edgeIndex.get(edgeId)
       if (!edge) {
         issue(ctx, `Citation group "${group.citation_group_id}" references unknown edge`)
-        return []
+        continue
       }
       if (!group.claim_ids.includes(edge.claim_id))
         issue(ctx, `Citation group "${group.citation_group_id}" contains another claim's edge`)
-      return [edge]
-    })
+    }
   }
 
   for (const edge of attribution.edges) {

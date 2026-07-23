@@ -23,7 +23,7 @@ import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
-import { AccountFilledIdentityPill } from '@/components/accounts/AccountFilledIdentityPill'
+import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { MoneyParts } from '@/components/common/MoneyParts'
@@ -158,6 +158,18 @@ const accountIdentityFromEvidence = (item: EvidenceItem, fallbackName?: string |
     card_last4: metadataString(item, 'card_last4'),
   }
 }
+
+type EvidenceAccountIdentity = NonNullable<ReturnType<typeof accountIdentityFromEvidence>>
+
+const EvidenceAccountPill = ({ account }: { account: EvidenceAccountIdentity }) => (
+  <VestryAccountPill
+    accountName={account.name}
+    cardLast4={account.card_last4}
+    network={account.card_network}
+    variant="account"
+    size="sm"
+  />
+)
 
 const humanizeMetadataKey = (key: string): string => {
   if (key === 'period') return 'Period'
@@ -432,7 +444,7 @@ const TransactionEvidenceDetails = ({
             icon={<HugeiconsIcon icon={WalletCardsIcon} size={14} strokeWidth={1.7} />}
             className="min-h-[30px]"
           >
-            <AccountFilledIdentityPill account={account} className={EVIDENCE_DETAIL_PILL_CLASS} />
+            <EvidenceAccountPill account={account} />
           </DetailPropertyRow>
         ) : null}
         {typeLabel ? (
@@ -655,7 +667,7 @@ const AccountEvidenceDetails = ({ item }: { item: EvidenceItem }) => {
           icon={<HugeiconsIcon icon={WalletCardsIcon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <AccountFilledIdentityPill account={account} className={EVIDENCE_DETAIL_PILL_CLASS} />
+          <EvidenceAccountPill account={account} />
         </DetailPropertyRow>
         {accountType ? (
           <DetailPropertyRow
@@ -781,7 +793,7 @@ const StatementEvidenceDetails = ({ item }: { item: EvidenceItem }) => {
             icon={<HugeiconsIcon icon={WalletCardsIcon} size={14} strokeWidth={1.7} />}
             className="min-h-[30px]"
           >
-            <AccountFilledIdentityPill account={account} className={EVIDENCE_DETAIL_PILL_CLASS} />
+            <EvidenceAccountPill account={account} />
           </DetailPropertyRow>
         ) : null}
         {status ? (
@@ -860,10 +872,7 @@ const PaymentScheduleRows = ({ snapshot }: { snapshot: PaymentObligationSnapshot
         icon={<HugeiconsIcon icon={WalletCardsIcon} size={14} strokeWidth={1.7} />}
         className="min-h-[30px]"
       >
-        <AccountFilledIdentityPill
-          account={snapshot.account}
-          className={EVIDENCE_DETAIL_PILL_CLASS}
-        />
+        <EvidenceAccountPill account={snapshot.account} />
       </DetailPropertyRow>
     ) : null}
     {snapshot.frequency ? (
@@ -1283,17 +1292,26 @@ const EvidenceDetails = ({
   context: RenderContext
 }) => {
   const kind = evidenceDetailKind(item, context)
-  if (kind === 'transaction') return <TransactionEvidenceDetails item={item} />
-  if (kind === 'account') return <AccountEvidenceDetails item={item} />
-  if (kind === 'statement') return <StatementEvidenceDetails item={item} />
+  let details: ReactNode = null
+  if (kind === 'transaction') details = <TransactionEvidenceDetails item={item} />
+  if (kind === 'account') details = <AccountEvidenceDetails item={item} />
+  if (kind === 'statement') details = <StatementEvidenceDetails item={item} />
   if (kind === 'subscription' || kind === 'installment' || kind === 'payment') {
-    return <PaymentObligationEvidenceDetails item={item} kind={kind} />
+    details = <PaymentObligationEvidenceDetails item={item} kind={kind} />
   }
-  if (kind === 'calculation') return <CalculationEvidenceDetails item={item} context={context} />
-  if (kind === 'aggregate') return <AggregateEvidenceDetails item={item} />
-  if (kind === 'external') return <ExternalEvidenceDetails item={item} context={context} />
-  if (kind === 'quote') return <QuoteEvidenceDetails item={item} context={context} />
-  return null
+  if (kind === 'calculation') {
+    details = <CalculationEvidenceDetails item={item} context={context} />
+  }
+  if (kind === 'aggregate') details = <AggregateEvidenceDetails item={item} />
+  if (kind === 'external') details = <ExternalEvidenceDetails item={item} context={context} />
+  if (kind === 'quote') details = <QuoteEvidenceDetails item={item} context={context} />
+  if (!details) return null
+
+  return (
+    <div data-evidence-details className="[&_[data-detail-property-row]]:py-1.5">
+      {details}
+    </div>
+  )
 }
 
 const assessedConfidenceForEvidence = (
