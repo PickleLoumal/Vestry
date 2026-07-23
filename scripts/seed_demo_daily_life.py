@@ -386,7 +386,7 @@ MONTHS = tuple(
 
 RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
     {
-        "ref": f"{REF_PREFIX}:20260609:coffee",
+        "ref": f"{REF_PREFIX}:recent:20260609:coffee",
         "account": "Amex Platinum",
         "amount": 42,
         "type": "expense",
@@ -396,7 +396,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260609:lunch",
+        "ref": f"{REF_PREFIX}:recent:20260609:lunch",
         "account": "Amex Platinum",
         "amount": 108,
         "type": "expense",
@@ -406,7 +406,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260609:mtr",
+        "ref": f"{REF_PREFIX}:recent:20260609:mtr",
         "account": "Octopus",
         "amount": 32,
         "type": "expense",
@@ -416,7 +416,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260609:groceries",
+        "ref": f"{REF_PREFIX}:recent:20260609:groceries",
         "account": "HSBC One",
         "amount": 286,
         "type": "expense",
@@ -426,7 +426,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260609:dinner",
+        "ref": f"{REF_PREFIX}:recent:20260609:dinner",
         "account": "Amex Platinum",
         "amount": 168,
         "type": "expense",
@@ -436,7 +436,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260610:coffee",
+        "ref": f"{REF_PREFIX}:recent:20260610:coffee",
         "account": "Amex Platinum",
         "amount": 39,
         "type": "expense",
@@ -446,7 +446,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260610:lunch",
+        "ref": f"{REF_PREFIX}:recent:20260610:lunch",
         "account": "Amex Platinum",
         "amount": 96,
         "type": "expense",
@@ -456,7 +456,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260610:mtr",
+        "ref": f"{REF_PREFIX}:recent:20260610:mtr",
         "account": "Octopus",
         "amount": 28,
         "type": "expense",
@@ -466,7 +466,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260610:groceries",
+        "ref": f"{REF_PREFIX}:recent:20260610:groceries",
         "account": "HSBC One",
         "amount": 318,
         "type": "expense",
@@ -476,7 +476,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260610:movie",
+        "ref": f"{REF_PREFIX}:recent:20260610:movie",
         "account": "Amex Platinum",
         "amount": 218,
         "type": "expense",
@@ -566,7 +566,7 @@ async def ensure_ledger(session, user_id: str) -> LedgerModel:
         return ledger
     ledger = LedgerModel(
         name=DEMO_LEDGER_NAME,
-        base_currency="HKD",
+        reporting_currency="HKD",
         owner_user_id=user_id,
     )
     session.add(ledger)
@@ -639,6 +639,9 @@ async def ensure_accounts(session, ledger_id: UUID) -> dict[str, UUID]:
                 type=spec.type,
                 currency=spec.currency,
                 opening_balance=spec.opening_balance,
+                opening_balance_as_of=(
+                    START_DATE if spec.opening_balance != Decimal("0") else None
+                ),
                 include_in_net_worth=True,
                 display_order=spec.display_order,
                 card_network=spec.card_network,
