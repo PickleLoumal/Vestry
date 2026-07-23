@@ -613,6 +613,9 @@ describe('TransactionCard — reporting currency display', () => {
     )
 
     expect(screen.getByText('#Daily Expenses')).toBeInTheDocument()
+    expect(screen.getByText('#Daily Expenses').closest('[data-transaction-meta]')).toHaveClass(
+      'vestry-type-small'
+    )
   })
 
   it('renders both transfer accounts with shared account pills and last four digits', async () => {

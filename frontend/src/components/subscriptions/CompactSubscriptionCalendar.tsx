@@ -190,14 +190,14 @@ function CompactCalendarDayButton({
             : undefined
       }
       className={cn(
-        'relative flex h-7 w-full items-center justify-center rounded-full text-[11px] text-muted-foreground',
+        'relative flex h-7 w-full items-center justify-center rounded-full text-muted-foreground',
         'disabled:pointer-events-none disabled:cursor-default disabled:opacity-100',
         isSelectable && 'cursor-pointer'
       )}
     >
       <span
         className={cn(
-          'flex h-6 w-6 items-center justify-center rounded-full border border-transparent transition-colors',
+          'flex h-6 w-6 items-center justify-center rounded-full border border-transparent leading-none tabular-nums transition-colors',
           isInMonth && !hasDue && 'text-foreground',
           !isInMonth && 'opacity-35',
           isToday && !hasDue && 'bg-zinc-100 font-medium',
@@ -263,11 +263,11 @@ export function CompactSubscriptionCalendar({
           </span>
         </div>
       ) : null}
-      <div className="grid aspect-square w-full grid-cols-7 grid-rows-7 items-center justify-items-center px-2 py-1 text-center">
+      <div className="vestry-type-small grid aspect-square w-full grid-cols-7 grid-rows-7 items-center justify-items-center px-2 py-1 text-center">
         {WEEKDAY_LABELS.map((weekday) => (
           <span
             key={weekday.key}
-            className="flex h-5 items-center justify-center text-[10px] text-muted-foreground"
+            className="flex h-5 items-center justify-center text-muted-foreground"
           >
             {weekday.label}
           </span>

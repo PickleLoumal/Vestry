@@ -212,7 +212,7 @@ function SummaryRowWithDelta({
         <div className="flex flex-col items-start gap-1">
           <div
             className={cn(
-              'text-2xl font-light leading-none tracking-tight',
+              'vestry-type-money',
               mainClassName,
               summarySkeleton && 'animate-pulse text-zinc-300'
             )}
@@ -792,7 +792,7 @@ export const TransactionList = memo(function TransactionList({
             <div className="text-[11px] font-medium text-zinc-400">Entries</div>
             <div
               className={cn(
-                'text-2xl font-light leading-none tracking-tight text-zinc-900',
+                'vestry-type-money text-zinc-900',
                 summarySkeleton && 'animate-pulse text-zinc-300'
               )}
             >
