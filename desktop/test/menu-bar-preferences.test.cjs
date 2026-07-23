@@ -26,3 +26,21 @@ test('menu bar uses Electron native Tray/Menu behind the trusted preload bridge'
   assert.match(preload, /ipcRenderer\.invoke\('menu-bar:preferences:set'/)
   assert.doesNotMatch(preload, /exposeInMainWorld\([^)]*ipcRenderer/)
 })
+
+test('menu bar artwork uses a portrait canvas with an exact Retina pair', () => {
+  const desktopRoot = path.resolve(__dirname, '..')
+  const standard = pngSize(path.join(desktopRoot, 'assets/vestry-menubar.png'))
+  const retina = pngSize(path.join(desktopRoot, 'assets/vestry-menubar@2x.png'))
+
+  assert.deepEqual(standard, { width: 14, height: 16 })
+  assert.deepEqual(retina, { width: 28, height: 32 })
+})
+
+function pngSize(filename) {
+  const png = fs.readFileSync(filename)
+  assert.equal(png.toString('ascii', 1, 4), 'PNG')
+  return {
+    width: png.readUInt32BE(16),
+    height: png.readUInt32BE(20),
+  }
+}

@@ -720,6 +720,10 @@ function createMenuBarTray(): Tray {
   if (icon.isEmpty()) {
     throw new Error('Vestry menu bar icon could not be loaded')
   }
+  const iconSize = icon.getSize()
+  if (iconSize.width >= iconSize.height) {
+    throw new Error('Vestry menu bar icon must preserve the portrait logo ratio')
+  }
 
   const tray = new Tray(icon)
   tray.setToolTip('Vestry')
