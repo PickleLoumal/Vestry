@@ -234,6 +234,7 @@ async def get_ledger_category_breakdown(
             as_of=ledger_business_date(),
         )
         scope = FinancialAnalysisScope.create(
+            ledger_id=await repo.resolved_ledger_id(),
             window=window,
             reporting_currency=await repo.get_reporting_currency(),
             category_view=category_view,
