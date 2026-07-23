@@ -1,22 +1,38 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { DreamMarkdownEditor } from '@/components/memory/DreamMarkdownEditor'
 import { Button } from '@/components/ui/Button'
+import { VestryCard } from '@/components/ui/VestryCard'
+import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   type DreamProfileResponse,
   useDreamProfile,
+  useDreamProfileComparison,
+  useDreamProfileStatus,
   useDreamProfileWrite,
   useMarkDreamProfileSeen,
 } from '@/hooks/useCuratedMemory'
 import { UserApiError } from '@/lib/userClient'
-import { WorkflowCircle06Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { cn } from '@/lib/utils'
 import { formatDistanceToNow, parseISO } from 'date-fns'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { BookPlus } from 'lucide-react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
 const DEFAULT_PROFILE_TITLE = 'Dream financial profile'
+const DreamProfileDiffView = lazy(() =>
+  import('@/components/memory/DreamProfileDiffView').then((module) => ({
+    default: module.DreamProfileDiffView,
+  }))
+)
+
+interface DreamComparisonTarget {
+  headRevisionId: string
+  baseRevisionId: string | null
+}
+
 function parseDate(value?: string | null): Date | null {
   if (!value) return null
   const parsed = parseISO(value)
@@ -57,7 +73,6 @@ function ProfileEditor({
   error: unknown
 }) {
   const writeProfile = useDreamProfileWrite()
-  const { mutateAsync: markProfileSeen } = useMarkDreamProfileSeen(profile?.user_id ?? null)
   const [title, setTitle] = useState(DEFAULT_PROFILE_TITLE)
   const [body, setBody] = useState('')
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -66,19 +81,6 @@ function ProfileEditor({
   )
   const lastAutosavedDraftRef = useRef<string | null>(null)
   const lastSavedProfileRef = useRef<ProfileBaseline | null>(null)
-  const lastSeenRevisionRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    const revisionId = profile?.current_revision_id ?? null
-    if (isLoading || error || !revisionId || lastSeenRevisionRef.current === revisionId) return
-    lastSeenRevisionRef.current = revisionId
-    void markProfileSeen({ through_revision_id: revisionId }).catch(() => {
-      if (lastSeenRevisionRef.current === revisionId) {
-        lastSeenRevisionRef.current = null
-      }
-    })
-  }, [error, isLoading, markProfileSeen, profile?.current_revision_id])
-
   useEffect(() => {
     const incoming = profileBaselineFromDream(profile)
     const lastSaved = lastSavedProfileRef.current
@@ -197,33 +199,175 @@ function ProfileEditor({
   )
 }
 
+function ChangesLoadingState() {
+  return (
+    <section className="flex h-full w-full flex-col gap-4 p-5">
+      <div className="space-y-2">
+        <Skeleton className="h-5 w-36" />
+        <Skeleton className="h-3 w-48" />
+      </div>
+      <Skeleton className="min-h-0 flex-1 rounded-xl" />
+    </section>
+  )
+}
+
+function ChangesMessage({ children }: { children: string }) {
+  return (
+    <section className="flex h-full w-full items-center p-5">
+      <VestryCard className="flex min-h-72 w-full items-center justify-center">
+        <VestryStatusPill>{children}</VestryStatusPill>
+      </VestryCard>
+    </section>
+  )
+}
+
 export function DreamMemoryPage() {
   const { me } = useUserAuth()
   const userId = me?.id ?? null
+  const [searchParams, setSearchParams] = useSearchParams()
+  const changesOpen = searchParams.get('view') === 'changes'
   const dreamProfile = useDreamProfile(userId, { enabled: Boolean(userId) })
+  const dreamStatus = useDreamProfileStatus(userId, { enabled: Boolean(userId) })
   const profile = dreamProfile.data ?? null
+  const headRevisionId =
+    dreamStatus.data?.current_revision_id ?? profile?.current_revision_id ?? null
+  const [comparisonTarget, setComparisonTarget] = useState<DreamComparisonTarget | null>(null)
+
+  useEffect(() => {
+    if (!changesOpen || !headRevisionId || !dreamStatus.isSuccess) return
+    setComparisonTarget((current) => {
+      if (current?.headRevisionId === headRevisionId) return current
+      const baseRevisionId =
+        dreamStatus.data.has_unseen_changes &&
+        dreamStatus.data.last_seen_revision_id !== headRevisionId
+          ? (dreamStatus.data.last_seen_revision_id ?? null)
+          : null
+      return { headRevisionId, baseRevisionId }
+    })
+  }, [
+    changesOpen,
+    dreamStatus.data?.has_unseen_changes,
+    dreamStatus.data?.last_seen_revision_id,
+    dreamStatus.isSuccess,
+    headRevisionId,
+  ])
+
+  const comparison = useDreamProfileComparison(
+    userId,
+    {
+      headRevisionId: comparisonTarget?.headRevisionId ?? null,
+      baseRevisionId: comparisonTarget?.baseRevisionId ?? null,
+    },
+    { enabled: changesOpen && comparisonTarget !== null }
+  )
+  const { mutateAsync: markProfileSeen } = useMarkDreamProfileSeen(userId)
+  const acknowledgedRevisionRef = useRef<string | null>(null)
+
+  const acknowledgeComparison = useCallback(
+    (revisionId: string) => {
+      if (
+        !changesOpen ||
+        !dreamStatus.data?.has_unseen_changes ||
+        revisionId !== comparisonTarget?.headRevisionId ||
+        acknowledgedRevisionRef.current === revisionId
+      ) {
+        return
+      }
+      acknowledgedRevisionRef.current = revisionId
+      // One rendered revision gets one automatic acknowledgement attempt per
+      // page mount. The mutation rolls back optimistic state on failure; do not
+      // turn a persistent API error into an effect-driven request loop.
+      void markProfileSeen({ through_revision_id: revisionId }).catch(() => undefined)
+    },
+    [
+      changesOpen,
+      comparisonTarget?.headRevisionId,
+      dreamStatus.data?.has_unseen_changes,
+      markProfileSeen,
+    ]
+  )
+
+  const setChangesOpen = useCallback(
+    (open: boolean) => {
+      const next = new URLSearchParams(searchParams)
+      if (open) next.set('view', 'changes')
+      else next.delete('view')
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams]
+  )
+
+  const changesContent = (() => {
+    if (!userId) return <ChangesMessage>Sign in to view Dream profile changes.</ChangesMessage>
+    if (
+      dreamProfile.isLoading ||
+      dreamStatus.isLoading ||
+      (headRevisionId && (!comparisonTarget || comparison.isLoading))
+    ) {
+      return <ChangesLoadingState />
+    }
+    if (dreamProfile.error || dreamStatus.error || comparison.error) {
+      const error = dreamProfile.error ?? dreamStatus.error ?? comparison.error
+      const message =
+        error instanceof UserApiError ? error.message : 'Failed to load Dream profile changes.'
+      return <ChangesMessage>{message}</ChangesMessage>
+    }
+    if (!headRevisionId || !profile?.exists) {
+      return <ChangesMessage>Your Dream profile does not have any revisions yet.</ChangesMessage>
+    }
+    if (!comparison.data) {
+      return <ChangesMessage>No Dream profile comparison is available.</ChangesMessage>
+    }
+    return (
+      <Suspense fallback={<ChangesLoadingState />}>
+        <DreamProfileDiffView
+          comparison={comparison.data}
+          isRefreshing={dreamProfile.isFetching || dreamStatus.isFetching || comparison.isFetching}
+          onClose={() => setChangesOpen(false)}
+          onPresented={acknowledgeComparison}
+          onRefresh={() => {
+            void Promise.all([dreamProfile.refetch(), dreamStatus.refetch(), comparison.refetch()])
+          }}
+        />
+      </Suspense>
+    )
+  })()
 
   return (
-    <div className="flex h-full w-full flex-col bg-white">
-      <AccountsWorkspaceHeader
-        breadcrumbs={[{ label: 'Memory', to: '/settings/memory' }, { label: 'Dream' }]}
-        actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            asChild
-            data-testid="dream-automation-link"
-          >
-            <Link to="/automations">
-              <HugeiconsIcon icon={WorkflowCircle06Icon} size={13} strokeWidth={1.7} />
-              Manage automation
-            </Link>
-          </Button>
-        }
-      />
-      <div className="min-h-0 flex-1 overflow-hidden">
-        <main className="h-full overflow-y-auto px-6">
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-white xl:flex-row">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <AccountsWorkspaceHeader
+          breadcrumbs={[{ label: 'Memory', to: '/settings/memory' }, { label: 'Dream' }]}
+          actions={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setChangesOpen(true)}
+              disabled={changesOpen}
+              aria-hidden={changesOpen}
+              aria-label="View Dream profile changes"
+              title="Profile changes"
+              className={cn(
+                'relative text-zinc-500 transition-opacity duration-100 hover:text-zinc-950 motion-reduce:transition-none',
+                changesOpen
+                  ? 'pointer-events-none opacity-0'
+                  : 'opacity-100 delay-300 motion-reduce:delay-0'
+              )}
+              data-testid="dream-changes-toggle"
+            >
+              <BookPlus className="size-4" strokeWidth={1.8} aria-hidden />
+              {dreamStatus.data?.has_unseen_changes ? (
+                <span
+                  className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-blue-500 ring-2 ring-white"
+                  aria-hidden
+                  data-testid="dream-changes-unread"
+                />
+              ) : null}
+            </Button>
+          }
+        />
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6">
           {!userId ? (
             <section className="mx-auto max-w-3xl py-12 text-sm text-zinc-500">
               Sign in to view your Dream profile.
@@ -237,6 +381,23 @@ export function DreamMemoryPage() {
           )}
         </main>
       </div>
+      <aside
+        aria-label="Dream profile changes"
+        aria-hidden={!changesOpen}
+        inert={!changesOpen ? true : undefined}
+        className={cn(
+          'relative flex min-h-0 flex-col overflow-hidden border-zinc-200/80 border-t xl:shrink-0 xl:border-t-0 xl:border-l',
+          'transition-[width,min-height,max-height,flex-grow,flex-basis,border-color] duration-300 ease-in-out motion-reduce:transition-none',
+          changesOpen
+            ? 'min-h-[320px] flex-[1.2_1_0%] xl:w-[clamp(560px,55%,900px)] xl:min-h-0 xl:flex-none'
+            : 'pointer-events-none min-h-0 max-h-0 flex-none border-transparent xl:max-h-none xl:w-0'
+        )}
+        data-testid="dream-changes-panel"
+      >
+        <div className="flex min-h-0 w-full min-w-full flex-1 flex-col xl:min-w-[560px]">
+          {changesOpen ? changesContent : null}
+        </div>
+      </aside>
     </div>
   )
 }

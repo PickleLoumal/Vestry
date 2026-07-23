@@ -316,7 +316,10 @@ class DreamProfileStatusResponse(BaseModel):
 class DreamProfileReadStateUpdate(BaseModel):
     """Advance the Dream view cursor through one rendered revision."""
 
-    model_config = ConfigDict(strict=True, extra="forbid")
+    # FastAPI decodes JSON into a Python dict before Pydantic validation. UUIDs
+    # therefore arrive as strings on every browser request and must be coerced
+    # at this wire boundary; unknown fields remain forbidden.
+    model_config = ConfigDict(strict=False, extra="forbid")
 
     through_revision_id: UUID
 
