@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from vestry.orchestrator.context_compaction import (
+from vestry.runtime.loop.compaction import (
     ContextCompactionLimitError,
     ContextCompactionPolicy,
     ContextCompactor,
@@ -58,7 +58,11 @@ async def test_context_compactor_returns_checkpoint_when_over_threshold() -> Non
 
     result = await compactor.compact_if_needed(
         messages,
-        current_query="继续细化",
+        provider_input=[
+            {"role": "system", "content": "SYS"},
+            *messages,
+            {"role": "user", "content": "继续细化"},
+        ],
         run_id="run-compact",
     )
 
@@ -91,7 +95,7 @@ async def test_context_compactor_skips_when_under_threshold() -> None:
 
     result = await compactor.compact_if_needed(
         messages,
-        current_query="short",
+        provider_input=[*messages, {"role": "user", "content": "short"}],
         run_id="run-compact",
     )
 
@@ -117,7 +121,7 @@ async def test_context_compactor_falls_back_on_summary_error() -> None:
 
     result = await compactor.compact_if_needed(
         messages,
-        current_query="budget",
+        provider_input=[*messages, {"role": "user", "content": "budget"}],
         run_id="run-compact",
     )
 
@@ -126,7 +130,7 @@ async def test_context_compactor_falls_back_on_summary_error() -> None:
 
 
 @pytest.mark.asyncio
-async def test_context_compactor_fails_safe_when_summary_error_exceeds_hard_limit() -> None:
+async def test_compactor_fails_safe_when_summary_error_exceeds_hard_limit() -> None:
     async def summarize(_messages):
         raise RuntimeError("summarizer down")
 
@@ -143,6 +147,60 @@ async def test_context_compactor_fails_safe_when_summary_error_exceeds_hard_limi
     with pytest.raises(ContextCompactionLimitError, match="hard prompt limit"):
         await compactor.compact_if_needed(
             [{"role": "user", "content": "expensive month " * 20}],
-            current_query="budget",
+            provider_input=[
+                {"role": "user", "content": "expensive month " * 20},
+                {"role": "user", "content": "budget"},
+            ],
             run_id="run-over-limit",
         )
+
+
+@pytest.mark.asyncio
+async def test_large_tool_output_triggers_from_exact_provider_input() -> None:
+    summarized: list[list[dict]] = []
+
+    async def summarize(messages):
+        summarized.append(messages)
+        return (
+            "The ledger search found many rows; "
+            "the final answer retained the result."
+        )
+
+    compactor = ContextCompactor(
+        policy=ContextCompactionPolicy(
+            enabled=True,
+            max_prompt_tokens=10_000,
+            compact_at_tokens=1_000,
+            retained_user_message_tokens=40,
+        ),
+        summarizer=summarize,
+    )
+    messages = [
+        {"role": "user", "content": "查全部交易"},
+        {
+            "type": "function_call",
+            "call_id": "call-large",
+            "name": "ledger_search",
+            "arguments": "{}",
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "call-large",
+            "output": '{"rows":"' + ("x" * 8_000) + '"}',
+        },
+        {"role": "assistant", "content": "已汇总。"},
+    ]
+
+    result = await compactor.compact_if_needed(
+        messages,
+        provider_input=[
+            {"role": "system", "content": "SYS"},
+            *messages,
+            {"role": "user", "content": "继续"},
+        ],
+        run_id="run-tool-budget",
+    )
+
+    assert result.checkpoint is not None
+    assert result.input_budget.estimated_tokens > 1_000
+    assert summarized == [messages]

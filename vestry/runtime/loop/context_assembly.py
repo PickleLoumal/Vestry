@@ -1,0 +1,711 @@
+"""Canonical model-context assembly and committed transcript projection.
+
+The Vestry loop has one provider-input owner.  This module rebuilds committed
+session history, removes unsafe tool fragments, and snapshots the exact JSON
+that will be sent to a provider.  Presentation events and retrieval memories
+are deliberately not alternate transcript sources.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Protocol
+
+from vestry.logging import get_logger
+from vestry.runtime.chat_run_events import (
+    ITEM_KIND_CONTEXT_CHECKPOINT,
+    ITEM_KIND_EMITTED_EVENT,
+    ITEM_KIND_RESPONSE_ITEM,
+)
+from vestry.runtime.contracts import RunOutput
+from vestry.runtime.transcript_items import (
+    ContextCheckpointItem,
+    ModelFunctionCallItem,
+    ModelFunctionCallOutputItem,
+    ModelResponseItem,
+    ModelRolloutItem,
+    provider_input_from_response_items,
+    validate_response_item,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+logger = get_logger(__name__)
+
+_CJK_RANGE = (
+    ("\u4e00", "\u9fff"),
+    ("\u3040", "\u30ff"),
+    ("\uac00", "\ud7af"),
+)
+
+
+def approximate_token_count(text: str) -> int:
+    """Return a deterministic conservative estimate for budgeting decisions."""
+
+    if not text:
+        return 0
+    has_cjk = any(start <= char <= end for char in text for start, end in _CJK_RANGE)
+    divisor = 2 if has_cjk else 4
+    return max(1, (len(text) + divisor - 1) // divisor)
+
+
+def _canonical_json(value: object) -> str:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ContextComponentBudget:
+    """Measured size of one non-overlapping semantic input component."""
+
+    name: str
+    item_count: int
+    characters: int
+    estimated_tokens: int
+
+
+@dataclass(frozen=True, slots=True)
+class ContextBudget:
+    """Immutable budget measured from the exact canonical provider-input JSON."""
+
+    characters: int
+    utf8_bytes: int
+    estimated_tokens: int
+    item_count: int
+    input_sha256: str
+    components: tuple[ContextComponentBudget, ...]
+
+    @classmethod
+    def capture(
+        cls,
+        provider_input: Sequence[Mapping[str, Any]],
+        *,
+        component_labels: Sequence[str] | None = None,
+    ) -> ContextBudget:
+        items = [dict(item) for item in provider_input]
+        if component_labels is None:
+            labels = tuple(_default_component(item) for item in items)
+        else:
+            labels = tuple(component_labels)
+            if len(labels) != len(items):
+                raise ValueError(
+                    "component_labels must have exactly one entry per provider item"
+                )
+
+        input_json = _canonical_json(items)
+        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        order: list[str] = []
+        for label, item in zip(labels, items, strict=True):
+            if not label:
+                raise ValueError("context component labels must be non-empty")
+            if label not in grouped:
+                order.append(label)
+            grouped[label].append(item)
+
+        components = tuple(
+            ContextComponentBudget(
+                name=label,
+                item_count=len(grouped[label]),
+                characters=len(component_json := _canonical_json(grouped[label])),
+                estimated_tokens=approximate_token_count(component_json),
+            )
+            for label in order
+        )
+        return cls(
+            characters=len(input_json),
+            utf8_bytes=len(input_json.encode("utf-8")),
+            estimated_tokens=approximate_token_count(input_json),
+            item_count=len(items),
+            input_sha256=hashlib.sha256(input_json.encode("utf-8")).hexdigest(),
+            components=components,
+        )
+
+    def component(self, name: str) -> ContextComponentBudget | None:
+        return next((item for item in self.components if item.name == name), None)
+
+
+def _default_component(item: Mapping[str, Any]) -> str:
+    item_type = item.get("type")
+    if item_type == "function_call":
+        return "tool_arguments"
+    if item_type == "function_call_output":
+        return "tool_outputs"
+    if item.get("role") == "system":
+        return "system"
+    return "messages"
+
+
+@dataclass(frozen=True, slots=True)
+class ContextSnapshot:
+    """Immutable provider input plus its exact budget snapshot."""
+
+    input_json: str
+    budget: ContextBudget
+
+    @classmethod
+    def capture(
+        cls,
+        provider_input: Sequence[Mapping[str, Any]],
+        *,
+        component_labels: Sequence[str] | None = None,
+    ) -> ContextSnapshot:
+        normalized = [dict(item) for item in provider_input]
+        input_json = _canonical_json(normalized)
+        budget = ContextBudget.capture(
+            normalized,
+            component_labels=component_labels,
+        )
+        return cls(input_json=input_json, budget=budget)
+
+    def provider_input(self) -> list[dict[str, Any]]:
+        value = json.loads(self.input_json)
+        if not isinstance(value, list):  # pragma: no cover - construction invariant
+            raise ValueError("Context snapshot must contain a JSON array")
+        return [dict(item) for item in value if isinstance(item, dict)]
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationTurn:
+    user: str
+    assistant: str
+
+
+class TranscriptStore(Protocol):
+    def history_pairs(self) -> list[ConversationTurn]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class TranscriptReplayPolicy:
+    """Deterministic policy for replaying model-visible historical tools.
+
+    The latest committed turn may retain its exact typed tool rollout. Older
+    successful turns default to their canonical user/final-answer envelope,
+    because their tool observations have already been summarized by the final
+    answer or a context checkpoint. Suspended durable intents can opt in by
+    placing their run id in ``full_tool_run_ids``.
+    """
+
+    retain_latest_completed_tool_rollout: bool = True
+    full_tool_run_ids: frozenset[str] = field(default_factory=frozenset)
+
+
+@dataclass(frozen=True, slots=True)
+class _CommittedRun:
+    run_id: str
+    items: tuple[ModelRolloutItem, ...]
+    has_valid_tool_rollout: bool
+
+
+def _provider_safe_tool_item_indexes(
+    items: Sequence[Mapping[str, Any]],
+) -> frozenset[int]:
+    """Return complete provider-valid call/output blocks.
+
+    A block is one or more contiguous function calls followed by exactly one
+    contiguous output for each call in call order. A role message or malformed
+    tool item is a hard boundary; accepting a pair across it would produce an
+    invalid Chat Completions/Gemini projection.
+    """
+
+    valid_indexes: set[int] = set()
+    cursor = 0
+    while cursor < len(items):
+        if items[cursor].get("type") not in {
+            "function_call",
+            "function_call_output",
+        }:
+            cursor += 1
+            continue
+
+        start = cursor
+        while cursor < len(items) and items[cursor].get("type") in {
+            "function_call",
+            "function_call_output",
+        }:
+            cursor += 1
+        block = items[start:cursor]
+
+        split = 0
+        while split < len(block) and block[split].get("type") == "function_call":
+            split += 1
+        calls = block[:split]
+        outputs = block[split:]
+        if not calls or not outputs:
+            continue
+        if any(item.get("type") != "function_call_output" for item in outputs):
+            continue
+
+        call_ids = [item.get("call_id") for item in calls]
+        output_ids = [item.get("call_id") for item in outputs]
+        if not all(isinstance(call_id, str) and call_id for call_id in call_ids):
+            continue
+        if len(set(call_ids)) != len(call_ids) or output_ids != call_ids:
+            continue
+        if not all(
+            isinstance(item.get("name"), str)
+            and bool(item.get("name"))
+            and isinstance(item.get("arguments"), str)
+            and bool(item.get("arguments"))
+            for item in calls
+        ):
+            continue
+        if not all(
+            isinstance(item.get("output"), str) and bool(item.get("output"))
+            for item in outputs
+        ):
+            continue
+        valid_indexes.update(range(start, cursor))
+
+    return frozenset(valid_indexes)
+
+
+def _safe_provider_history(
+    messages: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    normalized: list[dict[str, Any]] = []
+    labels: list[str] = []
+    safe_tool_source_indexes = _provider_safe_tool_item_indexes(messages)
+    for source_index, raw in enumerate(messages):
+        message = dict(raw)
+        item_type = message.get("type")
+        if item_type in {"function_call", "function_call_output"}:
+            if source_index not in safe_tool_source_indexes:
+                continue
+            if item_type == "function_call":
+                normalized.append(
+                    {
+                        "type": "function_call",
+                        "call_id": message["call_id"],
+                        "name": message["name"],
+                        "arguments": message["arguments"],
+                    }
+                )
+                labels.append("tool_arguments")
+            else:
+                normalized.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": message["call_id"],
+                        "output": message["output"],
+                    }
+                )
+                labels.append("tool_outputs")
+            continue
+
+        role = message.get("role")
+        content = message.get("content")
+        if role not in {"system", "user", "assistant"}:
+            continue
+        if not isinstance(content, str) or not content:
+            continue
+        clean: dict[str, Any] = {"role": role, "content": content}
+        if role == "assistant" and message.get("phase") in {
+            "commentary",
+            "final_answer",
+        }:
+            clean["phase"] = message["phase"]
+        normalized.append(clean)
+        labels.append("transcript_messages")
+    return normalized, labels
+
+
+class ContextAssembler:
+    """Single owner of the exact provider input for a model turn."""
+
+    def __init__(
+        self,
+        *,
+        system_prompt: str,
+        query: str,
+        transcript_store: TranscriptStore,
+    ) -> None:
+        self._system_prompt = system_prompt
+        self._query = query
+        self._store = transcript_store
+
+    def assemble(self) -> ContextSnapshot:
+        provider_input: list[dict[str, Any]] = [
+            {"role": "system", "content": self._system_prompt}
+        ]
+        component_labels = ["system"]
+        history, history_labels = _safe_provider_history(self._history_messages())
+        provider_input.extend(history)
+        component_labels.extend(history_labels)
+        provider_input.append({"role": "user", "content": self._query})
+        component_labels.append("current_query")
+        return ContextSnapshot.capture(
+            provider_input,
+            component_labels=component_labels,
+        )
+
+    def _history_messages(self) -> list[dict[str, Any]]:
+        history_messages = getattr(self._store, "history_messages", None)
+        if callable(history_messages):
+            return [dict(message) for message in history_messages()]
+
+        messages: list[dict[str, Any]] = []
+        for turn in self._store.history_pairs():
+            if not turn.user or not turn.assistant:
+                continue
+            messages.append({"role": "user", "content": turn.user})
+            messages.append({"role": "assistant", "content": turn.assistant})
+        return messages
+
+
+@dataclass(frozen=True, slots=True)
+class MessageTranscriptStore:
+    """In-memory adapter for already normalized provider history."""
+
+    messages: tuple[dict[str, Any], ...] = ()
+
+    def history_messages(self) -> list[dict[str, Any]]:
+        return [dict(message) for message in self.messages]
+
+    def history_pairs(self) -> list[ConversationTurn]:
+        items: list[ModelRolloutItem] = []
+        for message in self.messages:
+            if not isinstance(message, dict) or message.get("type") not in {
+                None,
+                "message",
+            }:
+                continue
+            try:
+                items.append(
+                    ModelResponseItem.model_validate({"type": "message", **message})
+                )
+            except Exception:
+                continue
+        return _items_to_turns(items)
+
+
+def _items_to_turns(items: Sequence[ModelRolloutItem]) -> list[ConversationTurn]:
+    pairs: list[ConversationTurn] = []
+    pending_user: str | None = None
+    for item in items:
+        if not isinstance(item, ModelResponseItem):
+            continue
+        if item.role == "user":
+            pending_user = item.content
+            continue
+        if item.role == "assistant" and item.phase != "commentary" and pending_user:
+            pairs.append(ConversationTurn(user=pending_user, assistant=item.content))
+            pending_user = None
+    return pairs
+
+
+def _validated_completed_output(
+    run_id: str,
+    records: Sequence[Any],
+) -> RunOutput | None:
+    completions = []
+    for record in records:
+        if getattr(record, "item_kind", None) != ITEM_KIND_EMITTED_EVENT:
+            continue
+        event = getattr(record, "event", None)
+        if isinstance(event, dict) and event.get("event") == "run_completed":
+            completions.append(event)
+
+    if len(completions) != 1:
+        if completions:
+            logger.warning(
+                "chat_run_events_completion_count_invalid",
+                run_id=run_id,
+                completion_count=len(completions),
+            )
+        return None
+
+    output_payload = completions[0].get("output")
+    if not isinstance(output_payload, dict):
+        logger.warning("chat_run_events_completed_output_missing", run_id=run_id)
+        return None
+    try:
+        output = RunOutput.model_validate_json(_canonical_json(output_payload))
+    except Exception as exc:
+        logger.warning(
+            "chat_run_events_completed_output_invalid",
+            run_id=run_id,
+            error=str(exc),
+        )
+        return None
+    if output.attribution.run_id != run_id:
+        logger.warning(
+            "chat_run_events_completed_output_run_mismatch",
+            run_id=run_id,
+            attribution_run_id=output.attribution.run_id,
+        )
+        return None
+    return output
+
+
+def _validated_response_items_for_run(
+    run_id: str,
+    records: Sequence[Any],
+) -> _CommittedRun | None:
+    output = _validated_completed_output(run_id, records)
+    if output is None:
+        return None
+    document = output.document
+    canonical_answer = document.plain_text.strip()
+    if document.visibility != "user" or not canonical_answer:
+        return None
+
+    response_items: list[ModelRolloutItem] = []
+    for record in records:
+        if getattr(record, "item_kind", None) != ITEM_KIND_RESPONSE_ITEM:
+            continue
+        event = getattr(record, "event", None)
+        if not isinstance(event, dict):
+            logger.warning(
+                "chat_run_events_response_item_invalid",
+                run_id=run_id,
+                error="response_item payload must be an object",
+            )
+            return None
+        try:
+            item = validate_response_item(event)
+        except Exception as exc:
+            logger.warning(
+                "chat_run_events_response_item_invalid",
+                run_id=run_id,
+                error=str(exc),
+            )
+            return None
+        if item.run_id is not None and item.run_id != run_id:
+            logger.warning(
+                "chat_run_events_response_item_run_mismatch",
+                run_id=run_id,
+                item_run_id=item.run_id,
+            )
+            return None
+        response_items.append(item)
+
+    final_items = [
+        item
+        for item in response_items
+        if isinstance(item, ModelResponseItem)
+        and item.role == "assistant"
+        and item.phase == "final_answer"
+    ]
+    user_items = [
+        item
+        for item in response_items
+        if isinstance(item, ModelResponseItem) and item.role == "user"
+    ]
+    has_canonical_envelope = (
+        len(user_items) == 1
+        and bool(response_items)
+        and response_items[0] is user_items[0]
+        and len(final_items) == 1
+        and response_items[-1] is final_items[0]
+    )
+    if not has_canonical_envelope:
+        logger.warning(
+            "chat_run_events_response_items_incomplete",
+            run_id=run_id,
+            final_answer_count=len(final_items),
+            user_message_count=len(user_items),
+        )
+        return None
+    if final_items[0].content != canonical_answer:
+        logger.warning("chat_run_events_answer_document_mismatch", run_id=run_id)
+        return None
+
+    provider_items = provider_input_from_response_items(response_items)
+    safe_tool_indexes = _provider_safe_tool_item_indexes(provider_items)
+    tool_indexes = {
+        index
+        for index, item in enumerate(provider_items)
+        if item.get("type") in {"function_call", "function_call_output"}
+    }
+    has_valid_tool_rollout = bool(tool_indexes) and tool_indexes == safe_tool_indexes
+    if tool_indexes and not has_valid_tool_rollout:
+        response_items = [
+            item
+            for item in response_items
+            if not isinstance(
+                item,
+                (ModelFunctionCallItem, ModelFunctionCallOutputItem),
+            )
+        ]
+        logger.warning("chat_run_events_tool_rollout_unpaired", run_id=run_id)
+
+    return _CommittedRun(
+        run_id=run_id,
+        items=tuple(response_items),
+        has_valid_tool_rollout=has_valid_tool_rollout,
+    )
+
+
+def _run_grouped_response_items(records: Sequence[Any]) -> list[_CommittedRun]:
+    grouped: dict[str, list[Any]] = {}
+    order: list[str] = []
+    for record in records:
+        run_id = getattr(record, "run_id", "") or ""
+        if run_id not in grouped:
+            grouped[run_id] = []
+            order.append(run_id)
+        grouped[run_id].append(record)
+
+    runs: list[_CommittedRun] = []
+    for run_id in order:
+        if not run_id:
+            continue
+        committed = _validated_response_items_for_run(run_id, grouped[run_id])
+        if committed is not None:
+            runs.append(committed)
+    return runs
+
+
+def _message_envelope(items: Sequence[ModelRolloutItem]) -> list[ModelRolloutItem]:
+    return [
+        item
+        for item in items
+        if isinstance(item, ModelResponseItem)
+        and (
+            item.role == "user"
+            or (item.role == "assistant" and item.phase == "final_answer")
+        )
+    ]
+
+
+def _checkpoint_projection(
+    items: Sequence[ModelRolloutItem],
+    *,
+    policy: TranscriptReplayPolicy,
+) -> list[ModelRolloutItem]:
+    provider_items = provider_input_from_response_items(items)
+    safe_indexes = _provider_safe_tool_item_indexes(provider_items)
+    projected: list[ModelRolloutItem] = []
+    for index, item in enumerate(items):
+        if isinstance(item, ModelResponseItem):
+            projected.append(item)
+            continue
+        if item.run_id not in policy.full_tool_run_ids:
+            continue
+        if index in safe_indexes:
+            projected.append(item)
+    return projected
+
+
+def _rollout_response_items(
+    records: Sequence[Any],
+    *,
+    policy: TranscriptReplayPolicy,
+) -> list[ModelRolloutItem]:
+    """Reverse-scan the newest checkpoint, then project its committed suffix."""
+
+    start = 0
+    base: list[ModelRolloutItem] = []
+    for index in range(len(records) - 1, -1, -1):
+        if getattr(records[index], "item_kind", None) != ITEM_KIND_CONTEXT_CHECKPOINT:
+            continue
+        event = getattr(records[index], "event", None)
+        if not isinstance(event, dict) or "replacement_history" not in event:
+            logger.warning(
+                "chat_run_events_checkpoint_without_replacement_history",
+                run_id=getattr(records[index], "run_id", None),
+            )
+            continue
+        try:
+            checkpoint = ContextCheckpointItem.model_validate(event)
+        except Exception as exc:
+            logger.warning(
+                "chat_run_events_checkpoint_invalid",
+                run_id=getattr(records[index], "run_id", None),
+                error=str(exc),
+            )
+            continue
+        base = _checkpoint_projection(checkpoint.replacement_history, policy=policy)
+        start = index + 1
+        break
+
+    committed_runs = _run_grouped_response_items(records[start:])
+    latest_run_id = committed_runs[-1].run_id if committed_runs else None
+    suffix: list[ModelRolloutItem] = []
+    for run in committed_runs:
+        retain_tools = (
+            run.run_id in policy.full_tool_run_ids
+            or (
+                policy.retain_latest_completed_tool_rollout
+                and run.run_id == latest_run_id
+            )
+        )
+        if retain_tools and run.has_valid_tool_rollout:
+            suffix.extend(run.items)
+        else:
+            suffix.extend(_message_envelope(run.items))
+    return [*base, *suffix]
+
+
+@dataclass(frozen=True, slots=True)
+class ChatRunEventsTranscriptStore:
+    """Strict transcript projected only from committed active-chain run events."""
+
+    records: tuple[Any, ...] = ()
+    replay_policy: TranscriptReplayPolicy = field(
+        default_factory=TranscriptReplayPolicy
+    )
+
+    @classmethod
+    async def from_event_store(
+        cls,
+        event_store: Any,
+        session_id: str | None,
+        *,
+        user_id: str | None = None,
+        run_ids: Sequence[str] | None = None,
+        exclude_run_id: str | None = None,
+        after_seq: int = 0,
+        replay_policy: TranscriptReplayPolicy | None = None,
+    ) -> ChatRunEventsTranscriptStore:
+        if not session_id:
+            return cls(replay_policy=replay_policy or TranscriptReplayPolicy())
+        records = await event_store.read_session_rollout(
+            session_id,
+            after_seq=after_seq,
+            run_ids=run_ids,
+            user_id=user_id,
+        )
+        if exclude_run_id:
+            records = [
+                record
+                for record in records
+                if getattr(record, "run_id", None) != exclude_run_id
+            ]
+        return cls(
+            records=tuple(records),
+            replay_policy=replay_policy or TranscriptReplayPolicy(),
+        )
+
+    def history_pairs(self) -> list[ConversationTurn]:
+        return _items_to_turns(
+            _rollout_response_items(self.records, policy=self.replay_policy)
+        )
+
+    def history_messages(self) -> list[dict[str, Any]]:
+        return provider_input_from_response_items(
+            _rollout_response_items(self.records, policy=self.replay_policy)
+        )
+
+
+__all__ = [
+    "ChatRunEventsTranscriptStore",
+    "ContextAssembler",
+    "ContextBudget",
+    "ContextComponentBudget",
+    "ContextSnapshot",
+    "ConversationTurn",
+    "MessageTranscriptStore",
+    "TranscriptReplayPolicy",
+    "TranscriptStore",
+    "approximate_token_count",
+]
