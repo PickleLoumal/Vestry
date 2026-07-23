@@ -7,6 +7,11 @@
  * handlers. Reconnects resume from the last `global_seq` via `after_seq`.
  */
 
+import {
+  adjustWebSocketQueuedOps,
+  recordWebSocketEvent,
+  recordWebSocketProtocolError,
+} from '@/lib/performanceMetrics'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { ProtocolViolation } from './attribution'
 import { getApiBaseUrl, isLocalAppMode } from './runtime'
@@ -108,6 +113,20 @@ export interface SessionStateMessage {
 
 const WS_MARKER_SUBPROTOCOL = 'vestry.v1'
 const MAX_BACKOFF_MS = 15_000
+const MAX_DISTINCT_PROTOCOL_WARNINGS = 50
+
+/**
+ * Persisted sessions may contain the pre-contract `run_started.graph` field.
+ * Keep the canonical parser strict; normalize only this known replay envelope
+ * at the WebSocket compatibility boundary.
+ */
+const normalizePersistedRuntimeEvent = (value: unknown): unknown => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const event = value as Record<string, unknown>
+  if (event.event !== 'run_started' || !Object.hasOwn(event, 'graph')) return value
+  const { graph: _removedRuntimeIdentity, ...currentContract } = event
+  return currentContract
+}
 
 const isRealtimeRuntimeEvent = (event: RuntimeStreamEvent): event is RealtimeRuntimeEvent => {
   switch (event.event) {
@@ -224,6 +243,7 @@ export class ChatWsClient {
   private connecting = false
   private closedByCaller = false
   private pendingOps: ChatClientOp[] = []
+  private loggedProtocolWarnings = new Set<string>()
 
   constructor(handlers: ChatWsHandlers = {}) {
     this.handlers = handlers
@@ -262,7 +282,7 @@ export class ChatWsClient {
     this.lastSeqBySession.clear()
     this.reconnectAttempts = 0
     this.connecting = false
-    this.pendingOps = []
+    this.clearPendingOps()
   }
 
   /** Connect (or re-point) to a session. Replays from `afterSeq`. */
@@ -331,7 +351,9 @@ export class ChatWsClient {
           capabilities: ['work_activity'],
           ...(token ? { access_token: token } : {}),
         })
-        for (const op of this.pendingOps.splice(0)) {
+        const queuedOps = this.pendingOps.splice(0)
+        adjustWebSocketQueuedOps(-queuedOps.length)
+        for (const op of queuedOps) {
           this.rawSend(op)
         }
       }
@@ -356,19 +378,25 @@ export class ChatWsClient {
   }
 
   private handleMessage(data: unknown): void {
-    if (typeof data !== 'string') return
+    if (typeof data !== 'string') {
+      recordWebSocketProtocolError()
+      return
+    }
     let message: { type?: string; seq?: number; data?: unknown; [k: string]: unknown }
     try {
       message = JSON.parse(data)
     } catch {
+      recordWebSocketProtocolError()
       return
     }
     switch (message.type) {
       case 'event': {
         const seq = typeof message.seq === 'number' ? message.seq : 0
         if (seq <= this.lastSeq) return
-        const parsed = safeParseRuntimeStreamEvent(message.data)
+        const normalizedEvent = normalizePersistedRuntimeEvent(message.data)
+        const parsed = safeParseRuntimeStreamEvent(normalizedEvent)
         if (!parsed.success) {
+          recordWebSocketProtocolError()
           const rawEvent =
             message.data && typeof message.data === 'object' && !Array.isArray(message.data)
               ? (message.data as Record<string, unknown>)
@@ -379,7 +407,18 @@ export class ChatWsClient {
             seq
           )
           if (import.meta.env?.DEV) {
-            console.warn('[ChatWs] event validation failed', parsed.error.format(), message.data)
+            const eventName = typeof rawEvent?.event === 'string' ? rawEvent.event : 'unknown'
+            const issueSummary = parsed.error.issues
+              .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
+              .join(' | ')
+            const warningKey = `${eventName}:${issueSummary}`
+            if (
+              this.loggedProtocolWarnings.size < MAX_DISTINCT_PROTOCOL_WARNINGS &&
+              !this.loggedProtocolWarnings.has(warningKey)
+            ) {
+              this.loggedProtocolWarnings.add(warningKey)
+              console.warn(`[ChatWs] ${eventName} validation failed: ${issueSummary}`)
+            }
           }
           return
         }
@@ -387,12 +426,14 @@ export class ChatWsClient {
         if (this.sessionId) {
           this.lastSeqBySession.set(this.sessionId, this.lastSeq)
         }
+        recordWebSocketEvent()
         dispatchRuntimeEvent(parsed.data, this.handlers, seq)
         break
       }
       case 'transient_event': {
         const parsed = safeParseRuntimeStreamEvent(message.data)
         if (!parsed.success) {
+          recordWebSocketProtocolError()
           const rawEvent =
             message.data && typeof message.data === 'object' && !Array.isArray(message.data)
               ? (message.data as Record<string, unknown>)
@@ -405,6 +446,7 @@ export class ChatWsClient {
           return
         }
         if (!isRealtimeRuntimeEvent(parsed.data)) {
+          recordWebSocketProtocolError()
           this.handlers.onProtocolViolation?.(
             new ProtocolViolation('Non-realtime event sent through transient channel'),
             parsed.data.run_id,
@@ -412,6 +454,7 @@ export class ChatWsClient {
           )
           return
         }
+        recordWebSocketEvent()
         this.handlers.onTransientEvent?.(parsed.data)
         break
       }
@@ -448,6 +491,7 @@ export class ChatWsClient {
     }
     if (op.op !== 'subscribe') {
       this.pendingOps.push(op)
+      adjustWebSocketQueuedOps(1)
     }
     void this.open(this.connectEpoch)
   }
@@ -474,13 +518,18 @@ export class ChatWsClient {
     this.handlers.onStatusChange?.(status)
   }
 
+  private clearPendingOps(): void {
+    adjustWebSocketQueuedOps(-this.pendingOps.length)
+    this.pendingOps = []
+  }
+
   close(): void {
     this.closedByCaller = true
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
-    this.pendingOps = []
+    this.clearPendingOps()
     this.socket?.close()
     this.socket = null
     this.setStatus('closed')

@@ -172,6 +172,26 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
     )
   })
 
+  it('normalizes the removed run_started.graph field only at the replay boundary', async () => {
+    const onEnvelope = vi.fn()
+    const onProtocolViolation = vi.fn()
+    const client = new ChatWsClient({ onEnvelope, onProtocolViolation })
+    const socket = await drive(client, 's1')
+
+    socket.emit({
+      type: 'event',
+      seq: 5,
+      data: runStartedEvent({ graph: 'removed-runtime-identity' }),
+    })
+
+    expect(client.getLastSeq()).toBe(5)
+    expect(onProtocolViolation).not.toHaveBeenCalled()
+    expect(onEnvelope).toHaveBeenCalledWith({
+      globalSeq: 5,
+      event: expect.not.objectContaining({ graph: expect.anything() }),
+    })
+  })
+
   it('dispatches live answer previews without advancing the replay cursor', async () => {
     const onEnvelope = vi.fn()
     const onTransientEvent = vi.fn()
@@ -351,6 +371,29 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
     expect(client.getLastSeq()).toBe(5)
     expect(onEnvelope).toHaveBeenCalledTimes(1)
 
+    warn.mockRestore()
+  })
+
+  it('logs each invalid contract shape once without retaining the raw event object', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const client = new ChatWsClient({})
+    const socket = await drive(client, 's1')
+    const invalid = {
+      event: 'assistant_message',
+      run_id: 'run-1',
+      sequence: 1,
+      item_id: 'message-1',
+      phase: 'commentary',
+    }
+
+    socket.emit({ type: 'event', seq: 5, data: invalid })
+    socket.emit({ type: 'event', seq: 6, data: invalid })
+
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('assistant_message validation failed')
+    )
+    expect(warn.mock.calls[0]).toHaveLength(1)
     warn.mockRestore()
   })
 

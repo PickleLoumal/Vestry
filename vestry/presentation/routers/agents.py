@@ -12,7 +12,9 @@ Chat runtime:
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
+import os
 import time
 import uuid
 from collections.abc import Mapping
@@ -323,13 +325,21 @@ def _is_local_ws_origin(origin: str) -> bool:
 
 def _ws_origin_allowed(websocket: WebSocket) -> bool:
     origin = websocket.headers.get("origin")
+    if settings.is_local_app_runtime:
+        return bool(origin) and origin in set(settings.cors_allowed_origins)
     if not origin:
         return True
     if _is_local_ws_origin(origin):
         return True
-    if settings.is_local_app_runtime:
-        return False
     return origin in set(settings.cors_allowed_origins)
+
+
+def _desktop_startup_token_valid(websocket: WebSocket) -> bool:
+    if not settings.is_local_app_runtime:
+        return True
+    expected = os.environ.get("VESTRY_DESKTOP_STARTUP_TOKEN", "")
+    supplied = websocket.cookies.get("vestry_desktop_startup", "")
+    return bool(expected and supplied) and hmac.compare_digest(supplied, expected)
 
 
 async def _authorize_ws(
@@ -345,6 +355,8 @@ async def _authorize_ws(
     marker protocol and carries the bearer token in the first JSON frame.
     """
 
+    if not _desktop_startup_token_valid(websocket):
+        return False, ""
     authorization = f"Bearer {access_token}" if access_token else None
     session_cookie = websocket.cookies.get(USER_SESSION_COOKIE_NAME)
     try:

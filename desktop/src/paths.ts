@@ -63,8 +63,20 @@ export interface AppConfig {
     environment?: 'development' | 'beta' | 'production'
   }
   feedback?: { enabled?: boolean; maxQueuedItems?: number; queueTtlDays?: number }
+  privacy?: {
+    supabaseRegion?: string
+    supabaseRetention?: string
+    posthogRetention?: string
+    sentryRetention?: string
+    privacyNoticeUrl?: string
+    privacyRequestUrl?: string
+  }
   license?: { enforce?: boolean; graceDays?: number }
-  updates?: { enabled?: boolean }
+  updates?: {
+    enabled?: boolean
+    channel?: 'beta' | 'stable'
+    checkIntervalHours?: number
+  }
 }
 
 export function loadAppConfig(configFile: string): AppConfig {

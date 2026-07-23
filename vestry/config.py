@@ -1121,19 +1121,12 @@ class Settings(BaseSettings):
             "VESTRY_CORS_ORIGINS",
         ),
         description=(
-            "Allowed origins for CORS, comma-separated when set via env. "
+            "Allowed origins for CORS, encoded as a JSON string array in env. "
             "Defaults to local Vite dev. Required for cookie-session admin "
             "auth: browsers reject `allow_origins=['*']` together with "
             "`allow_credentials=True`, silently breaking cookie flows."
         ),
     )
-
-    @field_validator("cors_allowed_origins", mode="before")
-    @classmethod
-    def _split_cors_origins(cls, value: object) -> object:
-        if isinstance(value, str):
-            return [item.strip() for item in value.split(",") if item.strip()]
-        return value
 
     @field_validator("subscription_auto_post_owner_user_ids", mode="before")
     @classmethod

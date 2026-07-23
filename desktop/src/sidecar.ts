@@ -57,6 +57,13 @@ export interface SidecarEvents {
   onLog: (line: string) => void
 }
 
+interface BackupHelperResult {
+  ok: boolean
+  path?: string
+  recovery?: string
+  created_at?: string
+}
+
 export class SidecarManager {
   private child: ChildProcess | null = null
   /** True only when this manager spawned the child and should reap it. */
@@ -75,7 +82,12 @@ export class SidecarManager {
     private readonly paths: RuntimePaths,
     private readonly dataHome: string,
     private readonly events: SidecarEvents,
-    private readonly logFile: string
+    private readonly logFile: string,
+    private readonly apiPort = parsePreferredPort(
+      process.env.VESTRY_DESKTOP_API_PORT,
+      DEFAULT_API_PORT
+    ),
+    private readonly allowSidecarReplacement = true
   ) {}
 
   getStatus(): SidecarStatus {
@@ -88,7 +100,7 @@ export class SidecarManager {
   }
 
   preferredApiPort(): number {
-    return parsePreferredPort(process.env.VESTRY_DESKTOP_API_PORT, DEFAULT_API_PORT)
+    return this.apiPort
   }
 
   /** Resolves when the API is ready (or rejects on fatal startup error). */
@@ -144,16 +156,10 @@ export class SidecarManager {
     const preferredPortOccupied = await isPortListening(apiPort)
     if (probe.reachable || preferredPortOccupied) {
       if (!probe.isVestry) {
-        if (probe.reachable) {
-          throw new Error(`Port ${apiPort} is occupied by a non-Vestry service`)
-        }
-        this.appendLog(
-          `--- sidecar replace ${new Date().toISOString()} port=${apiPort}` +
-            ' reason=listener-unhealthy ---\n'
-        )
-        await killListenersOnPort(apiPort)
-        this.start(secretsEnv)
-        return
+        throw new Error(`Port ${apiPort} is occupied by a non-Vestry service`)
+      }
+      if (!this.allowSidecarReplacement) {
+        throw new Error(`Port ${apiPort} is occupied by another Vestry process`)
       }
       this.appendLog(
         `--- sidecar replace ${new Date().toISOString()} port=${apiPort}` +
@@ -324,13 +330,156 @@ export class SidecarManager {
     this.start(secretsEnv)
   }
 
-  /** Force-stop an owned child, or kill whatever still owns the API port. */
+  async exportEncryptedBackup(
+    destination: string,
+    passphrase: string,
+    appVersion: string
+  ): Promise<void> {
+    if (this.status.state !== 'ready') {
+      throw new Error('The local database must be running before it can be backed up')
+    }
+    await this.runBackupHelper(
+      'export',
+      [
+        '--home',
+        this.dataHome,
+        '--app-version',
+        appVersion,
+        '--output',
+        destination,
+      ],
+      passphrase
+    )
+  }
+
+  async verifyEncryptedBackup(
+    source: string,
+    passphrase: string,
+    appVersion: string
+  ): Promise<void> {
+    await this.runBackupHelper(
+      'verify',
+      ['--input', source, '--app-version', appVersion],
+      passphrase
+    )
+  }
+
+  async restoreEncryptedBackup(
+    source: string,
+    passphrase: string,
+    appVersion: string,
+    secretsEnv: Record<string, string | undefined>
+  ): Promise<void> {
+    await this.verifyEncryptedBackup(source, passphrase, appVersion)
+    if (!this.child || !this.ownsChild) {
+      throw new Error('Restore is only available while Vestry owns its local database')
+    }
+
+    await this.stop()
+    this.transition({
+      state: 'stopped',
+      apiPort: null,
+      pgPort: null,
+      pid: null,
+      lastError: null,
+    })
+
+    let restoreError: unknown = null
+    try {
+      await this.runBackupHelper(
+        'restore',
+        [
+          '--home',
+          this.dataHome,
+          '--app-version',
+          appVersion,
+          '--input',
+          source,
+        ],
+        passphrase
+      )
+    } catch (error) {
+      restoreError = error
+    }
+
+    this.start(secretsEnv)
+    await this.waitUntilReady()
+    if (restoreError) throw restoreError
+  }
+
+  private runBackupHelper(
+    command: 'export' | 'verify' | 'restore',
+    args: string[],
+    passphrase: string
+  ): Promise<BackupHelperResult> {
+    return new Promise((resolve, reject) => {
+      const child = spawn(
+        this.paths.python,
+        ['-m', 'vestry.desktop.backups', command, ...args],
+        {
+          cwd: this.paths.backendRoot,
+          env: {
+            ...process.env,
+            PYTHONPATH: this.paths.backendRoot,
+            ...(this.paths.pgBinDir ? { VESTRY_PG_BIN: this.paths.pgBinDir } : {}),
+          },
+          stdio: ['pipe', 'pipe', 'pipe'],
+        }
+      )
+      let stdout = ''
+      let stderr = ''
+      const appendBounded = (current: string, chunk: Buffer) =>
+        `${current}${chunk.toString('utf8')}`.slice(-64 * 1024)
+      child.stdout?.on('data', (chunk: Buffer) => {
+        stdout = appendBounded(stdout, chunk)
+      })
+      child.stderr?.on('data', (chunk: Buffer) => {
+        stderr = appendBounded(stderr, chunk)
+      })
+      child.once('error', reject)
+      const timer = setTimeout(
+        () => {
+          child.kill('SIGKILL')
+          reject(new Error('Desktop backup operation timed out'))
+        },
+        15 * 60 * 1000
+      )
+      child.once('close', (code) => {
+        clearTimeout(timer)
+        let result: BackupHelperResult | null = null
+        try {
+          result = JSON.parse(stdout.trim().split('\n').at(-1) ?? '')
+        } catch {
+          // The bounded stderr message below is safer than exposing command details.
+        }
+        if (code === 0 && result?.ok) {
+          resolve(result)
+          return
+        }
+        let detail = 'Desktop backup operation failed'
+        try {
+          const errorResult = JSON.parse(stderr.trim().split('\n').at(-1) ?? '')
+          if (typeof errorResult?.error === 'string') detail = errorResult.error
+        } catch {
+          // Keep a stable user-safe error when helper output is not structured.
+        }
+        reject(new Error(detail))
+      })
+      child.stdin?.end(JSON.stringify({ passphrase }))
+    })
+  }
+
+  /** Force-stop an owned child, or a positively identified Vestry dev sidecar. */
   private async stopOwnedOrKillPort(): Promise<void> {
     if (this.child && this.ownsChild) {
       await this.stop()
       return
     }
     const port = this.status.apiPort ?? this.preferredApiPort()
+    const probe = await probeSidecar(`http://127.0.0.1:${port}/health`)
+    if (!probe.isVestry || probe.protocol !== DESKTOP_SIDECAR_PROTOCOL) {
+      throw new Error(`Refusing to stop an unidentified process on port ${port}`)
+    }
     await killListenersOnPort(port)
     this.child = null
     this.ownsChild = false
@@ -381,6 +530,27 @@ export class SidecarManager {
       // Logging must never block boot.
     }
   }
+}
+
+export function findAvailableLoopbackPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.unref()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      if (!address || typeof address === 'string') {
+        server.close()
+        reject(new Error('Could not reserve a loopback port'))
+        return
+      }
+      const port = address.port
+      server.close((error) => {
+        if (error) reject(error)
+        else resolve(port)
+      })
+    })
+  })
 }
 
 async function probeSidecar(healthUrl: string): Promise<SidecarHealthProbe> {

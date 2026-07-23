@@ -2,9 +2,13 @@ const assert = require('node:assert/strict')
 const http = require('node:http')
 const test = require('node:test')
 
-const { SidecarManager, DEFAULT_API_PORT } = require('../dist/sidecar.js')
+const {
+  SidecarManager,
+  DEFAULT_API_PORT,
+  findAvailableLoopbackPort,
+} = require('../dist/sidecar.js')
 
-function makeManager() {
+function makeManager(preferredApiPort) {
   return new SidecarManager(
     {
       python: process.execPath,
@@ -15,7 +19,8 @@ function makeManager() {
     },
     process.cwd(),
     { onStateChange: () => {}, onLog: () => {} },
-    require('node:path').join(require('node:os').tmpdir(), 'vestry-sidecar-test.log')
+    require('node:path').join(require('node:os').tmpdir(), 'vestry-sidecar-test.log'),
+    preferredApiPort
   )
 }
 
@@ -57,6 +62,39 @@ test('tryAttach fails when nothing listens', async () => {
 
 test('DEFAULT_API_PORT stays on the Vite proxy contract', () => {
   assert.equal(DEFAULT_API_PORT, 8642)
+})
+
+test('findAvailableLoopbackPort returns a bindable ephemeral port', async () => {
+  const port = await findAvailableLoopbackPort()
+  const server = require('node:net').createServer()
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(port, '127.0.0.1', resolve)
+    })
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('ensureReady never terminates an unidentified local listener', async () => {
+  const net = require('node:net')
+  const server = net.createServer((socket) => {
+    socket.once('data', () => socket.destroy())
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const manager = makeManager(port)
+
+  try {
+    await assert.rejects(
+      manager.ensureReady({}),
+      new RegExp(`Port ${port} is occupied by a non-Vestry service`)
+    )
+    assert.equal(server.listening, true)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
 })
 
 async function probe(url) {

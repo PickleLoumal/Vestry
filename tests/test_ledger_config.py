@@ -73,6 +73,21 @@ def test_local_app_runtime_forces_local_ledger_and_rag_profiles() -> None:
     assert settings.memory_schema_bootstrap_enabled is True
 
 
+def test_cors_origins_use_json_list_environment_contract() -> None:
+    settings = _settings_from_clean_env(
+        {
+            "CORS_ALLOWED_ORIGINS": (
+                '["http://127.0.0.1:8642", "http://localhost:5173"]'
+            )
+        }
+    )
+
+    assert settings.cors_allowed_origins == [
+        "http://127.0.0.1:8642",
+        "http://localhost:5173",
+    ]
+
+
 def test_destructive_admin_reset_is_disabled_by_default() -> None:
     settings = _settings_from_clean_env({})
 
