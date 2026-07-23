@@ -39,6 +39,7 @@ import type {
   ProposalRejectItemRequest,
   ProviderSelectionRequest,
   ProviderSelectionResponse,
+  RunAccountingBarrierResponse,
   SessionDeleteResponse,
   SessionOrganizationResponse,
   SessionOrganizationUpdate,
@@ -1794,6 +1795,192 @@ export const useLookupSessionTitlesAgentsSessionTitlesPost = <
 
   return useMutation(mutationOptions, queryClient)
 }
+/**
+ * Return payload-free post-terminal accounting for this owner's run.
+ * @summary Get Run Accounting Barrier
+ */
+export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse200 = {
+  data: RunAccountingBarrierResponse
+  status: 200
+}
+
+export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseSuccess =
+  getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse200 & {
+    headers: Headers
+  }
+export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseError =
+  getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse422 & {
+    headers: Headers
+  }
+
+export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse =
+  | getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseSuccess
+  | getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseError
+
+export const getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetUrl = (runId: string) => {
+  return `/agents/runs/${runId}/accounting-barrier`
+}
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet = async (
+  runId: string,
+  options?: RequestInit
+): Promise<getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse> => {
+  return customFetch<getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse>(
+    getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetUrl(runId),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryKey = (
+  runId?: string
+) => {
+  return [`/agents/runs/${runId}/accounting-barrier`] as const
+}
+
+export const getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+  TError = HTTPValidationError,
+>(
+  runId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryKey(runId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>
+  > = ({ signal }) => getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet(runId, signal)
+
+  return { queryKey, queryFn, enabled: !!runId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>
+>
+export type GetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryError =
+  HTTPValidationError
+
+export function useGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet<
+  TData = Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+  TError = HTTPValidationError,
+>(
+  runId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+          TError,
+          Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet<
+  TData = Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+  TError = HTTPValidationError,
+>(
+  runId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+          TError,
+          Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet<
+  TData = Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+  TError = HTTPValidationError,
+>(
+  runId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Run Accounting Barrier
+ */
+
+export function useGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet<
+  TData = Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+  TError = HTTPValidationError,
+>(
+  runId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryOptions(
+    runId,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
 /**
  * Set the user-visible title for a chat session.
  * @summary Patch Session

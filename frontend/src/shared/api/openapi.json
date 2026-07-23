@@ -2844,6 +2844,229 @@
         }
       }
     },
+    "/admin/credit-billing/statements": {
+      "post": {
+        "tags": [
+          "Admin",
+          "Credit Billing"
+        ],
+        "summary": "Import Provider Statement",
+        "operationId": "import_provider_statement_admin_credit_billing_statements_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-Vestry-Admin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-Admin"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderStatementRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderStatementResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/credit-billing/reconciliation": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Credit Billing"
+        ],
+        "summary": "Get Provider Reconciliation",
+        "operationId": "get_provider_reconciliation_admin_credit_billing_reconciliation_get",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "glm",
+                "voyage"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          },
+          {
+            "name": "period_start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Period Start"
+            }
+          },
+          {
+            "name": "period_end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Period End"
+            }
+          },
+          {
+            "name": "provider_account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider Account Id"
+            }
+          },
+          {
+            "name": "billing_timezone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Billing Timezone"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderReconciliationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/transactions/business-tags": {
       "get": {
         "tags": [
@@ -10661,6 +10884,81 @@
         }
       }
     },
+    "/agents/runs/{run_id}/accounting-barrier": {
+      "get": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Get Run Accounting Barrier",
+        "description": "Return payload-free post-terminal accounting for this owner's run.",
+        "operationId": "get_run_accounting_barrier_agents_runs__run_id__accounting_barrier_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccountingBarrierResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/sessions/{session_id}": {
       "patch": {
         "tags": [
@@ -17195,6 +17493,46 @@
         "title": "AccountUpdateResponse",
         "description": "Response schema for account update operation."
       },
+      "AccountingJobKindSummaryResponse": {
+        "properties": {
+          "expected_jobs": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Jobs"
+          },
+          "registered_jobs": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Registered Jobs"
+          },
+          "terminal_jobs": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Terminal Jobs"
+          },
+          "failed_jobs": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Failed Jobs"
+          },
+          "cancelled_jobs": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Cancelled Jobs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_jobs",
+          "registered_jobs",
+          "terminal_jobs",
+          "failed_jobs",
+          "cancelled_jobs"
+        ],
+        "title": "AccountingJobKindSummaryResponse",
+        "description": "Payload-free completion counts for one run-accounting job kind."
+      },
       "AccountsForTypeResponse": {
         "properties": {
           "source_accounts": {
@@ -17258,6 +17596,30 @@
             "title": "Total Tokens",
             "default": 0
           },
+          "shadow_credit_microcredits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Shadow Credit Microcredits",
+            "default": 0
+          },
+          "shadow_cost_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Shadow Cost Usd Ticks",
+            "default": 0
+          },
+          "glm_credit_microcredits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Glm Credit Microcredits",
+            "default": 0
+          },
+          "voyage_credit_microcredits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Voyage Credit Microcredits",
+            "default": 0
+          },
           "date": {
             "type": "string",
             "title": "Date"
@@ -17288,6 +17650,17 @@
           "provider": {
             "type": "string",
             "title": "Provider"
+          },
+          "provider_request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Request Id"
           },
           "model": {
             "type": "string",
@@ -17376,6 +17749,119 @@
               }
             ],
             "title": "Duration Ms"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "credit_receipt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Receipt Id"
+          },
+          "credit_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Microcredits"
+          },
+          "usage_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "inference",
+                  "embedding"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Kind"
+          },
+          "input_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "query",
+                  "document"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Type"
+          },
+          "credit_pricing_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Pricing Version"
+          },
+          "provider_pricing_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Pricing Version"
+          },
+          "billing_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "platform"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Scope"
           }
         },
         "additionalProperties": false,
@@ -17517,6 +18003,30 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Total Tokens",
+            "default": 0
+          },
+          "shadow_credit_microcredits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Shadow Credit Microcredits",
+            "default": 0
+          },
+          "shadow_cost_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Shadow Cost Usd Ticks",
+            "default": 0
+          },
+          "glm_credit_microcredits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Glm Credit Microcredits",
+            "default": 0
+          },
+          "voyage_credit_microcredits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Voyage Credit Microcredits",
             "default": 0
           }
         },
@@ -33063,6 +33573,181 @@
         "title": "ProposalRejectItemRequest",
         "description": "Request body for rejecting one proposal group row."
       },
+      "ProviderReconciliationResponse": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "glm",
+              "voyage"
+            ],
+            "title": "Provider"
+          },
+          "provider_account_id": {
+            "type": "string",
+            "title": "Provider Account Id"
+          },
+          "billing_timezone": {
+            "type": "string",
+            "title": "Billing Timezone"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Period End"
+          },
+          "occurred_from": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred From"
+          },
+          "occurred_to": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred To"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "mismatch",
+              "missing_statement",
+              "pending_attempts"
+            ],
+            "title": "Status"
+          },
+          "receipt_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Receipt Count"
+          },
+          "statement_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Statement Count"
+          },
+          "pending_attempt_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Pending Attempt Count"
+          },
+          "uncertain_attempt_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Uncertain Attempt Count"
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total Tokens"
+          },
+          "shadow_credit_microcredits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Shadow Credit Microcredits"
+          },
+          "metered_gross_cost_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Metered Gross Cost Usd Ticks"
+          },
+          "statement_gross_cost_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Statement Gross Cost Usd Ticks"
+          },
+          "provider_credit_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Provider Credit Usd Ticks"
+          },
+          "statement_net_cost_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Statement Net Cost Usd Ticks"
+          },
+          "gross_delta_usd_ticks": {
+            "type": "integer",
+            "title": "Gross Delta Usd Ticks"
+          },
+          "tolerance_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tolerance Usd Ticks"
+          },
+          "metered_gross_cost_usd": {
+            "type": "string",
+            "title": "Metered Gross Cost Usd"
+          },
+          "statement_gross_cost_usd": {
+            "type": "string",
+            "title": "Statement Gross Cost Usd"
+          },
+          "provider_credit_usd": {
+            "type": "string",
+            "title": "Provider Credit Usd"
+          },
+          "statement_net_cost_usd": {
+            "type": "string",
+            "title": "Statement Net Cost Usd"
+          },
+          "gross_delta_usd": {
+            "type": "string",
+            "title": "Gross Delta Usd"
+          },
+          "breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationBreakdownRow"
+            },
+            "type": "array",
+            "title": "Breakdown"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/ReconciledStatementRow"
+            },
+            "type": "array",
+            "title": "Statements"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "provider_account_id",
+          "billing_timezone",
+          "period_start",
+          "period_end",
+          "occurred_from",
+          "occurred_to",
+          "status",
+          "receipt_count",
+          "statement_count",
+          "pending_attempt_count",
+          "uncertain_attempt_count",
+          "total_tokens",
+          "shadow_credit_microcredits",
+          "metered_gross_cost_usd_ticks",
+          "statement_gross_cost_usd_ticks",
+          "provider_credit_usd_ticks",
+          "statement_net_cost_usd_ticks",
+          "gross_delta_usd_ticks",
+          "tolerance_usd_ticks",
+          "metered_gross_cost_usd",
+          "statement_gross_cost_usd",
+          "provider_credit_usd",
+          "statement_net_cost_usd",
+          "gross_delta_usd",
+          "breakdown",
+          "statements"
+        ],
+        "title": "ProviderReconciliationResponse"
+      },
       "ProviderSelectionRequest": {
         "properties": {
           "provider": {
@@ -33125,6 +33810,481 @@
         ],
         "title": "ProviderSelectionResponse",
         "description": "Resolved provider selection for Vestry Loop."
+      },
+      "ProviderStatementLineRequest": {
+        "properties": {
+          "external_line_id": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "External Line Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "usage_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "inference",
+                  "embedding"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Kind"
+          },
+          "input_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "query",
+                  "document"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Type"
+          },
+          "gross_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
+            "title": "Gross Cost Usd"
+          },
+          "provider_credit_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
+            "title": "Provider Credit Usd",
+            "default": "0"
+          },
+          "net_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
+            "title": "Net Cost Usd"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "external_line_id",
+          "gross_cost_usd",
+          "net_cost_usd"
+        ],
+        "title": "ProviderStatementLineRequest"
+      },
+      "ProviderStatementLineResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "statement_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Statement Id"
+          },
+          "external_line_id": {
+            "type": "string",
+            "title": "External Line Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "usage_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "inference",
+                  "embedding"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Kind"
+          },
+          "input_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "query",
+                  "document"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Type"
+          },
+          "gross_cost_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Gross Cost Usd Ticks"
+          },
+          "provider_credit_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Provider Credit Usd Ticks"
+          },
+          "net_cost_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Net Cost Usd Ticks"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "statement_id",
+          "external_line_id",
+          "gross_cost_usd_ticks",
+          "provider_credit_usd_ticks",
+          "net_cost_usd_ticks",
+          "metadata",
+          "created_at"
+        ],
+        "title": "ProviderStatementLineResponse"
+      },
+      "ProviderStatementRequest": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "glm",
+              "voyage"
+            ],
+            "title": "Provider"
+          },
+          "provider_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Account Id"
+          },
+          "billing_timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Timezone"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Period End"
+          },
+          "external_statement_id": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "External Statement Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision",
+            "default": 1
+          },
+          "source_digest": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Source Digest"
+          },
+          "supersedes_statement_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Statement Id"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderStatementLineRequest"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Lines"
+          },
+          "currency": {
+            "type": "string",
+            "const": "USD",
+            "title": "Currency",
+            "default": "USD"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "period_start",
+          "period_end",
+          "external_statement_id",
+          "source_digest",
+          "lines"
+        ],
+        "title": "ProviderStatementRequest"
+      },
+      "ProviderStatementResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "glm",
+              "voyage"
+            ],
+            "title": "Provider"
+          },
+          "provider_account_id": {
+            "type": "string",
+            "title": "Provider Account Id"
+          },
+          "billing_timezone": {
+            "type": "string",
+            "title": "Billing Timezone"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Period End"
+          },
+          "external_statement_id": {
+            "type": "string",
+            "title": "External Statement Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "source_digest": {
+            "type": "string",
+            "title": "Source Digest"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "superseded"
+            ],
+            "title": "Status"
+          },
+          "supersedes_statement_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Statement Id"
+          },
+          "superseded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded At"
+          },
+          "gross_cost_usd_ticks": {
+            "type": "integer",
+            "title": "Gross Cost Usd Ticks"
+          },
+          "provider_credit_usd_ticks": {
+            "type": "integer",
+            "title": "Provider Credit Usd Ticks"
+          },
+          "net_cost_usd_ticks": {
+            "type": "integer",
+            "title": "Net Cost Usd Ticks"
+          },
+          "gross_cost_usd": {
+            "type": "string",
+            "title": "Gross Cost Usd"
+          },
+          "provider_credit_usd": {
+            "type": "string",
+            "title": "Provider Credit Usd"
+          },
+          "net_cost_usd": {
+            "type": "string",
+            "title": "Net Cost Usd"
+          },
+          "currency": {
+            "type": "string",
+            "const": "USD",
+            "title": "Currency"
+          },
+          "payload_hash": {
+            "type": "string",
+            "title": "Payload Hash"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "imported_by": {
+            "type": "string",
+            "title": "Imported By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderStatementLineResponse"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "inserted": {
+            "type": "boolean",
+            "title": "Inserted"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "provider_account_id",
+          "billing_timezone",
+          "period_start",
+          "period_end",
+          "external_statement_id",
+          "revision",
+          "source_digest",
+          "status",
+          "gross_cost_usd_ticks",
+          "provider_credit_usd_ticks",
+          "net_cost_usd_ticks",
+          "gross_cost_usd",
+          "provider_credit_usd",
+          "net_cost_usd",
+          "currency",
+          "payload_hash",
+          "metadata",
+          "imported_by",
+          "created_at",
+          "lines",
+          "inserted"
+        ],
+        "title": "ProviderStatementResponse"
       },
       "QuantDeepScanRequest": {
         "properties": {
@@ -33676,6 +34836,179 @@
         "title": "ReconcileOpeningTarget",
         "description": "One explicit account target for opening-balance reconciliation."
       },
+      "ReconciledStatementRow": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "provider_account_id": {
+            "type": "string",
+            "title": "Provider Account Id"
+          },
+          "billing_timezone": {
+            "type": "string",
+            "title": "Billing Timezone"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Period End"
+          },
+          "external_statement_id": {
+            "type": "string",
+            "title": "External Statement Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "source_digest": {
+            "type": "string",
+            "title": "Source Digest"
+          },
+          "supersedes_statement_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Statement Id"
+          },
+          "gross_cost_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Gross Cost Usd Ticks"
+          },
+          "provider_credit_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Provider Credit Usd Ticks"
+          },
+          "net_cost_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Net Cost Usd Ticks"
+          },
+          "imported_by": {
+            "type": "string",
+            "title": "Imported By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderStatementLineResponse"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "provider_account_id",
+          "billing_timezone",
+          "period_start",
+          "period_end",
+          "external_statement_id",
+          "revision",
+          "source_digest",
+          "gross_cost_usd_ticks",
+          "provider_credit_usd_ticks",
+          "net_cost_usd_ticks",
+          "imported_by",
+          "created_at",
+          "lines"
+        ],
+        "title": "ReconciledStatementRow"
+      },
+      "ReconciliationBreakdownRow": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "usage_kind": {
+            "type": "string",
+            "enum": [
+              "inference",
+              "embedding"
+            ],
+            "title": "Usage Kind"
+          },
+          "input_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "query",
+                  "document"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Type"
+          },
+          "billing_scope": {
+            "type": "string",
+            "enum": [
+              "user",
+              "platform"
+            ],
+            "title": "Billing Scope"
+          },
+          "receipt_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Receipt Count"
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total Tokens"
+          },
+          "gross_cost_usd_ticks": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Gross Cost Usd Ticks"
+          },
+          "shadow_credit_microcredits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Shadow Credit Microcredits"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "usage_kind",
+          "billing_scope",
+          "receipt_count",
+          "total_tokens",
+          "gross_cost_usd_ticks",
+          "shadow_credit_microcredits"
+        ],
+        "title": "ReconciliationBreakdownRow"
+      },
       "ReconciliationRecordResponse": {
         "properties": {
           "id": {
@@ -33971,6 +35304,106 @@
         ],
         "title": "ResilienceFloor",
         "description": "Liquidity stress floor derived from necessary expenses and known near-term obligations."
+      },
+      "RunAccountingBarrierResponse": {
+        "properties": {
+          "contract_version": {
+            "type": "string",
+            "const": "vestry.run-accounting-barrier.v1",
+            "title": "Contract Version"
+          },
+          "contract_fingerprint": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Contract Fingerprint"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "terminal_event": {
+            "type": "string",
+            "enum": [
+              "run_completed",
+              "run_failed"
+            ],
+            "title": "Terminal Event"
+          },
+          "sealed": {
+            "type": "boolean",
+            "title": "Sealed"
+          },
+          "quiescent": {
+            "type": "boolean",
+            "title": "Quiescent"
+          },
+          "expected_jobs": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Jobs"
+          },
+          "registered_jobs": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Registered Jobs"
+          },
+          "terminal_jobs": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Terminal Jobs"
+          },
+          "failed_jobs": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Failed Jobs"
+          },
+          "cancelled_jobs": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Cancelled Jobs"
+          },
+          "manifest_fingerprint": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Manifest Fingerprint"
+          },
+          "job_kind_summaries": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AccountingJobKindSummaryResponse"
+            },
+            "type": "object",
+            "title": "Job Kind Summaries"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "contract_version",
+          "contract_fingerprint",
+          "run_id",
+          "session_id",
+          "terminal_event",
+          "sealed",
+          "quiescent",
+          "expected_jobs",
+          "registered_jobs",
+          "terminal_jobs",
+          "failed_jobs",
+          "cancelled_jobs",
+          "manifest_fingerprint",
+          "updated_at"
+        ],
+        "title": "RunAccountingBarrierResponse",
+        "description": "Owner-scoped post-terminal accounting and quiescence projection."
       },
       "RunwayState": {
         "type": "string",

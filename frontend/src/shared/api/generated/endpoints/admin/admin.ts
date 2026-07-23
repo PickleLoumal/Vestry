@@ -40,10 +40,14 @@ import type {
   DiagMonthResponse,
   EditCuratedRequest,
   EditCuratedResponse,
+  GetProviderReconciliationAdminCreditBillingReconciliationGetParams,
   HTTPValidationError,
   ImportCookieResponse,
   ListAccessRequestsAdminLandingAccessRequestsGetParams,
   LoginRequest,
+  ProviderReconciliationResponse,
+  ProviderStatementRequest,
+  ProviderStatementResponse,
   ReconcileOpeningRequest,
   ReconcileOpeningResponse,
   ResetLedgerResponse,
@@ -1906,6 +1910,320 @@ export function useAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQueryOptions(
     memoryId,
+    params,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Import Provider Statement
+ */
+export type importProviderStatementAdminCreditBillingStatementsPostResponse200 = {
+  data: ProviderStatementResponse
+  status: 200
+}
+
+export type importProviderStatementAdminCreditBillingStatementsPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type importProviderStatementAdminCreditBillingStatementsPostResponseSuccess =
+  importProviderStatementAdminCreditBillingStatementsPostResponse200 & {
+    headers: Headers
+  }
+export type importProviderStatementAdminCreditBillingStatementsPostResponseError =
+  importProviderStatementAdminCreditBillingStatementsPostResponse422 & {
+    headers: Headers
+  }
+
+export type importProviderStatementAdminCreditBillingStatementsPostResponse =
+  | importProviderStatementAdminCreditBillingStatementsPostResponseSuccess
+  | importProviderStatementAdminCreditBillingStatementsPostResponseError
+
+export const getImportProviderStatementAdminCreditBillingStatementsPostUrl = () => {
+  return `/admin/credit-billing/statements`
+}
+
+export const importProviderStatementAdminCreditBillingStatementsPost = async (
+  providerStatementRequest: ProviderStatementRequest,
+  options?: RequestInit
+): Promise<importProviderStatementAdminCreditBillingStatementsPostResponse> => {
+  return customFetch<importProviderStatementAdminCreditBillingStatementsPostResponse>(
+    getImportProviderStatementAdminCreditBillingStatementsPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(providerStatementRequest),
+    }
+  )
+}
+
+export const getImportProviderStatementAdminCreditBillingStatementsPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof importProviderStatementAdminCreditBillingStatementsPost>>,
+    TError,
+    { data: ProviderStatementRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof importProviderStatementAdminCreditBillingStatementsPost>>,
+  TError,
+  { data: ProviderStatementRequest },
+  TContext
+> => {
+  const mutationKey = ['importProviderStatementAdminCreditBillingStatementsPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof importProviderStatementAdminCreditBillingStatementsPost>>,
+    { data: ProviderStatementRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return importProviderStatementAdminCreditBillingStatementsPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ImportProviderStatementAdminCreditBillingStatementsPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof importProviderStatementAdminCreditBillingStatementsPost>>
+>
+export type ImportProviderStatementAdminCreditBillingStatementsPostMutationBody =
+  ProviderStatementRequest
+export type ImportProviderStatementAdminCreditBillingStatementsPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Import Provider Statement
+ */
+export const useImportProviderStatementAdminCreditBillingStatementsPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof importProviderStatementAdminCreditBillingStatementsPost>>,
+      TError,
+      { data: ProviderStatementRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof importProviderStatementAdminCreditBillingStatementsPost>>,
+  TError,
+  { data: ProviderStatementRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getImportProviderStatementAdminCreditBillingStatementsPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Get Provider Reconciliation
+ */
+export type getProviderReconciliationAdminCreditBillingReconciliationGetResponse200 = {
+  data: ProviderReconciliationResponse
+  status: 200
+}
+
+export type getProviderReconciliationAdminCreditBillingReconciliationGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getProviderReconciliationAdminCreditBillingReconciliationGetResponseSuccess =
+  getProviderReconciliationAdminCreditBillingReconciliationGetResponse200 & {
+    headers: Headers
+  }
+export type getProviderReconciliationAdminCreditBillingReconciliationGetResponseError =
+  getProviderReconciliationAdminCreditBillingReconciliationGetResponse422 & {
+    headers: Headers
+  }
+
+export type getProviderReconciliationAdminCreditBillingReconciliationGetResponse =
+  | getProviderReconciliationAdminCreditBillingReconciliationGetResponseSuccess
+  | getProviderReconciliationAdminCreditBillingReconciliationGetResponseError
+
+export const getGetProviderReconciliationAdminCreditBillingReconciliationGetUrl = (
+  params: GetProviderReconciliationAdminCreditBillingReconciliationGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/admin/credit-billing/reconciliation?${stringifiedParams}`
+    : `/admin/credit-billing/reconciliation`
+}
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGet = async (
+  params: GetProviderReconciliationAdminCreditBillingReconciliationGetParams,
+  options?: RequestInit
+): Promise<getProviderReconciliationAdminCreditBillingReconciliationGetResponse> => {
+  return customFetch<getProviderReconciliationAdminCreditBillingReconciliationGetResponse>(
+    getGetProviderReconciliationAdminCreditBillingReconciliationGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetProviderReconciliationAdminCreditBillingReconciliationGetQueryKey = (
+  params?: GetProviderReconciliationAdminCreditBillingReconciliationGetParams
+) => {
+  return [`/admin/credit-billing/reconciliation`, ...(params ? [params] : [])] as const
+}
+
+export const getGetProviderReconciliationAdminCreditBillingReconciliationGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetProviderReconciliationAdminCreditBillingReconciliationGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetProviderReconciliationAdminCreditBillingReconciliationGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>
+  > = ({ signal }) => getProviderReconciliationAdminCreditBillingReconciliationGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetProviderReconciliationAdminCreditBillingReconciliationGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>
+>
+export type GetProviderReconciliationAdminCreditBillingReconciliationGetQueryError =
+  HTTPValidationError
+
+export function useGetProviderReconciliationAdminCreditBillingReconciliationGet<
+  TData = Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetProviderReconciliationAdminCreditBillingReconciliationGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+          TError,
+          Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetProviderReconciliationAdminCreditBillingReconciliationGet<
+  TData = Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetProviderReconciliationAdminCreditBillingReconciliationGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+          TError,
+          Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetProviderReconciliationAdminCreditBillingReconciliationGet<
+  TData = Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetProviderReconciliationAdminCreditBillingReconciliationGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Provider Reconciliation
+ */
+
+export function useGetProviderReconciliationAdminCreditBillingReconciliationGet<
+  TData = Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetProviderReconciliationAdminCreditBillingReconciliationGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetProviderReconciliationAdminCreditBillingReconciliationGetQueryOptions(
     params,
     options
   )

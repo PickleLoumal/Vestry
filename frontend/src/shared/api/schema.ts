@@ -548,6 +548,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/credit-billing/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Provider Statement */
+        post: operations["import_provider_statement_admin_credit_billing_statements_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/credit-billing/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Provider Reconciliation */
+        get: operations["get_provider_reconciliation_admin_credit_billing_reconciliation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions/business-tags": {
         parameters: {
             query?: never;
@@ -1995,6 +2029,26 @@ export interface paths {
          * @description Return persisted custom titles for the requested session ids.
          */
         post: operations["lookup_session_titles_agents_session_titles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/runs/{run_id}/accounting-barrier": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Accounting Barrier
+         * @description Return payload-free post-terminal accounting for this owner's run.
+         */
+        get: operations["get_run_accounting_barrier_agents_runs__run_id__accounting_barrier_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3516,6 +3570,22 @@ export interface components {
             message: string;
         };
         /**
+         * AccountingJobKindSummaryResponse
+         * @description Payload-free completion counts for one run-accounting job kind.
+         */
+        AccountingJobKindSummaryResponse: {
+            /** Expected Jobs */
+            expected_jobs: number;
+            /** Registered Jobs */
+            registered_jobs: number;
+            /** Terminal Jobs */
+            terminal_jobs: number;
+            /** Failed Jobs */
+            failed_jobs: number;
+            /** Cancelled Jobs */
+            cancelled_jobs: number;
+        };
+        /**
          * AccountsForTypeResponse
          * @description Response with accounts suitable for a transaction type.
          */
@@ -3557,6 +3627,26 @@ export interface components {
              * @default 0
              */
             total_tokens: number;
+            /**
+             * Shadow Credit Microcredits
+             * @default 0
+             */
+            shadow_credit_microcredits: number;
+            /**
+             * Shadow Cost Usd Ticks
+             * @default 0
+             */
+            shadow_cost_usd_ticks: number;
+            /**
+             * Glm Credit Microcredits
+             * @default 0
+             */
+            glm_credit_microcredits: number;
+            /**
+             * Voyage Credit Microcredits
+             * @default 0
+             */
+            voyage_credit_microcredits: number;
             /** Date */
             date: string;
         };
@@ -3573,6 +3663,8 @@ export interface components {
             scenario: string;
             /** Provider */
             provider: string;
+            /** Provider Request Id */
+            provider_request_id?: string | null;
             /** Model */
             model: string;
             /** Model Label */
@@ -3610,6 +3702,24 @@ export interface components {
             cost_source?: ("actual" | "estimated") | null;
             /** Duration Ms */
             duration_ms?: number | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Session Id */
+            session_id?: string | null;
+            /** Credit Receipt Id */
+            credit_receipt_id?: string | null;
+            /** Credit Microcredits */
+            credit_microcredits?: number | null;
+            /** Usage Kind */
+            usage_kind?: ("inference" | "embedding") | null;
+            /** Input Type */
+            input_type?: ("query" | "document") | null;
+            /** Credit Pricing Version */
+            credit_pricing_version?: string | null;
+            /** Provider Pricing Version */
+            provider_pricing_version?: string | null;
+            /** Billing Scope */
+            billing_scope?: ("user" | "platform") | null;
         };
         /** AiUsageResponse */
         AiUsageResponse: {
@@ -3673,6 +3783,26 @@ export interface components {
              * @default 0
              */
             total_tokens: number;
+            /**
+             * Shadow Credit Microcredits
+             * @default 0
+             */
+            shadow_credit_microcredits: number;
+            /**
+             * Shadow Cost Usd Ticks
+             * @default 0
+             */
+            shadow_cost_usd_ticks: number;
+            /**
+             * Glm Credit Microcredits
+             * @default 0
+             */
+            glm_credit_microcredits: number;
+            /**
+             * Voyage Credit Microcredits
+             * @default 0
+             */
+            voyage_credit_microcredits: number;
         };
         /**
          * AllAccountsResponse
@@ -9362,6 +9492,81 @@ export interface components {
             /** Expected Version */
             expected_version: number;
         };
+        /** ProviderReconciliationResponse */
+        ProviderReconciliationResponse: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "glm" | "voyage";
+            /** Provider Account Id */
+            provider_account_id: string;
+            /** Billing Timezone */
+            billing_timezone: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Occurred From
+             * Format: date-time
+             */
+            occurred_from: string;
+            /**
+             * Occurred To
+             * Format: date-time
+             */
+            occurred_to: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "matched" | "mismatch" | "missing_statement" | "pending_attempts";
+            /** Receipt Count */
+            receipt_count: number;
+            /** Statement Count */
+            statement_count: number;
+            /** Pending Attempt Count */
+            pending_attempt_count: number;
+            /** Uncertain Attempt Count */
+            uncertain_attempt_count: number;
+            /** Total Tokens */
+            total_tokens: number;
+            /** Shadow Credit Microcredits */
+            shadow_credit_microcredits: number;
+            /** Metered Gross Cost Usd Ticks */
+            metered_gross_cost_usd_ticks: number;
+            /** Statement Gross Cost Usd Ticks */
+            statement_gross_cost_usd_ticks: number;
+            /** Provider Credit Usd Ticks */
+            provider_credit_usd_ticks: number;
+            /** Statement Net Cost Usd Ticks */
+            statement_net_cost_usd_ticks: number;
+            /** Gross Delta Usd Ticks */
+            gross_delta_usd_ticks: number;
+            /** Tolerance Usd Ticks */
+            tolerance_usd_ticks: number;
+            /** Metered Gross Cost Usd */
+            metered_gross_cost_usd: string;
+            /** Statement Gross Cost Usd */
+            statement_gross_cost_usd: string;
+            /** Provider Credit Usd */
+            provider_credit_usd: string;
+            /** Statement Net Cost Usd */
+            statement_net_cost_usd: string;
+            /** Gross Delta Usd */
+            gross_delta_usd: string;
+            /** Breakdown */
+            breakdown: components["schemas"]["ReconciliationBreakdownRow"][];
+            /** Statements */
+            statements: components["schemas"]["ReconciledStatementRow"][];
+        };
         /**
          * ProviderSelectionRequest
          * @description Request body for POST /agents/provider.
@@ -9390,6 +9595,187 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** ProviderStatementLineRequest */
+        ProviderStatementLineRequest: {
+            /** External Line Id */
+            external_line_id: string;
+            /** Model */
+            model?: string | null;
+            /** Usage Kind */
+            usage_kind?: ("inference" | "embedding") | null;
+            /** Input Type */
+            input_type?: ("query" | "document") | null;
+            /** Gross Cost Usd */
+            gross_cost_usd: number | string;
+            /**
+             * Provider Credit Usd
+             * @default 0
+             */
+            provider_credit_usd: number | string;
+            /** Net Cost Usd */
+            net_cost_usd: number | string;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        /** ProviderStatementLineResponse */
+        ProviderStatementLineResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Statement Id
+             * Format: uuid
+             */
+            statement_id: string;
+            /** External Line Id */
+            external_line_id: string;
+            /** Model */
+            model?: string | null;
+            /** Usage Kind */
+            usage_kind?: ("inference" | "embedding") | null;
+            /** Input Type */
+            input_type?: ("query" | "document") | null;
+            /** Gross Cost Usd Ticks */
+            gross_cost_usd_ticks: number;
+            /** Provider Credit Usd Ticks */
+            provider_credit_usd_ticks: number;
+            /** Net Cost Usd Ticks */
+            net_cost_usd_ticks: number;
+            /** Metadata */
+            metadata: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** ProviderStatementRequest */
+        ProviderStatementRequest: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "glm" | "voyage";
+            /** Provider Account Id */
+            provider_account_id?: string | null;
+            /** Billing Timezone */
+            billing_timezone?: string | null;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** External Statement Id */
+            external_statement_id: string;
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /** Source Digest */
+            source_digest: string;
+            /** Supersedes Statement Id */
+            supersedes_statement_id?: string | null;
+            /** Lines */
+            lines: components["schemas"]["ProviderStatementLineRequest"][];
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        /** ProviderStatementResponse */
+        ProviderStatementResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "glm" | "voyage";
+            /** Provider Account Id */
+            provider_account_id: string;
+            /** Billing Timezone */
+            billing_timezone: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** External Statement Id */
+            external_statement_id: string;
+            /** Revision */
+            revision: number;
+            /** Source Digest */
+            source_digest: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "superseded";
+            /** Supersedes Statement Id */
+            supersedes_statement_id?: string | null;
+            /** Superseded At */
+            superseded_at?: string | null;
+            /** Gross Cost Usd Ticks */
+            gross_cost_usd_ticks: number;
+            /** Provider Credit Usd Ticks */
+            provider_credit_usd_ticks: number;
+            /** Net Cost Usd Ticks */
+            net_cost_usd_ticks: number;
+            /** Gross Cost Usd */
+            gross_cost_usd: string;
+            /** Provider Credit Usd */
+            provider_credit_usd: string;
+            /** Net Cost Usd */
+            net_cost_usd: string;
+            /**
+             * Currency
+             * @constant
+             */
+            currency: "USD";
+            /** Payload Hash */
+            payload_hash: string;
+            /** Metadata */
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** Imported By */
+            imported_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Lines */
+            lines: components["schemas"]["ProviderStatementLineResponse"][];
+            /** Inserted */
+            inserted: boolean;
         };
         /**
          * QuantDeepScanRequest
@@ -9600,6 +9986,76 @@ export interface components {
             /** Currency */
             currency: string;
         };
+        /** ReconciledStatementRow */
+        ReconciledStatementRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Provider Account Id */
+            provider_account_id: string;
+            /** Billing Timezone */
+            billing_timezone: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** External Statement Id */
+            external_statement_id: string;
+            /** Revision */
+            revision: number;
+            /** Source Digest */
+            source_digest: string;
+            /** Supersedes Statement Id */
+            supersedes_statement_id?: string | null;
+            /** Gross Cost Usd Ticks */
+            gross_cost_usd_ticks: number;
+            /** Provider Credit Usd Ticks */
+            provider_credit_usd_ticks: number;
+            /** Net Cost Usd Ticks */
+            net_cost_usd_ticks: number;
+            /** Imported By */
+            imported_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Lines */
+            lines: components["schemas"]["ProviderStatementLineResponse"][];
+        };
+        /** ReconciliationBreakdownRow */
+        ReconciliationBreakdownRow: {
+            /** Model */
+            model: string;
+            /**
+             * Usage Kind
+             * @enum {string}
+             */
+            usage_kind: "inference" | "embedding";
+            /** Input Type */
+            input_type?: ("query" | "document") | null;
+            /**
+             * Billing Scope
+             * @enum {string}
+             */
+            billing_scope: "user" | "platform";
+            /** Receipt Count */
+            receipt_count: number;
+            /** Total Tokens */
+            total_tokens: number;
+            /** Gross Cost Usd Ticks */
+            gross_cost_usd_ticks: number;
+            /** Shadow Credit Microcredits */
+            shadow_credit_microcredits: number;
+        };
         /** ReconciliationRecordResponse */
         ReconciliationRecordResponse: {
             /** Id */
@@ -9724,6 +10180,53 @@ export interface components {
              * @description Human-readable calculation method
              */
             method: string;
+        };
+        /**
+         * RunAccountingBarrierResponse
+         * @description Owner-scoped post-terminal accounting and quiescence projection.
+         */
+        RunAccountingBarrierResponse: {
+            /**
+             * Contract Version
+             * @constant
+             */
+            contract_version: "vestry.run-accounting-barrier.v1";
+            /** Contract Fingerprint */
+            contract_fingerprint: string;
+            /** Run Id */
+            run_id: string;
+            /** Session Id */
+            session_id: string;
+            /**
+             * Terminal Event
+             * @enum {string}
+             */
+            terminal_event: "run_completed" | "run_failed";
+            /** Sealed */
+            sealed: boolean;
+            /** Quiescent */
+            quiescent: boolean;
+            /** Expected Jobs */
+            expected_jobs: number;
+            /** Registered Jobs */
+            registered_jobs: number;
+            /** Terminal Jobs */
+            terminal_jobs: number;
+            /** Failed Jobs */
+            failed_jobs: number;
+            /** Cancelled Jobs */
+            cancelled_jobs: number;
+            /** Manifest Fingerprint */
+            manifest_fingerprint: string;
+            /** Job Kind Summaries */
+            job_kind_summaries?: {
+                [key: string]: components["schemas"]["AccountingJobKindSummaryResponse"];
+            };
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * RunwayState
@@ -12331,6 +12834,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SupersedeChainResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_provider_statement_admin_credit_billing_statements_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderStatementRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderStatementResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_provider_reconciliation_admin_credit_billing_reconciliation_get: {
+        parameters: {
+            query: {
+                provider: "glm" | "voyage";
+                period_start: string;
+                period_end: string;
+                provider_account_id?: string | null;
+                billing_timezone?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderReconciliationResponse"];
                 };
             };
             /** @description Validation Error */
@@ -15765,6 +16345,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionTitleLookupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_accounting_barrier_agents_runs__run_id__accounting_barrier_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunAccountingBarrierResponse"];
                 };
             };
             /** @description Validation Error */

@@ -5,16 +5,27 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AiUsageRecentRowProviderRequestId } from './aiUsageRecentRowProviderRequestId'
 import type { AiUsageRecentRowReasoningEffort } from './aiUsageRecentRowReasoningEffort'
 import type { AiUsageRecentRowCostUsdTicks } from './aiUsageRecentRowCostUsdTicks'
 import type { AiUsageRecentRowCostSource } from './aiUsageRecentRowCostSource'
 import type { AiUsageRecentRowDurationMs } from './aiUsageRecentRowDurationMs'
+import type { AiUsageRecentRowRunId } from './aiUsageRecentRowRunId'
+import type { AiUsageRecentRowSessionId } from './aiUsageRecentRowSessionId'
+import type { AiUsageRecentRowCreditReceiptId } from './aiUsageRecentRowCreditReceiptId'
+import type { AiUsageRecentRowCreditMicrocredits } from './aiUsageRecentRowCreditMicrocredits'
+import type { AiUsageRecentRowUsageKind } from './aiUsageRecentRowUsageKind'
+import type { AiUsageRecentRowInputType } from './aiUsageRecentRowInputType'
+import type { AiUsageRecentRowCreditPricingVersion } from './aiUsageRecentRowCreditPricingVersion'
+import type { AiUsageRecentRowProviderPricingVersion } from './aiUsageRecentRowProviderPricingVersion'
+import type { AiUsageRecentRowBillingScope } from './aiUsageRecentRowBillingScope'
 
 export interface AiUsageRecentRow {
   id: string
   created_at: string
   scenario: string
   provider: string
+  provider_request_id?: AiUsageRecentRowProviderRequestId
   model: string
   model_label: string
   reasoning_effort?: AiUsageRecentRowReasoningEffort
@@ -31,4 +42,13 @@ export interface AiUsageRecentRow {
   cost_usd_ticks?: AiUsageRecentRowCostUsdTicks
   cost_source?: AiUsageRecentRowCostSource
   duration_ms?: AiUsageRecentRowDurationMs
+  run_id?: AiUsageRecentRowRunId
+  session_id?: AiUsageRecentRowSessionId
+  credit_receipt_id?: AiUsageRecentRowCreditReceiptId
+  credit_microcredits?: AiUsageRecentRowCreditMicrocredits
+  usage_kind?: AiUsageRecentRowUsageKind
+  input_type?: AiUsageRecentRowInputType
+  credit_pricing_version?: AiUsageRecentRowCreditPricingVersion
+  provider_pricing_version?: AiUsageRecentRowProviderPricingVersion
+  billing_scope?: AiUsageRecentRowBillingScope
 }

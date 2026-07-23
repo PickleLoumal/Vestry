@@ -177,6 +177,18 @@ export const getAiUsageAiUsageGetResponseTotalsReasoningTokensMin = 0
 export const getAiUsageAiUsageGetResponseTotalsTotalTokensDefault = 0
 export const getAiUsageAiUsageGetResponseTotalsTotalTokensMin = 0
 
+export const getAiUsageAiUsageGetResponseTotalsShadowCreditMicrocreditsDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsShadowCreditMicrocreditsMin = 0
+
+export const getAiUsageAiUsageGetResponseTotalsShadowCostUsdTicksDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsShadowCostUsdTicksMin = 0
+
+export const getAiUsageAiUsageGetResponseTotalsGlmCreditMicrocreditsDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsGlmCreditMicrocreditsMin = 0
+
+export const getAiUsageAiUsageGetResponseTotalsVoyageCreditMicrocreditsDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsVoyageCreditMicrocreditsMin = 0
+
 export const getAiUsageAiUsageGetResponseDailyItemRequestsDefault = 0
 export const getAiUsageAiUsageGetResponseDailyItemRequestsMin = 0
 
@@ -194,6 +206,18 @@ export const getAiUsageAiUsageGetResponseDailyItemReasoningTokensMin = 0
 
 export const getAiUsageAiUsageGetResponseDailyItemTotalTokensDefault = 0
 export const getAiUsageAiUsageGetResponseDailyItemTotalTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemShadowCreditMicrocreditsDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemShadowCreditMicrocreditsMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemShadowCostUsdTicksDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemShadowCostUsdTicksMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemGlmCreditMicrocreditsDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemGlmCreditMicrocreditsMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemVoyageCreditMicrocreditsDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemVoyageCreditMicrocreditsMin = 0
 
 export const getAiUsageAiUsageGetResponseRecentItemInputTokensDefault = 0
 export const getAiUsageAiUsageGetResponseRecentItemInputTokensMin = 0
@@ -213,6 +237,8 @@ export const getAiUsageAiUsageGetResponseRecentItemTotalTokensMin = 0
 export const getAiUsageAiUsageGetResponseRecentItemCostUsdTicksMinOne = 0
 
 export const getAiUsageAiUsageGetResponseRecentItemDurationMsMinOne = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemCreditMicrocreditsMinOne = 0
 
 export const getAiUsageAiUsageGetResponseRecentTotalDefault = 0
 export const getAiUsageAiUsageGetResponseRecentTotalMin = 0
@@ -238,6 +264,22 @@ export const getAiUsageAiUsageGetResponse = zod.object({
       .min(getAiUsageAiUsageGetResponseTotalsReasoningTokensMin)
       .optional(),
     total_tokens: zod.number().min(getAiUsageAiUsageGetResponseTotalsTotalTokensMin).optional(),
+    shadow_credit_microcredits: zod
+      .number()
+      .min(getAiUsageAiUsageGetResponseTotalsShadowCreditMicrocreditsMin)
+      .optional(),
+    shadow_cost_usd_ticks: zod
+      .number()
+      .min(getAiUsageAiUsageGetResponseTotalsShadowCostUsdTicksMin)
+      .optional(),
+    glm_credit_microcredits: zod
+      .number()
+      .min(getAiUsageAiUsageGetResponseTotalsGlmCreditMicrocreditsMin)
+      .optional(),
+    voyage_credit_microcredits: zod
+      .number()
+      .min(getAiUsageAiUsageGetResponseTotalsVoyageCreditMicrocreditsMin)
+      .optional(),
   }),
   daily: zod.array(
     zod.object({
@@ -262,6 +304,22 @@ export const getAiUsageAiUsageGetResponse = zod.object({
         .number()
         .min(getAiUsageAiUsageGetResponseDailyItemTotalTokensMin)
         .optional(),
+      shadow_credit_microcredits: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseDailyItemShadowCreditMicrocreditsMin)
+        .optional(),
+      shadow_cost_usd_ticks: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseDailyItemShadowCostUsdTicksMin)
+        .optional(),
+      glm_credit_microcredits: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseDailyItemGlmCreditMicrocreditsMin)
+        .optional(),
+      voyage_credit_microcredits: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseDailyItemVoyageCreditMicrocreditsMin)
+        .optional(),
       date: zod.string(),
     })
   ),
@@ -271,6 +329,7 @@ export const getAiUsageAiUsageGetResponse = zod.object({
       created_at: zod.string(),
       scenario: zod.string(),
       provider: zod.string(),
+      provider_request_id: zod.union([zod.string(), zod.null()]).optional(),
       model: zod.string(),
       model_label: zod.string(),
       reasoning_effort: zod.union([zod.string(), zod.null()]).optional(),
@@ -307,6 +366,20 @@ export const getAiUsageAiUsageGetResponse = zod.object({
           zod.null(),
         ])
         .optional(),
+      run_id: zod.union([zod.string(), zod.null()]).optional(),
+      session_id: zod.union([zod.string(), zod.null()]).optional(),
+      credit_receipt_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+      credit_microcredits: zod
+        .union([
+          zod.number().min(getAiUsageAiUsageGetResponseRecentItemCreditMicrocreditsMinOne),
+          zod.null(),
+        ])
+        .optional(),
+      usage_kind: zod.union([zod.enum(['inference', 'embedding']), zod.null()]).optional(),
+      input_type: zod.union([zod.enum(['query', 'document']), zod.null()]).optional(),
+      credit_pricing_version: zod.union([zod.string(), zod.null()]).optional(),
+      provider_pricing_version: zod.union([zod.string(), zod.null()]).optional(),
+      billing_scope: zod.union([zod.enum(['user', 'platform']), zod.null()]).optional(),
     })
   ),
   recent_total: zod.number().min(getAiUsageAiUsageGetResponseRecentTotalMin).optional(),
@@ -1803,6 +1876,417 @@ export const adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetRespon
     ),
   })
   .describe('Response for ``GET /admin/memory/curated/{memory_id}/history``.')
+
+/**
+ * @summary Import Provider Statement
+ */
+export const importProviderStatementAdminCreditBillingStatementsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodyProviderAccountIdMaxOne = 128
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodyBillingTimezoneMaxOne = 64
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodyExternalStatementIdMax = 256
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodyRevisionDefault = 1
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodySourceDigestMin = 64
+export const importProviderStatementAdminCreditBillingStatementsPostBodySourceDigestMax = 64
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodySourceDigestRegExp =
+  new RegExp('^[0-9a-f]{64}$')
+export const importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemExternalLineIdMax = 256
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemModelMaxOne = 160
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemGrossCostUsdMinOne = 0
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemGrossCostUsdRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemProviderCreditUsdMinOne = 0
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemProviderCreditUsdRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemProviderCreditUsdDefault =
+  '0'
+export const importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemNetCostUsdMinOne = 0
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemNetCostUsdRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const importProviderStatementAdminCreditBillingStatementsPostBodyCurrencyDefault = 'USD'
+
+export const importProviderStatementAdminCreditBillingStatementsPostBody = zod.object({
+  provider: zod.enum(['glm', 'voyage']),
+  provider_account_id: zod
+    .union([
+      zod
+        .string()
+        .max(importProviderStatementAdminCreditBillingStatementsPostBodyProviderAccountIdMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  billing_timezone: zod
+    .union([
+      zod
+        .string()
+        .max(importProviderStatementAdminCreditBillingStatementsPostBodyBillingTimezoneMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  period_start: zod.string().date(),
+  period_end: zod.string().date(),
+  external_statement_id: zod
+    .string()
+    .min(1)
+    .max(importProviderStatementAdminCreditBillingStatementsPostBodyExternalStatementIdMax),
+  revision: zod
+    .number()
+    .min(1)
+    .default(importProviderStatementAdminCreditBillingStatementsPostBodyRevisionDefault),
+  source_digest: zod
+    .string()
+    .min(importProviderStatementAdminCreditBillingStatementsPostBodySourceDigestMin)
+    .max(importProviderStatementAdminCreditBillingStatementsPostBodySourceDigestMax)
+    .regex(importProviderStatementAdminCreditBillingStatementsPostBodySourceDigestRegExp),
+  supersedes_statement_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  lines: zod
+    .array(
+      zod.object({
+        external_line_id: zod
+          .string()
+          .min(1)
+          .max(
+            importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemExternalLineIdMax
+          ),
+        model: zod
+          .union([
+            zod
+              .string()
+              .max(importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemModelMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        usage_kind: zod.union([zod.enum(['inference', 'embedding']), zod.null()]).optional(),
+        input_type: zod.union([zod.enum(['query', 'document']), zod.null()]).optional(),
+        gross_cost_usd: zod.union([
+          zod
+            .number()
+            .min(
+              importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemGrossCostUsdMinOne
+            ),
+          zod
+            .string()
+            .regex(
+              importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemGrossCostUsdRegExpTwo
+            ),
+        ]),
+        provider_credit_usd: zod
+          .union([
+            zod
+              .number()
+              .min(
+                importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemProviderCreditUsdMinOne
+              ),
+            zod
+              .string()
+              .regex(
+                importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemProviderCreditUsdRegExpTwo
+              ),
+          ])
+          .default(
+            importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemProviderCreditUsdDefault
+          ),
+        net_cost_usd: zod.union([
+          zod
+            .number()
+            .min(
+              importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemNetCostUsdMinOne
+            ),
+          zod
+            .string()
+            .regex(
+              importProviderStatementAdminCreditBillingStatementsPostBodyLinesItemNetCostUsdRegExpTwo
+            ),
+        ]),
+        metadata: zod.record(zod.string(), zod.unknown()).optional(),
+      })
+    )
+    .min(1),
+  currency: zod
+    .literal('USD')
+    .default(importProviderStatementAdminCreditBillingStatementsPostBodyCurrencyDefault),
+  metadata: zod.record(zod.string(), zod.unknown()).optional(),
+})
+
+export const importProviderStatementAdminCreditBillingStatementsPostResponseLinesItemGrossCostUsdTicksMin = 0
+
+export const importProviderStatementAdminCreditBillingStatementsPostResponseLinesItemProviderCreditUsdTicksMin = 0
+
+export const importProviderStatementAdminCreditBillingStatementsPostResponseLinesItemNetCostUsdTicksMin = 0
+
+export const importProviderStatementAdminCreditBillingStatementsPostResponse = zod.object({
+  id: zod.string().uuid(),
+  provider: zod.enum(['glm', 'voyage']),
+  provider_account_id: zod.string(),
+  billing_timezone: zod.string(),
+  period_start: zod.string().date(),
+  period_end: zod.string().date(),
+  external_statement_id: zod.string(),
+  revision: zod.number().min(1),
+  source_digest: zod.string(),
+  status: zod.enum(['active', 'superseded']),
+  supersedes_statement_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  superseded_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  gross_cost_usd_ticks: zod.number(),
+  provider_credit_usd_ticks: zod.number(),
+  net_cost_usd_ticks: zod.number(),
+  gross_cost_usd: zod.string(),
+  provider_credit_usd: zod.string(),
+  net_cost_usd: zod.string(),
+  currency: zod.literal('USD'),
+  payload_hash: zod.string(),
+  metadata: zod.record(zod.string(), zod.unknown()),
+  imported_by: zod.string(),
+  created_at: zod.string().datetime({}),
+  lines: zod.array(
+    zod.object({
+      id: zod.string().uuid(),
+      statement_id: zod.string().uuid(),
+      external_line_id: zod.string(),
+      model: zod.union([zod.string(), zod.null()]).optional(),
+      usage_kind: zod.union([zod.enum(['inference', 'embedding']), zod.null()]).optional(),
+      input_type: zod.union([zod.enum(['query', 'document']), zod.null()]).optional(),
+      gross_cost_usd_ticks: zod
+        .number()
+        .min(
+          importProviderStatementAdminCreditBillingStatementsPostResponseLinesItemGrossCostUsdTicksMin
+        ),
+      provider_credit_usd_ticks: zod
+        .number()
+        .min(
+          importProviderStatementAdminCreditBillingStatementsPostResponseLinesItemProviderCreditUsdTicksMin
+        ),
+      net_cost_usd_ticks: zod
+        .number()
+        .min(
+          importProviderStatementAdminCreditBillingStatementsPostResponseLinesItemNetCostUsdTicksMin
+        ),
+      metadata: zod.record(zod.string(), zod.unknown()),
+      created_at: zod.string().datetime({}),
+    })
+  ),
+  inserted: zod.boolean(),
+})
+
+/**
+ * @summary Get Provider Reconciliation
+ */
+export const getProviderReconciliationAdminCreditBillingReconciliationGetQueryParams = zod.object({
+  provider: zod.enum(['glm', 'voyage']),
+  period_start: zod.string().date(),
+  period_end: zod.string().date(),
+  provider_account_id: zod.union([zod.string(), zod.null()]).optional(),
+  billing_timezone: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseReceiptCountMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementCountMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponsePendingAttemptCountMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseUncertainAttemptCountMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseTotalTokensMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseShadowCreditMicrocreditsMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseMeteredGrossCostUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementGrossCostUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseProviderCreditUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementNetCostUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseToleranceUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseBreakdownItemReceiptCountMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseBreakdownItemTotalTokensMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseBreakdownItemGrossCostUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseBreakdownItemShadowCreditMicrocreditsMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemGrossCostUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemProviderCreditUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemNetCostUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemLinesItemGrossCostUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemLinesItemProviderCreditUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemLinesItemNetCostUsdTicksMin = 0
+
+export const getProviderReconciliationAdminCreditBillingReconciliationGetResponse = zod.object({
+  provider: zod.enum(['glm', 'voyage']),
+  provider_account_id: zod.string(),
+  billing_timezone: zod.string(),
+  period_start: zod.string().date(),
+  period_end: zod.string().date(),
+  occurred_from: zod.string().datetime({}),
+  occurred_to: zod.string().datetime({}),
+  status: zod.enum(['matched', 'mismatch', 'missing_statement', 'pending_attempts']),
+  receipt_count: zod
+    .number()
+    .min(getProviderReconciliationAdminCreditBillingReconciliationGetResponseReceiptCountMin),
+  statement_count: zod
+    .number()
+    .min(getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementCountMin),
+  pending_attempt_count: zod
+    .number()
+    .min(
+      getProviderReconciliationAdminCreditBillingReconciliationGetResponsePendingAttemptCountMin
+    ),
+  uncertain_attempt_count: zod
+    .number()
+    .min(
+      getProviderReconciliationAdminCreditBillingReconciliationGetResponseUncertainAttemptCountMin
+    ),
+  total_tokens: zod
+    .number()
+    .min(getProviderReconciliationAdminCreditBillingReconciliationGetResponseTotalTokensMin),
+  shadow_credit_microcredits: zod
+    .number()
+    .min(
+      getProviderReconciliationAdminCreditBillingReconciliationGetResponseShadowCreditMicrocreditsMin
+    ),
+  metered_gross_cost_usd_ticks: zod
+    .number()
+    .min(
+      getProviderReconciliationAdminCreditBillingReconciliationGetResponseMeteredGrossCostUsdTicksMin
+    ),
+  statement_gross_cost_usd_ticks: zod
+    .number()
+    .min(
+      getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementGrossCostUsdTicksMin
+    ),
+  provider_credit_usd_ticks: zod
+    .number()
+    .min(
+      getProviderReconciliationAdminCreditBillingReconciliationGetResponseProviderCreditUsdTicksMin
+    ),
+  statement_net_cost_usd_ticks: zod
+    .number()
+    .min(
+      getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementNetCostUsdTicksMin
+    ),
+  gross_delta_usd_ticks: zod.number(),
+  tolerance_usd_ticks: zod
+    .number()
+    .min(getProviderReconciliationAdminCreditBillingReconciliationGetResponseToleranceUsdTicksMin),
+  metered_gross_cost_usd: zod.string(),
+  statement_gross_cost_usd: zod.string(),
+  provider_credit_usd: zod.string(),
+  statement_net_cost_usd: zod.string(),
+  gross_delta_usd: zod.string(),
+  breakdown: zod.array(
+    zod.object({
+      model: zod.string(),
+      usage_kind: zod.enum(['inference', 'embedding']),
+      input_type: zod.union([zod.enum(['query', 'document']), zod.null()]).optional(),
+      billing_scope: zod.enum(['user', 'platform']),
+      receipt_count: zod
+        .number()
+        .min(
+          getProviderReconciliationAdminCreditBillingReconciliationGetResponseBreakdownItemReceiptCountMin
+        ),
+      total_tokens: zod
+        .number()
+        .min(
+          getProviderReconciliationAdminCreditBillingReconciliationGetResponseBreakdownItemTotalTokensMin
+        ),
+      gross_cost_usd_ticks: zod
+        .number()
+        .min(
+          getProviderReconciliationAdminCreditBillingReconciliationGetResponseBreakdownItemGrossCostUsdTicksMin
+        ),
+      shadow_credit_microcredits: zod
+        .number()
+        .min(
+          getProviderReconciliationAdminCreditBillingReconciliationGetResponseBreakdownItemShadowCreditMicrocreditsMin
+        ),
+    })
+  ),
+  statements: zod.array(
+    zod.object({
+      id: zod.string().uuid(),
+      provider_account_id: zod.string(),
+      billing_timezone: zod.string(),
+      period_start: zod.string().date(),
+      period_end: zod.string().date(),
+      external_statement_id: zod.string(),
+      revision: zod.number().min(1),
+      source_digest: zod.string(),
+      supersedes_statement_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+      gross_cost_usd_ticks: zod
+        .number()
+        .min(
+          getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemGrossCostUsdTicksMin
+        ),
+      provider_credit_usd_ticks: zod
+        .number()
+        .min(
+          getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemProviderCreditUsdTicksMin
+        ),
+      net_cost_usd_ticks: zod
+        .number()
+        .min(
+          getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemNetCostUsdTicksMin
+        ),
+      imported_by: zod.string(),
+      created_at: zod.string().datetime({}),
+      lines: zod.array(
+        zod.object({
+          id: zod.string().uuid(),
+          statement_id: zod.string().uuid(),
+          external_line_id: zod.string(),
+          model: zod.union([zod.string(), zod.null()]).optional(),
+          usage_kind: zod.union([zod.enum(['inference', 'embedding']), zod.null()]).optional(),
+          input_type: zod.union([zod.enum(['query', 'document']), zod.null()]).optional(),
+          gross_cost_usd_ticks: zod
+            .number()
+            .min(
+              getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemLinesItemGrossCostUsdTicksMin
+            ),
+          provider_credit_usd_ticks: zod
+            .number()
+            .min(
+              getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemLinesItemProviderCreditUsdTicksMin
+            ),
+          net_cost_usd_ticks: zod
+            .number()
+            .min(
+              getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemLinesItemNetCostUsdTicksMin
+            ),
+          metadata: zod.record(zod.string(), zod.unknown()),
+          created_at: zod.string().datetime({}),
+        })
+      ),
+    })
+  ),
+})
 
 /**
  * Distinct business budget tags from stored transactions, with counts.
@@ -10474,6 +10958,113 @@ export const lookupSessionTitlesAgentsSessionTitlesPostResponse = zod
       .optional(),
   })
   .describe('Custom titles keyed by session_id.')
+
+/**
+ * Return payload-free post-terminal accounting for this owner's run.
+ * @summary Get Run Accounting Barrier
+ */
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetParams = zod.object({
+  run_id: zod.string(),
+})
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseContractFingerprintRegExp =
+  new RegExp('^sha256:[0-9a-f]{64}$')
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseExpectedJobsMin = 0
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseRegisteredJobsMin = 0
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseTerminalJobsMin = 0
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseFailedJobsMin = 0
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseCancelledJobsMin = 0
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseManifestFingerprintRegExp =
+  new RegExp('^sha256:[0-9a-f]{64}$')
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseJobKindSummariesExpectedJobsMin = 0
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseJobKindSummariesRegisteredJobsMin = 0
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseJobKindSummariesTerminalJobsMin = 0
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseJobKindSummariesFailedJobsMin = 0
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseJobKindSummariesCancelledJobsMin = 0
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse = zod
+  .object({
+    contract_version: zod.literal('vestry.run-accounting-barrier.v1'),
+    contract_fingerprint: zod
+      .string()
+      .regex(
+        getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseContractFingerprintRegExp
+      ),
+    run_id: zod.string(),
+    session_id: zod.string(),
+    terminal_event: zod.enum(['run_completed', 'run_failed']),
+    sealed: zod.boolean(),
+    quiescent: zod.boolean(),
+    expected_jobs: zod
+      .number()
+      .min(getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseExpectedJobsMin),
+    registered_jobs: zod
+      .number()
+      .min(getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseRegisteredJobsMin),
+    terminal_jobs: zod
+      .number()
+      .min(getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseTerminalJobsMin),
+    failed_jobs: zod
+      .number()
+      .min(getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseFailedJobsMin),
+    cancelled_jobs: zod
+      .number()
+      .min(getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseCancelledJobsMin),
+    manifest_fingerprint: zod
+      .string()
+      .regex(
+        getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseManifestFingerprintRegExp
+      ),
+    job_kind_summaries: zod
+      .record(
+        zod.string(),
+        zod
+          .object({
+            expected_jobs: zod
+              .number()
+              .min(
+                getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseJobKindSummariesExpectedJobsMin
+              ),
+            registered_jobs: zod
+              .number()
+              .min(
+                getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseJobKindSummariesRegisteredJobsMin
+              ),
+            terminal_jobs: zod
+              .number()
+              .min(
+                getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseJobKindSummariesTerminalJobsMin
+              ),
+            failed_jobs: zod
+              .number()
+              .min(
+                getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseJobKindSummariesFailedJobsMin
+              ),
+            cancelled_jobs: zod
+              .number()
+              .min(
+                getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseJobKindSummariesCancelledJobsMin
+              ),
+          })
+          .describe('Payload-free completion counts for one run-accounting job kind.')
+      )
+      .optional(),
+    updated_at: zod.string().datetime({}),
+  })
+  .describe('Owner-scoped post-terminal accounting and quiescence projection.')
 
 /**
  * Set the user-visible title for a chat session.
