@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+
+_SEARCH_PROTOCOL_TOOL_NAMES = frozenset({"tool_search", "use_tool"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,7 +151,10 @@ def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
     exposure = tool_def.catalog.exposure
     if exposure == "internal" and not (is_automation and explicitly_enabled):
         return False
-    if exposure == "searchable" and not (is_automation and explicitly_enabled):
+    # Searchable capabilities always execute through tool_search -> use_tool.
+    # Automation's enabled-tool snapshot admits the eventual target for policy
+    # evaluation; it must not project the target as a directly callable schema.
+    if exposure == "searchable":
         return False
 
     if not tool_def.supports_provider(request.provider):
@@ -164,6 +169,20 @@ def assemble_tool_pool(
     request: ToolPoolRequest | None = None,
 ) -> RequestScopedToolPool:
     resolved_request = request or ToolPoolRequest()
+    if resolved_request.enabled_tool_names and any(
+        tool_def.catalog.exposure == "searchable"
+        and _matches_requested_name(tool_def, resolved_request.enabled_tool_names)
+        for tool_def in registry.tool_defs
+    ):
+        resolved_request = replace(
+            resolved_request,
+            enabled_tool_names=frozenset(
+                {
+                    *resolved_request.enabled_tool_names,
+                    *_SEARCH_PROTOCOL_TOOL_NAMES,
+                }
+            ),
+        )
     selected_defs: list[ToolDef] = []
     rendered_tools: list[dict[str, Any]] = []
     custom_tool_handlers: dict[str, ToolHandler] = {}

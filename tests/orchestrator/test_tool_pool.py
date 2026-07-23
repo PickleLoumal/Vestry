@@ -91,7 +91,7 @@ def test_automation_empty_enabled_tool_set_exposes_no_tools() -> None:
     assert pool.custom_tool_handlers == {}
 
 
-def test_automation_explicit_tool_bypasses_searchable_catalog_hiding() -> None:
+def test_automation_searchable_tool_stays_hidden_behind_search_protocol() -> None:
     deferred_tool = ToolDef(
         name="risk_optimize_allocation",
         input_schema={"type": "object", "properties": {}},
@@ -99,9 +99,21 @@ def test_automation_explicit_tool_bypasses_searchable_catalog_hiding() -> None:
         description_builder="Optimize a portfolio.",
         catalog=ToolCatalogSpec(exposure="searchable"),
     )
+    tool_search = ToolDef(
+        name="tool_search",
+        input_schema={"type": "object", "properties": {}},
+        handler=_expenses_handler,
+        description_builder="Search available capabilities.",
+    )
+    use_tool = ToolDef(
+        name="use_tool",
+        input_schema={"type": "object", "properties": {}},
+        handler=None,
+        description_builder="Invoke a searched capability.",
+    )
 
     pool = assemble_tool_pool(
-        ToolRegistry(tool_defs=(deferred_tool,)),
+        ToolRegistry(tool_defs=(deferred_tool, tool_search, use_tool)),
         ToolPoolRequest(
             mode="automation",
             enabled_tool_names=frozenset({"risk_optimize_allocation"}),
@@ -109,8 +121,13 @@ def test_automation_explicit_tool_bypasses_searchable_catalog_hiding() -> None:
     )
 
     assert [tool["name"] for tool in pool.rendered_tools] == [
-        "risk_optimize_allocation"
+        "tool_search",
+        "use_tool",
     ]
+    assert pool.custom_tool_handlers == {"tool_search": _expenses_handler}
+    assert pool.request.enabled_tool_names == frozenset(
+        {"risk_optimize_allocation", "tool_search", "use_tool"}
+    )
 
 
 def test_assemble_tool_pool_never_projects_searchable_tools_as_top_level() -> None:
