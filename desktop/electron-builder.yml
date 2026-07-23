@@ -21,6 +21,8 @@ files:
   - package.json
 
 extraResources:
+  - from: assets
+    to: menubar
   - from: resources/backend
     to: backend
   - from: resources/python

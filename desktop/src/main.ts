@@ -20,6 +20,12 @@ import {
   normalizeDesktopPreferences,
 } from './desktop-preferences'
 import { currentStatus, validateOnline } from './license'
+import {
+  DESKTOP_NAVIGATION_CHANNELS,
+  getDesktopNavigationState,
+  goBackWithinApp,
+  goForwardWithinApp,
+} from './navigation'
 import { loadAppConfig, repoRoot, resolveRuntimePaths } from './paths'
 import {
   desktopStartupCookieOrigins,
@@ -261,6 +267,15 @@ function createWindow(): BrowserWindow {
       openExternalSafely(url)
     }
   })
+  const publishNavigationState = () => {
+    if (win.isDestroyed() || !isTrustedAppNavigationUrl(win.webContents.getURL())) return
+    win.webContents.send(
+      DESKTOP_NAVIGATION_CHANNELS.stateChanged,
+      getDesktopNavigationState(win.webContents.navigationHistory, isTrustedAppNavigationUrl)
+    )
+  }
+  win.webContents.on('did-navigate', publishNavigationState)
+  win.webContents.on('did-navigate-in-page', publishNavigationState)
   win.webContents.on('render-process-gone', (_event, details) => {
     if (readTelemetryPreferences().crashReports) {
       Sentry.captureMessage('Renderer process exited', {
@@ -325,6 +340,12 @@ function trustedRendererOrigins(): ReadonlySet<string> {
   if (devOrigin) origins.add(devOrigin)
   if (apiOrigin) origins.add(apiOrigin)
   return origins
+}
+
+function isTrustedAppNavigationUrl(url: string): boolean {
+  // Deliberately exclude SPLASH_HTML: the user must never navigate back from
+  // the app into the transient startup document.
+  return isTrustedRendererUrl(url, trustedRendererOrigins())
 }
 
 function getDevRendererUrl(): string | null {
@@ -472,6 +493,19 @@ function registerIpc(): void {
     const appUrl = getAppUrl(status.apiPort)
     if (appUrl) await win.loadURL(appUrl)
     return { status: 'restored' as const, filename: path.basename(source) }
+  })
+
+  registerTrustedIpcHandler(DESKTOP_NAVIGATION_CHANNELS.getState, (event) =>
+    getDesktopNavigationState(
+      event.sender.navigationHistory,
+      isTrustedAppNavigationUrl
+    )
+  )
+  registerTrustedIpcHandler(DESKTOP_NAVIGATION_CHANNELS.goBack, (event) => {
+    goBackWithinApp(event.sender.navigationHistory, isTrustedAppNavigationUrl)
+  })
+  registerTrustedIpcHandler(DESKTOP_NAVIGATION_CHANNELS.goForward, (event) => {
+    goForwardWithinApp(event.sender.navigationHistory, isTrustedAppNavigationUrl)
   })
 
   registerTrustedIpcHandler('license:status', () => currentStatus(appConfig))
@@ -676,18 +710,16 @@ function buildMenuBarMenu(): Menu {
 
 function resolveMenuBarIconPath(): string {
   if (app.isPackaged) {
-    return path.join(runtimePaths.staticDir, 'vestry-icon.png')
+    return path.join(process.resourcesPath, 'menubar', 'vestry-menubar.png')
   }
-  return path.join(repoRoot(), 'frontend', 'public', 'vestry-icon.png')
+  return path.join(repoRoot(), 'desktop', 'assets', 'vestry-menubar.png')
 }
 
 function createMenuBarTray(): Tray {
-  const sourceImage = nativeImage.createFromPath(resolveMenuBarIconPath())
-  if (sourceImage.isEmpty()) {
+  const icon = nativeImage.createFromPath(resolveMenuBarIconPath())
+  if (icon.isEmpty()) {
     throw new Error('Vestry menu bar icon could not be loaded')
   }
-  const icon = sourceImage.resize({ width: 16, height: 16, quality: 'best' })
-  icon.setTemplateImage(true)
 
   const tray = new Tray(icon)
   tray.setToolTip('Vestry')

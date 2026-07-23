@@ -1,4 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import {
+  DESKTOP_NAVIGATION_CHANNELS,
+  type DesktopNavigationState,
+} from './navigation'
+
+export type { DesktopNavigationState } from './navigation'
 
 /**
  * The only bridge between the renderer (the regular Vestry web app) and
@@ -110,6 +116,23 @@ const api = {
 
   restoreDataBackup: (passphrase: string): Promise<DesktopBackupResult> =>
     ipcRenderer.invoke('data-backup:restore', passphrase),
+
+  getNavigationState: (): Promise<DesktopNavigationState> =>
+    ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.getState),
+
+  goBack: (): Promise<void> =>
+    ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.goBack),
+
+  goForward: (): Promise<void> =>
+    ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.goForward),
+
+  onNavigationStateChanged: (
+    callback: (state: DesktopNavigationState) => void
+  ): (() => void) => {
+    const handler = (_event: unknown, state: DesktopNavigationState) => callback(state)
+    ipcRenderer.on(DESKTOP_NAVIGATION_CHANNELS.stateChanged, handler)
+    return () => ipcRenderer.removeListener(DESKTOP_NAVIGATION_CHANNELS.stateChanged, handler)
+  },
 
   onBackendEvent: (callback: (status: BackendStatus) => void): (() => void) => {
     const handler = (_event: unknown, status: BackendStatus) => callback(status)

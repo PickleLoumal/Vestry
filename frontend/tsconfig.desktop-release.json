@@ -16,6 +16,7 @@
     "src/lib/betaFeedback.ts",
     "src/lib/telemetry.ts",
     "src/components/feedback/BetaFeedbackProvider.tsx",
+    "src/pages/DesktopSettingsPage.tsx",
     "src/pages/PrivacyDiagnosticsPage.tsx",
     "src/types/vestry-desktop.d.ts",
     "src/types/betaFeedback.ts"
