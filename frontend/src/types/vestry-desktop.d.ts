@@ -56,6 +56,41 @@ export interface DesktopMenuBarPreferences {
   enabled: boolean
 }
 
+export type DesktopMenuBarBudgetSnapshot =
+  | {
+      availability: 'available'
+      month: string
+      asOfDate: string
+      spent: number
+      totalAmount: number
+    }
+  | {
+      availability: 'unavailable'
+      month: string
+      asOfDate: string
+      reason: 'no_effective_plan'
+    }
+
+export interface DesktopMenuBarRecentChat {
+  sessionId: string
+  title: string
+}
+
+export interface DesktopMenuBarRecentTransaction {
+  transactionId: string
+  title: string
+  accountName: string
+  transactionType: 'expense' | 'income' | 'transfer'
+  amount: number
+  currency: string
+}
+
+export interface DesktopMenuBarSnapshot {
+  budget: DesktopMenuBarBudgetSnapshot | null
+  recentChats: DesktopMenuBarRecentChat[] | null
+  recentTransactions: DesktopMenuBarRecentTransaction[] | null
+}
+
 export interface VestryDesktopApi {
   getAppInfo(): Promise<{
     version: string
@@ -82,6 +117,7 @@ export interface VestryDesktopApi {
   setMenuBarPreferences(preferences: {
     enabled: boolean
   }): Promise<DesktopMenuBarPreferences>
+  updateMenuBarSnapshot(snapshot: DesktopMenuBarSnapshot): Promise<void>
   onNavigate(callback: (path: string) => void): () => void
   onReportProblem(callback: () => void): () => void
   getBackendStatus(): Promise<DesktopBackendStatus | null>

@@ -21,6 +21,14 @@ import {
 } from './desktop-preferences'
 import { currentStatus, validateOnline } from './license'
 import {
+  EMPTY_MENU_BAR_SNAPSHOT,
+  formatBudgetUsageHeadline,
+  formatRecentChatLabel,
+  formatRecentTransactionLabel,
+  normalizeMenuBarSnapshot,
+  type MenuBarSnapshot,
+} from './menu-bar-content'
+import {
   DESKTOP_NAVIGATION_CHANNELS,
   getDesktopNavigationState,
   goBackWithinApp,
@@ -176,6 +184,7 @@ function initializeDesktopSentry(): void {
 
 let mainWindow: BrowserWindow | null = null
 let menuBarTray: Tray | null = null
+let menuBarSnapshot: MenuBarSnapshot = EMPTY_MENU_BAR_SNAPSHOT
 let sidecar: SidecarManager | null = null
 let shuttingDown = false
 let pendingNavigationPath: string | null = null
@@ -586,6 +595,9 @@ function registerIpc(): void {
     }
     return setMenuBarEnabled(value.enabled)
   })
+  registerTrustedIpcHandler('menu-bar:snapshot:update', (_event, value: unknown) => {
+    menuBarSnapshot = normalizeMenuBarSnapshot(value)
+  })
 
   registerTrustedIpcHandler('session-context-menu:show', (event, options: unknown) => {
     const window = BrowserWindow.fromWebContents(event.sender)
@@ -671,22 +683,83 @@ function openFeedback(): void {
   }
 }
 
-function menuBarStatusLabel(): string {
-  switch (sidecar?.getStatus().state) {
-    case 'ready':
-      return 'Vestry is ready'
-    case 'failed':
-      return 'Vestry needs attention'
-    case 'starting':
-      return 'Starting local services…'
-    default:
-      return 'Vestry is starting…'
-  }
-}
-
 function buildMenuBarMenu(): Menu {
-  return Menu.buildFromTemplate([
-    { label: menuBarStatusLabel(), enabled: false },
+  const template: Electron.MenuItemConstructorOptions[] = [
+    { label: 'Recent', enabled: false },
+  ]
+
+  if (menuBarSnapshot.recentChats === null) {
+    template.push({
+      label: 'Open Vestry to load recent chats',
+      click: () => focusOrCreateMainWindow('/chat'),
+    })
+  } else if (menuBarSnapshot.recentChats.length === 0) {
+    template.push({ label: 'No recent chats yet', enabled: false })
+  } else {
+    const visibleChats = menuBarSnapshot.recentChats.slice(0, 3)
+    const overflowChats = menuBarSnapshot.recentChats.slice(3)
+    template.push(
+      ...visibleChats.map((chat) => ({
+        label: formatRecentChatLabel(chat.title),
+        click: () =>
+          focusOrCreateMainWindow(`/chat?session=${encodeURIComponent(chat.sessionId)}`),
+      }))
+    )
+    template.push({
+      label: 'More',
+      submenu: [
+        ...overflowChats.map((chat) => ({
+          label: formatRecentChatLabel(chat.title),
+          click: () =>
+            focusOrCreateMainWindow(`/chat?session=${encodeURIComponent(chat.sessionId)}`),
+        })),
+        ...(overflowChats.length > 0
+          ? [{ type: 'separator' as const }]
+          : []),
+        { label: 'All chats', click: () => focusOrCreateMainWindow('/chat') },
+      ],
+    })
+  }
+
+  template.push({ type: 'separator' }, { label: 'Budget', enabled: false })
+
+  if (menuBarSnapshot.budget?.availability === 'available') {
+    template.push({
+      label: formatBudgetUsageHeadline(menuBarSnapshot.budget),
+      click: () => focusOrCreateMainWindow('/settings/budgeting'),
+    })
+  } else if (menuBarSnapshot.budget?.availability === 'unavailable') {
+    template.push({
+      label: 'No monthly budget',
+      click: () => focusOrCreateMainWindow('/settings/budgeting'),
+    })
+  } else {
+    template.push({
+      label: 'Open Vestry to load usage',
+      click: () => focusOrCreateMainWindow('/settings/budgeting'),
+    })
+  }
+
+  template.push({ type: 'separator' }, { label: 'Transactions', enabled: false })
+
+  if (menuBarSnapshot.recentTransactions === null) {
+    template.push({
+      label: 'Open Vestry to load transactions',
+      click: () => focusOrCreateMainWindow('/transactions'),
+    })
+  } else if (menuBarSnapshot.recentTransactions.length === 0) {
+    template.push({ label: 'No recent transactions yet', enabled: false })
+  } else {
+    template.push(
+      ...menuBarSnapshot.recentTransactions.map((transaction) => ({
+        label: formatRecentTransactionLabel(transaction),
+        sublabel: transaction.accountName,
+        click: () => focusOrCreateMainWindow('/transactions'),
+      }))
+    )
+  }
+
+  template.push(
     { type: 'separator' },
     {
       label: 'New chat',
@@ -696,7 +769,6 @@ function buildMenuBarMenu(): Menu {
     { label: 'Open Vestry', click: () => focusOrCreateMainWindow() },
     { type: 'separator' },
     { label: 'Overview', click: () => focusOrCreateMainWindow('/quant') },
-    { label: 'Transactions', click: () => focusOrCreateMainWindow('/transactions') },
     { type: 'separator' },
     {
       label: 'Settings…',
@@ -704,8 +776,14 @@ function buildMenuBarMenu(): Menu {
       click: () => focusOrCreateMainWindow('/settings/desktop'),
     },
     { type: 'separator' },
-    { label: 'Quit Vestry', role: 'quit' },
-  ])
+    {
+      label: 'Quit Vestry',
+      accelerator: 'CommandOrControl+Q',
+      click: () => app.quit(),
+    }
+  )
+
+  return Menu.buildFromTemplate(template)
 }
 
 function resolveMenuBarIconPath(): string {

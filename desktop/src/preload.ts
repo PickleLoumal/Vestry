@@ -3,6 +3,7 @@ import {
   DESKTOP_NAVIGATION_CHANNELS,
   type DesktopNavigationState,
 } from './navigation'
+import type { MenuBarSnapshot } from './menu-bar-content'
 
 export type { DesktopNavigationState } from './navigation'
 
@@ -90,6 +91,9 @@ const api = {
     enabled: boolean
   }): Promise<DesktopMenuBarPreferences> =>
     ipcRenderer.invoke('menu-bar:preferences:set', preferences),
+
+  updateMenuBarSnapshot: (snapshot: MenuBarSnapshot): Promise<void> =>
+    ipcRenderer.invoke('menu-bar:snapshot:update', snapshot),
 
   onNavigate: (callback: (path: string) => void): (() => void) => {
     const handler = (_event: unknown, navigationPath: unknown) => {

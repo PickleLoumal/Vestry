@@ -1,6 +1,7 @@
 import { RequireUser } from '@/components/auth/RequireUser'
 import { UserDataCacheBoundary } from '@/components/auth/UserDataCacheBoundary'
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
+import { DesktopMenuBarBridge } from '@/components/desktop/DesktopMenuBarBridge'
 import { DevProfiler } from '@/components/dev/PerformanceMonitor'
 import { BetaFeedbackProvider } from '@/components/feedback/BetaFeedbackProvider'
 import { Toaster } from '@/components/ui/sonner'
@@ -12,7 +13,7 @@ import { isLocalAppMode } from '@/shared/api/runtime'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Analytics } from '@vercel/analytics/react'
 import { Suspense, lazy, useEffect } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
 import { SettingsLayout } from './components/layout/SettingsLayout'
 import { useMarketData } from './hooks'
@@ -153,6 +154,15 @@ function DesktopNavigationBridge() {
   return null
 }
 
+function DesktopAuthenticatedBridge() {
+  return (
+    <>
+      <DesktopMenuBarBridge />
+      <Outlet />
+    </>
+  )
+}
+
 function AppContent() {
   const { marketData, marketLoading } = useMarketData()
 
@@ -168,46 +178,48 @@ function AppContent() {
         <Route path="/research" element={<ResearchPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route element={<RequireUser />}>
-          <Route element={<OnboardingGate />}>
-            <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
-              <Route path="/onboarding" element={<OnboardingPage />} />
-              <Route path="/quant" element={<QuantPage />} />
-              <Route path="/transactions" element={<TransactionsPage />} />
-              <Route path="/goals" element={<GoalsPage />} />
-              <Route
-                path="/chat"
-                element={
-                  <DevProfiler id="ChatPage">
-                    <ChatPage />
-                  </DevProfiler>
-                }
-              />
-              <Route path="/chat/history" element={<Navigate to="/chat" replace />} />
-              <Route path="/automations" element={<AutomationsPage />} />
-              <Route path="/automations/:id" element={<AutomationDetailPage />} />
-              <Route path="/changelog" element={<ChangelogPage />} />
-              <Route path="/accounts" element={<AccountsPage />} />
-              <Route path="/accounts/:id" element={<AccountDetailPage />} />
-              <Route path="/installments" element={<InstallmentsPage />} />
-              <Route path="/subscriptions" element={<SubscriptionsPage />} />
-              <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
-            </Route>
-            <Route path="/settings" element={<SettingsLayout />}>
-              <Route index element={<Navigate to="profile" replace />} />
-              <Route path="profile" element={<ProfilePage />} />
-              <Route path="desktop" element={<DesktopSettingsPage />} />
-              <Route path="privacy" element={<PrivacyDiagnosticsPage />} />
-              <Route path="ai-models" element={<AiModelsPage />} />
-              <Route path="ai-providers" element={<AiProviderKeysPage />} />
-              <Route path="ai-usage" element={<AiUsagePage />} />
-              <Route path="categories" element={<CategoriesPage />} />
-              <Route path="budgeting" element={<BudgetingPage />} />
-              <Route path="imports/csv" element={<CsvImportPage />} />
-              <Route path="skills" element={<SkillsPage />} />
-              <Route path="memory" element={<MemoryManagerPage />} />
-              <Route path="memory/dream" element={<DreamMemoryPage />} />
-              <Route path="tools" element={<ToolPlaygroundPage />} />
-              <Route path="archived-chats" element={<ArchivedChatsPage />} />
+          <Route element={<DesktopAuthenticatedBridge />}>
+            <Route element={<OnboardingGate />}>
+              <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
+                <Route path="/onboarding" element={<OnboardingPage />} />
+                <Route path="/quant" element={<QuantPage />} />
+                <Route path="/transactions" element={<TransactionsPage />} />
+                <Route path="/goals" element={<GoalsPage />} />
+                <Route
+                  path="/chat"
+                  element={
+                    <DevProfiler id="ChatPage">
+                      <ChatPage />
+                    </DevProfiler>
+                  }
+                />
+                <Route path="/chat/history" element={<Navigate to="/chat" replace />} />
+                <Route path="/automations" element={<AutomationsPage />} />
+                <Route path="/automations/:id" element={<AutomationDetailPage />} />
+                <Route path="/changelog" element={<ChangelogPage />} />
+                <Route path="/accounts" element={<AccountsPage />} />
+                <Route path="/accounts/:id" element={<AccountDetailPage />} />
+                <Route path="/installments" element={<InstallmentsPage />} />
+                <Route path="/subscriptions" element={<SubscriptionsPage />} />
+                <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
+              </Route>
+              <Route path="/settings" element={<SettingsLayout />}>
+                <Route index element={<Navigate to="profile" replace />} />
+                <Route path="profile" element={<ProfilePage />} />
+                <Route path="desktop" element={<DesktopSettingsPage />} />
+                <Route path="privacy" element={<PrivacyDiagnosticsPage />} />
+                <Route path="ai-models" element={<AiModelsPage />} />
+                <Route path="ai-providers" element={<AiProviderKeysPage />} />
+                <Route path="ai-usage" element={<AiUsagePage />} />
+                <Route path="categories" element={<CategoriesPage />} />
+                <Route path="budgeting" element={<BudgetingPage />} />
+                <Route path="imports/csv" element={<CsvImportPage />} />
+                <Route path="skills" element={<SkillsPage />} />
+                <Route path="memory" element={<MemoryManagerPage />} />
+                <Route path="memory/dream" element={<DreamMemoryPage />} />
+                <Route path="tools" element={<ToolPlaygroundPage />} />
+                <Route path="archived-chats" element={<ArchivedChatsPage />} />
+              </Route>
             </Route>
           </Route>
         </Route>
