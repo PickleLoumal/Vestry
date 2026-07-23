@@ -1,7 +1,12 @@
 import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
+import {
+  VestryAccountPill,
+  type VestryAccountPillSize,
+  vestryAccountPillStyle,
+} from '@/components/accounts/VestryAccountPill'
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { DashedAddPill, MetaFilledPill } from '@/components/transactions/review-detail'
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import {
   Command,
   CommandEmpty,
@@ -11,7 +16,8 @@ import {
   CommandList,
 } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import type { ReactNode } from 'react'
+import { cn } from '@/lib/utils'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
 
 export type AccountAssignmentLedgerAccount = {
@@ -22,6 +28,11 @@ export type AccountAssignmentLedgerAccount = {
   currency_code?: string | null
   current_balance?: number | null
 }
+
+export type AccountAssignmentIdentity = Pick<
+  AccountAssignmentLedgerAccount,
+  'name' | 'card_last4' | 'card_network'
+>
 
 export type AccountAssignmentPickOption = {
   id: string
@@ -40,8 +51,8 @@ export function AccountAssignmentPicker({
   ariaLabel,
   disabled,
   filled = false,
-  leading,
-  meta,
+  account,
+  size = 'sm',
   accounts,
   proposedOptions = [],
   disabledAccountId,
@@ -50,11 +61,10 @@ export function AccountAssignmentPicker({
   label: string
   ariaLabel?: string
   disabled?: boolean
-  /** When true, render the solid editable pill (value set) instead of dashed add. */
+  /** When true, render the selected account identity instead of the dashed empty state. */
   filled?: boolean
-  leading?: ReactNode
-  /** Masked card last4 (•••• 1234) when ledger meta is available. */
-  meta?: string | null
+  account?: AccountAssignmentIdentity | null
+  size?: VestryAccountPillSize
   accounts: AccountAssignmentLedgerAccount[] | null
   proposedOptions?: AccountAssignmentPickOption[]
   /** Ledger id that cannot be picked (e.g. already the other transfer leg). */
@@ -64,6 +74,8 @@ export function AccountAssignmentPicker({
   const [open, setOpen] = useState(false)
   const loading = accounts === null
   const ledger = accounts ?? []
+  const selectedAccount =
+    account ?? ledger.find((candidate) => candidate.name.trim() === label.trim()) ?? null
   const ledgerNames = useMemo(
     () => new Set(ledger.map((account) => account.name.toLocaleLowerCase())),
     [ledger]
@@ -84,17 +96,33 @@ export function AccountAssignmentPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        {filled ? (
-          <MetaFilledPill
-            label={label}
-            leading={leading}
-            meta={meta}
-            aria-label={ariaLabel ?? label}
-            disabled={disabled}
+        <button
+          type="button"
+          aria-label={ariaLabel ?? label}
+          disabled={disabled}
+          className="group inline-flex max-w-full rounded-full border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <VestryAccountPill
+            value={label}
+            accountName={label}
+            cardLast4={filled ? selectedAccount?.card_last4 : null}
+            network={filled ? selectedAccount?.card_network : 'generic'}
+            variant="account"
+            size={size}
+            style={vestryAccountPillStyle(size, { selection: true })}
+            interactive
+            className={cn(!filled && 'border-dashed text-zinc-500')}
+            trailing={
+              <HugeiconsIcon
+                icon={ArrowDown01Icon}
+                size={10}
+                strokeWidth={1.8}
+                className="shrink-0 text-zinc-400"
+                aria-hidden
+              />
+            }
           />
-        ) : (
-          <DashedAddPill label={label} aria-label={ariaLabel ?? label} disabled={disabled} />
-        )}
+        </button>
       </PopoverTrigger>
       <PopoverContent
         side="bottom"

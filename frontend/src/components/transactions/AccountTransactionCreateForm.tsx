@@ -2,6 +2,10 @@ import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignment
 import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { AccountIdentityMenuContent } from '@/components/accounts/AccountIdentityPicker'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
+import {
+  VESTRY_ACCOUNT_PILL_ICON_SIZE,
+  vestryAccountLogoPaintedHeight,
+} from '@/components/accounts/VestryAccountPill'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
@@ -547,7 +551,6 @@ export function AccountPicker({
 }) {
   const [open, setOpen] = useState(false)
   const selected = accounts.find((account) => account.id === value)
-  const selectedMaskedLast4 = formatMaskedCardLast4(selected?.card_last4)
 
   return (
     <Popover
@@ -557,37 +560,14 @@ export function AccountPicker({
       }}
     >
       <PopoverTrigger asChild>
-        <AttributeChip
-          icon={WalletCardsIcon}
-          label={loading ? 'Loading accounts…' : placeholder}
-          value={selected?.name}
+        <AccountPickerTrigger
+          account={selected ?? null}
+          label={label}
+          placeholder={loading ? 'Loading accounts…' : placeholder}
           open={open}
           disabled={disabled || loading || readOnly}
           className={readOnly ? 'pointer-events-none cursor-default opacity-100' : undefined}
-          aria-label={`${label}: ${selected?.name || `Choose ${label.toLowerCase()}`}`}
-        >
-          {selected ? (
-            <span
-              className={cn(
-                'flex items-center gap-1.5 text-left',
-                open ? 'max-w-none' : 'min-w-0 max-w-full'
-              )}
-            >
-              <AccountNetworkMark account={selected} />
-              <span
-                className={cn(
-                  'text-left font-medium text-zinc-800',
-                  open ? 'whitespace-nowrap' : 'min-w-0 truncate'
-                )}
-              >
-                {selected.name}
-              </span>
-              {selectedMaskedLast4 ? (
-                <span className="shrink-0 text-zinc-400">{selectedMaskedLast4}</span>
-              ) : null}
-            </span>
-          ) : null}
-        </AttributeChip>
+        />
       </PopoverTrigger>
       <AccountIdentityMenuContent
         open={open}
@@ -604,6 +584,70 @@ export function AccountPicker({
     </Popover>
   )
 }
+
+type AccountPickerTriggerProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
+  account: AccountOption | null
+  label?: string
+  placeholder?: string
+  open?: boolean
+}
+
+const FOOTER_ACCOUNT_MARK_SCALE = 0.9
+
+export const AccountPickerTrigger = forwardRef<HTMLButtonElement, AccountPickerTriggerProps>(
+  (
+    {
+      account,
+      label = 'Account',
+      placeholder = 'Choose an account',
+      open = false,
+      disabled,
+      className,
+      ...buttonProps
+    },
+    ref
+  ) => {
+    const maskedLast4 = formatMaskedCardLast4(account?.card_last4)
+
+    return (
+      <AttributeChip
+        ref={ref}
+        icon={WalletCardsIcon}
+        label={placeholder}
+        value={account?.name}
+        open={open}
+        disabled={disabled}
+        className={className}
+        {...buttonProps}
+        aria-label={`${label}: ${account?.name || `Choose ${label.toLowerCase()}`}`}
+      >
+        {account ? (
+          <>
+            <AccountNetworkMark
+              account={account}
+              iconSize={VESTRY_ACCOUNT_PILL_ICON_SIZE.inline * FOOTER_ACCOUNT_MARK_SCALE}
+              paintedHeight={vestryAccountLogoPaintedHeight('inline') * FOOTER_ACCOUNT_MARK_SCALE}
+            />
+            <span
+              className={cn(
+                'text-left font-medium text-zinc-800',
+                open ? 'whitespace-nowrap' : 'min-w-0 truncate'
+              )}
+            >
+              {account.name}
+            </span>
+            {maskedLast4 ? (
+              <span className="shrink-0 font-light tracking-[0.035em] text-zinc-400/75 tabular-nums">
+                {maskedLast4}
+              </span>
+            ) : null}
+          </>
+        ) : null}
+      </AttributeChip>
+    )
+  }
+)
+AccountPickerTrigger.displayName = 'AccountPickerTrigger'
 
 function TransferAccountPicker({
   variant,
@@ -634,8 +678,7 @@ function TransferAccountPicker({
         label={selected?.name ?? placeholder}
         ariaLabel={`${label}: ${selected?.name || `Choose ${label.toLowerCase()}`}`}
         filled={Boolean(selected)}
-        leading={selected ? <AccountNetworkMark account={selected} /> : undefined}
-        meta={formatMaskedCardLast4(selected?.card_last4)}
+        account={selected ?? null}
         accounts={loading ? null : accounts}
         disabledAccountId={disabledAccountId}
         disabled={disabled || loading}
@@ -1878,6 +1921,7 @@ export function AccountTransactionCreateForm({
                 currency={currency}
                 currencyOptions={currencyOptions}
                 userCurrencyCodes={userCurrencyCodes}
+                currencyPickerPosition="end"
                 amount={amount}
                 amountInputRef={amountRef}
                 amountAriaInvalid={submitAttempted && amountInvalid}
@@ -1895,7 +1939,7 @@ export function AccountTransactionCreateForm({
                 disabled={transactionPending}
                 required
                 className={cn(
-                  'h-14 shrink-0 rounded-full border-zinc-100 py-0 pl-2 pr-4 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]',
+                  'h-14 shrink-0 rounded-full border-zinc-100 py-0 pl-4 pr-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]',
                   submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
                 )}
               />

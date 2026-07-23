@@ -281,7 +281,10 @@ export const TransactionCard = memo(function TransactionCard({
             transaction.description || (readOnly ? 'Balance reconciliation' : '\u2014')
           )}
         </div>
-        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-snug text-zinc-400">
+        <div
+          className="vestry-type-small mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-zinc-400"
+          data-transaction-meta
+        >
           {categoryLabel ? <span className="truncate">{categoryLabel}</span> : null}
           {type === 'transfer' && (hasSourceAccount || hasDestinationAccount) ? (
             <span className="flex min-w-0 items-center gap-1.5">

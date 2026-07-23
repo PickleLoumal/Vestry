@@ -1,13 +1,13 @@
 import {
-  AccountAssignmentPicker,
   type AccountAssignmentLedgerAccount,
+  AccountAssignmentPicker,
 } from '@/components/accounts/AccountAssignmentPicker'
-import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
+import { useUpdateTransaction } from '@/components/transactions/api'
+import { splitCategoryPath } from '@/components/transactions/categoryUi'
 import {
   CategoryPathPreview,
   DashedAddPill,
@@ -17,8 +17,6 @@ import {
   TransactionReviewDetailEmpty,
   TransactionReviewDetailShell,
 } from '@/components/transactions/review-detail'
-import { useUpdateTransaction } from '@/components/transactions/api'
-import { splitCategoryPath } from '@/components/transactions/categoryUi'
 import type { TransactionResponse, TransactionType } from '@/components/transactions/types'
 import { isBalanceReconciliationTransaction } from '@/components/transactions/types'
 import { defaultColorForName } from '@/features/categories/categoryTree'
@@ -283,17 +281,10 @@ export function AccountTransactionDetailSidebar({
                 <AccountAssignmentPicker
                   label={transaction.source_account?.trim() || 'Add account'}
                   filled={Boolean(transaction.source_account?.trim())}
-                  leading={
-                    <AccountNetworkMark
-                      account={
-                        sourceMeta ??
-                        (transaction.source_account
-                          ? { name: transaction.source_account }
-                          : null)
-                      }
-                    />
+                  account={
+                    sourceMeta ??
+                    (transaction.source_account ? { name: transaction.source_account } : null)
                   }
-                  meta={formatMaskedCardLast4(sourceMeta?.card_last4)}
                   ariaLabel="Change source account"
                   disabled={pending || readOnly}
                   accounts={ledgerAccounts}
@@ -310,17 +301,12 @@ export function AccountTransactionDetailSidebar({
                 <AccountAssignmentPicker
                   label={transaction.destination_account?.trim() || 'Add account'}
                   filled={Boolean(transaction.destination_account?.trim())}
-                  leading={
-                    <AccountNetworkMark
-                      account={
-                        destinationMeta ??
-                        (transaction.destination_account
-                          ? { name: transaction.destination_account }
-                          : null)
-                      }
-                    />
+                  account={
+                    destinationMeta ??
+                    (transaction.destination_account
+                      ? { name: transaction.destination_account }
+                      : null)
                   }
-                  meta={formatMaskedCardLast4(destinationMeta?.card_last4)}
                   ariaLabel="Change destination account"
                   disabled={pending || readOnly}
                   accounts={ledgerAccounts}
@@ -332,15 +318,9 @@ export function AccountTransactionDetailSidebar({
               <AccountAssignmentPicker
                 label={primaryAccountName?.trim() || 'Add account'}
                 filled={Boolean(primaryAccountName?.trim())}
-                leading={
-                  <AccountNetworkMark
-                    account={
-                      primaryMeta ??
-                      (primaryAccountName ? { name: primaryAccountName } : null)
-                    }
-                  />
+                account={
+                  primaryMeta ?? (primaryAccountName ? { name: primaryAccountName } : null)
                 }
-                meta={formatMaskedCardLast4(primaryMeta?.card_last4)}
                 ariaLabel="Change account"
                 disabled={pending || readOnly}
                 accounts={ledgerAccounts}

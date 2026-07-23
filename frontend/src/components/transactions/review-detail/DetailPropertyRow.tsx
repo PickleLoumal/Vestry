@@ -20,6 +20,7 @@ export function DetailPropertyRow({
 
   return (
     <div
+      data-detail-property-row
       className={cn(
         'flex min-h-9 items-center gap-1.5 rounded-md text-[13px] text-zinc-700',
         className
@@ -28,6 +29,7 @@ export function DetailPropertyRow({
       <Tooltip>
         <TooltipTrigger asChild>
           <span
+            data-detail-property-icon
             className="grid size-4 shrink-0 place-items-center text-zinc-400 outline-none focus-visible:text-zinc-600"
             aria-label={`${tooltipLabel} property`}
             tabIndex={0}
