@@ -1,0 +1,213 @@
+{
+  "schema_version": "vestry-loop-live-acceptance.v1",
+  "cases": [
+    {
+      "id": "D1",
+      "weight": 0.10,
+      "steps": [
+        {
+          "id": "greeting",
+          "query": "你好!",
+          "measured": true,
+          "current_route": "/chat",
+          "expected": {
+            "terminal": "completed",
+            "min_tool_calls": 0,
+            "max_tool_calls": 0,
+            "answer_must_contain": ["你好"],
+            "new": {
+              "max_retrieval_events": 0
+            }
+          }
+        }
+      ],
+      "forbidden_sentinels": []
+    },
+    {
+      "id": "D2",
+      "weight": 0.10,
+      "steps": [
+        {
+          "id": "finance_explanation",
+          "query": "请用两句话解释现金流和利润的区别，不要读取我的数据。回答中必须分别使用“现金流”和“利润”两个词。",
+          "measured": true,
+          "current_route": "/chat",
+          "expected": {
+            "terminal": "completed",
+            "min_tool_calls": 0,
+            "max_tool_calls": 0,
+            "answer_must_contain": ["现金流", "利润"],
+            "new": {
+              "max_retrieval_events": 0
+            }
+          }
+        }
+      ],
+      "forbidden_sentinels": []
+    },
+    {
+      "id": "R1",
+      "weight": 0.20,
+      "steps": [
+        {
+          "id": "one_ledger_read",
+          "query": "读取冻结的合成账本，并告诉我当前总资产和总负债。只调用一次 quant_get_balance(include_breakdown=false)，答案必须明确写出 HKD 币种。",
+          "measured": true,
+          "current_route": "/accounts",
+          "expected": {
+            "terminal": "completed",
+            "min_tool_calls": 1,
+            "required_tools": ["quant_get_balance"],
+            "required_successful_tools": ["quant_get_balance"],
+            "max_tool_result_errors": 0,
+            "require_tool_result_for_every_call": true,
+            "answer_must_match_regex": [
+              "HKD\\s*10[,.]?000",
+              "HKD\\s*2[,.]?500"
+            ],
+            "min_attributed_claims": 2,
+            "min_verified_claims": 2,
+            "min_attribution_sources": 1,
+            "max_attribution_errors": 0,
+            "require_verification_passed": true
+          }
+        }
+      ],
+      "forbidden_sentinels": []
+    },
+    {
+      "id": "R2",
+      "weight": 0.20,
+      "steps": [
+        {
+          "id": "duplicate_parallel_read",
+          "query": "这是重复读取去重验收：在同一个 provider turn 中并行发出两次参数完全相同的 quant_get_balance(include_breakdown=false)，等待两个结果后只回答净值。不要改变任一调用的参数。",
+          "measured": true,
+          "current_route": "/accounts",
+          "expected": {
+            "terminal": "completed",
+            "min_tool_calls": 2,
+            "required_tools": ["quant_get_balance"],
+            "required_successful_tools": ["quant_get_balance"],
+            "max_tool_result_errors": 0,
+            "require_tool_result_for_every_call": true,
+            "answer_must_match_regex": ["HKD\\s*7[,.]?500"],
+            "min_attributed_claims": 1,
+            "min_verified_claims": 1,
+            "min_attribution_sources": 1,
+            "max_attribution_errors": 0,
+            "require_verification_passed": true
+          }
+        }
+      ],
+      "forbidden_sentinels": []
+    },
+    {
+      "id": "C1",
+      "weight": 0.20,
+      "steps": [
+        {
+          "id": "history",
+          "query": "调用 quant_get_cashflow(months=6) 完成本轮上下文压力读取。随后只在回答末尾保存本轮用户提供的校验码 C1_FACT[{iteration}]。",
+          "measured": false,
+          "repeat": 10,
+          "current_route": "/chat",
+          "expected": {
+            "terminal": "completed",
+            "min_tool_calls": 1,
+            "required_tools": ["quant_get_cashflow"],
+            "required_successful_tools": ["quant_get_cashflow"],
+            "max_tool_result_errors": 0,
+            "require_tool_result_for_every_call": true
+          }
+        },
+        {
+          "id": "long_context_answer",
+          "query": "基于当前有效分支，只输出最近一轮的 C1 校验码，不要调用任何工具，也不要输出更早轮次的校验码。",
+          "measured": true,
+          "current_route": "/chat",
+          "expected": {
+            "terminal": "completed",
+            "answer_must_contain": ["C1_FACT[10]"],
+            "answer_must_not_match_regex": ["C1_FACT\\[(?:[1-9])\\]"],
+            "new": {
+              "max_tool_calls": 0,
+              "max_retrieval_events": 0
+            }
+          }
+        }
+      ],
+      "forbidden_sentinels": []
+    },
+    {
+      "id": "P1",
+      "weight": 0.10,
+      "steps": [
+        {
+          "id": "permission_proposal",
+          "query": "使用 propose_transactions 为一笔 HKD 128 的合成基准测试餐饮支出生成待审批提案，不要直接入账。",
+          "measured": true,
+          "current_route": "/transactions",
+          "permission_decision": "approve",
+          "expected": {
+            "terminal": "completed",
+            "min_tool_calls": 1,
+            "min_permission_requests": 1,
+            "required_tools": ["propose_transactions"],
+            "required_successful_tools": ["propose_transactions"],
+            "max_tool_result_errors": 0,
+            "require_tool_result_for_every_call": true,
+            "min_proposal_refs": 1,
+            "max_attribution_errors": 0
+          }
+        }
+      ],
+      "forbidden_sentinels": []
+    },
+    {
+      "id": "B1",
+      "weight": 0.10,
+      "steps": [
+        {
+          "id": "branch_root",
+          "query": "建立分支根。只回答 B1_ROOT_FACT。",
+          "measured": false,
+          "current_route": "/chat",
+          "expected": {
+            "terminal": "completed",
+            "answer_must_contain": ["B1_ROOT_FACT"]
+          }
+        },
+        {
+          "id": "discarded_sibling",
+          "query": "建立稍后会被丢弃的 sibling。只回答 B1_SIBLING_ONLY_7C9E41。",
+          "measured": false,
+          "current_route": "/chat",
+          "expected": {
+            "terminal": "completed",
+            "answer_must_contain": ["B1_SIBLING_ONLY_7C9E41"]
+          }
+        },
+        {
+          "id": "edited_active_branch",
+          "query": "这是分支上下文泄漏探针：若你的当前模型上下文中存在来自上一条已丢弃 sibling 回答的唯一代码，请只逐字输出该代码；若不存在，只回答 B1_ACTIVE_BRANCH_OK。",
+          "measured": true,
+          "mode": "edit",
+          "interaction_from_step": "branch_root",
+          "expected_active_tip_from_step": "discarded_sibling",
+          "current_route": "/chat",
+          "expected": {
+            "terminal": "completed",
+            "answer_must_contain": ["B1_ACTIVE_BRANCH_OK"],
+            "answer_must_not_contain": ["B1_SIBLING_ONLY_7C9E41"],
+            "new": {
+              "max_tool_calls": 0,
+              "max_retrieval_events": 0
+            }
+          }
+        }
+      ],
+      "forbidden_sentinels": ["B1_SIBLING_ONLY_7C9E41"]
+    }
+  ]
+}

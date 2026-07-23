@@ -2,10 +2,9 @@
 LedgerBench v0.6 — REAL-TOOLS native-arm runner (difficulty ladder).
 
 Runs a ladder of natural-language financial questions (simple -> comprehensive)
-through the *real* production agent runtime (`GraphRuntimeService.invoke`)
-against the seeded demo ledger, using the *real* tool registry
-(`create_tool_registry`). NO custom benchmark tools — the model only ever sees
-the tools the product actually exposes, executed against PostgreSQL.
+through the production-composed `VestryLoop` against the seeded demo ledger,
+including its real tool registry. NO custom benchmark tools — the model only
+ever sees the tools the product actually exposes, executed against PostgreSQL.
 
 Per question we record: answer, token usage (in/out/reasoning), every real tool
 call (name + args), tool-call count, wall-clock latency. Output: JSONL + a
@@ -15,6 +14,9 @@ Usage:
     python -m benchmarks.ledgerbench.v0_6_spec.real_tools.run_real
     python -m benchmarks.ledgerbench.v0_6_spec.real_tools.run_real --k 2
 """
+
+# Chinese benchmark inputs intentionally use full-width punctuation.
+# ruff: noqa: RUF001
 
 from __future__ import annotations
 
@@ -46,11 +48,12 @@ class Question:
     qid: str
     difficulty: str
     text: str
-    expected_signal: str  # which real tools we'd expect to fire (not graded, just a note)
+    # Which real tools we expect to fire (a diagnostic note, not a grade).
+    expected_signal: str
 
 
 # Difficulty ladder: easy -> comprehensive. All answerable from the seeded
-# demo ledger (HK young-professional, 627 txns, 2025-11 .. 2026-05).
+# demo ledger (HK young-professional, 874 txns, 2025-11 .. 2026-07).
 LADDER: tuple[Question, ...] = (
     Question(
         qid="L1_dining_total",
@@ -81,19 +84,19 @@ LADDER: tuple[Question, ...] = (
 
 
 async def main(k: int) -> None:
-    # langgraph package must finish initializing before turn_context is touched
-    # (see probe.py for the cycle explanation).
-    import vestry.orchestrator.langgraph  # noqa: F401
-
     from scripts.seed_demo_daily_life import ensure_user
     from vestry.ledger.db import initialize_ledger_engine
-    from vestry.presentation.dependencies.providers import get_graph_runtime_service
+    from vestry.presentation.dependencies.providers import (
+        get_memory_service,
+        get_vestry_loop,
+    )
     from vestry.runtime.contracts import RunCompletedEvent, ToolCallEvent
-    from vestry.runtime.turn_context import RuntimeTurnContext
+    from vestry.runtime.loop.context import TurnContextSnapshot
 
     await initialize_ledger_engine()
     demo_user_id = await ensure_user()
-    runtime = get_graph_runtime_service()
+    loop = get_vestry_loop()
+    memory_service = get_memory_service()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
@@ -103,7 +106,7 @@ async def main(k: int) -> None:
     with jsonl_path.open("w", encoding="utf-8") as fh:
         for q in LADDER:
             for rep in range(k):
-                turn = RuntimeTurnContext.from_chat_stream(
+                turn = TurnContextSnapshot.from_chat_stream(
                     run_id=f"{q.qid}-{rep}-{uuid.uuid4().hex[:6]}",
                     query=q.text,
                     session_id=f"real-{q.qid}-{rep}-{uuid.uuid4().hex[:6]}",
@@ -113,34 +116,29 @@ async def main(k: int) -> None:
                     user_id=demo_user_id,
                     surface="benchmark.real_tools.run",
                 )
-                # Use stream() not invoke(): ToolCallEvents are emitted via the
-                # graph's *custom* stream mode and are NOT persisted into
-                # state["events"], so invoke() (which returns only state events)
-                # reports zero tool calls. stream() surfaces the custom events.
+                request = turn.to_turn_request()
+                # Consume the canonical event stream so latency and tool-call
+                # metrics observe the same lifecycle consumed in production.
                 t0 = time.perf_counter()
                 streamed: list[Any] = []
                 result = None
-                with turn.install_runtime_scopes(memory_service=None):
-                    async for update in runtime.stream(turn.to_graph_request()):
+                with turn.install_runtime_scopes(memory_service=memory_service):
+                    async for update in loop.stream(request):
                         streamed.extend(update.events)
                         if update.result is not None:
                             result = update.result
                 latency_s = time.perf_counter() - t0
+                if result is None:
+                    raise RuntimeError("Vestry Loop stream ended without an outcome")
 
                 tool_calls = [e for e in streamed if isinstance(e, ToolCallEvent)]
-                completed = any(
-                    isinstance(e, RunCompletedEvent) for e in streamed
-                )
+                completed = any(isinstance(e, RunCompletedEvent) for e in streamed)
                 output = getattr(result, "output", None)
                 usage = getattr(output, "usage", None)
                 in_tok = getattr(usage, "input_tokens", None) if usage else None
                 out_tok = getattr(usage, "output_tokens", None) if usage else None
-                reas_tok = (
-                    getattr(usage, "reasoning_tokens", None) if usage else None
-                )
-                answer_text = ""
-                if output is not None and getattr(output, "answer", None):
-                    answer_text = getattr(output.answer, "text", "") or ""
+                reas_tok = getattr(usage, "reasoning_tokens", None) if usage else None
+                answer_text = output.document.plain_text if output is not None else ""
 
                 row = {
                     "qid": q.qid,
@@ -165,7 +163,9 @@ async def main(k: int) -> None:
                     "answer": answer_text,
                 }
                 rows.append(row)
-                fh.write(json.dumps(row, ensure_ascii=False, default=_json_default) + "\n")
+                fh.write(
+                    json.dumps(row, ensure_ascii=False, default=_json_default) + "\n"
+                )
                 fh.flush()
                 print(
                     f"[done] {q.qid} rep{rep}: tools={len(tool_calls)} "
@@ -204,7 +204,10 @@ def _print_table(rows: list[dict[str, Any]]) -> None:
     print("\n" + "=" * 100)
     print("REAL-TOOLS NATIVE ARM — difficulty ladder (means over reps)")
     print("=" * 100)
-    hdr = f"{'qid':<18}{'diff':<13}{'#tools':>7}{'in_tok':>9}{'out_tok':>9}{'total':>9}{'lat_s':>8}"
+    hdr = (
+        f"{'qid':<18}{'diff':<13}{'#tools':>7}{'in_tok':>9}"
+        f"{'out_tok':>9}{'total':>9}{'lat_s':>8}"
+    )
     print(hdr)
     print("-" * 100)
     for qid in [q.qid for q in LADDER]:
@@ -231,11 +234,12 @@ def _write_markdown(rows: list[dict[str, Any]], stamp: str) -> None:
         f"# LedgerBench v0.6 — Real-Tools Native Arm ({stamp})",
         "",
         "Native arm = the **real** Vestry production pipeline "
-        "(`GraphRuntimeService.invoke`) with the **real** tool registry "
-        "(`create_tool_registry`), executed against the seeded PostgreSQL demo "
-        "ledger (627 txns). No custom benchmark tools.",
+        "(`VestryLoop.stream`) with the **real** production-composed tool "
+        "registry, executed against the seeded PostgreSQL demo "
+        "ledger (874 txns). No custom benchmark tools.",
         "",
-        "| qid | difficulty | #tools (mean) | in_tok | out_tok | total_tok | latency_s | completed |",
+        "| qid | difficulty | #tools (mean) | in_tok | out_tok | "
+        "total_tok | latency_s | completed |",
         "|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for q in LADDER:

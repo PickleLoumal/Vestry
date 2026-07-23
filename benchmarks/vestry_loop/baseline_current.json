@@ -1,0 +1,645 @@
+{
+  "benchmark_name": "pre-migration-vestry-langgraph-characterization",
+  "claims_boundary": {
+    "database_calls": 0,
+    "end_to_end_latency_measured": false,
+    "live_provider_calls": 0,
+    "network_calls": 0,
+    "prohibited_claim": "Do not use this artifact alone to claim a 5-20% cost or latency improvement. Pair it with the live baseline in README.md.",
+    "real_cost_measured": false,
+    "real_provider_usage_measured": false,
+    "synthetic_only": true
+  },
+  "environment": {
+    "benchmark_runner": {
+      "bytes": 27445,
+      "path": "/Volumes/Pickle Samsung SSD/on-going Projects/006_Vestry/benchmarks/vestry_loop/benchmark.py",
+      "sha256": "68abda438d43afad762956d73a6ea20f990c2634bf60c0477122080f96a6cbde"
+    },
+    "captured_at_utc": "2026-07-22T14:02:51.756520+00:00",
+    "git": {
+      "branch": null,
+      "commit": "2808954332c863f26e2659bf3dc83b1d4b0f29ce",
+      "dirty_excluding_benchmark_artifact": false,
+      "reproducibility_note": "When dirty is true, commit alone cannot reproduce this snapshot; use the source and payload SHA-256 fingerprints below.",
+      "status_entry_count_excluding_benchmark_artifact": 0,
+      "status_porcelain_sha256_excluding_benchmark_artifact": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "packages": {
+      "langchain-core": "1.2.7",
+      "langgraph": "1.0.7",
+      "pydantic": "2.12.5"
+    },
+    "platform": {
+      "machine": "arm64",
+      "processor": "arm",
+      "release": "25.5.0",
+      "system": "Darwin"
+    },
+    "python": {
+      "executable": "/Volumes/Pickle Samsung SSD/on-going Projects/006_Vestry/venv/bin/python",
+      "implementation": "CPython",
+      "version": "3.13.12"
+    },
+    "repository_root": "/private/tmp/vestry-loop-old.HWPA8z",
+    "source_fingerprints": {
+      "vestry/orchestrator/langgraph/graph.py": {
+        "bytes": 30645,
+        "present": true,
+        "sha256": "4586b4e13a42c8f8ccc3a50e0a3ab7d60ef09b3498926bac9b41ee2363b3b339"
+      },
+      "vestry/orchestrator/langgraph/skill_discovery.py": {
+        "bytes": 18797,
+        "present": true,
+        "sha256": "04d798e209d5805135256e757392b7fc2f8ccb6fe19758905d2d06735bb6af7d"
+      },
+      "vestry/orchestrator/langgraph/state.py": {
+        "bytes": 3803,
+        "present": true,
+        "sha256": "7a60aecd8fc155d5b228cbbec9e915a57df2c79a639830ec8d1558e949a73d5c"
+      },
+      "vestry/orchestrator/responses_loop.py": {
+        "bytes": 126943,
+        "present": true,
+        "sha256": "9172d6442b327a2cfc1fd64d08b2d43982b670c83fde454c388be14baa2f0e23"
+      },
+      "vestry/orchestrator/tool_pool.py": {
+        "bytes": 6636,
+        "present": true,
+        "sha256": "ebcb5cdcd220576a80ee914b0223b4a6496d75e877b129932c0ef835d4b74584"
+      },
+      "vestry/orchestrator/tools/registry.py": {
+        "bytes": 12249,
+        "present": true,
+        "sha256": "d06524fec4097f5d0f600b4cc19bbf034771f2f001ab8d884d67aca053d7af52"
+      },
+      "vestry/prompts/agents/strategist/unified-system-v1.md": {
+        "bytes": 21684,
+        "present": true,
+        "sha256": "86e1afa7ce405510cddffc4dfa6ed3472eca247e22533e4f52cb48a4bf7f60a3"
+      },
+      "vestry/runtime/graph_service.py": {
+        "bytes": 24589,
+        "present": true,
+        "sha256": "6635e20122b2278230458425e2a7500a8d01c35b70e41012259e4f40b8bd2a3f"
+      },
+      "vestry/runtime/skills/catalog_formatter.py": {
+        "bytes": 9446,
+        "present": true,
+        "sha256": "1584007984b89b0917a91c85dd45ca22507e06219b96ed2e05dccfe083761ae1"
+      },
+      "vestry/runtime/skills/library/fact-citation/SKILL.md": {
+        "bytes": 11886,
+        "present": true,
+        "sha256": "7888d15b30810b1f7c0663da5ab3cdc3e36084eb80eb9f4993f65dd232bfbef1"
+      }
+    },
+    "source_mode": "git_archive"
+  },
+  "measurements": {
+    "direct_route_provider_request": {
+      "agentic_control": {
+        "emitted_runtime_event_types": {
+          "RuntimeCompleted": 1,
+          "RuntimeTextDelta": 1
+        },
+        "opening_route": "agentic",
+        "synthetic_client_create_call_count": 1,
+        "tool_schema_count": 29,
+        "tool_schema_serialized": {
+          "chars": 29152,
+          "lines": 1,
+          "sha256": "b5fb2f805a582b10ef67cd5bfd74fb257f2396e18886f1ead1c8860b7be56e3e",
+          "utf8_bytes": 29222
+        },
+        "tools_equal_input_catalog": true,
+        "tools_field_present": true
+      },
+      "direct": {
+        "emitted_runtime_event_types": {
+          "RuntimeCompleted": 1,
+          "RuntimeTextDelta": 1
+        },
+        "opening_route": "direct",
+        "synthetic_client_create_call_count": 1,
+        "tool_schema_count": 29,
+        "tool_schema_serialized": {
+          "chars": 29152,
+          "lines": 1,
+          "sha256": "b5fb2f805a582b10ef67cd5bfd74fb257f2396e18886f1ead1c8860b7be56e3e",
+          "utf8_bytes": 29222
+        },
+        "tools_equal_input_catalog": true,
+        "tools_field_present": true
+      },
+      "direct_and_agentic_tool_payloads_equal": true,
+      "live_provider_called": false,
+      "scope": "The real ResponsesAgentLoop request-construction path was captured with an in-memory transport. No provider was called.",
+      "usage_or_cost_measured": false
+    },
+    "prompt_payloads": {
+      "chars_are_provider_tokens": false,
+      "fixed_system_prompt_default": {
+        "chars": 42379,
+        "lines": 439,
+        "sha256": "3a1e9d32f00d36994c96153892245befbde9d0a540e97ccaaa707bf1f24bafbd",
+        "utf8_bytes": 43108
+      },
+      "fixed_system_prompt_representative_recommendation": {
+        "chars": 42743,
+        "lines": 443,
+        "recommended_ids": [
+          "travel-budget"
+        ],
+        "sha256": "e031dfa762f5895ef7afce26d054e6827264d5104366429b4a2786c2664ae5b1",
+        "utf8_bytes": 43472
+      },
+      "identity_static_prompt": {
+        "chars": 21170,
+        "lines": 83,
+        "sha256": "4726dd60deb3e93afac79b0d5cdcbdb82fd066fbd0d668a1bda628b8d5fdd338",
+        "utf8_bytes": 21683
+      },
+      "scope": "Exact current fixed prompt payloads assembled without a live user, session history, retrieval results, goals, permissions, account schema, or user instructions.",
+      "skill_catalog": {
+        "always_loaded_skill_ids": [
+          "fact-citation"
+        ],
+        "chars": 7968,
+        "discoverable_skill_count": 97,
+        "lines": 97,
+        "sha256": "07095618ca66df2b4c84f457bd8b5db4e9a8b0f570b2d116f3277773ab268b6c",
+        "utf8_bytes": 8172,
+        "visible_skill_count": 98
+      },
+      "skill_discovery_classifier_user_prompt": {
+        "candidate_count": 97,
+        "canonical_query": "你好",
+        "chars": 20113,
+        "lines": 103,
+        "sha256": "1be132bae3fbb409dba5c085cad83cda7c983e493ede4b9929ae302800fda195",
+        "utf8_bytes": 20975
+      },
+      "skill_runtime_section_default": {
+        "chars": 21189,
+        "lines": 353,
+        "sha256": "08497305acf228fcbf9f8f4fdafce4a204832515462157c8028e9b5261b9f901",
+        "utf8_bytes": 21405
+      }
+    },
+    "stategraph_stream_overhead": {
+      "interpretation_guardrail": "These milliseconds explain framework-local overhead only and must not be presented as provider latency or as evidence of a 5-20% live gain.",
+      "is_end_to_end_latency": false,
+      "iterations": 250,
+      "measurement_order": "rotated each iteration to reduce order bias",
+      "modes": {
+        "direct_async_control": {
+          "duration": {
+            "count": 250,
+            "max_ms": 0.105167,
+            "mean_ms": 0.024277,
+            "min_ms": 0.012542,
+            "p50_ms": 0.017375,
+            "p90_ms": 0.0428,
+            "p95_ms": 0.048806,
+            "stdev_ms": 0.013861
+          },
+          "observed_final_event_counts": [
+            7
+          ],
+          "observed_snapshot_counts": [
+            0
+          ]
+        },
+        "stategraph_values_current_validation": {
+          "duration": {
+            "count": 250,
+            "max_ms": 7.090333,
+            "mean_ms": 3.269968,
+            "min_ms": 1.839583,
+            "p50_ms": 3.079105,
+            "p90_ms": 4.430979,
+            "p95_ms": 5.063363,
+            "stdev_ms": 0.892296
+          },
+          "observed_final_event_counts": [
+            7
+          ],
+          "observed_snapshot_counts": [
+            8
+          ]
+        },
+        "stategraph_values_raw": {
+          "duration": {
+            "count": 250,
+            "max_ms": 26.305083,
+            "mean_ms": 3.140681,
+            "min_ms": 1.751083,
+            "p50_ms": 2.891188,
+            "p90_ms": 4.002216,
+            "p95_ms": 4.559245,
+            "stdev_ms": 1.720072
+          },
+          "observed_final_event_counts": [
+            7
+          ],
+          "observed_snapshot_counts": [
+            8
+          ]
+        }
+      },
+      "paired_overhead": {
+        "current_snapshot_validation_minus_stategraph_raw": {
+          "count": 250,
+          "max_ms": 5.329292,
+          "mean_ms": 0.129286,
+          "min_ms": -22.28025,
+          "p50_ms": 0.204042,
+          "p90_ms": 1.167696,
+          "p95_ms": 1.409715,
+          "stdev_ms": 1.677904
+        },
+        "current_stream_path_minus_direct": {
+          "count": 250,
+          "max_ms": 7.076167,
+          "mean_ms": 3.245691,
+          "min_ms": 1.82325,
+          "p50_ms": 3.05702,
+          "p90_ms": 4.410696,
+          "p95_ms": 5.036746,
+          "stdev_ms": 0.888471
+        },
+        "stategraph_raw_minus_direct": {
+          "count": 250,
+          "max_ms": 26.290624,
+          "mean_ms": 3.116405,
+          "min_ms": 1.711293,
+          "p50_ms": 2.8755,
+          "p90_ms": 3.959655,
+          "p95_ms": 4.541545,
+          "stdev_ms": 1.718611
+        }
+      },
+      "phase_count": 7,
+      "scope": "Synthetic in-process CPU/wall-clock characterization of a compiled sequential StateGraph streamed with production stream modes. It contains no provider, retrieval, tool, persistence, or WebSocket work.",
+      "warmups": 25
+    },
+    "tool_catalog": {
+      "catalog_revision": "sha256:945181d1a13b8fcbe5baefa03d95233b7c202157f1114ad6bf21adb90252deb2",
+      "chars_are_provider_tokens": false,
+      "exposure_counts": {
+        "direct": 40,
+        "searchable": 29
+      },
+      "provider_pools": {
+        "gemini": {
+          "model": "gemini-3.5-flash",
+          "native_web_search_off": {
+            "largest_tools_by_serialized_chars": [
+              {
+                "chars": 3050,
+                "name": "ask_user_question"
+              },
+              {
+                "chars": 2472,
+                "name": "propose_transactions"
+              },
+              {
+                "chars": 2429,
+                "name": "propose_transaction"
+              },
+              {
+                "chars": 2257,
+                "name": "quant_get_expenses"
+              },
+              {
+                "chars": 1680,
+                "name": "quant_get_income"
+              },
+              {
+                "chars": 1519,
+                "name": "ledger_recent_spending_read"
+              },
+              {
+                "chars": 1480,
+                "name": "bookkeeping_suggest_defaults"
+              },
+              {
+                "chars": 1120,
+                "name": "automation_manage"
+              },
+              {
+                "chars": 1093,
+                "name": "ledger_upcoming_payments_read"
+              },
+              {
+                "chars": 1072,
+                "name": "dream_profile_commit"
+              }
+            ],
+            "serialized": {
+              "chars": 29152,
+              "lines": 1,
+              "sha256": "b5fb2f805a582b10ef67cd5bfd74fb257f2396e18886f1ead1c8860b7be56e3e",
+              "utf8_bytes": 29222
+            },
+            "tool_count": 29,
+            "tool_names": [
+              "code_interpreter",
+              "tool_result_fetch",
+              "Skill",
+              "budget_get_plan",
+              "quant_get_balance",
+              "quant_get_expenses",
+              "quant_get_income",
+              "quant_get_cashflow",
+              "quant_get_budget_diagnostics",
+              "quant_get_accounts",
+              "quant_account_snapshot",
+              "quant_get_goals",
+              "travel_destination_cost_search",
+              "bookkeeping_suggest_defaults",
+              "propose_transactions",
+              "propose_transaction",
+              "subscription_search",
+              "ledger_recent_spending_read",
+              "ledger_accounts_read",
+              "ledger_subscriptions_read",
+              "ledger_card_statement_read",
+              "ledger_upcoming_payments_read",
+              "ask_user_question",
+              "dream_profile_snapshot_read",
+              "dream_profile_commit",
+              "automation_query",
+              "automation_manage",
+              "tool_search",
+              "use_tool"
+            ]
+          },
+          "native_web_search_on": {
+            "largest_tools_by_serialized_chars": [
+              {
+                "chars": 3050,
+                "name": "ask_user_question"
+              },
+              {
+                "chars": 2472,
+                "name": "propose_transactions"
+              },
+              {
+                "chars": 2429,
+                "name": "propose_transaction"
+              },
+              {
+                "chars": 2257,
+                "name": "quant_get_expenses"
+              },
+              {
+                "chars": 1680,
+                "name": "quant_get_income"
+              },
+              {
+                "chars": 1519,
+                "name": "ledger_recent_spending_read"
+              },
+              {
+                "chars": 1480,
+                "name": "bookkeeping_suggest_defaults"
+              },
+              {
+                "chars": 1120,
+                "name": "automation_manage"
+              },
+              {
+                "chars": 1093,
+                "name": "ledger_upcoming_payments_read"
+              },
+              {
+                "chars": 1072,
+                "name": "dream_profile_commit"
+              }
+            ],
+            "serialized": {
+              "chars": 29194,
+              "lines": 1,
+              "sha256": "263b470918def2cd169aeec433189da803a5ba400569355861f0a98e9a8e056f",
+              "utf8_bytes": 29264
+            },
+            "tool_count": 31,
+            "tool_names": [
+              "web_search",
+              "x_search",
+              "code_interpreter",
+              "tool_result_fetch",
+              "Skill",
+              "budget_get_plan",
+              "quant_get_balance",
+              "quant_get_expenses",
+              "quant_get_income",
+              "quant_get_cashflow",
+              "quant_get_budget_diagnostics",
+              "quant_get_accounts",
+              "quant_account_snapshot",
+              "quant_get_goals",
+              "travel_destination_cost_search",
+              "bookkeeping_suggest_defaults",
+              "propose_transactions",
+              "propose_transaction",
+              "subscription_search",
+              "ledger_recent_spending_read",
+              "ledger_accounts_read",
+              "ledger_subscriptions_read",
+              "ledger_card_statement_read",
+              "ledger_upcoming_payments_read",
+              "ask_user_question",
+              "dream_profile_snapshot_read",
+              "dream_profile_commit",
+              "automation_query",
+              "automation_manage",
+              "tool_search",
+              "use_tool"
+            ]
+          }
+        },
+        "glm": {
+          "model": "glm-5.2",
+          "native_web_search_off": {
+            "largest_tools_by_serialized_chars": [
+              {
+                "chars": 3050,
+                "name": "ask_user_question"
+              },
+              {
+                "chars": 2472,
+                "name": "propose_transactions"
+              },
+              {
+                "chars": 2429,
+                "name": "propose_transaction"
+              },
+              {
+                "chars": 2257,
+                "name": "quant_get_expenses"
+              },
+              {
+                "chars": 1680,
+                "name": "quant_get_income"
+              },
+              {
+                "chars": 1519,
+                "name": "ledger_recent_spending_read"
+              },
+              {
+                "chars": 1480,
+                "name": "bookkeeping_suggest_defaults"
+              },
+              {
+                "chars": 1120,
+                "name": "automation_manage"
+              },
+              {
+                "chars": 1093,
+                "name": "ledger_upcoming_payments_read"
+              },
+              {
+                "chars": 1072,
+                "name": "dream_profile_commit"
+              }
+            ],
+            "serialized": {
+              "chars": 29152,
+              "lines": 1,
+              "sha256": "b5fb2f805a582b10ef67cd5bfd74fb257f2396e18886f1ead1c8860b7be56e3e",
+              "utf8_bytes": 29222
+            },
+            "tool_count": 29,
+            "tool_names": [
+              "code_interpreter",
+              "tool_result_fetch",
+              "Skill",
+              "budget_get_plan",
+              "quant_get_balance",
+              "quant_get_expenses",
+              "quant_get_income",
+              "quant_get_cashflow",
+              "quant_get_budget_diagnostics",
+              "quant_get_accounts",
+              "quant_account_snapshot",
+              "quant_get_goals",
+              "travel_destination_cost_search",
+              "bookkeeping_suggest_defaults",
+              "propose_transactions",
+              "propose_transaction",
+              "subscription_search",
+              "ledger_recent_spending_read",
+              "ledger_accounts_read",
+              "ledger_subscriptions_read",
+              "ledger_card_statement_read",
+              "ledger_upcoming_payments_read",
+              "ask_user_question",
+              "dream_profile_snapshot_read",
+              "dream_profile_commit",
+              "automation_query",
+              "automation_manage",
+              "tool_search",
+              "use_tool"
+            ]
+          },
+          "native_web_search_on": {
+            "largest_tools_by_serialized_chars": [
+              {
+                "chars": 3050,
+                "name": "ask_user_question"
+              },
+              {
+                "chars": 2472,
+                "name": "propose_transactions"
+              },
+              {
+                "chars": 2429,
+                "name": "propose_transaction"
+              },
+              {
+                "chars": 2257,
+                "name": "quant_get_expenses"
+              },
+              {
+                "chars": 1680,
+                "name": "quant_get_income"
+              },
+              {
+                "chars": 1519,
+                "name": "ledger_recent_spending_read"
+              },
+              {
+                "chars": 1480,
+                "name": "bookkeeping_suggest_defaults"
+              },
+              {
+                "chars": 1120,
+                "name": "automation_manage"
+              },
+              {
+                "chars": 1093,
+                "name": "ledger_upcoming_payments_read"
+              },
+              {
+                "chars": 1072,
+                "name": "dream_profile_commit"
+              }
+            ],
+            "serialized": {
+              "chars": 29194,
+              "lines": 1,
+              "sha256": "263b470918def2cd169aeec433189da803a5ba400569355861f0a98e9a8e056f",
+              "utf8_bytes": 29264
+            },
+            "tool_count": 31,
+            "tool_names": [
+              "web_search",
+              "x_search",
+              "code_interpreter",
+              "tool_result_fetch",
+              "Skill",
+              "budget_get_plan",
+              "quant_get_balance",
+              "quant_get_expenses",
+              "quant_get_income",
+              "quant_get_cashflow",
+              "quant_get_budget_diagnostics",
+              "quant_get_accounts",
+              "quant_account_snapshot",
+              "quant_get_goals",
+              "travel_destination_cost_search",
+              "bookkeeping_suggest_defaults",
+              "propose_transactions",
+              "propose_transaction",
+              "subscription_search",
+              "ledger_recent_spending_read",
+              "ledger_accounts_read",
+              "ledger_subscriptions_read",
+              "ledger_card_statement_read",
+              "ledger_upcoming_payments_read",
+              "ask_user_question",
+              "dream_profile_snapshot_read",
+              "dream_profile_commit",
+              "automation_query",
+              "automation_manage",
+              "tool_search",
+              "use_tool"
+            ]
+          }
+        }
+      },
+      "registered_tool_def_count": 69,
+      "registry_source": "production_dependency_provider",
+      "scope": "Exact current request-scoped rendered tool schemas."
+    }
+  },
+  "parameters": {
+    "iterations": 250,
+    "phase_count": 7,
+    "warmups": 25
+  },
+  "schema_version": "vestry-loop-baseline.v1"
+}

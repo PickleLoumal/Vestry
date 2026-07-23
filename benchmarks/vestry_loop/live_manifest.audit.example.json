@@ -1,0 +1,126 @@
+{
+  "schema_version": "vestry-loop-live-acceptance.v1",
+  "suite_id": "vestry-loop-execution-audit-2026-07-22",
+  "suite_profile": "execution_audit",
+  "accounting_observer_contract_sha256": "ca8f9f28398a6f5fe4326d27ef6f71274e32ab2546de59225b1e515b99bd4f36",
+  "execution_audit_contract_sha256": "449557c6fd2498b00a0d2f84ee5df7ab3b33a11d4c1178158f1c91c4afa4fabe",
+  "arms": [
+    {
+      "id": "old",
+      "base_url": "http://127.0.0.1:8001",
+      "runtime_sha": "REPLACE_WITH_OLD_OBSERVER_PATCHED_BUILD_SHA",
+      "runtime_semantics_sha": "2808954332c863f26e2659bf3dc83b1d4b0f29ce",
+      "accounting_observer_sha": "REPLACE_WITH_OLD_ACCOUNTING_OBSERVER_SHA",
+      "accounting_observer_calibration_sha256": "REPLACE_WITH_OLD_ACCOUNTING_CALIBRATION_SHA256",
+      "accounting_observer_calibration_iterations": 10000,
+      "accounting_observer_overhead_p50_us": 0,
+      "accounting_observer_overhead_p95_us": 0,
+      "execution_audit_observer_sha": "1b4f6a778f6d33652a9b4e110fe7afbf65e5c87838d39531e54f37dc332e8ed7",
+      "access_token_env": "VESTRY_OLD_BENCH_TOKEN",
+      "usage_database_dsn_env": "VESTRY_OLD_BENCH_USAGE_DSN",
+      "journal_database_dsn_env": "VESTRY_OLD_BENCH_JOURNAL_DSN",
+      "benchmark_user_id_env": "VESTRY_OLD_BENCH_USER_ID",
+      "ledger_fixture_row_count": 874,
+      "ledger_fixture_sha256": "560abebf11b1ca179d7b52f80f4d3a908d9263d4a904c08286e0caf2af06bf41"
+    },
+    {
+      "id": "new",
+      "base_url": "http://127.0.0.1:8002",
+      "runtime_sha": "REPLACE_WITH_NEW_OBSERVER_PATCHED_BUILD_SHA",
+      "runtime_semantics_sha": "REPLACE_WITH_NEW_RUNTIME_SEMANTICS_SHA",
+      "accounting_observer_sha": "REPLACE_WITH_NEW_ACCOUNTING_OBSERVER_SHA",
+      "accounting_observer_calibration_sha256": "REPLACE_WITH_NEW_ACCOUNTING_CALIBRATION_SHA256",
+      "accounting_observer_calibration_iterations": 10000,
+      "accounting_observer_overhead_p50_us": 0,
+      "accounting_observer_overhead_p95_us": 0,
+      "execution_audit_observer_sha": "60b5b34a0fb99b98132f0471b6bacde11cba82bd6bf1f4079389422c536359ab",
+      "access_token_env": "VESTRY_NEW_BENCH_TOKEN",
+      "usage_database_dsn_env": "VESTRY_NEW_BENCH_USAGE_DSN",
+      "journal_database_dsn_env": "VESTRY_NEW_BENCH_JOURNAL_DSN",
+      "benchmark_user_id_env": "VESTRY_NEW_BENCH_USER_ID",
+      "ledger_fixture_row_count": 874,
+      "ledger_fixture_sha256": "560abebf11b1ca179d7b52f80f4d3a908d9263d4a904c08286e0caf2af06bf41"
+    }
+  ],
+  "provider": "glm",
+  "model": "glm-5.1",
+  "model_profile_id": "glm-5.1-thinking",
+  "reasoning_mode": "none",
+  "allowed_provider_models": [
+    "glm:glm-5.1"
+  ],
+  "required_scenario_provider_models": [
+    "chat|glm:glm-5.1",
+    "turn_prefetch|glm:glm-5.1",
+    "session_title|glm:glm-5.1"
+  ],
+  "calculated_cost_pricing": {
+    "schema_version": "vestry-calculated-cost.v1",
+    "provider": "glm",
+    "model": "glm-5.1",
+    "source_url": "https://docs.z.ai/guides/overview/pricing",
+    "usage_source_url": "https://docs.z.ai/api-reference/llm/chat-completion",
+    "verified_on": "2026-07-22",
+    "rate_unit": "USD_per_million_provider_metered_tokens",
+    "rates_per_million_tokens": {
+      "input_uncached": "1.4",
+      "cached_input": "0.26",
+      "output": "4.4"
+    },
+    "reasoning_token_treatment": "included_in_output_tokens"
+  },
+  "concurrency": 1,
+  "repetitions": 30,
+  "warmups": 1,
+  "request_timeout_seconds": 180,
+  "health_timeout_seconds": 10,
+  "terminal_grace_ms": 100,
+  "history_poll_timeout_seconds": 20,
+  "quiescence": {
+    "timeout_seconds": 15,
+    "minimum_wait_seconds": 1,
+    "poll_interval_seconds": 0.25,
+    "stable_polls": 3,
+    "quiet_period_seconds": 1
+  },
+  "acceptance": {
+    "minimum_gain": 0.05,
+    "stretch_gain": 0.20,
+    "maximum_p95_regression": 0.02,
+    "minimum_duplicate_read_reduction": 0.50,
+    "maximum_accounting_observer_p95_us": 1000,
+    "maximum_accounting_observer_skew_us": 250,
+    "min_successful_pairs_per_cell": 30,
+    "bootstrap_iterations": 5000,
+    "require_minimum_gain_ci": true
+  },
+  "controls": {
+    "accounting_observer_enabled": true,
+    "execution_tool_audit_enabled": true,
+    "temperature": 0.2,
+    "output_token_limit": 4096,
+    "retry_policy": "identical_old_new",
+    "fallback_policy": "disabled_or_identical",
+    "skill_discovery_enabled": true,
+    "guardian_enabled": true,
+    "ai_critic_enabled": false,
+    "memory_extractor_enabled": false,
+    "attribution_evaluator_enabled": false,
+    "session_title_enabled": true,
+    "post_turn_accounting_barrier": "run_scoped_sealed_jobs",
+    "compaction_policy": "deployment_default_frozen",
+    "cache_state": "cold_session_provider_cache_uncontrolled",
+    "glm_transport": "zai_chat_completions_sse",
+    "auxiliary_model_routing": "all_required_scenarios_glm_5_1",
+    "execution_audit_overlay": true,
+    "latency_claim_eligible": false
+  },
+  "environment": {
+    "dependency_lock_sha256": "ec29217c0ceeba09aa7bd36436b9527b8eea6f9671c19085d7939afe680b85c8",
+    "old_database_snapshot_sha256": "560abebf11b1ca179d7b52f80f4d3a908d9263d4a904c08286e0caf2af06bf41",
+    "new_database_snapshot_sha256": "560abebf11b1ca179d7b52f80f4d3a908d9263d4a904c08286e0caf2af06bf41",
+    "timezone": "Asia/Hong_Kong",
+    "business_date": "2026-07-22",
+    "host_class": "same_machine_separate_ports"
+  }
+}
