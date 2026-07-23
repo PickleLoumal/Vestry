@@ -693,6 +693,7 @@ class QuantAgent:
             as_of=ledger_business_date(),
         )
         scope = FinancialAnalysisScope.create(
+            ledger_id=await self.sql_repo.resolved_ledger_id(),
             window=window,
             reporting_currency=await self.sql_repo.get_reporting_currency(),
             category_view=CategoryView.FULL_PATH,
@@ -1196,8 +1197,6 @@ class QuantAgent:
         Returns:
             HistoricalDrawdownAnalysis with crisis impact metrics
         """
-        from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis
-
         logger.info("quant_analyze_drawdown_start", scenario=scenario)
 
         try:
@@ -1249,29 +1248,9 @@ class QuantAgent:
             logger.exception(
                 "quant_analyze_drawdown_failed", scenario=scenario, error=str(e)
             )
-            # Return empty analysis on error
-            return HistoricalDrawdownAnalysis(
-                scenario_id=scenario,
-                scenario_start_date="",
-                scenario_end_date="",
-                scenario_duration_months=0,
-                current_net_worth=0.0,
-                current_liquid_assets=0.0,
-                portfolio_holdings={},
-                portfolio_value_at_peak=0.0,
-                portfolio_value_at_trough=0.0,
-                peak_to_trough_loss_pct=0.0,
-                peak_to_trough_loss_amount=0.0,
-                worst_month_return_pct=0.0,
-                worst_month_loss_amount=0.0,
-                liquid_assets_at_trough=0.0,
-                liquidity_evaporated_amount=0.0,
-                liquidity_evaporated_pct=0.0,
-                months_to_recover=None,
-                recovered=False,
-                max_drawdown=0.0,
-                volatility_annualized=0.0,
-            )
+            raise RuntimeError(
+                "historical drawdown analysis is unavailable"
+            ) from e
 
     async def get_account_schema_summary(self) -> list[str]:
         """
@@ -1315,14 +1294,6 @@ class QuantAgent:
                 sql_start = time.time()
                 import asyncio
 
-                # Pre-connect to ensure pool is warm
-                connect_start = time.time()
-                await self.sql_repo.connect()
-                logger.debug(
-                    "quant_pool_connected",
-                    elapsed_ms=int((time.time() - connect_start) * 1000),
-                )
-
                 repo = self.sql_repo
                 await repo.connect()
 
@@ -1345,51 +1316,16 @@ class QuantAgent:
                     as_of=ledger_business_date(),
                 )
                 analysis_scope = FinancialAnalysisScope.create(
+                    ledger_id=await repo.resolved_ledger_id(),
                     window=cash_flow_window,
                     reporting_currency=await repo.get_reporting_currency(),
                     category_view=CategoryView.ROOT,
                 )
 
-                # Per-query timing wrapper. Wraps each repo coroutine so we can see
-                # where the 35s elapsed budget actually goes. The asyncio.gather
-                # concurrency is preserved — each task still races independently
-                # and logs only when its own coroutine resolves. Strip after
-                # diagnosis lands (see Linear-perf investigation 2026-05-28).
-                async def _timed(name: str, coro):
-                    t0 = time.time()
+                async def _optional(coro, default):
                     try:
-                        result = await coro
-                        logger.info(
-                            "quant_subquery_complete",
-                            query=name,
-                            elapsed_ms=int((time.time() - t0) * 1000),
-                        )
-                        return result
+                        return await coro
                     except Exception:
-                        logger.exception(
-                            "quant_subquery_failed",
-                            query=name,
-                            elapsed_ms=int((time.time() - t0) * 1000),
-                        )
-                        raise
-
-                async def _optional_timed(name: str, coro, default):
-                    t0 = time.time()
-                    try:
-                        result = await coro
-                        logger.info(
-                            "quant_subquery_complete",
-                            query=name,
-                            elapsed_ms=int((time.time() - t0) * 1000),
-                        )
-                        return result
-                    except Exception as exc:
-                        logger.warning(
-                            "quant_optional_subquery_unavailable",
-                            query=name,
-                            error=str(exc),
-                            elapsed_ms=int((time.time() - t0) * 1000),
-                        )
                         return default
 
                 (
@@ -1406,88 +1342,52 @@ class QuantAgent:
                     duplicate_candidate_payload,
                     resilience_floor_inputs,
                 ) = await asyncio.gather(
-                    _timed(
-                        "monthly_cashflow",
-                        repo.get_monthly_cashflow(
-                            window=cash_flow_window,
-                            tag=tag_norm,
-                        ),
+                    repo.get_monthly_cashflow(
+                        window=cash_flow_window,
+                        tag=tag_norm,
                     ),
-                    _timed(
-                        "category_breakdown_expense",
-                        repo.get_category_breakdown(
-                            "Expense", scope=analysis_scope, tag=tag_norm
-                        ),
+                    repo.get_category_breakdown(
+                        "Expense", scope=analysis_scope, tag=tag_norm
                     ),
-                    _timed(
-                        "category_breakdown_revenue",
-                        repo.get_category_breakdown(
-                            "Revenue", scope=analysis_scope, tag=tag_norm
-                        ),
+                    repo.get_category_breakdown(
+                        "Revenue", scope=analysis_scope, tag=tag_norm
                     ),
-                    _timed(
-                        "expense_daily_windows_1m",
-                        repo.get_expense_daily_windows_1m(
-                            tag_norm,
-                            anchor_date=overview_anchor,
-                            range_start=overview_start,
-                        ),
+                    repo.get_expense_daily_windows_1m(
+                        tag_norm,
+                        anchor_date=overview_anchor,
+                        range_start=overview_start,
                     ),
-                    _timed(
-                        "expense_mtd_vs_prior",
-                        repo.get_expense_mtd_vs_prior_mtd(tag_norm),
+                    repo.get_expense_mtd_vs_prior_mtd(tag_norm),
+                    repo.get_income_daily_windows_1m(
+                        tag_norm,
+                        anchor_date=overview_anchor,
+                        range_start=overview_start,
                     ),
-                    _timed(
-                        "income_daily_windows_1m",
-                        repo.get_income_daily_windows_1m(
-                            tag_norm,
-                            anchor_date=overview_anchor,
-                            range_start=overview_start,
-                        ),
+                    repo.get_income_mtd_vs_prior_mtd(tag_norm),
+                    repo.get_monthly_cashflow(
+                        window=cash_flow_window,
+                        tag="Fixed Expenses",
                     ),
-                    _timed(
-                        "income_mtd_vs_prior",
-                        repo.get_income_mtd_vs_prior_mtd(tag_norm),
+                    repo.get_monthly_cashflow(
+                        window=cash_flow_window,
+                        tag="Daily Expenses",
                     ),
-                    _timed(
-                        "necessary_fixed_cashflow",
-                        repo.get_monthly_cashflow(
-                            window=cash_flow_window,
-                            tag="Fixed Expenses",
-                        ),
+                    repo.get_monthly_cashflow(
+                        window=cash_flow_window,
+                        tag="Unexpected Expenses",
                     ),
-                    _timed(
-                        "daily_cashflow",
-                        repo.get_monthly_cashflow(
-                            window=cash_flow_window,
-                            tag="Daily Expenses",
-                        ),
-                    ),
-                    _timed(
-                        "unexpected_cashflow",
-                        repo.get_monthly_cashflow(
-                            window=cash_flow_window,
-                            tag="Unexpected Expenses",
-                        ),
-                    ),
-                    _optional_timed(
-                        "duplicate_transaction_candidates",
+                    _optional(
                         repo.get_transaction_duplicate_candidates(
                             window=cash_flow_window
                         ),
                         {"transactions": [], "scan": {"unavailable": True}},
                     ),
-                    _optional_timed(
-                        "resilience_floor_inputs",
+                    _optional(
                         # Overview chart windows may pin overview_anchor to a
                         # historical period; floor/baseline stay as-of today.
                         repo.get_resilience_floor_inputs(as_of=None, horizon_days=30),
                         {},
                     ),
-                )
-                parallel_elapsed_ms = int((time.time() - query_start) * 1000)
-                logger.info(
-                    "quant_parallel_block_complete", elapsed_ms=parallel_elapsed_ms
                 )
 
                 from vestry.onboarding.baseline_resolver import (
@@ -1515,13 +1415,7 @@ class QuantAgent:
                     avg_expense = float(baseline_resolution["monthly_expense"])
 
                 # Now fetch net_worth with avg_expense for financial_structure calculation
-                net_worth_start = time.time()
                 net_worth = await repo.get_net_worth(avg_monthly_expense=avg_expense)
-                logger.info(
-                    "quant_subquery_complete",
-                    query="net_worth",
-                    elapsed_ms=int((time.time() - net_worth_start) * 1000),
-                )
 
                 query_elapsed_ms = int((time.time() - query_start) * 1000)
                 total_elapsed_s = time.time() - sql_start

@@ -180,12 +180,20 @@ def source_revision_for_tool_result(
 def canonical_tool_result_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Return the stable, model-independent source payload used for proofs.
 
-    Presentation-only fields and materialized evidence handles are excluded at
-    every mapping level. This makes the digest identical before and after the
-    runtime enriches a tool result for the model.
+    Presentation-only fields and materialized evidence handles are excluded
+    from the result envelope. Nested fields retain their domain meaning; for
+    example, ``query_scope.tool_name`` is part of the proof identity and must
+    survive snapshot capture. This makes the digest identical before and after
+    runtime enrichment without erasing canonical source fields.
     """
 
-    canonical = _json_value(payload)
+    canonical = _json_value(
+        {
+            key: value
+            for key, value in payload.items()
+            if key not in _NON_SOURCE_RESULT_KEYS
+        }
+    )
     if not isinstance(canonical, dict):  # defensive; ``payload`` is a Mapping
         raise TypeError("canonical tool result payload must be an object")
     return canonical
@@ -427,7 +435,6 @@ def _json_value(value: Any) -> Any:
         return {
             str(key): _json_value(item)
             for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
-            if key not in _NON_SOURCE_RESULT_KEYS
         }
     if isinstance(value, (list, tuple)):
         return [_json_value(item) for item in value]

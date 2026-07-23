@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from vestry.agents.guardian import GuardianAgent
-from vestry.agents.ledger.evidence import extract_budget_plan_evidence
+from vestry.agents.ledger.evidence import (
+    extract_budget_plan_definition_evidence,
+    extract_budget_plan_evidence,
+)
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.tool_evidence import observations_to_evidence
@@ -91,6 +94,29 @@ def test_budget_locators_use_stable_scope_identity_and_rfc6901_tags() -> None:
     )
     assert monthly_budget.metadata["metric_type"] == "total_amount"
     assert monthly_budget.metadata["month"] == "2026-07"
+
+
+def test_budget_plan_definition_evidence_excludes_execution_metrics() -> None:
+    observations = extract_budget_plan_definition_evidence(
+        _payload(
+            [
+                {
+                    "category_id": "cat-shopping",
+                    "category_name": "Shopping",
+                    "allocated_amount": 500,
+                    "spent": 1_015.12,
+                    "remaining": -515.12,
+                }
+            ]
+        )
+    )
+    locators = {item.locator for item in observations}
+
+    assert "/budget-plan/2026-07/total_amount" in locators
+    assert "/budget-plan/2026-07/categories/cat-shopping/allocated_amount" in locators
+    assert not any(locator.endswith("/spent") for locator in locators)
+    assert not any("daily_budget" in locator for locator in locators)
+    assert not any("utilization" in locator for locator in locators)
 
 
 def test_budget_formulas_are_call_local_and_include_overspend_closure() -> None:

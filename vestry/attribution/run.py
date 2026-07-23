@@ -17,6 +17,10 @@ from vestry.attribution.contracts import (
     StructuredEvidenceSpan,
     TextEvidenceSpan,
 )
+from vestry.attribution.scope import (
+    canonical_scope_payload,
+    formula_scope_payload,
+)
 
 
 class EvidenceIdentityConflict(ValueError):
@@ -321,6 +325,49 @@ class AttributionRun:
                 "Formula inputs span multiple financial analysis scopes; "
                 "declare scope_relation='comparison' explicitly"
             )
+        output = self._by_id[output_id]
+        if output.tool_name == "quant_eval_formula":
+            input_scopes = []
+            scoped_input_ids: list[str] = []
+            unscoped_input_ids: list[str] = []
+            for evidence_id in input_ids:
+                metadata = self._by_id[evidence_id].metadata
+                payload = metadata.get("scope_payload")
+                fingerprint = str(metadata.get("scope_fingerprint") or "").strip()
+                if isinstance(payload, dict) and fingerprint:
+                    scoped_input_ids.append(evidence_id)
+                    input_scopes.append(
+                        {**payload, "scope_fingerprint": fingerprint}
+                    )
+                elif not metadata.get("formula_constant_provenance"):
+                    unscoped_input_ids.append(evidence_id)
+            if scoped_input_ids and unscoped_input_ids:
+                raise DerivationResolutionError(
+                    "Formula cannot mix scoped and unscoped evidence inputs"
+                )
+            try:
+                expected_output_scope = formula_scope_payload(
+                    input_scopes,
+                    relation=scope_relation,
+                )
+            except ValueError as exc:
+                raise DerivationResolutionError(str(exc)) from exc
+            if expected_output_scope is not None:
+                output_scope = output.metadata.get("scope_payload")
+                output_fingerprint = str(
+                    output.metadata.get("scope_fingerprint") or ""
+                ).strip()
+                if (
+                    not isinstance(output_scope, dict)
+                    or canonical_scope_payload(output_scope)
+                    != canonical_scope_payload(expected_output_scope)
+                    or output_fingerprint
+                    != expected_output_scope["scope_fingerprint"]
+                ):
+                    raise DerivationResolutionError(
+                        "Formula output scope does not inherit its input "
+                        "evidence scopes"
+                    )
         formula_payload = {
             "output_evidence_id": output_id,
             "input_evidence_ids": input_ids,

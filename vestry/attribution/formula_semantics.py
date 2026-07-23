@@ -40,6 +40,7 @@ def declared_quantity_signature(
     *,
     unit: str,
     currency: str | None = None,
+    per_unit: str | None = None,
 ) -> QuantitySignature:
     normalized_unit = unit.strip().lower()
     normalized_currency = currency.strip().upper() if currency else None
@@ -50,13 +51,14 @@ def declared_quantity_signature(
             "currency",
             normalized_currency,
             normalized_currency,
-            None,
+            per_unit,
             None,
         )
     if normalized_unit in {"percentage", "percent", "%"}:
         return ("percentage", "percent", None, None, None)
-    if normalized_unit in {"month", "months"}:
-        return ("duration", "month", None, None, None)
+    if normalized_unit in {"day", "days", "month", "months", "year", "years"}:
+        canonical_duration = normalized_unit.removesuffix("s")
+        return ("duration", canonical_duration, None, None, None)
     if normalized_unit == "count":
         return ("count", "count", None, None, None)
     if normalized_unit in {"ratio", "multiple", "x"}:
@@ -74,6 +76,8 @@ def quantity_signatures_compatible(
         return True
     if left is None or right is None:
         return False
+    if left[:4] == right[:4] and (left[4] is None or right[4] is None):
+        return True
     return (
         left[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
         and right[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
@@ -133,6 +137,10 @@ def infer_formula_quantity_signature(
                     return right
                 if right_dimensionless:
                     return left
+                if left[3] is not None and left[3] == right[1]:
+                    return (left[0], left[1], left[2], None, left[4])
+                if right[3] is not None and right[3] == left[1]:
+                    return (right[0], right[1], right[2], None, right[4])
                 raise ValueError("multiplication requires a dimensionless operand")
             if isinstance(node.op, ast.Div):
                 left_dimensionless = left[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
@@ -141,6 +149,17 @@ def infer_formula_quantity_signature(
                     return SCALAR_QUANTITY_SIGNATURE
                 if right_dimensionless:
                     return left
+                if right[0] == "duration" and left[0] in {"currency", "count"}:
+                    return (left[0], left[1], left[2], right[1], left[4])
+                if (
+                    left[0] in {"currency", "count"}
+                    and right[0] == left[0]
+                    and right[1] == left[1]
+                    and right[2] == left[2]
+                    and left[3] is None
+                    and right[3] is not None
+                ):
+                    return ("duration", right[3], None, None, None)
                 raise ValueError(
                     "division requires matching identities or a dimensionless divisor"
                 )

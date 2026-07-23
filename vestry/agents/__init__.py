@@ -6,7 +6,7 @@ Each agent specializes in a specific domain and contributes to a unified respons
 
 Pipeline Flow:
     ```
-    User Query → LangGraph runtime → retrieval/tools → synthesis/verification
+    User Query → Vestry Loop → retrieval/model-tools → verification/finalization
     ```
 
 Agents:

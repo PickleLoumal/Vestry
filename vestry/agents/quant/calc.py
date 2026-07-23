@@ -88,8 +88,32 @@ def formula_variable_names(formula: str) -> tuple[str, ...]:
         tree = ast.parse(formula.strip(), mode="eval")
     except SyntaxError as exc:
         raise FormulaError(f"Syntax error in formula: {exc}") from exc
+    names: dict[str, None] = {}
+
+    class _FirstUseVisitor(ast.NodeVisitor):
+        def visit_Name(self, node: ast.Name) -> None:
+            names.setdefault(node.id, None)
+
+    _FirstUseVisitor().visit(tree)
+    return tuple(names)
+
+
+def formula_numeric_literals(formula: str) -> tuple[Decimal, ...]:
+    """Return exact numeric literals used by an expression.
+
+    Quant formulas may retain the arithmetic identities 0 and 1 inline. Every
+    other semantic number must arrive as a named, attributable input.
+    """
+
+    try:
+        tree = ast.parse(formula.strip(), mode="eval")
+    except SyntaxError as exc:
+        raise FormulaError(f"Syntax error in formula: {exc}") from exc
     return tuple(
-        dict.fromkeys(node.id for node in ast.walk(tree) if isinstance(node, ast.Name))
+        Decimal(str(node.value))
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and type(node.value) in {int, float}
     )
 
 

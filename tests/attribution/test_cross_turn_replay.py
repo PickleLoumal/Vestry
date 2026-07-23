@@ -11,8 +11,8 @@ from vestry.attribution.contracts import (
     EvidenceDerivationInput,
     EvidenceDraft,
 )
-from vestry.orchestrator.langgraph.nodes import _attribution_snapshots_from_rollout
 from vestry.runtime.chat_run_events import ITEM_KIND_EMITTED_EVENT
+from vestry.runtime.loop.execution import _attribution_snapshots_from_rollout
 
 
 def _hkd(value: str) -> CanonicalQuantity:

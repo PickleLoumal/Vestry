@@ -9,7 +9,7 @@ from vestry.application.services.session_history import _interaction_to_history_
 from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
-from vestry.orchestrator.langgraph.retrieval.provenance import (
+from vestry.runtime.retrieval.provenance import (
     interaction_to_retrieved_item,
 )
 

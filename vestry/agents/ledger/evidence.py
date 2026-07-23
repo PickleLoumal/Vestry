@@ -6,6 +6,7 @@ import unicodedata
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from vestry.attribution.scope import canonical_scope_payload
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
 )
@@ -48,6 +49,7 @@ def _add_currency_evidence(
     temporal_scope: str | None = None,
     entity_scope: str | None = None,
     aggregation: str | None = None,
+    per_unit: str | None = None,
     measure: str | None = None,
     derivation: dict[str, Any] | None = None,
     raw_fields: Any | None = None,
@@ -74,6 +76,7 @@ def _add_currency_evidence(
             "temporal_scope": temporal_scope,
             "entity_scope": entity_scope,
             "aggregation": aggregation,
+            "per_unit": per_unit,
             "measure": measure,
             "derivation": derivation,
             "raw_fields": raw_fields,
@@ -217,9 +220,7 @@ def _upcoming_scope_fingerprint(
             return direct
     query_scope = _upcoming_query_scope(payload)
     return str(
-        query_scope.get("scope_fingerprint")
-        or payload.get("scope_fingerprint")
-        or ""
+        query_scope.get("scope_fingerprint") or payload.get("scope_fingerprint") or ""
     ).strip()
 
 
@@ -472,15 +473,11 @@ def extract_accounts_read_evidence(
                         "statement_id": str(
                             repayment.get("statement_id") or ""
                         ).strip(),
-                        "amount_kind": str(
-                            repayment.get("amount_kind") or ""
-                        ).strip(),
+                        "amount_kind": str(repayment.get("amount_kind") or "").strip(),
                         "due_date": str(repayment.get("due_date") or "").strip(),
                         "status": str(repayment.get("status") or "").strip(),
                         "source": str(repayment.get("source") or "").strip(),
-                        "currency": str(
-                            repayment.get("currency") or currency
-                        ).strip(),
+                        "currency": str(repayment.get("currency") or currency).strip(),
                     },
                     repayment,
                     account_id=account_id,
@@ -489,9 +486,7 @@ def extract_accounts_read_evidence(
                 temporal_scope=str(repayment.get("due_date") or "").strip() or None,
                 entity_scope=str(repayment.get("account_id") or account_id),
                 measure=(
-                    "open_cycle_forecast"
-                    if is_forecast
-                    else "settlement_remaining_due"
+                    "open_cycle_forecast" if is_forecast else "settlement_remaining_due"
                 ),
             )
 
@@ -503,11 +498,22 @@ def extract_subscriptions_read_evidence(
 ) -> list[EvidenceObservation]:
     rows: list[dict[str, Any]] = []
 
+    cadence_units = {
+        "daily": "day",
+        "weekly": "week",
+        "monthly": "month",
+        "quarterly": "quarter",
+        "yearly": "year",
+        "annual": "year",
+    }
+
     for idx, subscription in enumerate(payload.get("subscriptions") or []):
         if not isinstance(subscription, dict):
             continue
         name = _safe_name(subscription.get("name"), "Subscription")
         currency = str(subscription.get("currency") or "")
+        subscription_id = str(subscription.get("id") or "").strip()
+        frequency = str(subscription.get("frequency") or "").strip().lower()
         _add_currency_evidence(
             rows,
             label=f"{name} subscription amount",
@@ -520,11 +526,16 @@ def extract_subscriptions_read_evidence(
             metadata=_metadata_with_account_identity(
                 {
                     "entity_type": "subscription",
-                    "source_record_key": str(subscription.get("id") or "").strip(),
-                    "source_id": str(subscription.get("id") or "").strip(),
+                    "source_record_key": subscription_id,
+                    "source_id": subscription_id,
+                    "frequency": frequency,
+                    "source_url": str(subscription.get("source_url") or "").strip(),
                 },
                 subscription,
             ),
+            entity_scope=f"subscription:{subscription_id}",
+            per_unit=cadence_units.get(frequency),
+            measure="subscription_recurring_charge",
         )
 
     for group_idx, duplicate_group in enumerate(payload.get("duplicate_groups") or []):
@@ -537,6 +548,8 @@ def extract_subscriptions_read_evidence(
                 continue
             name = _safe_name(subscription.get("name"), "Subscription")
             currency = str(subscription.get("currency") or "")
+            subscription_id = str(subscription.get("id") or "").strip()
+            frequency = str(subscription.get("frequency") or "").strip().lower()
             _add_currency_evidence(
                 rows,
                 label=f"Duplicate candidate {name} subscription amount",
@@ -552,13 +565,15 @@ def extract_subscriptions_read_evidence(
                 metadata=_metadata_with_account_identity(
                     {
                         "entity_type": "subscription",
-                        "source_record_key": str(
-                            subscription.get("id") or ""
-                        ).strip(),
-                        "source_id": str(subscription.get("id") or "").strip(),
+                        "source_record_key": subscription_id,
+                        "source_id": subscription_id,
+                        "frequency": frequency,
                     },
                     subscription,
                 ),
+                entity_scope=f"subscription:{subscription_id}",
+                per_unit=cadence_units.get(frequency),
+                measure="subscription_recurring_charge",
             )
 
     return _materialize_observations(rows)
@@ -653,9 +668,7 @@ def extract_card_statement_read_evidence(
                 metadata=_metadata_with_account_identity(
                     {
                         "entity_type": "statement",
-                        "source_record_key": str(
-                            pending.get("id") or ""
-                        ).strip(),
+                        "source_record_key": str(pending.get("id") or "").strip(),
                         "statement_id": str(pending.get("id") or "").strip(),
                         "amount_kind": "settlement_remaining_due",
                         "due_date": str(pending.get("due_date") or "").strip(),
@@ -698,9 +711,7 @@ def extract_upcoming_payments_read_evidence(
         source_type = str(
             _nested_value(obligation, detail, "source_type") or ""
         ).strip()
-        source_id = str(
-            _nested_value(obligation, detail, "source_id") or ""
-        ).strip()
+        source_id = str(_nested_value(obligation, detail, "source_id") or "").strip()
         occurrence_key = str(
             _nested_value(obligation, detail, "occurrence_key") or ""
         ).strip()
@@ -710,9 +721,7 @@ def extract_upcoming_payments_read_evidence(
             or source_id
             or ""
         ).strip()
-        account_id = str(
-            _nested_value(obligation, detail, "account_id") or ""
-        ).strip()
+        account_id = str(_nested_value(obligation, detail, "account_id") or "").strip()
         account_name = str(
             _nested_value(obligation, detail, "account_name") or ""
         ).strip()
@@ -744,25 +753,17 @@ def extract_upcoming_payments_read_evidence(
                         _nested_value(obligation, detail, "status") or ""
                     ).strip(),
                     "source_type": source_type,
-                    "source_status": _nested_value(
-                        obligation, detail, "source_status"
-                    ),
+                    "source_status": _nested_value(obligation, detail, "source_status"),
                     "currency": str(obligation.get("currency") or "").strip(),
                     "frequency": _nested_value(obligation, detail, "frequency"),
-                    "category_id": _nested_value(
-                        obligation, detail, "category_id"
-                    ),
+                    "category_id": _nested_value(obligation, detail, "category_id"),
                     "category": (
                         _nested_value(obligation, detail, "category")
                         or _nested_value(obligation, detail, "category_path")
                         or _nested_value(obligation, detail, "category_name")
                     ),
-                    "category_name": _nested_value(
-                        obligation, detail, "category_name"
-                    ),
-                    "category_path": _nested_value(
-                        obligation, detail, "category_path"
-                    ),
+                    "category_name": _nested_value(obligation, detail, "category_name"),
+                    "category_path": _nested_value(obligation, detail, "category_path"),
                     "tags": _nested_value(obligation, detail, "tags"),
                     "auto_post": _nested_value(obligation, detail, "auto_post"),
                     "query_scope_fingerprint": scope_fingerprint,
@@ -791,9 +792,7 @@ def extract_upcoming_payments_read_evidence(
                     "remaining_payments": _nested_value(
                         obligation, detail, "remaining_payments"
                     ),
-                    "total_amount": _nested_value(
-                        obligation, detail, "total_amount"
-                    ),
+                    "total_amount": _nested_value(obligation, detail, "total_amount"),
                     "original_amount": _nested_value(
                         obligation, detail, "original_amount"
                     ),
@@ -803,30 +802,18 @@ def extract_upcoming_payments_read_evidence(
                     "source_transaction_id": _nested_value(
                         obligation, detail, "source_transaction_id"
                     ),
-                    "statement_id": _nested_value(
-                        obligation, detail, "statement_id"
-                    ),
-                    "closing_date": _nested_value(
-                        obligation, detail, "closing_date"
-                    ),
+                    "statement_id": _nested_value(obligation, detail, "statement_id"),
+                    "closing_date": _nested_value(obligation, detail, "closing_date"),
                     "statement_balance": _nested_value(
                         obligation, detail, "statement_balance"
                     ),
-                    "remaining_due": _nested_value(
-                        obligation, detail, "remaining_due"
-                    ),
+                    "remaining_due": _nested_value(obligation, detail, "remaining_due"),
                     "minimum_payment_due": _nested_value(
                         obligation, detail, "minimum_payment_due"
                     ),
-                    "paid_amount": _nested_value(
-                        obligation, detail, "paid_amount"
-                    ),
-                    "is_confirmed": _nested_value(
-                        obligation, detail, "is_confirmed"
-                    ),
-                    "amount_kind": _nested_value(
-                        obligation, detail, "amount_kind"
-                    ),
+                    "paid_amount": _nested_value(obligation, detail, "paid_amount"),
+                    "is_confirmed": _nested_value(obligation, detail, "is_confirmed"),
+                    "amount_kind": _nested_value(obligation, detail, "amount_kind"),
                     "raw_fields_binding": "source_record",
                     "temporal_source_field": "due_date",
                 },
@@ -867,9 +854,7 @@ def extract_upcoming_payments_read_evidence(
                     f"x{input_index}" for input_index in range(len(input_locators))
                 ),
                 "evaluator_version": "decimal-expression-v1",
-                "inputs": tuple(
-                    {"locator": locator} for locator in input_locators
-                ),
+                "inputs": tuple({"locator": locator} for locator in input_locators),
             }
         summary_entity_scope = f"upcoming:{source_type}:{currency.upper()}"
         _add_currency_evidence(
@@ -916,10 +901,45 @@ def extract_upcoming_payments_read_evidence(
 def extract_budget_plan_evidence(
     payload: dict[str, Any],
 ) -> list[EvidenceObservation]:
-    """Expose the complete current budget-plan read model as attributable evidence."""
+    """Expose complete as-of budget execution as attributable evidence."""
 
     rows: list[dict[str, Any]] = []
+    raw_query_scope = payload.get("query_scope")
+    query_scope = (
+        canonical_scope_payload(raw_query_scope)
+        if isinstance(raw_query_scope, dict)
+        else {}
+    )
+    query_scope_fingerprint = str(payload.get("scope_fingerprint") or "").strip()
+    scope_metadata = {
+        "scope_kind": "financial_query",
+        "scope_payload": query_scope,
+        "scope_fingerprint": query_scope_fingerprint,
+        "ledger_id": str(payload.get("ledger_id") or "").strip(),
+    }
     if payload.get("availability") == "unavailable":
+        rows.append(
+            {
+                "source": "ledger",
+                "kind": "context",
+                "label": "Budget plan availability",
+                "display_value": "Unavailable",
+                "locator": "availability",
+                "scope": "user_financial",
+                "confidence": 1.0,
+                "temporal_scope": str(payload.get("month") or "").strip() or None,
+                "entity_scope": (
+                    f"ledger:{payload['ledger_id']}"
+                    if payload.get("ledger_id") not in (None, "")
+                    else "budget_plan"
+                ),
+                "metadata": {
+                    **scope_metadata,
+                    "availability": "unavailable",
+                    "unavailable_reason": payload.get("unavailable_reason"),
+                },
+            }
+        )
         return _materialize_observations(rows)
     currency = str(payload.get("currency") or "").strip().upper()
     month = str(payload.get("month") or "").strip()
@@ -933,6 +953,7 @@ def extract_budget_plan_evidence(
 
     common_metadata = _clean_metadata(
         {
+            **scope_metadata,
             "month": month,
             "currency": currency,
             "temporal_scope": month,
@@ -967,7 +988,7 @@ def extract_budget_plan_evidence(
             metadata=metric_metadata(key),
             temporal_scope=month or None,
             entity_scope="budget_plan",
-            measure=key,
+            measure="budget_amount",
         )
 
     for key, label in (
@@ -1019,7 +1040,7 @@ def extract_budget_plan_evidence(
             metadata=metric_metadata(key),
             temporal_scope=month or None,
             entity_scope="budget_plan",
-            measure=key,
+            measure="budget_amount",
             derivation={
                 "expression": expression,
                 "evaluator_version": "decimal-expression-v1",
@@ -1112,10 +1133,10 @@ def extract_budget_plan_evidence(
                 group="budget_plan_pace",
                 source="calc",
                 kind="observation",
-                metadata=common_metadata,
+                metadata=metric_metadata(key),
                 temporal_scope=month or None,
                 entity_scope="budget_plan",
-                measure=key,
+                measure="budget_amount",
             )
         for key, label in (
             ("expected_pct", "Expected budget pace"),
@@ -1137,7 +1158,7 @@ def extract_budget_plan_evidence(
                 group="budget_plan_pace",
                 source="calc",
                 kind="observation",
-                metadata=common_metadata,
+                metadata=metric_metadata(key),
                 temporal_scope=month or None,
                 entity_scope="budget_plan",
                 measure=key,
@@ -1156,7 +1177,7 @@ def extract_budget_plan_evidence(
                     "calculation_method": "Budget pace projection",
                     "confidence": 1.0,
                     "group": "budget_plan_pace",
-                    "metadata": common_metadata,
+                    "metadata": metric_metadata("eta_date"),
                     "temporal_scope": month or None,
                     "entity_scope": "budget_plan",
                 }
@@ -1178,10 +1199,10 @@ def extract_budget_plan_evidence(
                 group="budget_plan_pace",
                 source="calc",
                 kind="derived",
-                metadata=common_metadata,
+                metadata=metric_metadata("projected_overspend_amount"),
                 temporal_scope=month or None,
                 entity_scope="budget_plan",
-                measure="projected_overspend_amount",
+                measure="budget_amount",
                 derivation={
                     "expression": "x0 - x1",
                     "evaluator_version": "decimal-expression-v1",
@@ -1224,10 +1245,24 @@ def extract_budget_plan_evidence(
                     "entity_scope": entity_scope,
                     "budget_scope": collection_name,
                     "budget_scope_name": name,
+                    "source_record_key": (
+                        item.get("category_id")
+                        if collection_name == "categories"
+                        else item.get("tag")
+                    ),
                     "category_id": item.get("category_id"),
                     "tag_key": stable_key if collection_name == "tags" else None,
                 }
             )
+
+            def scoped_metric_metadata(
+                metric_type: str,
+                base_metadata: dict[str, Any] | None = metadata,
+            ) -> dict[str, Any] | None:
+                return _clean_metadata(
+                    {**(base_metadata or {}), "metric_type": metric_type}
+                )
+
             for key, suffix in (("allocated_amount", "budget"), ("spent", "spent")):
                 _add_currency_evidence(
                     rows,
@@ -1238,10 +1273,10 @@ def extract_budget_plan_evidence(
                     api_endpoint="GET /budgets/plan",
                     calculation_method="Resolved monthly budget plan scope",
                     group=f"budget_plan_{collection_name}",
-                    metadata=metadata,
+                    metadata=scoped_metric_metadata(key),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
-                    measure=key,
+                    measure="budget_amount",
                 )
 
             allocated = _coerce_decimal(item.get("allocated_amount"))
@@ -1261,10 +1296,10 @@ def extract_budget_plan_evidence(
                     group=f"budget_plan_{collection_name}",
                     source="calc",
                     kind="derived",
-                    metadata=metadata,
+                    metadata=scoped_metric_metadata("remaining"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
-                    measure="remaining",
+                    measure="budget_amount",
                     derivation={
                         "expression": "x0 - x1",
                         "evaluator_version": "decimal-expression-v1",
@@ -1290,10 +1325,10 @@ def extract_budget_plan_evidence(
                     group=f"budget_plan_{collection_name}",
                     source="calc",
                     kind="derived",
-                    metadata=metadata,
+                    metadata=scoped_metric_metadata("period_daily_budget_amount"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
-                    measure="period_daily_budget_amount",
+                    measure="budget_amount",
                     derivation={
                         "expression": "round(x0 / x1, 2)",
                         "evaluator_version": "decimal-expression-v1",
@@ -1316,10 +1351,10 @@ def extract_budget_plan_evidence(
                     group=f"budget_plan_{collection_name}",
                     source="calc",
                     kind="derived",
-                    metadata=metadata,
+                    metadata=scoped_metric_metadata("daily_budget_amount"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
-                    measure="daily_budget_amount",
+                    measure="budget_amount",
                     derivation={
                         "expression": "round(x0 / x1, 2)",
                         "evaluator_version": "decimal-expression-v1",
@@ -1344,7 +1379,7 @@ def extract_budget_plan_evidence(
                     group=f"budget_plan_{collection_name}",
                     source="calc",
                     kind="derived",
-                    metadata=metadata,
+                    metadata=scoped_metric_metadata("utilization_pct"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
                     measure="utilization_pct",
@@ -1372,7 +1407,7 @@ def extract_budget_plan_evidence(
                     group=f"budget_plan_{collection_name}",
                     source="calc",
                     kind="derived",
-                    metadata=metadata,
+                    metadata=scoped_metric_metadata("allocation_pct"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
                     measure="allocation_pct",
@@ -1399,10 +1434,10 @@ def extract_budget_plan_evidence(
                     group=f"budget_plan_{collection_name}",
                     source="calc",
                     kind="derived",
-                    metadata=metadata,
+                    metadata=scoped_metric_metadata("overspend_amount"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
-                    measure="overspend_amount",
+                    measure="budget_amount",
                     derivation={
                         "expression": "x0 - x1",
                         "evaluator_version": "decimal-expression-v1",
@@ -1426,12 +1461,12 @@ def extract_budget_plan_evidence(
                     group=f"budget_plan_{collection_name}",
                     source="calc",
                     kind="derived",
-                    metadata=metadata,
+                    metadata=scoped_metric_metadata("overspend_pct"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
                     measure="overspend_pct",
                     derivation={
-                        "expression": "x0 - 100",
+                        "expression": "(x0 / 100 - 1) * 100",
                         "evaluator_version": "decimal-expression-v1",
                         "inputs": ({"locator": f"{prefix}/utilization_pct"},),
                     },
@@ -1442,8 +1477,61 @@ def extract_budget_plan_evidence(
     return _materialize_observations(rows)
 
 
+def extract_budget_plan_definition_evidence(
+    payload: dict[str, Any],
+) -> list[EvidenceObservation]:
+    """Expose authored allocations without leaking execution-time quantities."""
+
+    definition_keys = (
+        "availability",
+        "unavailable_reason",
+        "issues",
+        "query_scope",
+        "scope_fingerprint",
+        "source_revision",
+        "ledger_id",
+        "timezone",
+        "month",
+        "source_type",
+        "effective_month",
+        "total_amount",
+        "currency",
+        "allocated_amount",
+        "tag_allocated_amount",
+        "unallocated_amount",
+        "leaf_allocations",
+    )
+    definition = {key: payload[key] for key in definition_keys if key in payload}
+    categories = payload.get("categories")
+    definition["categories"] = (
+        [
+            {
+                key: item[key]
+                for key in ("category_id", "category_name", "allocated_amount")
+                if key in item
+            }
+            for item in categories
+            if isinstance(item, dict)
+        ]
+        if isinstance(categories, list)
+        else []
+    )
+    tags = payload.get("tags")
+    definition["tags"] = (
+        [
+            {key: item[key] for key in ("tag", "allocated_amount") if key in item}
+            for item in tags
+            if isinstance(item, dict)
+        ]
+        if isinstance(tags, list)
+        else []
+    )
+    return extract_budget_plan_evidence(definition)
+
+
 __all__ = [
     "extract_accounts_read_evidence",
+    "extract_budget_plan_definition_evidence",
     "extract_budget_plan_evidence",
     "extract_card_statement_read_evidence",
     "extract_recent_spending_read_evidence",

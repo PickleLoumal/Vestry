@@ -18,6 +18,8 @@ from vestry.attribution.contracts import (
     EvidenceItem,
     StructuredEvidenceSpan,
 )
+from vestry.attribution.formula_constants import normalize_typed_formula_constant
+from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
 from vestry.attribution.source_locator import (
     resolve_source_locator,
     source_record_identifier,
@@ -25,7 +27,7 @@ from vestry.attribution.source_locator import (
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.validation import validate_attribution
 
-POSTHOC_ALGORITHM_VERSION = "snapshot-source-v5"
+POSTHOC_ALGORITHM_VERSION = "snapshot-source-v7"
 
 VerificationStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
 CheckStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
@@ -88,6 +90,7 @@ def _canonical_digest(value: object) -> str:
     return hashlib.sha256(
         json.dumps(
             value,
+            allow_nan=False,
             ensure_ascii=False,
             separators=(",", ":"),
             sort_keys=True,
@@ -215,6 +218,7 @@ def _period_check(
 def _canonical_json(value: Any) -> str:
     return json.dumps(
         value,
+        allow_nan=False,
         ensure_ascii=False,
         separators=(",", ":"),
         sort_keys=True,
@@ -271,52 +275,64 @@ def _scope_check(
     snapshot: ToolResultSnapshot | None,
     source_record: Mapping[str, Any] | None,
 ) -> PostHocVerificationCheck:
-    if item.metadata.get("scope_kind") != "obligation_query":
+    scope_kind = str(item.metadata.get("scope_kind") or "").strip()
+    if not scope_kind:
         return _check(
             "SCOPE_RECOMPUTE_NOT_APPLICABLE",
             "not_applicable",
-            "This evidence does not declare a recomputable obligation scope.",
+            "This evidence does not declare a recomputable query scope.",
         )
     if snapshot is None:
         return _check(
             "SCOPE_SOURCE_SNAPSHOT_MISSING",
             "unverifiable",
-            "The obligation scope has no generation-time tool snapshot.",
+            "The query scope has no generation-time tool snapshot.",
         )
     stored_scope = item.metadata.get("scope_payload")
-    source_scope = snapshot.canonical_payload.get("query_scope")
+    source_scope = (
+        source_record.get("derived_scope")
+        if scope_kind == "formula_derivation" and source_record is not None
+        else snapshot.canonical_payload.get("query_scope")
+    )
     if not isinstance(stored_scope, Mapping) or not isinstance(source_scope, Mapping):
         return _check(
             "SCOPE_PAYLOAD_MISSING",
             "failed",
-            "The obligation scope payload is incomplete.",
+            "The query scope payload is incomplete.",
         )
-    source_scope_payload = {
-        key: value for key, value in source_scope.items() if key != "scope_fingerprint"
-    }
     try:
-        recomputed = hashlib.sha256(
-            json.dumps(
-                dict(stored_scope),
-                ensure_ascii=True,
-                separators=(",", ":"),
-                sort_keys=True,
-            ).encode("utf-8")
-        ).hexdigest()[:24]
+        source_scope_payload = canonical_scope_payload(source_scope)
+        stored_scope_payload = canonical_scope_payload(stored_scope)
     except (TypeError, ValueError):
         return _check(
             "SCOPE_PAYLOAD_INVALID",
             "failed",
-            "The obligation scope is not canonical JSON.",
+            "The query scope is not canonical JSON.",
         )
-    expected = str(source_scope.get("scope_fingerprint") or "")
+    expected = str(
+        source_scope.get("scope_fingerprint")
+        or snapshot.canonical_payload.get("scope_fingerprint")
+        or ""
+    )
+    recomputed = (
+        scope_fingerprint(source_scope_payload, digest_length=len(expected))
+        if expected
+        else ""
+    )
     evidence_fingerprint = str(item.metadata.get("scope_fingerprint") or "")
     record_fingerprint = (
         str(source_record.get("scope_fingerprint") or "")
         if source_record is not None
         else ""
     )
-    query_entity_scope = str(source_scope_payload.get("entity_scope") or "")
+    query_entity_scope = str(
+        source_scope_payload.get("entity_scope")
+        or (
+            f"ledger:{source_scope_payload['ledger_id']}"
+            if source_scope_payload.get("ledger_id") not in (None, "")
+            else ""
+        )
+    )
     snapshot_ledger_scope = (
         f"ledger:{snapshot.ledger_id}" if snapshot.ledger_id is not None else ""
     )
@@ -324,22 +340,76 @@ def _scope_check(
         not snapshot_ledger_scope or snapshot_ledger_scope == query_entity_scope
     )
     scope_matches = (
-        dict(stored_scope) == source_scope_payload
+        stored_scope_payload == source_scope_payload
         and bool(expected)
         and recomputed == expected == evidence_fingerprint
         and (not record_fingerprint or record_fingerprint == expected)
         and ledger_scope_matches
     )
+    code_prefix = "OBLIGATION" if scope_kind == "obligation_query" else "QUERY"
     return _check(
-        "OBLIGATION_SCOPE_RECOMPUTED"
+        f"{code_prefix}_SCOPE_RECOMPUTED"
         if scope_matches
-        else "OBLIGATION_SCOPE_MISMATCH",
+        else f"{code_prefix}_SCOPE_MISMATCH",
         "passed" if scope_matches else "failed",
-        "The obligation scope, ledger identity, and fingerprint were reproduced "
+        "The query scope, ledger identity, and fingerprint were reproduced "
         "from the snapshot."
         if scope_matches
-        else "The obligation scope, ledger identity, or fingerprint is inconsistent "
+        else "The query scope, ledger identity, or fingerprint is inconsistent "
         "with its snapshot.",
+    )
+
+
+def _formula_constant_check(
+    item: EvidenceItem,
+    *,
+    source_record: Mapping[str, Any] | None,
+) -> PostHocVerificationCheck:
+    provenance = str(
+        item.metadata.get("formula_constant_provenance") or ""
+    ).strip()
+    if not provenance:
+        return _check(
+            "FORMULA_CONSTANT_NOT_APPLICABLE",
+            "not_applicable",
+            "This evidence is not a typed formula constant.",
+        )
+    if source_record is None or item.quantity is None:
+        return _check(
+            "FORMULA_CONSTANT_PROOF_MISSING",
+            "unverifiable",
+            "The typed formula constant has no materialized source record.",
+        )
+    raw: dict[str, Any] = {
+        "value": source_record.get("value"),
+        "dimension": item.metadata.get("dimension"),
+        "provenance": provenance,
+    }
+    if provenance == "analysis_horizon":
+        raw.update(
+            {
+                "start_date": item.metadata.get("start_date"),
+                "end_date": item.metadata.get("end_date"),
+                "day_count": item.metadata.get("day_count"),
+            }
+        )
+    elif provenance == "unit_conversion":
+        raw["conversion"] = item.metadata.get("conversion")
+    try:
+        _, recomputed = normalize_typed_formula_constant(item.label, raw)
+    except ValueError:
+        return _check(
+            "FORMULA_CONSTANT_RECOMPUTE_FAILED",
+            "failed",
+            "The typed formula constant does not match its declared provenance.",
+        )
+    matches = recomputed == item.quantity
+    return _check(
+        "FORMULA_CONSTANT_RECOMPUTED" if matches else "FORMULA_CONSTANT_MISMATCH",
+        "passed" if matches else "failed",
+        "The typed formula constant was recomputed from its provenance."
+        if matches
+        else "The typed formula constant identity differs from its provenance.",
     )
 
 
@@ -376,7 +446,11 @@ def _decimal_from_raw(value: Any) -> Decimal:
 
 def _matches_canonical(raw_value: Any, item: EvidenceItem) -> bool:
     if item.quantity is None:
-        return False
+        if isinstance(raw_value, bool):
+            expected = "yes" if raw_value else "no"
+        else:
+            expected = str(raw_value).strip().casefold()
+        return expected == item.display_value.strip().casefold()
     try:
         raw_decimal = _decimal_from_raw(raw_value)
         expected = item.quantity.decimal_value
@@ -464,7 +538,7 @@ def _source_checks(
             _check(
                 "STRUCTURED_SOURCE_SPAN_MISSING",
                 "failed",
-                "Numeric tool evidence has no structured source locator.",
+                "Tool evidence has no structured source locator.",
             )
         )
         return checks, None
@@ -505,15 +579,16 @@ def _source_checks(
         return checks, None
 
     value_matches = _matches_canonical(raw_value, item)
+    value_code = "QUANTITY" if item.quantity is not None else "VALUE"
     checks.append(
         _check(
-            "SOURCE_QUANTITY_RECOMPUTED"
+            f"SOURCE_{value_code}_RECOMPUTED"
             if value_matches
-            else "SOURCE_QUANTITY_MISMATCH",
+            else f"SOURCE_{value_code}_MISMATCH",
             "passed" if value_matches else "failed",
-            "The canonical quantity was reproduced from the stored source field."
+            "The canonical source value was reproduced from the stored source field."
             if value_matches
-            else "The stored source field does not reproduce the cited quantity.",
+            else "The stored source field does not reproduce the cited value.",
         )
     )
 
@@ -584,10 +659,10 @@ def verify_answer_snapshot(
     interaction_id: str,
     source_snapshots: Sequence[ToolResultSnapshot] = (),
 ) -> PostHocVerificationResult:
-    """Verify every numeric value rendered from evidence without live state.
+    """Verify every cited evidence value against immutable generation-time state.
 
-    Terminal citation groups are a presentation construct.  Numeric evidence
-    rendered in tables and other structured blocks can have value mentions
+    Terminal citation groups are a presentation construct. Evidence rendered
+    in tables and other structured blocks can have value mentions
     without a terminal citation marker, so verification coverage is derived
     from edge bindings as well as citation groups.
     """
@@ -611,17 +686,16 @@ def verify_answer_snapshot(
         snapshots_by_call[snapshot.call_id] = snapshot
 
     citation_evidence: dict[str, tuple[str, ...]] = {}
-    presented_numeric_ids: list[str] = []
+    presented_evidence_ids: list[str] = []
     for edge in graph.edges:
         for binding in edge.bindings:
             item = evidence_by_id.get(binding.evidence_id)
             if (
                 item is not None
-                and item.quantity is not None
                 and binding.value_mention_ids
-                and binding.evidence_id not in presented_numeric_ids
+                and binding.evidence_id not in presented_evidence_ids
             ):
-                presented_numeric_ids.append(binding.evidence_id)
+                presented_evidence_ids.append(binding.evidence_id)
     for group in graph.citation_groups:
         ids = tuple(
             dict.fromkeys(
@@ -630,13 +704,12 @@ def verify_answer_snapshot(
                 if (edge := edge_by_id.get(edge_id)) is not None
                 for binding in edge.bindings
                 if (item := evidence_by_id.get(binding.evidence_id)) is not None
-                and item.quantity is not None
             )
         )
         citation_evidence[group.citation_group_id] = ids
         for evidence_id in ids:
-            if evidence_id not in presented_numeric_ids:
-                presented_numeric_ids.append(evidence_id)
+            if evidence_id not in presented_evidence_ids:
+                presented_evidence_ids.append(evidence_id)
 
     result_cache: dict[
         str, tuple[str, tuple[str, ...], tuple[PostHocVerificationCheck, ...]]
@@ -721,6 +794,7 @@ def verify_answer_snapshot(
                     snapshot=source_snapshot,
                     source_record=source_record,
                 ),
+                _formula_constant_check(item, source_record=source_record),
             )
         )
 
@@ -787,7 +861,7 @@ def verify_answer_snapshot(
 
     evidence_results: list[PostHocEvidenceVerification] = []
     result_by_evidence_id: dict[str, PostHocEvidenceVerification] = {}
-    for evidence_id in presented_numeric_ids:
+    for evidence_id in presented_evidence_ids:
         item = evidence_by_id[evidence_id]
         claim_ids = {
             edge.claim_id
@@ -914,7 +988,10 @@ def verify_answer_snapshot(
         generated_confidence=generated_confidence,
         verified_confidence=verified_confidence,
         checked_citation_count=len(applicable_citations),
-        checked_numeric_evidence_count=len(evidence_results),
+        checked_numeric_evidence_count=sum(
+            evidence_by_id[item.evidence_id].quantity is not None
+            for item in evidence_results
+        ),
         citations=tuple(citation_results),
         evidence=tuple(evidence_results),
     )

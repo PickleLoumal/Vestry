@@ -18,6 +18,11 @@ from vestry.attribution.run import (
     DerivationResolutionError,
     EvidenceIdentityConflict,
 )
+from vestry.attribution.scope import (
+    canonical_scope_payload,
+    formula_scope_payload,
+    scope_payload_with_fingerprint,
+)
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     observation_to_evidence,
@@ -160,7 +165,9 @@ def test_unresolvable_derivation_is_rejected_without_partial_run_mutation() -> N
 def test_formula_requires_explicit_comparison_for_mixed_analysis_scopes() -> None:
     run = AttributionRun.open(run_id="run-scope", session_id="session-tool")
 
-    def scoped_draft(label: str, locator: str, fingerprint: str) -> EvidenceDraft:
+    def scoped_draft(
+        label: str, locator: str, scope: dict[str, object]
+    ) -> EvidenceDraft:
         return EvidenceDraft(
             source="quant",
             kind="observation",
@@ -174,18 +181,36 @@ def test_formula_requires_explicit_comparison_for_mixed_analysis_scopes() -> Non
             },
             source_revision="ledger-v1",
             locator=locator,
-            metadata={"scope_fingerprint": fingerprint},
+            metadata={
+                "scope_payload": canonical_scope_payload(scope),
+                "scope_fingerprint": scope["scope_fingerprint"],
+            },
         )
+
+    scope_a = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-scope",
+            "entity_scope": "ledger:ledger-scope",
+            "range": "a",
+        }
+    )
+    scope_b = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-scope",
+            "entity_scope": "ledger:ledger-scope",
+            "range": "b",
+        }
+    )
 
     (first,) = run.ingest_tool_result(
         call_id="call-first",
         tool_name="quant_deep_scan",
-        drafts=[scoped_draft("First", "metrics.first", "scope-a")],
+        drafts=[scoped_draft("First", "metrics.first", scope_a)],
     )
     (second,) = run.ingest_tool_result(
         call_id="call-second",
         tool_name="quant_deep_scan",
-        drafts=[scoped_draft("Second", "metrics.second", "scope-b")],
+        drafts=[scoped_draft("Second", "metrics.second", scope_b)],
     )
     output = EvidenceDraft(
         source="calc",
@@ -216,12 +241,33 @@ def test_formula_requires_explicit_comparison_for_mixed_analysis_scopes() -> Non
             drafts=[output],
         )
 
+    with pytest.raises(DerivationResolutionError, match="does not inherit"):
+        run.ingest_tool_result(
+            call_id="call-comparison-missing-scope",
+            tool_name="quant_eval_formula",
+            drafts=[
+                output.model_copy(
+                    update={"metadata": {"scope_relation": "comparison"}}
+                )
+            ],
+        )
+
+    comparison_scope = formula_scope_payload(
+        [scope_a, scope_b], relation="comparison"
+    )
+    assert comparison_scope is not None
     run.ingest_tool_result(
         call_id="call-comparison",
         tool_name="quant_eval_formula",
         drafts=[
             output.model_copy(
-                update={"metadata": {"scope_relation": "comparison"}}
+                update={
+                    "metadata": {
+                        "scope_relation": "comparison",
+                        "scope_payload": canonical_scope_payload(comparison_scope),
+                        "scope_fingerprint": comparison_scope["scope_fingerprint"],
+                    }
+                }
             )
         ],
     )
@@ -253,29 +299,52 @@ def test_formula_tool_retains_expression_without_claiming_resolved_inputs() -> N
 
 
 @pytest.mark.asyncio
-async def test_formula_tool_materializes_ledger_inputs_and_verified_formula() -> None:
+async def test_formula_tool_uses_only_attributed_inputs_and_typed_conversion() -> None:
     from vestry.agents.quant.tools import quant_eval_formula_impl
 
     class _Repo:
-        async def get_net_worth(self, avg_monthly_expense: float = 0.0):
-            del avg_monthly_expense
-            return {
-                "net_worth": "100.00",
-                "total_assets": "200.00",
-                "total_liabilities": "100.00",
-                "reporting_currency": "HKD",
-                "financial_structure": {"liquid_assets": "50.00"},
-            }
+        async def get_net_worth(self, _avg_monthly_expense: float = 0.0):
+            raise AssertionError("formula calculator must not read the ledger")
 
     payload = await quant_eval_formula_impl(
         SimpleNamespace(sql_repo=_Repo()),
         formulas=[
             {
                 "label": "Liquid share",
-                "formula": "liquid_assets / net_worth * 100",
+                "formula": "liquid_assets / net_worth * percent_scale",
                 "unit": "percentage",
             }
         ],
+        extra_context={
+            "liquid_assets": {
+                "value": "50.00",
+                "evidence_alias": "e_11111111111111111111",
+            },
+            "net_worth": {
+                "value": "100.00",
+                "evidence_alias": "e_22222222222222222222",
+            },
+            "percent_scale": {
+                "value": 100,
+                "dimension": "scalar",
+                "provenance": "unit_conversion",
+                "conversion": "ratio_to_percentage",
+            },
+        },
+        _quantity_context={
+            "liquid_assets": {
+                "decimal_value": Decimal("50.00"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+            },
+            "net_worth": {
+                "decimal_value": Decimal("100.00"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+            },
+        },
     )
     attached = _attach_evidence("quant_eval_formula", payload)
     drafts = [
@@ -283,6 +352,39 @@ async def test_formula_tool_materializes_ledger_inputs_and_verified_formula() ->
         for item in attached["evidence"]
     ]
     run = AttributionRun.open(run_id="run-formula", session_id="session-tool")
+    premise_handles = run.ingest_tool_result(
+        call_id="call-balance",
+        tool_name="quant_get_balance",
+        drafts=[
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label=name,
+                display_value=f"HKD {value}",
+                quantity={
+                    "decimal_value": Decimal(value),
+                    "dimension": "currency",
+                    "canonical_unit": "HKD",
+                    "currency": "HKD",
+                },
+                source_revision="balance-v1",
+                locator=f"balance.{name}",
+            )
+            for name, value in (("liquid_assets", "50.00"), ("net_worth", "100.00"))
+        ],
+    )
+    premise_aliases = {
+        "liquid_assets": premise_handles[0].alias,
+        "net_worth": premise_handles[1].alias,
+    }
+    for formula_input in payload["results"][0]["inputs"]:
+        if formula_input["name"] in premise_aliases:
+            formula_input["evidence_alias"] = premise_aliases[formula_input["name"]]
+    attached = _attach_evidence("quant_eval_formula", payload)
+    drafts = [
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in attached["evidence"]
+    ]
     handles = run.ingest_tool_result(
         call_id="call-formula",
         tool_name="quant_eval_formula",
@@ -290,20 +392,17 @@ async def test_formula_tool_materializes_ledger_inputs_and_verified_formula() ->
     )
     snapshot = run.freeze()
 
-    assert [item.source for item in snapshot.evidence] == [
-        "ledger",
-        "ledger",
-        "calc",
-    ]
+    assert [item.source for item in snapshot.evidence[-2:]] == ["calc", "calc"]
     assert snapshot.evidence[-1].quantity is not None
     assert snapshot.evidence[-1].quantity.decimal_value == Decimal("50.00")
     assert snapshot.evidence[-1].quantity.canonical_unit == "percent"
-    assert snapshot.formulas[0].expression == "x0 / x1 * 100"
+    assert snapshot.formulas[0].expression == "x0 / x1 * x2"
     assert snapshot.formulas[0].input_evidence_ids == (
+        premise_handles[0].evidence_id,
+        premise_handles[1].evidence_id,
         handles[0].evidence_id,
-        handles[1].evidence_id,
     )
-    assert snapshot.formulas[0].output_evidence_id == handles[2].evidence_id
+    assert snapshot.formulas[0].output_evidence_id == handles[1].evidence_id
 
 
 @pytest.mark.asyncio
@@ -347,30 +446,48 @@ async def test_formula_tool_resolves_external_input_by_current_evidence_alias() 
         formulas=[
             {
                 "label": "Daily expense",
-                "formula": "total_expense / 30",
+                "formula": "total_expense / remaining_days",
                 "unit": "currency",
                 "currency": "HKD",
+                "per_unit": "day",
             }
         ],
         extra_context={
             "total_expense": {
                 "value": "900.00",
                 "evidence_alias": input_handle.alias,
+            },
+            "remaining_days": {
+                "value": 30,
+                "dimension": "day",
+                "provenance": "analysis_horizon",
+                "start_date": "2026-07-01",
+                "end_date": "2026-07-30",
+                "day_count": "inclusive",
+            },
+        },
+        _quantity_context={
+            "total_expense": {
+                "decimal_value": Decimal("900.00"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
             }
         },
     )
     attached = _attach_evidence("quant_eval_formula", payload)
-    output_handle = run.ingest_tool_result(
+    formula_handles = run.ingest_tool_result(
         call_id="call-daily",
         tool_name="quant_eval_formula",
         drafts=[
             EvidenceDraft.model_validate_json(json.dumps(item))
             for item in attached["evidence"]
         ],
-    )[0]
+    )
+    output_handle = formula_handles[-1]
     snapshot = run.freeze()
 
-    assert snapshot.formulas[0].input_evidence_ids == (input_handle.evidence_id,)
+    assert snapshot.formulas[0].input_evidence_ids[0] == input_handle.evidence_id
     assert snapshot.formulas[0].output_evidence_id == output_handle.evidence_id
     assert snapshot.evidence[-1].quantity is not None
     assert snapshot.evidence[-1].quantity.decimal_value == Decimal("30.00")
@@ -379,17 +496,6 @@ async def test_formula_tool_resolves_external_input_by_current_evidence_alias() 
 @pytest.mark.asyncio
 async def test_growth_batch_survives_evidence_and_guardian_pipeline() -> None:
     from vestry.agents.quant.tools import quant_eval_formula_impl
-
-    class _Repo:
-        async def get_net_worth(self, avg_monthly_expense: float = 0.0):
-            del avg_monthly_expense
-            return {
-                "net_worth": "250826.97",
-                "total_assets": "350826.97",
-                "total_liabilities": "100000.00",
-                "reporting_currency": "HKD",
-                "financial_structure": {"liquid_assets": "312765.38"},
-            }
 
     run = AttributionRun.open(run_id="run-growth", session_id="session-growth")
     names_and_values = (
@@ -427,24 +533,39 @@ async def test_growth_batch_survives_evidence_and_guardian_pipeline() -> None:
             strict=True,
         )
     }
+    extra_context["percent_scale"] = {
+        "value": 100,
+        "dimension": "scalar",
+        "provenance": "unit_conversion",
+        "conversion": "ratio_to_percentage",
+    }
+    quantity_context = {
+        name: {
+            "decimal_value": Decimal(value),
+            "dimension": "currency",
+            "canonical_unit": "HKD",
+            "currency": "HKD",
+        }
+        for name, value in names_and_values
+    }
     payload = await quant_eval_formula_impl(
-        SimpleNamespace(sql_repo=_Repo()),
+        SimpleNamespace(),
         formulas=[
             {
                 "label": "Income growth",
-                "formula": "(q2_income - q1_income) / q1_income * 100",
+                "formula": "(q2_income - q1_income) / q1_income * percent_scale",
                 "unit": "percentage",
             },
             {
                 "label": "Expense growth",
-                "formula": "(q2_expense - q1_expense) / q1_expense * 100",
+                "formula": "(q2_expense - q1_expense) / q1_expense * percent_scale",
                 "unit": "percentage",
             },
             {
                 "label": "Income gain absorbed by spending",
                 "formula": (
                     "(q2_expense - q1_expense) / "
-                    "(q2_income - q1_income) * 100"
+                    "(q2_income - q1_income) * percent_scale"
                 ),
                 "unit": "percentage",
             },
@@ -464,6 +585,7 @@ async def test_growth_batch_survives_evidence_and_guardian_pipeline() -> None:
             },
         ],
         extra_context=extra_context,
+        _quantity_context=quantity_context,
     )
     attached = _attach_evidence("quant_eval_formula", payload)
     output_handles = run.ingest_tool_result(
@@ -505,11 +627,199 @@ async def test_formula_tool_rejects_unattributed_extra_context_number() -> None:
                 "financial_structure": {"liquid_assets": "100.00"},
             }
 
-    with pytest.raises(ValueError, match="evidence_alias"):
-        await quant_eval_formula_impl(
-            SimpleNamespace(sql_repo=_Repo()),
-            formulas=[{"formula": "total_expense / 30"}],
-            extra_context={"total_expense": 900},
+    payload = await quant_eval_formula_impl(
+        SimpleNamespace(sql_repo=_Repo()),
+        formulas=[{"formula": "total_expense / 30"}],
+        extra_context={"total_expense": 900},
+    )
+
+    assert payload["results"][0]["ok"] is False
+    assert payload["results"][0]["error_code"] == "formula_input_proof_failed"
+
+
+@pytest.mark.asyncio
+async def test_formula_tool_rejects_ambiguous_horizon_and_invalid_per_unit() -> None:
+    from vestry.agents.quant.tools import quant_eval_formula_impl
+
+    alias = "e_11111111111111111111"
+    quantity_context = {
+        "amount": {
+            "decimal_value": Decimal("900.00"),
+            "dimension": "currency",
+            "canonical_unit": "HKD",
+            "currency": "HKD",
+        }
+    }
+    invalid_horizon = await quant_eval_formula_impl(
+        SimpleNamespace(),
+        formulas=[
+            {
+                "formula": "amount / remaining_days",
+                "unit": "currency",
+                "currency": "HKD",
+                "per_unit": "day",
+            }
+        ],
+        extra_context={
+            "amount": {"value": "900.00", "evidence_alias": alias},
+            "remaining_days": {
+                "value": 10,
+                "dimension": "day",
+                "provenance": "analysis_horizon",
+                "start_date": "2026-07-22",
+                "end_date": "2026-07-31",
+            },
+        },
+        _quantity_context=quantity_context,
+    )
+    assert invalid_horizon["results"][0]["ok"] is False
+    assert (
+        invalid_horizon["results"][0]["error_code"]
+        == "formula_input_proof_failed"
+    )
+
+    invalid_per_unit = await quant_eval_formula_impl(
+        SimpleNamespace(),
+        formulas=[
+            {
+                "formula": "amount / amount",
+                "unit": "percentage",
+                "per_unit": "day",
+            }
+        ],
+        extra_context={
+            "amount": {"value": "900.00", "evidence_alias": alias},
+        },
+        _quantity_context=quantity_context,
+    )
+    assert invalid_per_unit["results"][0]["ok"] is False
+    assert (
+        invalid_per_unit["results"][0]["error_code"]
+        == "formula_output_per_unit_invalid"
+    )
+
+
+@pytest.mark.asyncio
+async def test_formula_tool_rejects_partial_scope_before_publishing_evidence() -> None:
+    from vestry.agents.quant.tools import quant_eval_formula_impl
+
+    scoped = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-partial",
+            "entity_scope": "ledger:ledger-partial",
+            "range": "2026-07",
+        }
+    )
+    quantity_context = {
+        name: {
+            "decimal_value": Decimal(value),
+            "dimension": "currency",
+            "canonical_unit": "HKD",
+            "currency": "HKD",
+        }
+        for name, value in (("scoped_amount", "900"), ("unscoped_amount", "100"))
+    }
+    payload = await quant_eval_formula_impl(
+        SimpleNamespace(),
+        formulas=[
+            {
+                "formula": "scoped_amount - unscoped_amount",
+                "unit": "currency",
+                "currency": "HKD",
+            }
+        ],
+        extra_context={
+            "scoped_amount": {
+                "value": 900,
+                "evidence_alias": "e_11111111111111111111",
+            },
+            "unscoped_amount": {
+                "value": 100,
+                "evidence_alias": "e_22222222222222222222",
+            },
+        },
+        _quantity_context=quantity_context,
+        _scope_context={
+            "scoped_amount": {"scope_status": "scoped", **scoped},
+            "unscoped_amount": {"scope_status": "unscoped"},
+        },
+    )
+
+    assert payload["results"][0]["ok"] is False
+    assert payload["results"][0]["error_code"] == "formula_partial_scope"
+    assert "evidence" not in _attach_evidence("quant_eval_formula", payload)
+
+
+def test_attribution_run_rejects_partial_scope_even_if_handler_is_bypassed() -> None:
+    run = AttributionRun.open(run_id="run-partial", session_id="session-partial")
+    scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-partial",
+            "entity_scope": "ledger:ledger-partial",
+            "range": "2026-07",
+        }
+    )
+    handles = run.ingest_tool_result(
+        call_id="call-inputs",
+        tool_name="quant_get_expenses",
+        drafts=[
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label=label,
+                display_value=f"HKD {value}",
+                quantity={
+                    "decimal_value": Decimal(value),
+                    "dimension": "currency",
+                    "canonical_unit": "HKD",
+                    "currency": "HKD",
+                },
+                source_revision="partial-v1",
+                locator=f"values.{index}",
+                metadata=(
+                    {
+                        "scope_payload": canonical_scope_payload(scope),
+                        "scope_fingerprint": scope["scope_fingerprint"],
+                    }
+                    if index == 0
+                    else {}
+                ),
+            )
+            for index, (label, value) in enumerate(
+                (("Scoped", "900"), ("Unscoped", "100"))
+            )
+        ],
+    )
+    output = EvidenceDraft(
+        source="calc",
+        kind="calculation",
+        label="Difference",
+        display_value="HKD 800.00",
+        quantity={
+            "decimal_value": Decimal("800"),
+            "dimension": "currency",
+            "canonical_unit": "HKD",
+            "currency": "HKD",
+        },
+        source_revision="partial-formula-v1",
+        locator="results.0.computed",
+        metadata={
+            "scope_payload": canonical_scope_payload(scope),
+            "scope_fingerprint": scope["scope_fingerprint"],
+        },
+        derivation=EvidenceDerivationDraft(
+            expression="x0 - x1",
+            inputs=tuple(
+                EvidenceDerivationInput(alias=handle.alias) for handle in handles
+            ),
+        ),
+    )
+
+    with pytest.raises(DerivationResolutionError, match="scoped and unscoped"):
+        run.ingest_tool_result(
+            call_id="call-formula",
+            tool_name="quant_eval_formula",
+            drafts=[output],
         )
 
 
@@ -539,7 +849,7 @@ async def test_formula_tool_withholds_dimensionally_invalid_result_evidence() ->
             },
             {
                 "label": "Evidence-backed savings projection",
-                "formula": "expense / 21 * 31 - budget",
+                "formula": "expense / elapsed_days * month_days - budget",
                 "unit": "currency",
                 "currency": "HKD",
             },
@@ -552,6 +862,22 @@ async def test_formula_tool_withholds_dimensionally_invalid_result_evidence() ->
             "budget": {
                 "value": "16000.00",
                 "evidence_alias": "e_22222222222222222222",
+            },
+            "elapsed_days": {
+                "value": 21,
+                "dimension": "day",
+                "provenance": "analysis_horizon",
+                "start_date": "2026-07-01",
+                "end_date": "2026-07-21",
+                "day_count": "inclusive",
+            },
+            "month_days": {
+                "value": 31,
+                "dimension": "day",
+                "provenance": "analysis_horizon",
+                "start_date": "2026-07-01",
+                "end_date": "2026-07-31",
+                "day_count": "inclusive",
             },
         },
         _quantity_context={
@@ -573,12 +899,15 @@ async def test_formula_tool_withholds_dimensionally_invalid_result_evidence() ->
     assert payload["results"][0]["ok"] is False
     assert (
         payload["results"][0]["error_code"]
-        == "formula_quantity_identity_mismatch"
+        == "formula_unattributed_numeric_literal"
     )
     assert payload["results"][1]["ok"] is True
     attached = _attach_evidence("quant_eval_formula", payload)
-    assert len(attached["evidence"]) == 1
-    assert attached["evidence"][0]["label"] == "Evidence-backed savings projection"
+    calculations = [
+        item for item in attached["evidence"] if item["kind"] == "calculation"
+    ]
+    assert len(calculations) == 1
+    assert calculations[0]["label"] == "Evidence-backed savings projection"
 
 
 def test_tool_extraction_publishes_only_drafts_with_deterministic_revision() -> None:

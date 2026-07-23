@@ -4,9 +4,12 @@ import json
 from datetime import datetime, timezone
 from decimal import Decimal
 
+import pytest
+
 from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
+from vestry.attribution.scope import scope_fingerprint
 from vestry.attribution.source_locator import source_record_identifier
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import tool_result_payload_hash
@@ -347,14 +350,158 @@ def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
     wrong_ledger_result = verify_answer_snapshot(
         answer,
         interaction_id="run-upcoming",
-        source_snapshots=(
-            snapshot.model_copy(update={"ledger_id": "ledger-other"}),
-        ),
+        source_snapshots=(snapshot.model_copy(update={"ledger_id": "ledger-other"}),),
     )
     assert wrong_ledger_result.status == "failed"
     assert "OBLIGATION_SCOPE_MISMATCH" in {
         check.code for check in wrong_ledger_result.evidence[0].checks
     }
+
+
+def test_posthoc_verifies_unavailable_budget_and_generic_query_scope() -> None:
+    query_scope = {
+        "ledger_id": "ledger-budget-test",
+        "month": "2026-07",
+        "as_of": "2026-07-22",
+        "timezone": "Asia/Hong_Kong",
+        "reporting_currency": "HKD",
+        "category_grain": "root_expense",
+        "respect_budget_exclusion": True,
+    }
+    fingerprint = scope_fingerprint(query_scope)
+    payload = {
+        "availability": "unavailable",
+        "unavailable_reason": "no_effective_plan",
+        "issues": [],
+        "query_scope": query_scope,
+        "scope_fingerprint": fingerprint,
+        "ledger_id": "ledger-budget-test",
+        "timezone": "Asia/Hong_Kong",
+        "month": "2026-07",
+        "source_revision": None,
+        "source_type": "empty",
+        "effective_month": None,
+    }
+    attached = _attach_evidence("budget_get_plan", payload)
+    assert len(attached["evidence"]) == 1
+    draft = EvidenceDraft.model_validate_json(json.dumps(attached["evidence"][0]))
+    run = AttributionRun.open(run_id="run-budget", session_id="session-budget")
+    handle = run.ingest_tool_result(
+        call_id="call-budget",
+        tool_name="budget_get_plan",
+        drafts=(draft,),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Budget status: [value:{handle.alias}].",
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-budget",
+        user_id="user-budget",
+        session_id="session-budget",
+        run_id="run-budget",
+        call_id="call-budget",
+        tool_name="budget_get_plan",
+        arguments={"month": "2026-07", "as_of": "2026-07-22"},
+        payload=payload,
+        ledger_id="ledger-budget-test",
+    )
+
+    result = verify_answer_snapshot(
+        answer,
+        interaction_id="run-budget",
+        source_snapshots=(snapshot,),
+    )
+
+    assert result.status == "passed"
+    assert result.checked_numeric_evidence_count == 0
+    check_codes = {check.code for check in result.evidence[0].checks}
+    assert "SOURCE_VALUE_RECOMPUTED" in check_codes
+    assert "QUERY_SCOPE_RECOMPUTED" in check_codes
+
+
+def test_posthoc_replays_budget_execution_scope_formula() -> None:
+    query_scope = {
+        "ledger_id": "ledger-budget-test",
+        "month": "2026-07",
+        "as_of": "2026-07-22",
+        "timezone": "Asia/Hong_Kong",
+        "reporting_currency": "HKD",
+        "category_grain": "root_expense",
+        "respect_budget_exclusion": True,
+    }
+    payload = {
+        "availability": "available",
+        "query_scope": query_scope,
+        "scope_fingerprint": scope_fingerprint(query_scope),
+        "source_revision": "budget-revision-1",
+        "ledger_id": "ledger-budget-test",
+        "timezone": "Asia/Hong_Kong",
+        "month": "2026-07",
+        "currency": "HKD",
+        "total_amount": 20_000,
+        "allocated_amount": 500,
+        "tag_allocated_amount": 0,
+        "spent": 1_015.12,
+        "remaining": 18_984.88,
+        "period_day_count": 31,
+        "elapsed_day_count": 22,
+        "remaining_day_count": 9,
+        "categories": [
+            {
+                "category_id": "cat-shopping",
+                "category_name": "Shopping",
+                "allocated_amount": 500,
+                "spent": 1_015.12,
+                "remaining": -515.12,
+            }
+        ],
+        "tags": [],
+    }
+    attached = _attach_evidence("budget_analyze_execution", payload)
+    drafts = tuple(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in attached["evidence"]
+    )
+    run = AttributionRun.open(run_id="run-execution", session_id="session-budget")
+    handles = run.ingest_tool_result(
+        call_id="call-execution",
+        tool_name="budget_analyze_execution",
+        drafts=drafts,
+    )
+    snapshot = run.freeze()
+    remaining_item = next(
+        item
+        for item in snapshot.evidence
+        if item.locator.endswith("/categories/cat-shopping/remaining")
+    )
+    remaining_handle = next(
+        handle for handle in handles if handle.evidence_id == remaining_item.evidence_id
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Shopping is [value:{remaining_handle.alias}].",
+        evidence=snapshot,
+    )
+    source_snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-execution",
+        user_id="user-budget",
+        session_id="session-budget",
+        run_id="run-execution",
+        call_id="call-execution",
+        tool_name="budget_analyze_execution",
+        arguments={"month": "2026-07", "as_of": "2026-07-22"},
+        payload=payload,
+        ledger_id="ledger-budget-test",
+    )
+
+    result = verify_answer_snapshot(
+        answer,
+        interaction_id="run-execution",
+        source_snapshots=(source_snapshot,),
+    )
+
+    assert result.status == "passed", result.model_dump(mode="json")
+    assert result.checked_numeric_evidence_count == 1
 
 
 def test_posthoc_replays_income_share_from_stored_decimal_formula() -> None:
@@ -410,3 +557,380 @@ def test_posthoc_replays_income_share_from_stored_decimal_formula() -> None:
     assert "FORMULA_INPUTS_VERIFIED" in {
         check.code for check in result.evidence[0].checks
     }
+
+
+@pytest.mark.asyncio
+async def test_posthoc_replays_quant_expense_category_with_canonical_range(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The manual replay path must retain category grain, range, and identity."""
+
+    from types import SimpleNamespace
+
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    category_id = "11111111-1111-1111-1111-111111111111"
+    raw_result = {
+        "report": {"meta": {"query_type": "expense_breakdown"}},
+        "health": {"status": "healthy"},
+        "expense_breakdown": {
+            "period": "2026-07-01 to 2026-07-22",
+            "start_date": "2026-07-01",
+            "end_date": "2026-07-22",
+            "total_expense": "1015.12",
+            "currency": "HKD",
+            "categories": [
+                {
+                    "category_id": category_id,
+                    "root_category_id": category_id,
+                    "name": "Shopping",
+                    "path": "Shopping",
+                    "amount": "1015.12",
+                    "percentage": "100.00",
+                    "currency": "HKD",
+                    "category_view": "root",
+                }
+            ],
+            "filters": {
+                "categories": ["Shopping"],
+                "exclude_categories": None,
+                "min_amount": None,
+                "max_amount": None,
+                "group_by": "category",
+                "sort_by": "amount",
+                "category_match": "root",
+                "category_view": "root",
+                "exclude_from_ei": True,
+            },
+        },
+        "summary_text": "Expense breakdown retrieved from the ledger.",
+    }
+
+    async def fake_expenses_impl(*, agent, **arguments):
+        del agent, arguments
+        return raw_result
+
+    class Repo:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-quant-range"
+
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
+    monkeypatch.setattr(
+        "vestry.agents.quant.tools.quant_get_expenses_impl",
+        fake_expenses_impl,
+    )
+    arguments = {
+        "period": "this_month",
+        "categories": ["Shopping"],
+        "category_match": "root",
+        "category_view": "root",
+        "top_n": 0,
+    }
+    payload = await build_quant_handlers(SimpleNamespace(sql_repo=Repo()))[
+        "quant_get_expenses"
+    ](dict(arguments))
+
+    query_scope = payload["query_scope"]
+    assert query_scope["category_range"] == {
+        "include": ["Shopping"],
+        "exclude": [],
+        "match": "root",
+        "view": "root",
+    }
+    assert query_scope["exclude_from_ei"] is True
+
+    drafts = tuple(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in payload["evidence"]
+    )
+    category_draft = next(
+        draft for draft in drafts if draft.label == "Expense: Shopping"
+    )
+    assert category_draft.locator == (
+        f"expense_breakdown.categories.{category_id}.amount"
+    )
+    assert category_draft.metadata["source_record_key"] == category_id
+    assert category_draft.metadata["raw_fields_binding"] == "source_record"
+
+    run = AttributionRun.open(
+        run_id="run-quant-range",
+        session_id="session-quant-range",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-quant-range",
+        tool_name="quant_get_expenses",
+        drafts=(category_draft,),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Shopping spent [value:{handle.alias}].",
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-quant-range",
+        user_id="user-quant-range",
+        session_id="session-quant-range",
+        run_id="run-quant-range",
+        call_id="call-quant-range",
+        tool_name="quant_get_expenses",
+        arguments=arguments,
+        payload=payload,
+        ledger_id="ledger-quant-range",
+    )
+
+    result = verify_answer_snapshot(
+        answer,
+        interaction_id="run-quant-range",
+        source_snapshots=(snapshot,),
+    )
+
+    assert result.status == "passed"
+    assert result.evidence[0].verified_confidence == 1.0
+    assert {check.code for check in result.evidence[0].checks} >= {
+        "SOURCE_RECORD_KEY_BOUND",
+        "RAW_FIELDS_RECOMPUTED",
+        "QUERY_SCOPE_RECOMPUTED",
+    }
+
+
+@pytest.mark.asyncio
+async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_constants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise source reads -> formula runtime -> snapshots -> manual posthoc."""
+
+    from copy import deepcopy
+    from types import SimpleNamespace
+
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    category_id = "11111111-1111-1111-1111-111111111111"
+
+    def breakdown(kind: str, amount: str) -> dict[str, object]:
+        key = f"{kind}_breakdown"
+        label = "Shopping" if kind == "expense" else "Salary"
+        return {
+            "report": {"meta": {"query_type": key}},
+            "health": {"status": "healthy"},
+            key: {
+                "period": "2026-07-01 to 2026-07-22",
+                "start_date": "2026-07-01",
+                "end_date": "2026-07-22",
+                f"total_{kind}": amount,
+                "currency": "HKD",
+                ("categories" if kind == "expense" else "sources"): [
+                    {
+                        "category_id": (
+                            category_id if kind == "expense" else "salary-id"
+                        ),
+                        "root_category_id": (
+                            category_id if kind == "expense" else "salary-id"
+                        ),
+                        "name": label,
+                        "path": label,
+                        "amount": amount,
+                        "percentage": "100.00",
+                        "currency": "HKD",
+                        "category_view": "root",
+                    }
+                ],
+                "filters": {
+                    "categories": [label],
+                    "exclude_categories": None,
+                    "category_match": "root",
+                    "category_view": "root",
+                    "exclude_from_ei": True,
+                },
+            },
+            "summary_text": f"{kind.title()} breakdown retrieved from the ledger.",
+        }
+
+    async def fake_expenses_impl(*, agent, **arguments):
+        del agent, arguments
+        return breakdown("expense", "1015.12")
+
+    async def fake_income_impl(*, agent, **arguments):
+        del agent, arguments
+        return breakdown("income", "30000.00")
+
+    class Repo:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-formula-runtime"
+
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
+    monkeypatch.setattr(
+        "vestry.agents.quant.tools.quant_get_expenses_impl",
+        fake_expenses_impl,
+    )
+    monkeypatch.setattr(
+        "vestry.agents.quant.tools.quant_get_income_impl",
+        fake_income_impl,
+    )
+    agent = SimpleNamespace(sql_repo=Repo())
+    quant_handlers = build_quant_handlers(agent)
+    run = AttributionRun.open(
+        run_id="run-formula-runtime",
+        session_id="session-formula-runtime",
+    )
+    snapshots: list[ToolResultSnapshot] = []
+
+    async def retain(snapshot: ToolResultSnapshot) -> None:
+        snapshots.append(snapshot)
+
+    runtime = build_runtime_tool_handlers(
+        custom_tool_handlers={
+            name: quant_handlers[name]
+            for name in ("quant_get_expenses", "quant_get_income", "quant_eval_formula")
+        },
+        attribution_run=run,
+        source_snapshot_sink=retain,
+        snapshot_user_id="user-formula-runtime",
+        snapshot_ledger_id="ledger-formula-runtime",
+    )
+    expense_output = await runtime["quant_get_expenses"](
+        {
+            "period": "this_month",
+            "categories": ["Shopping"],
+            "category_match": "root",
+            "category_view": "root",
+            "top_n": 0,
+        },
+        call_id="call-expense-runtime",
+    )
+    income_output = await runtime["quant_get_income"](
+        {
+            "period": "this_month",
+            "categories": ["Salary"],
+            "category_match": "root",
+            "category_view": "root",
+            "top_n": 0,
+        },
+        call_id="call-income-runtime",
+    )
+
+    def alias_for(output: dict[str, object], label: str) -> str:
+        for raw in output["evidence"]:  # type: ignore[index]
+            if raw["item"]["label"] == label:
+                return str(raw["handle"]["alias"])
+        raise AssertionError(label)
+
+    expense_alias = alias_for(expense_output, "Expense: Shopping")
+    income_alias = alias_for(income_output, "Income: Salary")
+    formula_output = await runtime["quant_eval_formula"](
+        {
+            "formulas": [
+                {
+                    "label": "Shopping daily pace",
+                    "formula": "shopping / elapsed_days",
+                    "unit": "currency",
+                    "currency": "HKD",
+                    "per_unit": "day",
+                },
+                {
+                    "label": "Income daily pace",
+                    "formula": "income / elapsed_days",
+                    "unit": "currency",
+                    "currency": "HKD",
+                    "per_unit": "day",
+                },
+            ],
+            "extra_context": {
+                "shopping": {"value": 1015.12, "evidence_alias": expense_alias},
+                "income": {"value": 30000, "evidence_alias": income_alias},
+                "elapsed_days": {
+                    "value": 22,
+                    "dimension": "day",
+                    "provenance": "analysis_horizon",
+                    "start_date": "2026-07-01",
+                    "end_date": "2026-07-22",
+                    "day_count": "inclusive",
+                },
+            },
+        },
+        call_id="call-formula-runtime",
+    )
+    formula_aliases = {
+        raw["item"]["label"]: str(raw["handle"]["alias"])
+        for raw in formula_output["evidence"]
+        if raw["item"]["kind"] == "calculation"
+    }
+    horizon_alias = next(
+        str(raw["handle"]["alias"])
+        for raw in formula_output["evidence"]
+        if raw["item"]["label"] == "elapsed_days"
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=(
+            f"Shopping pace [value:{formula_aliases['Shopping daily pace']}]; "
+            f"income pace [value:{formula_aliases['Income daily pace']}]."
+        ),
+        evidence=run.freeze(),
+    )
+
+    passed = verify_answer_snapshot(
+        answer,
+        interaction_id="run-formula-runtime",
+        source_snapshots=tuple(snapshots),
+    )
+    assert passed.status == "passed"
+    for evidence_result in passed.evidence:
+        codes = {check.code for check in evidence_result.checks}
+        assert "FORMULA_INPUTS_VERIFIED" in codes
+        assert "QUERY_SCOPE_RECOMPUTED" in codes
+
+    horizon_answer = AnswerAttributor.compile(
+        raw_markdown=f"Elapsed horizon [value:{horizon_alias}].",
+        evidence=run.freeze(),
+    )
+    horizon_result = verify_answer_snapshot(
+        horizon_answer,
+        interaction_id="run-formula-runtime",
+        source_snapshots=tuple(snapshots),
+    )
+    assert horizon_result.status == "passed"
+    assert "FORMULA_CONSTANT_RECOMPUTED" in {
+        check.code for check in horizon_result.evidence[0].checks
+    }
+
+    original_expense = next(
+        item for item in snapshots if item.call_id == "call-expense-runtime"
+    )
+    bad_payload = deepcopy(original_expense.canonical_payload)
+    bad_payload["expense_breakdown"]["categories"][0]["amount"] = "999.99"
+    bad_expense = ToolResultSnapshot.capture(
+        interaction_id=original_expense.interaction_id,
+        user_id=original_expense.user_id,
+        session_id=original_expense.session_id,
+        run_id=original_expense.run_id,
+        call_id=original_expense.call_id,
+        tool_name=original_expense.tool_name,
+        arguments=original_expense.canonical_arguments,
+        payload=bad_payload,
+        ledger_id=original_expense.ledger_id,
+    )
+    isolated = verify_answer_snapshot(
+        answer,
+        interaction_id="run-formula-runtime",
+        source_snapshots=tuple(
+            bad_expense if item.call_id == bad_expense.call_id else item
+            for item in snapshots
+        ),
+    )
+    results_by_label = {
+        next(
+            item.label
+            for item in answer.attribution.evidence
+            if item.evidence_id == result.evidence_id
+        ): result
+        for result in isolated.evidence
+    }
+    assert results_by_label["Shopping daily pace"].status == "failed"
+    assert (
+        "FORMULA_INPUT_PROOF_FAILED"
+        in results_by_label["Shopping daily pace"].reason_codes
+    )
+    assert results_by_label["Income daily pace"].status == "passed"

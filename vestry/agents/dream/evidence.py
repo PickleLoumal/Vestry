@@ -11,6 +11,7 @@ _MAX_CONTEXT_OBSERVATIONS = 120
 _CONTEXT_TEXT_FIELDS = frozenset(
     {
         "availability",
+        "cash_flow_availability",
         "effective_month",
         "kind",
         "month",
@@ -127,6 +128,11 @@ def _numeric_observation(
     else:
         unit = "scalar"
         display_value = format(number, "f")
+    source_record_key = (
+        str(container.get("id") or "").strip()
+        if isinstance(container, dict)
+        else ""
+    )
     return EvidenceObservation(
         source="ledger",
         kind="ratio" if unit in {"%", "ratio"} else "metric",
@@ -141,7 +147,14 @@ def _numeric_observation(
         temporal_scope=as_of,
         entity_scope=_entity_name(container),
         confidence=1.0,
-        metadata={"dream_section": section_key},
+        raw_fields=container if isinstance(container, dict) else None,
+        metadata={
+            "dream_section": section_key,
+            "source_record_key": source_record_key or None,
+            "raw_fields_binding": (
+                "source_record" if isinstance(container, dict) else None
+            ),
+        },
     )
 
 

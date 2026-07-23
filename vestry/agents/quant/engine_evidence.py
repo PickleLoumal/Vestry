@@ -12,6 +12,7 @@ import ast
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from vestry.attribution.scope import canonical_scope_payload
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
 )
@@ -433,6 +434,7 @@ def extract_historical_return_evidence(
 
     rows: list[dict[str, Any]] = []
     raw_returns = payload.get("returns")
+    locator_prefix = "returns." if isinstance(raw_returns, dict) else ""
     if not isinstance(raw_returns, dict):
         raw_returns = payload
     period = str(payload.get("period") or "period")
@@ -458,7 +460,7 @@ def extract_historical_return_evidence(
                     "display_value": _fmt_pct_precise(period_return),
                     "unit": "percent",
                     "scope": "external_market",
-                    "locator": f"returns.{ticker}",
+                    "locator": f"{locator_prefix}{ticker}",
                     "calculation_method": "Compounded provider daily returns.",
                     "url": f"https://finance.yahoo.com/quote/{ticker}",
                 },
@@ -470,7 +472,7 @@ def extract_historical_return_evidence(
                     "display_value": f"{len(values):,}",
                     "unit": "count",
                     "scope": "external_market",
-                    "locator": f"returns.{ticker}",
+                    "locator": f"{locator_prefix}{ticker}",
                 },
             )
         )
@@ -1393,6 +1395,7 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
         label = str(entry.get("label") or expression or f"Formula {i + 1}")
         unit = str(entry.get("unit") or "scalar").strip().lower()
         currency = str(entry.get("currency") or "").strip().upper()
+        per_unit = str(entry.get("per_unit") or "").strip().lower() or None
         input_rows = entry.get("inputs")
         derivation_inputs: list[dict[str, str]] = []
         resolved = bool(attribution_expression) and isinstance(input_rows, list)
@@ -1409,7 +1412,11 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                 input_name = str(raw_input.get("name") or f"input_{j + 1}")
                 input_unit = str(raw_input.get("unit") or "scalar").strip().lower()
                 input_currency = str(raw_input.get("currency") or "").strip().upper()
-                if input_value is None or raw_input.get("source") != "ledger":
+                input_quantity = raw_input.get("quantity_identity")
+                input_quantity = (
+                    input_quantity if isinstance(input_quantity, dict) else {}
+                )
+                if input_value is None or raw_input.get("source") != "constant":
                     resolved = False
                     continue
                 input_locator = f"results.{i}.inputs.{j}.value"
@@ -1417,12 +1424,15 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                     input_display = _fmt_currency(input_value, input_currency)
                 elif input_unit == "month":
                     input_display = _fmt_months(input_value)
+                elif input_unit == "day":
+                    input_display = f"{input_value:,.0f} days"
                 else:
                     input_display = f"{input_value:,.4f}"
+                provenance = str(raw_input.get("provenance") or "").strip().lower()
                 rows.append(
                     {
-                        "source": "ledger",
-                        "kind": "metric",
+                        "source": "calc",
+                        "kind": "observation",
                         "label": input_name,
                         "numeric_value": input_value,
                         "display_value": input_display,
@@ -1430,6 +1440,26 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                         "currency": input_currency or None,
                         "scope": "formula_input",
                         "locator": input_locator,
+                        "temporal_scope": (
+                            f"{raw_input.get('start_date')}/{raw_input.get('end_date')}"
+                            if provenance == "analysis_horizon"
+                            else None
+                        ),
+                        "measure": input_quantity.get("measure") or provenance or None,
+                        "metadata": {
+                            "formula_constant_provenance": provenance,
+                            **{
+                                key: raw_input[key]
+                                for key in (
+                                    "dimension",
+                                    "start_date",
+                                    "end_date",
+                                    "day_count",
+                                    "conversion",
+                                )
+                                if raw_input.get(key) not in (None, "")
+                            },
+                        },
                     }
                 )
                 derivation_inputs.append({"locator": input_locator})
@@ -1440,8 +1470,30 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
             display_value = _fmt_pct_precise(computed)
         elif unit == "month":
             display_value = _fmt_months(computed)
+        elif unit == "day":
+            display_value = f"{computed:,.1f} days"
         else:
             display_value = f"{computed:,.4f}"
+        raw_derived_scope = entry.get("derived_scope")
+        derived_scope = (
+            raw_derived_scope if isinstance(raw_derived_scope, dict) else None
+        )
+        result_metadata: dict[str, Any] = {
+            "scope_relation": str(
+                entry.get("scope_relation") or "same_scope"
+            ).strip().lower()
+        }
+        if derived_scope is not None:
+            result_metadata.update(
+                {
+                    "scope_kind": "formula_derivation",
+                    "scope_payload": canonical_scope_payload(derived_scope),
+                    "scope_fingerprint": str(
+                        derived_scope.get("scope_fingerprint") or ""
+                    ),
+                    "ledger_id": derived_scope.get("ledger_id"),
+                }
+            )
         rows.append(
             {
                 "source": "calc",
@@ -1451,14 +1503,11 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                 "display_value": display_value,
                 "unit": unit,
                 "currency": currency if unit == "currency" else None,
+                "per_unit": per_unit,
                 "scope": "derived",
                 "locator": f"results.{i}.computed",
                 "calculation_method": expression,
-                "metadata": {
-                    "scope_relation": str(
-                        entry.get("scope_relation") or "same_scope"
-                    ).strip().lower()
-                },
+                "metadata": result_metadata,
                 **(
                     {
                         "derivation": {
