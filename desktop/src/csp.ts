@@ -12,20 +12,27 @@ const REMOTE_ICON_CONNECT_SOURCES = ['https://cdn.jsdelivr.net']
 
 interface DesktopCspOptions {
   allowViteDev?: boolean
+  localConnectOrigins?: string[]
 }
 
 export function buildDesktopCsp(
   appConfig: Pick<AppConfig, 'supabaseUrl' | 'posthog' | 'sentry'> = {},
   options: DesktopCspOptions = {}
 ): string {
-  const connectSources = [
-    "'self'",
-    'ws://127.0.0.1:*',
-    'ws://localhost:*',
-    'http://127.0.0.1:*',
-    'http://localhost:*',
-    ...REMOTE_ICON_CONNECT_SOURCES,
-  ]
+  const connectSources = ["'self'", ...REMOTE_ICON_CONNECT_SOURCES]
+  for (const candidate of options.localConnectOrigins ?? []) {
+    try {
+      const origin = new URL(candidate).origin
+      connectSources.push(origin)
+      if (origin.startsWith('http://')) {
+        connectSources.push(origin.replace(/^http:/, 'ws:'))
+      } else if (origin.startsWith('https://')) {
+        connectSources.push(origin.replace(/^https:/, 'wss:'))
+      }
+    } catch {
+      // Invalid local origins stay blocked by CSP.
+    }
+  }
   if (appConfig.supabaseUrl) connectSources.push(appConfig.supabaseUrl)
   if (appConfig.posthog?.enabled && appConfig.posthog.host) {
     try {
@@ -65,5 +72,8 @@ export function buildDesktopCsp(
     `connect-src ${connectSources.join(' ')}`,
     "object-src 'none'",
     "base-uri 'self'",
+    "form-action 'self'",
+    "frame-src 'none'",
+    "frame-ancestors 'none'",
   ].join('; ')
 }
