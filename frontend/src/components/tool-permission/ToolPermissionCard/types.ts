@@ -15,6 +15,7 @@ export type ProposalCardProps = {
   budgetAllocationPalette?: BudgetAllocationPaletteName
   compactTransactionTable?: boolean
   hideActions?: boolean
+  decisionOnly?: boolean
   onApproveProposalGroup?: (
     messageId: number,
     groupId: string,

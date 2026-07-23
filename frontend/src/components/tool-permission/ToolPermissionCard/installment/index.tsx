@@ -1,15 +1,14 @@
 import { Pencil } from 'lucide-react'
 
-import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
-import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
-import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { vestryAccountPillStyle } from '@/components/accounts/VestryAccountPill'
 import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
-import { ChevronDown, Clock03Icon, CreditCardIcon } from '@hugeicons/core-free-icons'
+import { ChevronDown, Clock03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ProposalGroupView, ProposalItemView } from '../../proposals/types'
 import { MoneyParts } from '../shared/MoneyParts'
@@ -54,48 +53,26 @@ function renderPromotedInstallmentAccountCard({
   const accountNetwork =
     account?.card_network ?? payload.account_card_network ?? details.account_card_network
   const cardLast4 = account?.card_last4 ?? payload.card_last4 ?? details.card_last4
-  const network = resolveCardNetwork(
-    typeof accountNetwork === 'string' ? accountNetwork : null,
-    accountName
-  )
-  const maskedLast4 = typeof cardLast4 === 'string' ? formatMaskedCardLast4(cardLast4) : null
 
   return (
-    <div className="flex min-h-10 w-full items-center justify-between gap-3 rounded-full border border-zinc-100 px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex h-5 shrink-0 items-center justify-start">
-          {network !== 'generic' ? (
-            <CardNetworkLogo
-              network={network}
-              surface="light"
-              className={cn(
-                'w-auto',
-                network === 'visa' && 'h-3.5',
-                network === 'mastercard' && 'h-5',
-                network === 'unionpay' && 'h-[18px]'
-              )}
-            />
-          ) : (
-            <HugeiconsIcon
-              icon={CreditCardIcon}
-              size={16}
-              strokeWidth={1.8}
-              className="text-zinc-400"
-              aria-hidden
-            />
-          )}
-        </div>
-        <span className="flex min-w-0 items-baseline gap-2 text-[15px] font-medium leading-5 text-zinc-900">
-          <span className="min-w-0 truncate">{accountName}</span>
-          {maskedLast4 ? (
-            <span className="shrink-0 tabular-nums font-normal text-zinc-400">{maskedLast4}</span>
-          ) : null}
-        </span>
-      </div>
-      <div className="shrink-0 select-none text-zinc-400">
-        <HugeiconsIcon icon={ChevronDown} size={16} strokeWidth={1.8} aria-hidden />
-      </div>
-    </div>
+    <AccountCardPill
+      value={accountName}
+      accountName={accountName}
+      cardLast4={typeof cardLast4 === 'string' ? cardLast4 : null}
+      network={typeof accountNetwork === 'string' ? accountNetwork : null}
+      variant="account"
+      size="sm"
+      style={vestryAccountPillStyle('sm', { selection: true })}
+      trailing={
+        <HugeiconsIcon
+          icon={ChevronDown}
+          size={10}
+          strokeWidth={1.8}
+          className="text-zinc-400"
+          aria-hidden
+        />
+      }
+    />
   )
 }
 
@@ -137,19 +114,28 @@ function renderInstallmentMetaValue({
   item,
   payload,
   currency,
+  ledger,
 }: {
   row: ProposalFieldRow
   item: ProposalItemView
   payload: Record<string, unknown>
   currency: string
+  ledger: ProposalLedgerDraftCtx
 }) {
   if (row.key === 'account_id') {
+    const details = item.current_revision.details
+    const account = installmentAccountById(ledger.accountsData, payload.account_id)
+    const accountName = account?.name ?? (typeof row.value === 'string' ? row.value : '')
     const accountNetwork =
-      payload.account_card_network ?? item.current_revision.details.account_card_network
+      account?.card_network ?? payload.account_card_network ?? details.account_card_network
+    const cardLast4 = account?.card_last4 ?? payload.card_last4 ?? details.card_last4
     return (
       <AccountCardPill
-        value={row.value}
+        value={accountName}
+        accountName={accountName}
+        cardLast4={typeof cardLast4 === 'string' ? cardLast4 : null}
         network={typeof accountNetwork === 'string' ? accountNetwork : null}
+        variant="account"
         size="sm"
       />
     )
@@ -314,7 +300,13 @@ export const renderInstallmentCard = (
             .map((row) => {
               const displayValue = row.value
               if (displayValue === '—' || !displayValue) return null
-              const displayNode = renderInstallmentMetaValue({ row, item, payload, currency })
+              const displayNode = renderInstallmentMetaValue({
+                row,
+                item,
+                payload,
+                currency,
+                ledger,
+              })
 
               return (
                 <div

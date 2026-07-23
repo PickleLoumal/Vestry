@@ -20,14 +20,20 @@ import {
   useTransactionBusinessTags,
 } from '@/components/transactions/useTransactionBusinessTags'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
+import {
+  VESTRY_DECISION_VISIBLE_MS,
+  VestryDecisionPill,
+  VestryDecisionRequest,
+  VestryDecisionStatusIcon,
+} from '@/components/ui/VestryDecisionBar'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
-import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { CreditCardChangeIcon, TransactionIcon } from '@hugeicons/core-free-icons'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { ProposalItemView } from '../proposals/types'
 import type { BudgetPlanScope } from './budgetPlan'
 import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
@@ -104,6 +110,9 @@ export function useProposalGroupController({
     itemId: string
     key: string
   } | null>(null)
+  const [compactDecisionStage, setCompactDecisionStage] = useState<
+    'approved' | 'rejected' | 'dismissed' | null
+  >(null)
 
   const items = useMemo(
     () => [...proposalGroup.items].sort((a, b) => a.display_order - b.display_order),
@@ -121,10 +130,25 @@ export function useProposalGroupController({
   const isSubscriptionGroup =
     proposalGroup.kind === 'subscription_change' || proposalGroup.kind === 'create_subscription'
   const isTransactionGroup = proposalGroup.kind === 'transaction_batch'
+  const isCompactDecisionGroup = isTransactionGroup || isInstallmentGroup
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
   const groupRejectLabel = items.length > 1 ? 'Reject all' : 'Reject'
+
+  useEffect(() => {
+    setCompactDecisionStage(null)
+  }, [proposalGroup.group_id])
+
+  useEffect(() => {
+    if (compactDecisionStage !== 'approved' && compactDecisionStage !== 'rejected') return
+    const timeoutId = window.setTimeout(
+      () => setCompactDecisionStage('dismissed'),
+      VESTRY_DECISION_VISIBLE_MS
+    )
+
+    return () => window.clearTimeout(timeoutId)
+  }, [compactDecisionStage])
 
   const startEdit = (item: ProposalItemView) => {
     const nextDraftEntries = editableFieldsForItem(item).map(
@@ -223,6 +247,9 @@ export function useProposalGroupController({
     setDecisionMotionIntent(outcome)
     try {
       await handler(messageId, proposalGroup.group_id, proposalGroup.version)
+      if (isCompactDecisionGroup) {
+        setCompactDecisionStage(outcome)
+      }
     } catch (error) {
       setDecisionMotionIntent(null)
       throw error
@@ -613,6 +640,8 @@ export function useProposalGroupController({
     isBudgetPlanGroup,
     isGoalGroup,
     isSubscriptionGroup,
+    isTransactionGroup,
+    compactDecisionStage,
     hasPendingItems,
     canEdit,
     groupApproveLabel,
@@ -653,8 +682,10 @@ export function useProposalGroupController({
 
 export const ProposalGroupCard = (props: ProposalCardProps) => {
   const controller = useProposalGroupController(props)
+  const prefersReducedMotion = useReducedMotion()
   const compactTransactionTable = Boolean(props.compactTransactionTable)
   const hideActions = Boolean(props.hideActions)
+  const decisionOnly = Boolean(props.decisionOnly)
   const {
     proposalGroup,
     canAct,
@@ -678,6 +709,8 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     isBudgetPlanGroup,
     isGoalGroup,
     isSubscriptionGroup,
+    isTransactionGroup,
+    compactDecisionStage,
     hasPendingItems,
     canEdit,
     groupApproveLabel,
@@ -716,17 +749,13 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
         }
         approvedContent={
           <>
-            <span className="inline-flex size-3.5 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
-              <HugeiconsIcon icon={Tick02Icon} size={9} strokeWidth={3} aria-hidden />
-            </span>
+            <VestryDecisionStatusIcon outcome="approved" />
             <span>Approved</span>
           </>
         }
         rejectedContent={
           <>
-            <span className="inline-flex size-3.5 shrink-0 items-center justify-center rounded-full bg-zinc-600 text-white">
-              <HugeiconsIcon icon={Cancel01Icon} size={9} strokeWidth={3} aria-hidden />
-            </span>
+            <VestryDecisionStatusIcon outcome="rejected" />
             <span>Rejected</span>
           </>
         }
@@ -763,6 +792,76 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
         </ProposalDecisionButton>
       </ProposalDecisionPills>
     ) : null
+
+  const compactDecisionControl =
+    isTransactionGroup || isInstallmentGroup ? (
+      <AnimatePresence mode="wait">
+        {compactDecisionStage === null && isPendingGroup && hasPendingItems && !hideActions ? (
+          <motion.div
+            key={`${proposalGroup.kind}-request`}
+            initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+            transition={{
+              duration: prefersReducedMotion ? 0.12 : 0.2,
+              ease: 'easeInOut',
+            }}
+            className="mt-2 w-full"
+          >
+            <VestryDecisionRequest
+              icon={isInstallmentGroup ? CreditCardChangeIcon : TransactionIcon}
+              iconLabel={isInstallmentGroup ? 'Installments' : 'Transactions'}
+              message={
+                isInstallmentGroup
+                  ? `Vestry would like to ${proposalGroup.kind === 'settle_installment' ? 'settle' : 'create'} ${items.length} installment ${items.length === 1 ? 'plan' : 'plans'}.`
+                  : `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
+              }
+              pendingAction={pendingAction}
+              rejectLabel={groupRejectLabel}
+              approveLabel={groupApproveLabel}
+              rejectDisabled={
+                !canAct ||
+                savingEdit ||
+                installmentPolicyTogglePending !== null ||
+                !onRejectProposalGroup
+              }
+              approveDisabled={
+                !canAct ||
+                savingEdit ||
+                installmentPolicyTogglePending !== null ||
+                hasMissingRequiredTags ||
+                !onApproveProposalGroup
+              }
+              onDecision={(approved) => {
+                void handleGroupDecision(approved)
+              }}
+            />
+          </motion.div>
+        ) : compactDecisionStage === 'approved' || compactDecisionStage === 'rejected' ? (
+          <motion.div
+            key={compactDecisionStage}
+            initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+            transition={{
+              duration: prefersReducedMotion ? 0.12 : 0.2,
+              ease: 'easeInOut',
+            }}
+            className="mx-auto mt-2 w-fit"
+          >
+            <VestryDecisionPill
+              outcome={compactDecisionStage === 'approved' ? 'authorized' : 'declined'}
+              authorizedLabel="Approved"
+              declinedLabel="Rejected"
+            />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    ) : null
+
+  if (decisionOnly && (isTransactionGroup || isInstallmentGroup)) {
+    return compactDecisionControl
+  }
 
   // Budget plans render as standalone stacked cards — no outer Proposal shell, header,
   // footer, or group-level approve/reject. Each scenario card owns its own scope + approve.
@@ -830,7 +929,6 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
             </div>
           </CardContent>
         </Card>
-        {proposalOutcomePills}
       </div>
     )
   }
@@ -1030,7 +1128,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
   return (
     <div className="w-full">
       {proposalCard}
-      {proposalOutcomePills}
+      {isTransactionGroup ? null : proposalOutcomePills}
     </div>
   )
 }

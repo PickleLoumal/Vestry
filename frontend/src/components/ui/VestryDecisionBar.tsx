@@ -1,0 +1,129 @@
+import { Button } from '@/components/ui/Button'
+import { cn } from '@/lib/utils'
+import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
+
+export type VestryDecisionPendingAction = 'approve' | 'reject' | null
+export type VestryDecisionOutcome = 'authorized' | 'declined'
+
+export const VESTRY_DECISION_VISIBLE_MS = 1_000
+
+export function VestryDecisionStatusIcon({
+  outcome,
+}: {
+  outcome: 'approved' | 'rejected'
+}) {
+  const approved = outcome === 'approved'
+
+  return (
+    <span
+      className={cn(
+        'inline-flex size-3.5 shrink-0 items-center justify-center rounded-full text-white',
+        approved ? 'bg-emerald-700' : 'bg-zinc-600'
+      )}
+    >
+      <HugeiconsIcon
+        icon={approved ? Tick02Icon : Cancel01Icon}
+        size={9}
+        strokeWidth={3}
+        aria-hidden
+      />
+    </span>
+  )
+}
+
+export function VestryDecisionRequest({
+  icon,
+  iconLabel,
+  message,
+  secondaryText,
+  pendingAction,
+  onDecision,
+  rejectLabel = 'Decline',
+  approveLabel = 'Authorize',
+  rejectDisabled = false,
+  approveDisabled = false,
+}: {
+  icon: IconSvgElement
+  iconLabel: string
+  message: string
+  secondaryText?: string | null
+  pendingAction: VestryDecisionPendingAction
+  onDecision: (approved: boolean) => void
+  rejectLabel?: string
+  approveLabel?: string
+  rejectDisabled?: boolean
+  approveDisabled?: boolean
+}) {
+  return (
+    <div
+      data-slot="vestry-decision-request"
+      className="flex w-full min-w-0 items-center gap-2 rounded-[14px] border border-transparent bg-[rgba(255,255,255,0.6)] px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)]"
+    >
+      <HugeiconsIcon
+        icon={icon}
+        size={15}
+        strokeWidth={1.7}
+        className="shrink-0 text-zinc-500"
+        role="img"
+        aria-label={iconLabel}
+      />
+      <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <p className="shrink-0 text-[13px] leading-5 text-zinc-700">{message}</p>
+        {secondaryText ? (
+          <span className="min-w-0 truncate text-[12px] leading-5 text-zinc-400">
+            {secondaryText}
+          </span>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          disabled={pendingAction !== null || rejectDisabled}
+          aria-busy={pendingAction === 'reject'}
+          onClick={() => onDecision(false)}
+        >
+          {rejectLabel}
+        </Button>
+        <Button
+          type="button"
+          size="xs"
+          disabled={pendingAction !== null || approveDisabled}
+          aria-busy={pendingAction === 'approve'}
+          onClick={() => onDecision(true)}
+        >
+          {approveLabel}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+export function VestryDecisionPill({
+  outcome,
+  authorizedLabel = 'Authorized',
+  declinedLabel = 'Declined',
+}: {
+  outcome: VestryDecisionOutcome
+  authorizedLabel?: string
+  declinedLabel?: string
+}) {
+  const authorized = outcome === 'authorized'
+  const label = authorized ? authorizedLabel : declinedLabel
+
+  return (
+    <output
+      data-slot="vestry-decision-pill"
+      aria-label={label}
+      className={cn(
+        'inline-flex h-8 items-center gap-1.5 rounded-full bg-[rgba(255,255,255,0.6)] pr-3 pl-2 text-[11px] leading-[13px] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)]',
+        authorized ? 'text-emerald-700' : 'text-zinc-600'
+      )}
+    >
+      <VestryDecisionStatusIcon outcome={authorized ? 'approved' : 'rejected'} />
+      <span>{label}</span>
+    </output>
+  )
+}

@@ -127,7 +127,7 @@ function OptionDescription({ description }: { description: string }) {
         <span
           ref={descriptionRef}
           className={cn(
-            'block min-w-0 max-w-full overflow-hidden whitespace-nowrap text-zinc-400',
+            'block min-w-0 max-w-full overflow-hidden whitespace-nowrap text-[12px] text-zinc-400',
             isOverflowing &&
               '[mask-image:linear-gradient(to_right,#000_calc(100%_-_20px),transparent)]'
           )}
@@ -140,7 +140,7 @@ function OptionDescription({ description }: { description: string }) {
         <TooltipContent
           side="top"
           align="end"
-          className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[11px] leading-snug text-zinc-600"
+          className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[12px] leading-snug text-zinc-600"
         >
           {description}
         </TooltipContent>
@@ -169,14 +169,14 @@ function OptionLetterTile({ active, letter }: { active: boolean; letter: string 
   return (
     <span
       className={cn(
-        'box-border grid h-5 w-5 shrink-0 place-items-center rounded-sm border text-[10px] font-semibold tabular-nums transition-colors',
+        'box-border flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border text-[12px] font-semibold tabular-nums transition-colors',
         active
           ? 'border-zinc-900 bg-zinc-900 text-white'
           : 'border-zinc-200 bg-transparent text-zinc-600'
       )}
       aria-hidden
     >
-      <span className="block leading-none">{letter}</span>
+      <span className="block -translate-y-px leading-none">{letter}</span>
     </span>
   )
 }
@@ -267,7 +267,7 @@ export function AskQuestionCard({
     return (
       <div
         className={cn(
-          'rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3 text-center text-[13px] text-zinc-500',
+          'rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3 text-center text-[12px] text-zinc-500',
           className
         )}
       >
@@ -318,10 +318,10 @@ export function AskQuestionCard({
         <div className="mt-3 space-y-3">
           {answeredQuestions.map((item) => (
             <div key={item.key} className="space-y-1">
-              <p className="m-0 text-[11px] font-medium text-zinc-500">{item.header}</p>
+              <p className="m-0 text-[12px] font-medium text-zinc-500">{item.header}</p>
               <div className="flex items-start gap-2.5">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
-                  <span className="block translate-y-px text-[13px] font-medium tabular-nums leading-none text-zinc-400">
+                  <span className="block translate-y-px text-[12px] font-medium tabular-nums leading-none text-zinc-400">
                     {item.index + 1}.
                   </span>
                 </span>
@@ -329,7 +329,7 @@ export function AskQuestionCard({
                   <p className="m-0 text-[13px] font-medium leading-snug text-zinc-900">
                     {item.question}
                   </p>
-                  <p className="mt-1 text-[13px] leading-snug text-zinc-600">
+                  <p className="mt-1 text-[12px] leading-snug text-zinc-600">
                     {item.answer === ASK_USER_QUESTION_SKIPPED_ANSWER ? 'Skipped' : item.answer}
                   </p>
                 </div>
@@ -502,7 +502,7 @@ export function AskQuestionCard({
           >
             <ChevronUp className="size-3" />
           </Button>
-          <span className="min-w-[2.75rem] px-0.5 text-center text-[11px] tabular-nums text-zinc-500">
+          <span className="min-w-[2.75rem] px-0.5 text-center text-[12px] tabular-nums text-zinc-500">
             {safeIndex + 1} of {total}
           </span>
           <Button
@@ -520,10 +520,10 @@ export function AskQuestionCard({
       </div>
 
       <div className="mt-2 space-y-1">
-        <p className="m-0 py-[3px] text-[10px] font-medium text-zinc-400">{q.header}</p>
+        <p className="m-0 py-[3px] text-[12px] font-medium text-zinc-400">{q.header}</p>
         <p className="m-0 flex items-center gap-2.5">
           <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
-            <span className="block translate-y-px text-[13px] font-medium tabular-nums leading-none text-zinc-400">
+            <span className="block translate-y-px text-[12px] font-medium tabular-nums leading-none text-zinc-400">
               {safeIndex + 1}.
             </span>
           </span>
@@ -645,7 +645,7 @@ export function AskQuestionCard({
             <input
               id={otherCustomInputId}
               type="text"
-              className="min-w-0 flex-1 border-0 bg-transparent py-0.5 text-[13px] leading-tight text-zinc-900 outline-none ring-0 placeholder:text-zinc-400 focus:ring-0 disabled:opacity-50"
+              className="min-w-0 flex-1 border-0 bg-transparent py-0.5 text-[13px] leading-tight text-zinc-900 outline-none ring-0 placeholder:text-[12px] placeholder:text-zinc-400 focus:ring-0 disabled:opacity-50"
               placeholder="other..."
               value={otherText[activeSelectionKey] ?? ''}
               disabled={blocked}

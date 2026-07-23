@@ -1,9 +1,16 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useState } from 'react'
 
+import {
+  VESTRY_DECISION_VISIBLE_MS,
+  type VestryDecisionOutcome,
+  VestryDecisionPill,
+} from '@/components/ui/VestryDecisionBar'
 import { AttributedAnswerRenderer } from '@/components/widgets'
 import { cn } from '@/lib/utils'
+import { ChatInput } from '@/pages/ChatPage/ChatInput'
 import type {
   AnswerBlock,
   AnswerDocument,
@@ -11,6 +18,7 @@ import type {
   EvidenceItem,
   InlineNode,
 } from '@/shared/api/attribution'
+import type { ProposalGroupView } from '../proposals/types'
 import type { ToolPermissionState } from '../types'
 import { BUDGET_ALLOCATION_COLOR_PALETTES } from './budgetPlan/BudgetAllocationSankey'
 import {
@@ -44,6 +52,49 @@ const permission: ToolPermissionState = {
   status: 'pending',
   reason: 'Needs approval',
   matchedRule: 'manual_review',
+}
+
+const dreamProfilePermission: ToolPermissionState = {
+  callId: 'call_dream_profile',
+  toolName: 'dream_profile_commit',
+  arguments: {
+    base_revision_id: 'e0dca3b7-188e-4920-843c-6c284a70d9a1',
+    evidence_refs: ['financial_position.savings_rate_percent'],
+    operations: [{ op: 'replace', path: '/financial_position' }],
+    snapshot_id: '8996bbdcf49ebc35069aba5028f282dfb82863b8e9006d47701b0cbfc6ea7d30',
+  },
+  decision: 'ask',
+  status: 'pending',
+  reason: 'This tool can modify state and requires approval before execution.',
+  matchedRule: 'mutating-tool',
+}
+
+const memoryPermission: ToolPermissionState = {
+  callId: 'call_memory_permission',
+  toolName: 'remember',
+  arguments: {
+    memory_type: 'financial_state',
+    title: 'Personal financial preference',
+    body: 'Keep this preference available for future financial guidance.',
+  },
+  decision: 'ask',
+  status: 'pending',
+  reason: 'Memory updates require your approval.',
+  matchedRule: 'memory-write-confirmation',
+}
+
+const automationPermission: ToolPermissionState = {
+  callId: 'call_automation_permission',
+  toolName: 'automation_manage',
+  arguments: {
+    action: 'create',
+    name: 'Monthly spending review',
+    instruction: 'Review monthly spending and surface material changes.',
+  },
+  decision: 'ask',
+  status: 'pending',
+  reason: 'Automation changes require your approval.',
+  matchedRule: 'automation-write-confirmation',
 }
 
 const readonlyTransactionGroup = buildProposalGroup(['固定支出'])
@@ -703,14 +754,23 @@ const meta = {
   decorators: [
     (Story, context) => {
       const isWideCanvas = context.id === 'chat-toolpermissioncard--budget-plan-analysis-result'
+      const isComposerCanvas = context.id.endsWith('-composer')
 
       return (
         <QueryClientProvider client={queryClient}>
           <ToolPermissionCardLookupDataProvider value={TOOL_PERMISSION_LOOKUP_DATA}>
             <div
-              className={cn('min-h-screen', isWideCanvas ? 'bg-white' : 'bg-zinc-100 px-6 py-8')}
+              className={cn(
+                'min-h-screen',
+                isWideCanvas || isComposerCanvas ? 'bg-white' : 'bg-zinc-100 px-6 py-8'
+              )}
             >
-              <div className={cn('mx-auto w-full', isWideCanvas ? 'max-w-none' : 'max-w-3xl')}>
+              <div
+                className={cn(
+                  'mx-auto w-full',
+                  isWideCanvas || isComposerCanvas ? 'max-w-none' : 'max-w-3xl'
+                )}
+              >
                 <Story />
               </div>
             </div>
@@ -730,6 +790,179 @@ export const AuthorizationRequest: Story = {
     permission,
     onDecision: noop,
   },
+}
+
+function PermissionComposerPreview({
+  permission,
+  isProcessing,
+}: {
+  permission: ToolPermissionState
+  isProcessing: boolean
+}) {
+  const [input, setInput] = useState('')
+  const [model, setModel] = useState('glm-5.2')
+  const [permissionStage, setPermissionStage] = useState<
+    'pending' | VestryDecisionOutcome | 'dismissed'
+  >('pending')
+  const prefersReducedMotion = useReducedMotion()
+
+  useEffect(() => {
+    if (permissionStage === 'pending' || permissionStage === 'dismissed') return
+    const timeoutId = window.setTimeout(
+      () => setPermissionStage('dismissed'),
+      VESTRY_DECISION_VISIBLE_MS
+    )
+
+    return () => window.clearTimeout(timeoutId)
+  }, [permissionStage])
+
+  return (
+    <div className="flex min-h-screen items-end justify-center bg-white px-8 pb-8 pt-24">
+      <div className="w-full max-w-3xl">
+        <AnimatePresence mode="wait">
+          {permissionStage === 'pending' ? (
+            <motion.div
+              key={permission.callId}
+              initial={{
+                opacity: 0,
+                scale: prefersReducedMotion ? 1 : 0.98,
+              }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+              transition={{
+                duration: prefersReducedMotion ? 0.12 : 0.2,
+                ease: 'easeInOut',
+              }}
+              className="w-full"
+            >
+              <div className="mx-auto mb-2 w-full max-w-[700px]">
+                <ToolPermissionCard
+                  permission={permission}
+                  onDecision={async (_callId, approved) =>
+                    setPermissionStage(approved ? 'authorized' : 'declined')
+                  }
+                />
+              </div>
+            </motion.div>
+          ) : permissionStage !== 'dismissed' ? (
+            <motion.div
+              key={permissionStage}
+              initial={{
+                opacity: 0,
+                scale: prefersReducedMotion ? 1 : 0.98,
+              }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+              transition={{
+                duration: prefersReducedMotion ? 0.12 : 0.2,
+                ease: 'easeInOut',
+              }}
+              className="mx-auto mb-2 w-fit"
+            >
+              <VestryDecisionPill outcome={permissionStage} />
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+        <ChatInput
+          input={input}
+          setInput={setInput}
+          mentions={[]}
+          setMentions={noop}
+          isProcessing={isProcessing}
+          handleSend={noop}
+          onStopGeneration={noop}
+          model={model}
+          onModelChange={setModel}
+          dropUp
+        />
+      </div>
+    </div>
+  )
+}
+
+export const DreamAuthorizationComposer: Story = {
+  render: () => <PermissionComposerPreview permission={dreamProfilePermission} isProcessing />,
+}
+
+export const MemoryAuthorizationComposer: Story = {
+  render: () => <PermissionComposerPreview permission={memoryPermission} isProcessing />,
+}
+
+export const AutomationAuthorizationComposer: Story = {
+  render: () => <PermissionComposerPreview permission={automationPermission} isProcessing />,
+}
+
+function ProposalAuthorizationComposerPreview({
+  buildGroup,
+}: {
+  buildGroup: () => ProposalGroupView
+}) {
+  const [proposalGroup, setProposalGroup] = useState(buildGroup)
+  const [input, setInput] = useState('')
+  const [model, setModel] = useState('glm-5.2')
+
+  const decide = async (approved: boolean) => {
+    setProposalGroup((current) => ({
+      ...current,
+      status: approved ? 'approved' : 'rejected',
+      approved_at: approved ? new Date().toISOString() : null,
+      items: current.items.map((item) => ({
+        ...item,
+        status: approved ? 'approved' : 'rejected',
+      })),
+    }))
+  }
+
+  return (
+    <div className="flex min-h-screen items-end justify-center bg-white px-8 pb-8 pt-24">
+      <div className="w-full max-w-3xl">
+        <div className="mb-6">
+          <ToolPermissionCard
+            proposalGroup={proposalGroup}
+            messageId={42}
+            canAct
+            hideActions
+            onApproveProposalGroup={async () => decide(true)}
+            onRejectProposalGroup={async () => decide(false)}
+            onEditProposalGroupItem={noop}
+          />
+        </div>
+        <div className="mx-auto mb-2 w-full max-w-[700px]">
+          <ToolPermissionCard
+            proposalGroup={proposalGroup}
+            messageId={42}
+            canAct
+            decisionOnly
+            onApproveProposalGroup={async () => decide(true)}
+            onRejectProposalGroup={async () => decide(false)}
+            onEditProposalGroupItem={noop}
+          />
+        </div>
+        <ChatInput
+          input={input}
+          setInput={setInput}
+          mentions={[]}
+          setMentions={noop}
+          isProcessing
+          handleSend={noop}
+          onStopGeneration={noop}
+          model={model}
+          onModelChange={setModel}
+          dropUp
+        />
+      </div>
+    </div>
+  )
+}
+
+export const TransactionAuthorizationComposer: Story = {
+  render: () => (
+    <ProposalAuthorizationComposerPreview buildGroup={() => buildProposalGroup(['固定支出'])} />
+  ),
+}
+
+export const InstallmentAuthorizationComposer: Story = {
+  render: () => <ProposalAuthorizationComposerPreview buildGroup={buildInstallmentProposalGroup} />,
 }
 
 export const AllProposalCards: Story = {

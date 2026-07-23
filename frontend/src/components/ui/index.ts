@@ -10,3 +10,11 @@ export {
   type VestrySelectionPillProps,
   type VestrySelectionPillSize,
 } from './VestrySelectionPill'
+export {
+  VESTRY_DECISION_VISIBLE_MS,
+  type VestryDecisionOutcome,
+  VestryDecisionPill,
+  type VestryDecisionPendingAction,
+  VestryDecisionRequest,
+  VestryDecisionStatusIcon,
+} from './VestryDecisionBar'
