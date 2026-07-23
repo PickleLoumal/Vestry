@@ -388,34 +388,12 @@ export const runtimeEventToThinkingTimeline = (
     case 'run_started':
       return [
         buildRuntimeLog('Starting analysis pipeline', 'orchestrator', context, {
-          graph: event.graph,
           thread_id: event.thread_id,
           ...(event.metadata && Object.keys(event.metadata).length > 0
             ? { metadata: event.metadata }
             : {}),
         }),
       ]
-
-    case 'phase': {
-      const phaseLabel = humanizeRuntimeLabel(event.phase)
-      const baseAction =
-        event.status === 'started'
-          ? `Starting ${phaseLabel}`
-          : event.status === 'failed'
-            ? `Failed ${phaseLabel}`
-            : `Completed ${phaseLabel}`
-
-      return [
-        buildRuntimeLog(baseAction, 'orchestrator', context, {
-          phase: event.phase,
-          status: event.status,
-          ...(isNonEmptyString(event.message) ? { summary: event.message.trim() } : {}),
-          ...(event.metadata && Object.keys(event.metadata).length > 0
-            ? { metadata: event.metadata }
-            : {}),
-        }),
-      ]
-    }
 
     case 'work_activity':
       return []

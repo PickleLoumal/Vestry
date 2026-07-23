@@ -483,15 +483,17 @@ describe('runtime timeline projection', () => {
     expect(runtimeEventToThinkingTimeline(memory)).toEqual([])
   })
 
-  it('normalizes only current runtime events and persisted log rows', () => {
-    const phase = {
-      event: 'phase',
+  it('suppresses structural work activities while preserving persisted log rows', () => {
+    const workActivity = {
+      event: 'work_activity',
       run_id: 'run-1',
       sequence: 1,
-      phase: 'planning',
+      item_id: 'run-1:reviewing-context',
+      activity_key: 'reviewing_context',
       status: 'completed',
-      message: 'Plan ready.',
+      duration_ms: 5,
       metadata: {},
+      source: 'orchestrator',
       timestamp: 10,
       elapsed_ms: 5,
     }
@@ -502,13 +504,7 @@ describe('runtime timeline projection', () => {
       timestamp: 20,
     }
 
-    expect(normalizeThinkingTimeline([phase, storedLog, { type: 'unknown' }])).toMatchObject([
-      {
-        type: 'log',
-        action: 'Completed planning',
-        timestamp: 10,
-        elapsed_ms: 5,
-      },
+    expect(normalizeThinkingTimeline([workActivity, storedLog, { type: 'unknown' }])).toEqual([
       storedLog,
     ])
     expect(normalizeThinkingTimeline(null)).toEqual([])

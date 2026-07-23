@@ -35,12 +35,14 @@ describe('typed answer runtime contract', () => {
             span_id: 'span-hi',
             claim_id: 'claim-hi',
             start: {
+              container_id: 'block_1',
               block_id: 'block_1',
               leaf_id: 'node_1',
               utf8_offset: 0,
               affinity: 'before',
             },
             end: {
+              container_id: 'block_1',
               block_id: 'block_1',
               leaf_id: 'node_1',
               utf8_offset: 3,
@@ -76,6 +78,24 @@ describe('typed answer runtime contract', () => {
         artifacts: [],
         duration_ms: 1,
         provider_model: 'glm',
+        provider_attempts: {
+          started: 1,
+          completed: 1,
+          failed: 0,
+          cancelled: 0,
+          retried: 0,
+          in_flight: 0,
+          usage_reported_attempts: 1,
+          usage_missing_attempts: 0,
+          unknown_usage_attempts: 0,
+          usage: {
+            input_tokens: 81,
+            cached_input_tokens: 0,
+            output_tokens: 13,
+            reasoning_tokens: 0,
+          },
+          provider_usage_evaluable: true,
+        },
       },
     }
 

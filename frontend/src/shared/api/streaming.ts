@@ -108,7 +108,6 @@ export type {
   AnswerPreviewRetractEvent,
   ArtifactEvent,
   ArtifactPayload,
-  PhaseEvent,
   ProvenanceLocator,
   ProvenanceRecord,
   RealtimeRuntimeEvent,

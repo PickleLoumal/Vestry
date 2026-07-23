@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
-import { ToolDisplayPayloadSchema, normalizeToolDisplay, parseSseResponse } from './sse'
+import {
+  ToolDisplayPayloadSchema,
+  normalizeToolDisplay,
+  parseSseResponse,
+  safeParseRuntimeStreamEvent,
+} from './sse'
 
 const encoder = new TextEncoder()
 
@@ -29,6 +34,19 @@ const splitEncoded = (input: string, splitAt: number): Uint8Array[] => {
 }
 
 describe('stream parsers', () => {
+  it('rejects the removed run execution identity field', () => {
+    const parsed = safeParseRuntimeStreamEvent({
+      event: 'run_started',
+      run_id: 'run-legacy',
+      sequence: 0,
+      graph: 'removed-runtime-identity',
+      input: 'legacy',
+      metadata: {},
+    })
+
+    expect(parsed.success).toBe(false)
+  })
+
   it('accepts only the current typed tool display contract', () => {
     const v2 = ToolDisplayPayloadSchema.parse({
       schema_version: 2,
@@ -172,10 +190,10 @@ describe('stream parsers', () => {
       new Response(
         [
           'event: run_started',
-          'data: {"event":"run_started","run_id":"run_123","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"How is my runway?","thread_id":"session-1","assistant_id":null,"metadata":{"surface":"chat"}}',
+          'data: {"event":"run_started","run_id":"run_123","sequence":0,"node":"session","input":"How is my runway?","thread_id":"session-1","assistant_id":null,"metadata":{"surface":"chat"}}',
           '',
-          'event: phase',
-          'data: {"event":"phase","run_id":"run_123","sequence":1,"node":"planning","phase":"planning","status":"completed","message":"Prepared retrieval-first execution plan.","metadata":{"strategy":"retrieval_first"}}',
+          'event: work_activity',
+          'data: {"event":"work_activity","run_id":"run_123","sequence":1,"node":"retrieval","item_id":"run_123:reviewing_context","activity_key":"reviewing_context","status":"completed","duration_ms":12,"metadata":{"selected_item_count":1},"source":"orchestrator"}',
           '',
           'event: retrieval',
           'data: {"event":"retrieval","run_id":"run_123","sequence":2,"node":"retrieval","source":"web","query":"runway context","items":[{"provenance":{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}},"score":0.82}],"duration_ms":14}',
@@ -221,7 +239,7 @@ describe('stream parsers', () => {
 
     expect(seenEvents).toEqual([
       'run_started',
-      'phase',
+      'work_activity',
       'retrieval',
       'assistant_message',
       'tool_call',
@@ -341,7 +359,7 @@ describe('stream parsers', () => {
       new Response(
         [
           'event: run_started',
-          'data: {"event":"run_started","run_id":"","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"bad"}',
+          'data: {"event":"run_started","run_id":"","sequence":0,"node":"session","input":"bad"}',
           '',
           'event: run_failed',
           'data: {"event":"run_failed","run_id":"run_123","sequence":1,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
@@ -372,7 +390,7 @@ describe('stream parsers', () => {
       new Response(
         [
           'event: run_started',
-          'data: {"event":"run_started","run_id":"run_123","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"   "}',
+          'data: {"event":"run_started","run_id":"run_123","sequence":0,"node":"session","input":"   "}',
           '',
           'event: run_completed',
           'data: {"event":"run_completed","run_id":"run_123","sequence":1,"node":null,"output":{"answer":{"format":"markdown","text":"   "},"evidence":{"records":[],"provenance":[]},"artifacts":[],"usage":null,"duration_ms":10}}',

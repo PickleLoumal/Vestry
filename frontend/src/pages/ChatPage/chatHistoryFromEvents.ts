@@ -62,14 +62,6 @@ const groupEnvelopesByRun = (envelopes: RuntimeEnvelope[]): RunGroup[] => {
   for (const envelope of envelopes) {
     const { event } = envelope
     if (event.event === 'run_started') {
-      // A detached tool-permission continuation resumes the same logical run
-      // through LangGraph, whose bootstrap emits another run_started. Keep it
-      // on the existing row instead of splitting one interaction in two.
-      if (current !== null && current.runId === event.run_id) {
-        current.envelopes.push(envelope)
-        current.started ??= event
-        continue
-      }
       current = { runId: event.run_id, started: event, envelopes: [envelope] }
       groups.push(current)
       continue

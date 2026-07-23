@@ -130,7 +130,7 @@ const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: ++seq,
 const runStarted = (runId: string, input: string): RuntimeStreamEvent =>
   parseJson(`{
     "event": "run_started", "run_id": "${runId}", "sequence": 0,
-    "graph": "vestry_langgraph", "input": "${input}", "thread_id": "s", "metadata": {}
+    "input": "${input}", "thread_id": "s", "metadata": {}
   }`)
 
 const runCompleted = (

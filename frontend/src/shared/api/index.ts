@@ -123,7 +123,6 @@ export type {
   AnswerDocumentEvent,
   ArtifactEvent,
   ArtifactPayload,
-  PhaseEvent,
   ProvenanceLocator,
   ProvenanceRecord,
   RetrievalEvent,

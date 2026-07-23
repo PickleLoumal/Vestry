@@ -30,8 +30,7 @@ const runStarted = (
   event: 'run_started',
   run_id: runId,
   sequence: options.sequence ?? 0,
-  node: 'bootstrap',
-  graph: 'vestry',
+  node: 'session',
   ...(options.input !== undefined ? { input: options.input } : {}),
   thread_id: 'thread-1',
   metadata: options.metadata ?? {},
@@ -447,35 +446,6 @@ describe('buildChatHistoryFromEvents', () => {
     expect(
       timeline.find((item) => item.kind === 'ask_question')?.permission.arguments
     ).toMatchObject({ answers: { 'question-account': 'Checking' } })
-  })
-
-  it('keeps a detached permission continuation with a repeated run_started on one row', () => {
-    const result = buildChatHistoryFromEvents(
-      [
-        envelope(1, runStarted('run-resumed', { input: 'Save this memory' })),
-        envelope(2, assistantMessage('run-resumed', 'message-1', "I'll save that memory.", 1)),
-        envelope(3, toolCall('run-resumed', 'call-1', 2)),
-        envelope(4, toolResult('run-resumed', 'call-1', 3)),
-        // LangGraph bootstrap runs again when a persisted permission is resumed.
-        envelope(5, runStarted('run-resumed', { input: 'Save this memory', sequence: 4 })),
-        envelope(6, answerDelta('run-resumed', 'Memory saved.', 5)),
-        envelope(7, runCompleted('run-resumed', 'Memory saved.', 6)),
-      ],
-      1
-    )
-
-    expect(result.messages).toHaveLength(2)
-    expect(result.messages.map((message) => message.role)).toEqual(['user', 'strategist'])
-    expect(result.messages[1]).toMatchObject({
-      interactionId: 'run-resumed',
-      content: 'Memory saved.',
-      runTimeline: [
-        { kind: 'work_activity', activityKey: 'preparing' },
-        { kind: 'commentary', itemId: 'message-1' },
-        { kind: 'tool', callId: 'call-1' },
-        { kind: 'final_answer', itemId: 'answer:run-resumed', status: 'completed' },
-      ],
-    })
   })
 
   it('keeps the final run loading and returns its projection cursor when no terminal arrived', () => {

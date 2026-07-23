@@ -29,7 +29,6 @@ describe('runtimeEventProjector', () => {
         event: 'run_started',
         run_id: 'run-work',
         sequence: 0,
-        graph: 'vestry_langgraph',
         input: 'Analyze spending',
         metadata: {},
       }),

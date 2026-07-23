@@ -97,7 +97,16 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     lastSocket()?.receive({
       type: 'event',
       seq: 7,
-      data: { event: 'phase', run_id: 'r', sequence: 0, phase: 'x', status: 'started' },
+      data: {
+        event: 'work_activity',
+        run_id: 'r',
+        sequence: 0,
+        item_id: 'r:preparing',
+        activity_key: 'preparing',
+        status: 'started',
+        metadata: {},
+        source: 'orchestrator',
+      },
     })
 
     // Switch away and back → should resume from seq 7, not replay in full.
@@ -120,7 +129,16 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     lastSocket()?.receive({
       type: 'event',
       seq: 12,
-      data: { event: 'phase', run_id: 'r', sequence: 0, phase: 'x', status: 'started' },
+      data: {
+        event: 'work_activity',
+        run_id: 'r',
+        sequence: 0,
+        item_id: 'r:preparing',
+        activity_key: 'preparing',
+        status: 'started',
+        metadata: {},
+        source: 'orchestrator',
+      },
     })
 
     await client.connect('s2', 0)
@@ -157,10 +175,22 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     lastSocket()?.receive({
       type: 'event',
       seq: 3,
-      data: { event: 'phase', run_id: 'r', sequence: 0, phase: 'analyze', status: 'started' },
+      data: {
+        event: 'work_activity',
+        run_id: 'r',
+        sequence: 0,
+        item_id: 'r:starting-analysis',
+        activity_key: 'starting_analysis',
+        status: 'started',
+        metadata: {},
+        source: 'orchestrator',
+      },
     })
     expect(onEnvelope).toHaveBeenCalledWith(
-      expect.objectContaining({ globalSeq: 3, event: expect.objectContaining({ event: 'phase' }) })
+      expect.objectContaining({
+        globalSeq: 3,
+        event: expect.objectContaining({ event: 'work_activity' }),
+      })
     )
   })
 })

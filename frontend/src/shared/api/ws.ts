@@ -109,6 +109,20 @@ export interface SessionStateMessage {
 const WS_MARKER_SUBPROTOCOL = 'vestry.v1'
 const MAX_BACKOFF_MS = 15_000
 
+const isRealtimeRuntimeEvent = (event: RuntimeStreamEvent): event is RealtimeRuntimeEvent => {
+  switch (event.event) {
+    case 'answer_preview_delta':
+    case 'answer_preview_retract':
+    case 'answer_preview_reset':
+    case 'reasoning_window_started':
+    case 'reasoning_delta':
+    case 'reasoning_window_completed':
+      return true
+    default:
+      return false
+  }
+}
+
 const toWsUrl = (httpBase: string): string => {
   const base = httpBase.startsWith('http') ? httpBase : `${window.location.origin}${httpBase}`
   return `${base.replace(/^http/, 'ws')}/agents/ws`
@@ -124,9 +138,6 @@ const dispatchRuntimeEvent = (
   switch (event.event) {
     case 'run_started':
       handlers.onRunStarted?.(event)
-      break
-    case 'phase':
-      handlers.onPhase?.(event)
       break
     case 'work_update':
       handlers.onWorkUpdate?.(event)
@@ -393,16 +404,7 @@ export class ChatWsClient {
           )
           return
         }
-        if (
-          ![
-            'answer_preview_delta',
-            'answer_preview_retract',
-            'answer_preview_reset',
-            'reasoning_window_started',
-            'reasoning_delta',
-            'reasoning_window_completed',
-          ].includes(parsed.data.event)
-        ) {
+        if (!isRealtimeRuntimeEvent(parsed.data)) {
           this.handlers.onProtocolViolation?.(
             new ProtocolViolation('Non-realtime event sent through transient channel'),
             parsed.data.run_id,

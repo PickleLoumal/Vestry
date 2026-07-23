@@ -83,6 +83,72 @@ export const TokenUsageSchema = z.object({
   reasoning_tokens: z.number().default(0),
 })
 
+export const ProviderAttemptSummarySchema = z
+  .object({
+    started: z.number().int().min(0).default(0),
+    completed: z.number().int().min(0).default(0),
+    failed: z.number().int().min(0).default(0),
+    cancelled: z.number().int().min(0).default(0),
+    retried: z.number().int().min(0).default(0),
+    in_flight: z.number().int().min(0).default(0),
+    usage_reported_attempts: z.number().int().min(0).default(0),
+    usage_missing_attempts: z.number().int().min(0).default(0),
+    unknown_usage_attempts: z.number().int().min(0).default(0),
+    usage: TokenUsageSchema.default({}),
+    provider_usage_evaluable: z.boolean().default(false),
+  })
+  .strict()
+  .superRefine((attempts, ctx) => {
+    const terminal = attempts.completed + attempts.failed + attempts.cancelled
+    if (terminal + attempts.in_flight !== attempts.started) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Provider attempt terminals plus in_flight must equal started',
+        path: ['started'],
+      })
+    }
+    if (attempts.retried > attempts.failed + attempts.cancelled) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Retried attempts require a failed or cancelled terminal',
+        path: ['retried'],
+      })
+    }
+    if (attempts.usage_reported_attempts + attempts.usage_missing_attempts !== attempts.completed) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Every completed attempt must reconcile provider usage',
+        path: ['usage_reported_attempts'],
+      })
+    }
+    if (attempts.unknown_usage_attempts !== attempts.failed + attempts.cancelled) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Every failed or cancelled attempt has unknown provider usage',
+        path: ['unknown_usage_attempts'],
+      })
+    }
+    const expectedEvaluable = Boolean(
+      attempts.started &&
+        attempts.in_flight === 0 &&
+        attempts.completed === attempts.started &&
+        attempts.usage_reported_attempts === attempts.started &&
+        attempts.usage_missing_attempts === 0 &&
+        attempts.unknown_usage_attempts === 0 &&
+        attempts.failed === 0 &&
+        attempts.cancelled === 0 &&
+        attempts.retried === 0
+    )
+    if (attempts.provider_usage_evaluable !== expectedEvaluable) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'provider_usage_evaluable does not match provider attempt evidence',
+        path: ['provider_usage_evaluable'],
+      })
+    }
+  })
+  .default({})
+
 export const RunOutputSchema = z
   .object({
     document: AnswerDocumentSchema,
@@ -91,6 +157,7 @@ export const RunOutputSchema = z
     usage: TokenUsageSchema.nullable().optional().default(null),
     duration_ms: z.number().int().min(0).nullable().optional().default(null),
     provider_model: z.string().nullable().optional().default(null),
+    provider_attempts: ProviderAttemptSummarySchema,
   })
   .strict()
   .superRefine((output, ctx) => {
@@ -126,20 +193,11 @@ export const RunErrorSchema = z.object({
 
 export const RunStartedEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('run_started'),
-  graph: z.string().default('vestry'),
   input: NonBlankStringSchema,
   thread_id: z.string().nullable().optional().default(null),
   assistant_id: z.string().nullable().optional().default(null),
   metadata: JsonObjectSchema.optional().default({}),
-})
-
-export const PhaseEventSchema = RuntimeEventBaseSchema.extend({
-  event: z.literal('phase'),
-  phase: z.string().min(1),
-  status: z.enum(['started', 'completed', 'failed']),
-  message: z.string().nullable().optional().default(null),
-  metadata: JsonObjectSchema.optional().default({}),
-})
+}).strict()
 
 export const WorkUpdateEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('work_update'),
@@ -406,11 +464,11 @@ export const RunFailedEventSchema = RuntimeEventBaseSchema.extend({
   error: RunErrorSchema,
   usage: TokenUsageSchema.nullable().optional().default(null),
   provider_model: z.string().nullable().optional().default(null),
+  provider_attempts: ProviderAttemptSummarySchema,
 })
 
 export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   RunStartedEventSchema,
-  PhaseEventSchema,
   WorkUpdateEventSchema,
   WorkActivityEventSchema,
   RetrievalEventSchema,
@@ -494,7 +552,6 @@ export const parseRuntimeStreamEvent = (value: unknown): RuntimeStreamEvent => {
 }
 
 export type RunStartedEvent = z.infer<typeof RunStartedEventSchema>
-export type PhaseEvent = z.infer<typeof PhaseEventSchema>
 export type WorkUpdateEvent = z.infer<typeof WorkUpdateEventSchema>
 export type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>
 export type RetrievalEvent = z.infer<typeof RetrievalEventSchema>
@@ -553,7 +610,6 @@ export type RunError = z.infer<typeof RunErrorSchema>
 
 export interface SseParserOptions {
   onRunStarted?: (payload: RunStartedEvent) => void
-  onPhase?: (payload: PhaseEvent) => void
   onWorkUpdate?: (payload: WorkUpdateEvent) => void
   onWorkActivity?: (payload: WorkActivityEvent) => void
   onRetrieval?: (payload: RetrievalEvent) => void
@@ -563,7 +619,7 @@ export interface SseParserOptions {
   onToolResult?: (payload: ToolResultEvent) => void
   onVerification?: (payload: VerificationEvent) => void
   onReasoningWindowStarted?: (payload: ReasoningWindowStartedEvent) => void
-  /** Incremental reasoning text delta from LangGraph raw reasoning rollout */
+  /** Incremental provider reasoning text delta. */
   onReasoningDelta?: (payload: ReasoningDeltaEvent) => void
   onReasoningWindowCompleted?: (payload: ReasoningWindowCompletedEvent) => void
   onAssistantMessageStarted?: (payload: AssistantMessageStartedEvent) => void
@@ -695,9 +751,6 @@ function processFrame(
   switch (parsedEvent.event) {
     case 'run_started':
       options.onRunStarted?.(parsedEvent)
-      break
-    case 'phase':
-      options.onPhase?.(parsedEvent)
       break
     case 'work_update':
       options.onWorkUpdate?.(parsedEvent)
