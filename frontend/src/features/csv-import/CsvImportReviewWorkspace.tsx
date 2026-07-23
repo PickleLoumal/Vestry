@@ -1,5 +1,5 @@
 import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
-import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import {
@@ -1856,16 +1856,7 @@ function RowDetail({
                 <AccountAssignmentPicker
                   label={row.account ? entityName(row.account) : 'Add account'}
                   filled={Boolean(row.account)}
-                  leading={
-                    row.account ? (
-                      <AccountNetworkMark account={accountMetaFor(row.account)} />
-                    ) : undefined
-                  }
-                  meta={
-                    row.account
-                      ? formatMaskedCardLast4(accountMetaFor(row.account)?.card_last4)
-                      : null
-                  }
+                  account={row.account ? accountMetaFor(row.account) : null}
                   ariaLabel={`Set source account for row ${row.row_number}`}
                   disabled={pending}
                   accounts={ledgerAccounts}
@@ -1905,15 +1896,8 @@ function RowDetail({
                   <AccountAssignmentPicker
                     label={row.counter_account ? entityName(row.counter_account) : 'Add account'}
                     filled={Boolean(row.counter_account)}
-                    leading={
-                      row.counter_account ? (
-                        <AccountNetworkMark account={accountMetaFor(row.counter_account)} />
-                      ) : undefined
-                    }
-                    meta={
-                      row.counter_account
-                        ? formatMaskedCardLast4(accountMetaFor(row.counter_account)?.card_last4)
-                        : null
+                    account={
+                      row.counter_account ? accountMetaFor(row.counter_account) : null
                     }
                     ariaLabel={`Set destination account for row ${row.row_number}`}
                     disabled={pending}
@@ -1938,16 +1922,7 @@ function RowDetail({
                 <AccountAssignmentPicker
                   label={row.account ? entityName(row.account) : 'Add account'}
                   filled={Boolean(row.account)}
-                  leading={
-                    row.account ? (
-                      <AccountNetworkMark account={accountMetaFor(row.account)} />
-                    ) : undefined
-                  }
-                  meta={
-                    row.account
-                      ? formatMaskedCardLast4(accountMetaFor(row.account)?.card_last4)
-                      : null
-                  }
+                  account={row.account ? accountMetaFor(row.account) : null}
                   ariaLabel={`Set account for row ${row.row_number}`}
                   disabled={pending}
                   accounts={ledgerAccounts}

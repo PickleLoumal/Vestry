@@ -1,6 +1,4 @@
 import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
-import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
@@ -102,8 +100,7 @@ const QueueAccountCell = memo(function QueueAccountCell({
       <AccountAssignmentPicker
         label={accountName || 'Add account'}
         filled={Boolean(accountName)}
-        leading={accountName ? <AccountNetworkMark account={account ?? null} /> : undefined}
-        meta={formatMaskedCardLast4(account?.card_last4)}
+        account={account ?? null}
         ariaLabel={`Set ${field === 'counter_account' ? 'destination ' : ''}account for row ${row.row_number}`}
         disabled={disabled}
         accounts={accounts}
