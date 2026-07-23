@@ -7,8 +7,8 @@
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
-import { Dialog } from '@/components/ui/dialog'
 import { VestryLightDialogContent } from '@/components/ui/VestryLightDialog'
+import { Dialog } from '@/components/ui/dialog'
 import { useCategories } from '@/features/categories/hooks'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
@@ -144,7 +144,7 @@ export function TransactionsPage() {
     transactionDialog?.mode === 'edit' ? transactionDialog.transaction : null
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
+    <div className="vestry-compact-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-zinc-900 selection:bg-zinc-900 selection:text-white">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Transactions' }]} />
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto xl:overflow-hidden">

@@ -778,6 +778,7 @@ export function OverviewKpiRow({
             key={key}
             layout="kpi"
             label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
+            labelClassName="vestry-type-small quant-overview-title"
           >
             <Skeleton className="h-12 w-full rounded-lg" />
           </MetricCard>
@@ -832,8 +833,14 @@ export function OverviewKpiRow({
       {cards.map((c) => {
         const unavailableText = 'unavailableText' in c ? c.unavailableText : null
         return (
-          <MetricCard key={c.title} layout="kpi" label={c.title} className="relative">
-            <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
+          <MetricCard
+            key={c.title}
+            layout="kpi"
+            label={c.title}
+            labelClassName="vestry-type-small quant-overview-title"
+            className="relative"
+          >
+            <p className="vestry-type-money text-foreground">
               {c.amount === null ? (
                 <span aria-label={unavailableText ?? 'Total unavailable'}>—</span>
               ) : (

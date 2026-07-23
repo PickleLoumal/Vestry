@@ -16,10 +16,14 @@ function KpiCard({
   sub?: { text: string; tone?: 'neutral' | 'positive' | 'negative' }
 }) {
   return (
-    <MetricCard layout="kpi" label={label} meta={meta} className="relative">
-      <p className="min-w-0 truncate text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
-        {value}
-      </p>
+    <MetricCard
+      layout="kpi"
+      label={label}
+      meta={meta}
+      labelClassName="vestry-type-title"
+      className="relative"
+    >
+      <p className="vestry-type-money min-w-0 truncate text-foreground">{value}</p>
       <div className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
         {sub ? (
           <span
@@ -128,8 +132,7 @@ export function AccountsSummaryKpiRow({
 
   const netValue = netWorth == null ? '—' : moneyValue(netWorth)
   const cashValue = liquidAssets == null ? '—' : moneyValue(liquidAssets)
-  const liabilitiesValue =
-    totalLiabilities == null ? '—' : moneyValue(Math.abs(totalLiabilities))
+  const liabilitiesValue = totalLiabilities == null ? '—' : moneyValue(Math.abs(totalLiabilities))
 
   return (
     <section

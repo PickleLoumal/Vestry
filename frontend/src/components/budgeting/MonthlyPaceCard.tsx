@@ -427,6 +427,7 @@ export function MonthlyPaceCompactEmptyCard({
     <MetricCard
       as="section"
       label="Monthly pace"
+      labelClassName="vestry-type-small"
       className={cn('relative w-full', className)}
       headerClassName="px-4"
       contentClassName="px-4 pb-4 pt-2"
@@ -463,9 +464,11 @@ export function MonthlyPaceCompactEmptyCard({
 export function MonthlyPaceCompactCard({
   plan,
   className,
+  showForecastMeta = true,
 }: {
   plan: BudgetPlanResponse
   className?: string
+  showForecastMeta?: boolean
 }) {
   const pace = plan.pace
   const isNoBudget = pace.status === 'no_budget' || !(plan.total_amount > 0)
@@ -485,14 +488,15 @@ export function MonthlyPaceCompactCard({
   const deltaLabel = getPaceDeltaLabel(pace)
   const statusLabel = getPaceStatusLabel(pace, plan.currency)
   const positionLabel = getPacePositionAmountLabel(pace, plan.currency)
-  const outcomeLabel = getPaceOutcomeLabel(pace)
-  const projectionLabel = getPaceProjectionLabel(pace, plan.currency)
+  const outcomeLabel = showForecastMeta ? getPaceOutcomeLabel(pace) : null
+  const projectionLabel = showForecastMeta ? getPaceProjectionLabel(pace, plan.currency) : null
   const criticalRisk = pace.historical_risk_band === 'critical'
 
   return (
     <MetricCard
       as="section"
       label="Monthly pace"
+      labelClassName="vestry-type-small"
       className={cn('relative w-full', className)}
       headerClassName="px-4"
       contentClassName="px-4 pb-4 pt-2"

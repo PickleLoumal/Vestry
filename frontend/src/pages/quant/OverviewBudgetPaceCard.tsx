@@ -25,7 +25,8 @@ export function OverviewBudgetPaceCard({
       <MetricCard
         as="section"
         label="Monthly pace"
-        className={cn('w-full', className)}
+        labelClassName="vestry-type-small"
+        className={cn('quant-overview-monthly-pace w-full', className)}
         headerClassName="px-4"
         contentClassName="px-4 pb-4 pt-2"
       >
@@ -40,8 +41,14 @@ export function OverviewBudgetPaceCard({
   }
 
   if (!plan || plan.availability !== 'available') {
-    return <MonthlyPaceCompactEmptyCard className={className} />
+    return <MonthlyPaceCompactEmptyCard className={cn('quant-overview-monthly-pace', className)} />
   }
 
-  return <MonthlyPaceCompactCard plan={plan} className={className} />
+  return (
+    <MonthlyPaceCompactCard
+      plan={plan}
+      showForecastMeta={false}
+      className={cn('quant-overview-monthly-pace', className)}
+    />
+  )
 }

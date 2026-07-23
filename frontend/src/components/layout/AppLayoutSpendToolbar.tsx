@@ -82,7 +82,7 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
     <div
       data-electron-no-drag
       className={cn(
-        'electron-no-drag flex h-8 shrink-0 items-center gap-3 rounded-[10px] border border-zinc-200/50 bg-white/80 px-4 backdrop-blur-md',
+        'electron-no-drag flex h-9 shrink-0 items-center gap-3 rounded-[10px] border border-zinc-200/50 bg-white/80 px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025),0_3px_8px_-5px_rgba(0,0,0,0.06)] backdrop-blur-md',
         className
       )}
     >

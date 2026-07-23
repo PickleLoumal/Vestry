@@ -229,7 +229,7 @@ export function AccountsPage() {
   ).length
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="vestry-compact-typography flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Accounts' }]}
         actions={

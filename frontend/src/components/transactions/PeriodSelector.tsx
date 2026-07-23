@@ -84,7 +84,7 @@ export function PeriodSelector({
   return (
     <fieldset
       className={cn(
-        'vestry-period-selector m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-0 p-0',
+        'vestry-period-selector vestry-type-small m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-0 p-0',
         variant === 'rolling-calendar' && 'vestry-period-selector--rolling-calendar',
         className
       )}

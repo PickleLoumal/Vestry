@@ -178,6 +178,7 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
       <MetricCard
         as="section"
         label="Upcoming payments"
+        labelClassName="vestry-type-small quant-overview-title"
         className={cn(isEmpty && 'opacity-[0.38]')}
         contentClassName="flex flex-col p-4 pt-0"
       >
@@ -224,7 +225,7 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
                             size="sm"
                             dimmed={!s.active}
                           />
-                          <div className="min-w-0 flex-1">
+                          <div className="vestry-type-small min-w-0 flex-1">
                             <div className="flex min-w-0 items-baseline justify-between gap-3">
                               <span className="min-w-0 truncate text-[13px] font-medium leading-tight text-foreground">
                                 {s.name}
@@ -235,7 +236,7 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
                                 fxRates={fxRates}
                               />
                             </div>
-                            <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-snug text-muted-foreground">
+                            <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted-foreground">
                               <span className="flex min-w-0 items-center gap-x-2">
                                 <HugeiconsIcon
                                   icon={RepeatIcon}

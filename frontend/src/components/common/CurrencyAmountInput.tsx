@@ -23,6 +23,7 @@ export interface CurrencyAmountInputProps {
   disabled?: boolean
   currencyDisabled?: boolean
   currencyReadOnly?: boolean
+  currencyPickerPosition?: 'start' | 'end'
   required?: boolean
   className?: string
 }
@@ -51,10 +52,23 @@ export function CurrencyAmountInput({
   disabled = false,
   currencyDisabled = false,
   currencyReadOnly = false,
+  currencyPickerPosition = 'start',
   required = false,
   className,
 }: CurrencyAmountInputProps) {
   const normalizedCurrency = currency.trim().toUpperCase()
+  const currencyPicker = (
+    <CurrencyPicker
+      id={`${id}-currency`}
+      value={normalizedCurrency}
+      currencyCodes={currencyOptions}
+      userCurrencyCodes={userCurrencyCodes}
+      variant="embedded"
+      onValueChange={onCurrencyChange}
+      disabled={disabled || currencyDisabled}
+      readOnly={currencyReadOnly}
+    />
+  )
 
   return (
     <div
@@ -66,18 +80,16 @@ export function CurrencyAmountInput({
         className
       )}
     >
-      <CurrencyPicker
-        id={`${id}-currency`}
-        value={normalizedCurrency}
-        currencyCodes={currencyOptions}
-        userCurrencyCodes={userCurrencyCodes}
-        variant="embedded"
-        onValueChange={onCurrencyChange}
-        disabled={disabled || currencyDisabled}
-        readOnly={currencyReadOnly}
-      />
+      {currencyPickerPosition === 'start' ? currencyPicker : null}
 
-      <div className="ml-3 flex min-w-0 flex-1 items-baseline justify-end gap-1 sm:ml-4">
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 items-baseline gap-1',
+          currencyPickerPosition === 'start'
+            ? 'ml-3 justify-end sm:ml-4'
+            : 'mr-3 justify-start sm:mr-4'
+        )}
+      >
         {amountLeadingContent ? (
           <span data-currency-amount-leading className="mr-2 shrink-0">
             {amountLeadingContent}
@@ -98,7 +110,8 @@ export function CurrencyAmountInput({
           disabled={disabled}
           className={cn(
             'min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[28px] font-light leading-none tracking-[-0.06em] text-zinc-950 outline-none placeholder:text-zinc-300 sm:text-[30px]',
-            amountInputClassName
+            amountInputClassName,
+            currencyPickerPosition === 'end' && 'flex-none text-left [field-sizing:content]'
           )}
         />
         <span
@@ -112,6 +125,7 @@ export function CurrencyAmountInput({
           {normalizedCurrency}
         </span>
       </div>
+      {currencyPickerPosition === 'end' ? currencyPicker : null}
     </div>
   )
 }
