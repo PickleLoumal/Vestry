@@ -290,6 +290,32 @@ When touching API response schemas, add both:
 
 Always run the smallest meaningful checks for the touched layers. Prefer targeted tests over full-suite noise.
 
+## No Autonomous Build — Hard Rule
+
+Do not run builds unless the user explicitly asks for that exact build in the
+current turn. The agent must never start a build merely to validate its own
+changes, refresh a running app, preview UI, or complete a default closeout.
+
+This prohibition includes direct build commands and wrappers that invoke them,
+including:
+
+- `npm run build`, `npm run build:desktop`, `vite build`, and `tsup`.
+- Electron `pack`, `dist`, `electron-builder`, release, packaging, signing, and
+  notarization commands.
+- `just`, Make, CI, test, or shell-script targets that run any build step
+  internally.
+
+Before running a validation script, inspect its package/Justfile definition
+when there is any chance it wraps a build. If a test script runs a build first,
+invoke the underlying targeted test runner directly instead. Type checking,
+targeted tests, lint, formatting checks, `git diff --check`, and source
+inspection remain allowed when they do not transitively trigger a build.
+
+Do not bypass this rule by touching source files to trigger a watch build,
+starting a replacement dev process, or asking another agent/tool to run the
+build. If runtime verification requires rebuilt artifacts, report that a user
+run/restart is required and provide the exact command without executing it.
+
 Do not over-validate by habit. For narrow UI polish, copy, spacing, Tailwind class, or presentational-only changes, use the lightest relevant validation such as `git diff --check` or no command if the edit is visually obvious and low risk. Run TypeScript, Vitest, pytest, ruff, or Biome only when the change touches types, data flow, shared logic, API contracts, state transitions, or a bug seam where a targeted regression check is useful. Do not repeatedly run the same check after every tiny follow-up unless the follow-up could affect that check.
 
 Baseline finish commands:
