@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -20,13 +21,18 @@ from vestry.application.services.dream_profile_document import (
     canonical_text_hash,
     normalize_dream_operations,
 )
+from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.domain.financial_metrics import SavingsRate
 from vestry.infrastructure.rag.dream_profile import (
     DreamProfileBlock,
     DreamProfileConflictError,
     DreamProfileService,
 )
-from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.business_date import (
+    get_actor_timezone,
+    ledger_business_date,
+    normalize_timezone_name,
+)
 from vestry.ledger.cashflow_windows import CashFlowWindowMode
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
@@ -37,6 +43,24 @@ DreamEvaluationDecision = Literal["update", "no_change", "blocked"]
 DreamEvaluationStatus = Literal["planned", "recorded", "committed"]
 
 _DREAM_EVALUATION_NAMESPACE = UUID("ab57fe96-04cf-46cc-8c86-44ed1ee263ce")
+
+
+def _required_financial_float(
+    payload: dict[str, Any],
+    key: str,
+    *,
+    context: str,
+) -> float:
+    value = payload.get(key)
+    if value is None or isinstance(value, bool):
+        raise RuntimeError(f"{context} {key} is missing")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"{context} {key} is not numeric") from exc
+    if not math.isfinite(number):
+        raise RuntimeError(f"{context} {key} is not finite")
+    return number
 
 
 class DreamEvaluationNotFoundError(LookupError):
@@ -72,7 +96,9 @@ class DreamContextSection:
 @dataclass(frozen=True, slots=True)
 class DreamContextSnapshot:
     user_id: str
+    ledger_id: str
     as_of: str
+    timezone: str
     observed_at: datetime
     sections: tuple[DreamContextSection, ...]
 
@@ -87,7 +113,9 @@ class DreamContextSnapshot:
     def to_dict(self) -> dict[str, Any]:
         return {
             "user_id": self.user_id,
+            "ledger_id": self.ledger_id,
             "as_of": self.as_of,
+            "timezone": self.timezone,
             "observed_at": self.observed_at.isoformat(),
             "sections": {section.key: section.to_dict() for section in self.sections},
         }
@@ -130,6 +158,7 @@ class DreamConsolidationSnapshot:
     def to_dict(self) -> dict[str, Any]:
         context_payload = self.context.to_dict()
         context_payload.pop("user_id", None)
+        context_payload.pop("ledger_id", None)
         unavailable_count = sum(
             section.availability == "unavailable" for section in self.context.sections
         )
@@ -139,6 +168,35 @@ class DreamConsolidationSnapshot:
             availability = "unavailable"
         else:
             availability = "partial"
+        currency_candidates: set[str] = set()
+        for section in self.context.sections:
+            if section.availability != "available" or not isinstance(
+                section.value, dict
+            ):
+                continue
+            raw_currency = (
+                section.value.get("reporting_currency")
+                if section.key == "financial_position"
+                else section.value.get("currency")
+                if section.key == "budget_plan"
+                else None
+            )
+            normalized_currency = str(raw_currency or "").strip().upper()
+            if normalized_currency:
+                currency_candidates.add(normalized_currency)
+        if len(currency_candidates) > 1:
+            raise RuntimeError("Dream context reporting currencies disagree")
+        reporting_currency = next(iter(currency_candidates), None)
+        query_scope = scope_payload_with_fingerprint(
+            {
+                "ledger_id": self.context.ledger_id,
+                "entity_scope": f"ledger:{self.context.ledger_id}",
+                "as_of": self.context.as_of,
+                "timezone": self.context.timezone,
+                "reporting_currency": reporting_currency,
+                "source_types": [section.source for section in self.context.sections],
+            }
+        )
         return {
             "schema_version": 2,
             "snapshot_id": self.snapshot_id,
@@ -158,6 +216,8 @@ class DreamConsolidationSnapshot:
             },
             "context": context_payload,
             "context_fingerprint": self.context_fingerprint,
+            "query_scope": query_scope,
+            "scope_fingerprint": query_scope["scope_fingerprint"],
         }
 
 
@@ -211,12 +271,22 @@ class DreamContextReader:
 
     async def read(self, *, user_id: str) -> DreamContextSnapshot:
         observed_at = datetime.now(timezone.utc)
+        timezone_name = normalize_timezone_name(get_actor_timezone())
         as_of_date = ledger_business_date()
+        ledger_id = await LedgerAnalyticsRepository(
+            owner_user_id=user_id
+        ).resolved_ledger_id()
         tasks = (
-            self._financial_position(user_id=user_id, as_of_date=as_of_date),
-            self._budget_plan(user_id=user_id, as_of_date=as_of_date),
-            self._installments(user_id=user_id, as_of_date=as_of_date),
-            self._goals(user_id=user_id, as_of_date=as_of_date),
+            self._financial_position(
+                user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date
+            ),
+            self._budget_plan(
+                user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date
+            ),
+            self._installments(
+                user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date
+            ),
+            self._goals(user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date),
         )
         results = await asyncio.gather(*tasks, return_exceptions=True)
         keys = ("financial_position", "budget_plan", "installments", "goals")
@@ -252,14 +322,20 @@ class DreamContextReader:
             )
         return DreamContextSnapshot(
             user_id=user_id,
+            ledger_id=ledger_id,
             as_of=as_of_date.isoformat(),
+            timezone=timezone_name,
             observed_at=observed_at,
             sections=tuple(sections),
         )
 
     @staticmethod
-    async def _financial_position(*, user_id: str, as_of_date: date) -> dict[str, Any]:
-        repository = LedgerAnalyticsRepository(owner_user_id=user_id)
+    async def _financial_position(
+        *, user_id: str, ledger_id: str, as_of_date: date
+    ) -> dict[str, Any]:
+        repository = LedgerAnalyticsRepository(
+            ledger_id=ledger_id, owner_user_id=user_id
+        )
         cash_flow = await repository.get_monthly_cashflow(
             months=3,
             window_mode=CashFlowWindowMode.COMPLETE_MONTHS,
@@ -267,26 +343,46 @@ class DreamContextReader:
         )
         count = len(cash_flow)
         average_income = (
-            sum(float(row.get("income") or 0) for row in cash_flow) / count
+            sum(
+                _required_financial_float(row, "income", context="cash-flow row")
+                for row in cash_flow
+            )
+            / count
             if count
-            else 0.0
+            else None
         )
         average_expense = (
-            sum(float(row.get("expense") or 0) for row in cash_flow) / count
+            sum(
+                _required_financial_float(row, "expense", context="cash-flow row")
+                for row in cash_flow
+            )
+            / count
             if count
-            else 0.0
+            else None
         )
         average_net = (
-            sum(float(row.get("net") or 0) for row in cash_flow) / count
+            sum(
+                _required_financial_float(row, "net", context="cash-flow row")
+                for row in cash_flow
+            )
+            / count
             if count
-            else 0.0
+            else None
         )
-        savings_rate = SavingsRate.from_flows(
-            net=average_net,
-            income=average_income,
+        savings_rate = (
+            SavingsRate.from_flows(net=average_net, income=average_income).rounded()
+            if average_net is not None and average_income is not None
+            else {
+                "savings_rate_ratio": None,
+                "savings_rate_percent": None,
+            }
         )
         net_worth = await repository.get_net_worth(
-            avg_monthly_expense=average_expense if average_expense > 0 else None
+            avg_monthly_expense=(
+                average_expense
+                if average_expense is not None and average_expense > 0
+                else None
+            )
         )
         structure = dict(net_worth.get("financial_structure") or {})
         return {
@@ -302,79 +398,94 @@ class DreamContextReader:
                 "months": 3,
                 "periods": [row.get("period") for row in cash_flow],
             },
-            "average_income": round(average_income, 2),
-            "average_expense": round(average_expense, 2),
-            "average_net": round(average_net, 2),
-            **savings_rate.rounded(),
+            "cash_flow_availability": "available" if cash_flow else "empty",
+            "average_income": (
+                round(average_income, 2) if average_income is not None else None
+            ),
+            "average_expense": (
+                round(average_expense, 2) if average_expense is not None else None
+            ),
+            "average_net": (
+                round(average_net, 2) if average_net is not None else None
+            ),
+            **savings_rate,
         }
 
     @staticmethod
-    async def _budget_plan(*, user_id: str, as_of_date: date) -> dict[str, Any]:
+    async def _budget_plan(
+        *, user_id: str, ledger_id: str, as_of_date: date
+    ) -> dict[str, Any]:
         month = f"{as_of_date.year}-{as_of_date.month:02d}"
-        plan = await LedgerBudgetRepository(owner_user_id=user_id).get_plan(
+        plan = await LedgerBudgetRepository(
+            ledger_id=ledger_id, owner_user_id=user_id
+        ).get_plan(
             month=month,
             as_of_date=as_of_date,
         )
         return {
             "month": month,
+            "availability": plan.get("availability"),
             "currency": plan.get("currency"),
             "total_amount": plan.get("total_amount"),
             "source_type": plan.get("source_type"),
             "effective_month": plan.get("effective_month"),
-            "has_effective_plan": bool(
-                plan.get("source_type") not in {None, "none"}
-                and float(plan.get("total_amount") or 0) > 0
-            ),
+            "has_effective_plan": plan.get("availability") == "available",
             "categories": _stable_json_items(plan.get("categories"))[:100],
             "tags": _stable_json_items(plan.get("tags"))[:100],
         }
 
     @staticmethod
-    async def _installments(*, user_id: str, as_of_date: date) -> dict[str, Any]:
+    async def _installments(
+        *, user_id: str, ledger_id: str, as_of_date: date
+    ) -> dict[str, Any]:
         del as_of_date
-        rows = await LedgerInstallmentRepository(owner_user_id=user_id).list(
+        rows = await LedgerInstallmentRepository(
+            ledger_id=ledger_id, owner_user_id=user_id
+        ).list(
             active_only=False
         )
         stable_rows = _stable_json_items(rows)[:100]
-        items = _stable_json_items(
-            [
+        items_payload: list[dict[str, Any]] = []
+        for row in stable_rows:
+            if not isinstance(row, dict):
+                continue
+            total = row.get("installments_total")
+            paid = row.get("installments_paid")
+            remaining = (
+                max(0, int(total) - int(paid))
+                if total is not None and paid is not None
+                else None
+            )
+            items_payload.append(
                 {
                     "id": row.get("id"),
                     "name": row.get("name"),
                     "status": row.get("status"),
                     "currency": row.get("currency"),
-                    "installments_total": row.get("installments_total"),
-                    "installments_paid": row.get("installments_paid"),
+                    "installments_total": total,
+                    "installments_paid": paid,
                     "next_due_date": row.get("next_due_date"),
                     "total_amount": row.get("total_amount"),
-                    "remaining_payments": max(
-                        0,
-                        int(row.get("installments_total") or 0)
-                        - int(row.get("installments_paid") or 0),
-                    ),
+                    "remaining_payments": remaining,
                 }
-                for row in stable_rows
-                if isinstance(row, dict)
-            ]
-        )
+            )
+        items = _stable_json_items(items_payload)
         return {
-            "active_count": sum(
-                1
-                for item in items
-                if item["status"] == "active" and item["remaining_payments"] > 0
-            ),
+            "active_count": sum(1 for item in items if item["status"] == "active"),
             "settled_count": sum(
-                1
-                for item in items
-                if item["status"] != "active" or item["remaining_payments"] == 0
+                1 for item in items if item["status"] != "active"
             ),
             "items": items,
         }
 
     @staticmethod
-    async def _goals(*, user_id: str, as_of_date: date) -> dict[str, Any]:
+    async def _goals(
+        *, user_id: str, ledger_id: str, as_of_date: date
+    ) -> dict[str, Any]:
         del as_of_date
-        rows = await LedgerGoalRepository(owner_user_id=user_id).list(active_only=False)
+        rows = await LedgerGoalRepository(
+            ledger_id=ledger_id, owner_user_id=user_id
+        ).list(active_only=False)
         stable_rows = _stable_json_items(rows)[:100]
         items = _stable_json_items(
             [
@@ -428,6 +539,7 @@ class DreamConsolidationService:
         snapshot_id = canonical_json_hash(
             {
                 "schema_version": 2,
+                "ledger_id": context.ledger_id,
                 "base_revision_id": (
                     str(profile.current_revision_id)
                     if profile.current_revision_id is not None
@@ -530,7 +642,12 @@ class DreamConsolidationService:
             [operation.to_dict() for operation in normalized_operations]
         )
         if normalized_refs:
-            _validate_evidence_refs(normalized_refs, context=current.context)
+            _validate_evidence_refs(
+                normalized_refs,
+                context=current.context,
+                operation_count=len(normalized_operations),
+                require_operation_binding=change.changed,
+            )
         if change.changed and not normalized_refs:
             raise ValueError("a Dream profile update requires evidence_refs")
 
@@ -786,7 +903,8 @@ def _json_object_array(value: Any) -> list[dict[str, Any]]:
 
 
 def _context_fingerprint(snapshot: dict[str, Any]) -> str:
-    sections = _json_object(snapshot).get("sections")
+    snapshot_payload = _json_object(snapshot)
+    sections = snapshot_payload.get("sections")
     comparable: dict[str, Any] = {}
     if isinstance(sections, dict):
         for key, raw_section in sections.items():
@@ -799,20 +917,46 @@ def _context_fingerprint(snapshot: dict[str, Any]) -> str:
                 "value": raw_section.get("value"),
                 "reason": raw_section.get("reason"),
             }
-    return canonical_json_hash(comparable)
+    return canonical_json_hash(
+        {
+            "ledger_id": snapshot_payload.get("ledger_id"),
+            "as_of": snapshot_payload.get("as_of"),
+            "timezone": snapshot_payload.get("timezone"),
+            "sections": comparable,
+        }
+    )
 
 
 def _validate_evidence_refs(
     evidence_refs: list[str],
     *,
     context: DreamContextSnapshot,
+    operation_count: int,
+    require_operation_binding: bool,
 ) -> None:
     sections = {section.key: section for section in context.sections}
     invalid: list[str] = []
+    bound_operation_indexes: set[int] = set()
     for reference in evidence_refs:
-        root, *path = reference.split(".")
+        raw_path = reference
+        prefix, separator, candidate_path = reference.partition(":")
+        if separator:
+            if not prefix.isdigit():
+                invalid.append(reference)
+                continue
+            operation_index = int(prefix)
+            if operation_index >= operation_count:
+                invalid.append(reference)
+                continue
+            bound_operation_indexes.add(operation_index)
+            raw_path = candidate_path
+        elif require_operation_binding:
+            invalid.append(reference)
+            continue
+
+        root, *path = raw_path.split(".")
         section = sections.get(root)
-        if section is None or section.availability != "available":
+        if section is None or section.availability != "available" or not path:
             invalid.append(reference)
             continue
         value = section.value
@@ -825,11 +969,22 @@ def _validate_evidence_refs(
                 continue
             invalid.append(reference)
             break
+        else:
+            if isinstance(value, (dict, list, tuple)) or value is None:
+                invalid.append(reference)
     if invalid:
         raise ValueError(
-            "evidence_refs do not resolve in the current Dream snapshot: "
+            "evidence_refs must bind an operation to a scalar path in the current "
+            "Dream snapshot: "
             + ", ".join(sorted(invalid))
         )
+    if require_operation_binding:
+        missing = set(range(operation_count)) - bound_operation_indexes
+        if missing:
+            raise ValueError(
+                "every Dream operation requires an evidence_ref binding; missing "
+                + ", ".join(str(index) for index in sorted(missing))
+            )
 
 
 def _profile_from_evaluation(evaluation: DreamProfileEvaluation) -> DreamProfileBlock:
@@ -852,9 +1007,13 @@ def _profile_from_evaluation(evaluation: DreamProfileEvaluation) -> DreamProfile
 
 
 def _json_value(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("Dream context contains a non-finite number")
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("Dream context contains a non-finite decimal")
         return str(value)
     if isinstance(value, (date, datetime, UUID)):
         return value.isoformat() if not isinstance(value, UUID) else str(value)

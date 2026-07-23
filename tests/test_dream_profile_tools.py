@@ -7,11 +7,13 @@ from uuid import UUID
 import pytest
 
 from vestry.attribution.run import AttributionRun
+from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
     prepare_tool_result,
 )
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+from vestry.orchestrator.tool_search import apply_catalog_exposure_policy
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
 
 
@@ -20,6 +22,16 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
     tmp_path: Path,
 ) -> None:
     revision_id = UUID("00000000-0000-0000-0000-000000000901")
+    query_scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-dream-test",
+            "entity_scope": "ledger:ledger-dream-test",
+            "as_of": "2026-07-22",
+            "timezone": "Asia/Hong_Kong",
+            "reporting_currency": "HKD",
+            "source_types": ["ledger.analytics"],
+        }
+    )
     snapshot_payload = {
         "schema_version": 2,
         "snapshot_id": "a" * 64,
@@ -41,6 +53,7 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
         },
         "context": {
             "as_of": "2026-07-22",
+            "timezone": "Asia/Hong_Kong",
             "observed_at": "2026-07-22T00:00:00+00:00",
             "sections": {
                 "financial_position": {
@@ -58,6 +71,8 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
             },
         },
         "context_fingerprint": "e" * 64,
+        "query_scope": query_scope,
+        "scope_fingerprint": query_scope["scope_fingerprint"],
     }
     result_payload = {
         "decision": "update",
@@ -87,11 +102,17 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
         user_id_resolver=lambda: "user-1",
     )
     by_name = {tool.name: tool for tool in tools}
+    production_tools = {
+        tool.name: tool for tool in apply_catalog_exposure_policy(tools)
+    }
 
     assert set(by_name) == {
         "dream_profile_snapshot_read",
         "dream_profile_commit",
     }
+    assert {
+        production_tools[name].catalog.exposure for name in production_tools
+    } == {"searchable"}
     snapshot = await by_name["dream_profile_snapshot_read"].custom_handler({})
     result = await by_name["dream_profile_commit"].custom_handler(
         {
@@ -105,7 +126,7 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
                     "markdown": "## Current\nUpdated",
                 }
             ],
-            "evidence_refs": ["financial_position.liquid_assets"],
+            "evidence_refs": ["0:financial_position.liquid_assets"],
         }
     )
 
@@ -154,6 +175,11 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
 
     projected = snapshot_tool.results.model_projector(materialized_snapshot)
     assert projected["projection"]["state"] == "complete"
+    assert "value" not in projected["context"]["sections"]["financial_position"]
+    assert any(
+        item.get("dream_ref") == "financial_position.liquid_assets"
+        for item in projected["evidence"]
+    )
     assert len(json.dumps(projected, ensure_ascii=False)) <= 48_000
     prepared = prepare_tool_result(
         call_id="dream-call",
@@ -181,10 +207,9 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
             }
         ],
     }
-    unavailable = snapshot_tool.results.model_projector(oversized)
-    assert unavailable["projection"] == {
-        "state": "unavailable",
-        "reason": "model_projection_limit_exceeded",
-        "max_chars": 48_000,
-    }
-    assert "snapshot_id" not in unavailable
+    partial = snapshot_tool.results.model_projector(oversized)
+    assert partial["projection"]["state"] == "partial"
+    assert partial["snapshot_id"] == "a" * 64
+    assert partial["scope_fingerprint"] == query_scope["scope_fingerprint"]
+    assert partial["projection"]["omitted_block_ids"] == ["block:large:0"]
+    assert len(json.dumps(partial, ensure_ascii=False)) <= 48_000

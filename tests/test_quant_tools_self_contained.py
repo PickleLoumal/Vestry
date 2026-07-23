@@ -9,8 +9,15 @@ import pytest
 
 
 class _StubSqlRepo:
-    def __init__(self) -> None:
+    def __init__(self, ledger_id: str = "ledger-quant-test") -> None:
         self.cashflow_calls: list[int] = []
+        self.ledger_id = ledger_id
+
+    async def resolved_ledger_id(self) -> str:
+        return self.ledger_id
+
+    async def get_reporting_currency(self) -> str:
+        return "USD"
 
     async def get_monthly_cashflow(self, months: int = 6, *, window=None):
         if window is not None:
@@ -226,7 +233,9 @@ async def test_scoring_burn_stats_impl_auto_series_from_ledger() -> None:
 
 
 @pytest.mark.asyncio
-async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics(monkeypatch) -> None:
+async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics(
+    monkeypatch,
+) -> None:
     from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 
     class _BudgetRepo(_StubSqlRepo):
@@ -263,9 +272,19 @@ async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics(monkeypatch
     )
     handler = build_quant_handlers(agent)["quant_get_budget_diagnostics"]
 
-    out = await handler({"months": 3})
+    out = await handler({"months": 3, "as_of": "2026-05-15"})
 
     assert repo.cashflow_calls == [3]
+    assert out["query_scope"]["ledger_id"] == "ledger-quant-test"
+    assert out["query_scope"]["as_of"] == "2026-05-15"
+    assert out["query_scope"]["arguments"]["detail"] == "summary"
+    assert out["scope_fingerprint"] == out["query_scope"]["scope_fingerprint"]
+    other_out = await build_quant_handlers(
+        SimpleNamespace(sql_repo=_BudgetRepo("ledger-quant-other"))
+    )["quant_get_budget_diagnostics"](
+        {"months": 3, "as_of": "2026-05-15"}
+    )
+    assert other_out["scope_fingerprint"] != out["scope_fingerprint"]
     assert out["reporting_currency"] == "HKD"
     assert out["budget_diagnostics"]["period"] == "last_3_complete_months"
     assert [row["period"] for row in out["budget_diagnostics"]["cash_flow"]] == [
@@ -302,6 +321,32 @@ async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics(monkeypatch
     assert phone["category_type"] == "sparse_observed"
     assert phone["requires_user_confirmation"] is True
     assert phone["sparse"] is True
+
+
+@pytest.mark.asyncio
+async def test_empty_cashflow_emits_availability_without_zero_facts() -> None:
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    class _EmptyRepo(_StubSqlRepo):
+        async def get_monthly_cashflow(self, months: int = 6, *, window=None):
+            return []
+
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
+    out = await build_quant_handlers(
+        SimpleNamespace(sql_repo=_EmptyRepo())
+    )["quant_get_cashflow"]({"months": 3})
+
+    assert out["health"]["status"] == "empty"
+    assert out["availability"] == "empty"
+    assert (
+        out["summary_text"]
+        == "No ledger records were available for this analysis."
+    )
+    assert [item["label"] for item in out["evidence"]] == ["Data availability"]
+    assert out["evidence"][0]["display_value"] == "Empty"
+    assert out["evidence"][0]["quantity"] is None
 
 
 class _StubGoalRepo:
@@ -344,7 +389,9 @@ async def test_quant_get_goals_impl_lists_active_goals(monkeypatch) -> None:
     monkeypatch.setattr(qt, "LedgerGoalRepository", lambda *a, **k: repo)
     monkeypatch.setattr(qt, "get_runtime_user_id", lambda: "user-1")
 
-    out = await qt.quant_get_goals_impl(agent=object())
+    out = await qt.quant_get_goals_impl(
+        agent=SimpleNamespace(sql_repo=_StubSqlRepo())
+    )
 
     assert repo.list_calls == [True]
     assert out["count"] == 1
@@ -401,7 +448,9 @@ async def test_quant_get_goals_impl_preserves_savings_goal_account_progress(
     monkeypatch.setattr(qt, "LedgerGoalRepository", lambda *a, **k: repo)
     monkeypatch.setattr(qt, "get_runtime_user_id", lambda: "user-1")
 
-    out = await qt.quant_get_goals_impl(agent=object())
+    out = await qt.quant_get_goals_impl(
+        agent=SimpleNamespace(sql_repo=_StubSqlRepo())
+    )
 
     goal = out["goals"][0]
     assert goal["kind"] == "savings"
@@ -429,6 +478,15 @@ async def test_quant_get_goals_impl_preserves_savings_goal_account_progress(
             }
         ],
     }
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    evidence = _attach_evidence("quant_get_goals", out)["evidence"]
+    assert {item["label"] for item in evidence} == {
+        "Japan trip target",
+        "Japan trip saved",
+        "Japan trip funded",
+    }
+    assert all("goals.g-save-1.savings" in item["locator"] for item in evidence)
 
 
 @pytest.mark.asyncio
@@ -440,7 +498,9 @@ async def test_quant_get_goals_impl_reports_no_active_goals(monkeypatch) -> None
     monkeypatch.setattr(qt, "get_runtime_user_id", lambda: None)
     monkeypatch.setattr(qt, "get_ledger_owner_user_id", lambda: None)
 
-    out = await qt.quant_get_goals_impl(agent=object())
+    out = await qt.quant_get_goals_impl(
+        agent=SimpleNamespace(sql_repo=_StubSqlRepo())
+    )
 
     assert out["count"] == 0
     assert out["goals"] == []

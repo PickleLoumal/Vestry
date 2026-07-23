@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from vestry.attribution.scope import scope_fingerprint
 from vestry.ledger.models import BudgetModel, CategoryModel, LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.presentation.routers.budgets import (
@@ -46,22 +47,34 @@ def test_budget_period_pacing_reallocates_underspend_to_remaining_days() -> None
     assert pacing["daily_budget_amount"] == 322.22
 
 
+def test_budget_amount_pacing_uses_decimal_rounding_before_float_transport() -> None:
+    pacing = LedgerBudgetRepository._budget_amount_pacing(
+        total_amount=Decimal("1000"),
+        remaining=Decimal("-999.97"),
+        period_day_count=10,
+        remaining_day_count=2,
+    )
+
+    assert pacing["daily_budget_amount"] == -499.98
+
+
 def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
+    query_scope = {
+        "ledger_id": "ledger-test",
+        "month": "2026-01",
+        "as_of": "2026-01-02",
+        "timezone": "Asia/Hong_Kong",
+        "reporting_currency": "HKD",
+        "category_grain": "root_expense",
+        "respect_budget_exclusion": True,
+    }
     response = BudgetPlanResponse.model_validate(
         {
             "availability": "available",
             "unavailable_reason": None,
             "issues": [],
-            "query_scope": {
-                "ledger_id": "ledger-test",
-                "month": "2026-01",
-                "as_of": "2026-01-02",
-                "timezone": "Asia/Hong_Kong",
-                "reporting_currency": "HKD",
-                "category_grain": "root_expense",
-                "respect_budget_exclusion": True,
-            },
-            "scope_fingerprint": "scope-test",
+            "query_scope": query_scope,
+            "scope_fingerprint": scope_fingerprint(query_scope),
             "source_revision": "revision-test",
             "ledger_id": "ledger-test",
             "timezone": "Asia/Hong_Kong",
@@ -679,22 +692,23 @@ async def test_budget_router_passes_scope_fields_to_repo() -> None:
 @pytest.mark.asyncio
 async def test_budget_plan_router_forwards_user_as_of_date() -> None:
     requested_date = date(2026, 7, 4)
+    query_scope = {
+        "ledger_id": "ledger-test",
+        "month": "2026-07",
+        "as_of": "2026-07-04",
+        "timezone": "Asia/Hong_Kong",
+        "reporting_currency": "HKD",
+        "category_grain": "root_expense",
+        "respect_budget_exclusion": True,
+    }
     repo = SimpleNamespace(
         get_plan=AsyncMock(
             return_value={
                 "availability": "unavailable",
                 "unavailable_reason": "no_effective_plan",
                 "issues": [],
-                "query_scope": {
-                    "ledger_id": "ledger-test",
-                    "month": "2026-07",
-                    "as_of": "2026-07-04",
-                    "timezone": "Asia/Hong_Kong",
-                    "reporting_currency": "HKD",
-                    "category_grain": "root_expense",
-                    "respect_budget_exclusion": True,
-                },
-                "scope_fingerprint": "scope-test",
+                "query_scope": query_scope,
+                "scope_fingerprint": scope_fingerprint(query_scope),
                 "source_revision": None,
                 "ledger_id": "ledger-test",
                 "timezone": "Asia/Hong_Kong",

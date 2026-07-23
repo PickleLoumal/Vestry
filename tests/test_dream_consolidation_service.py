@@ -32,7 +32,9 @@ async def test_structured_commit_is_atomic_and_idempotent(automation_db) -> None
     observed_at = datetime(2026, 7, 22, tzinfo=timezone.utc)
     context = DreamContextSnapshot(
         user_id=user_id,
+        ledger_id="ledger-dream-test",
         as_of="2026-07-22",
+        timezone="Asia/Hong_Kong",
         observed_at=observed_at,
         sections=(
             DreamContextSection(
@@ -51,6 +53,12 @@ async def test_structured_commit_is_atomic_and_idempotent(automation_db) -> None
         context_reader=_FixedContextReader(context),
     )
     snapshot = await service.snapshot(user_id=user_id)
+    snapshot_payload = snapshot.to_dict()
+    assert snapshot_payload["query_scope"]["ledger_id"] == "ledger-dream-test"
+    assert (
+        snapshot_payload["scope_fingerprint"]
+        == snapshot_payload["query_scope"]["scope_fingerprint"]
+    )
     no_change = await service.commit(
         user_id=user_id,
         snapshot_id=snapshot.snapshot_id,
@@ -71,7 +79,7 @@ async def test_structured_commit_is_atomic_and_idempotent(automation_db) -> None
                 "markdown": "## Position\nCurrent.",
             }
         ],
-        "evidence_refs": ["financial_position.liquid_assets"],
+        "evidence_refs": ["0:financial_position.liquid_assets"],
     }
 
     first = await service.commit(**arguments)

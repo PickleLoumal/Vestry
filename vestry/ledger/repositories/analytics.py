@@ -1673,6 +1673,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         include_transactions: bool = False,
         top_n: int = 10,
         category_match: str = "exact",
+        category_view: str | None = None,
     ) -> dict[str, Any]:
         return await self._get_flow_by_period(
             tx_type="expense",
@@ -1689,6 +1690,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             include_transactions=include_transactions,
             top_n=top_n,
             category_match=category_match,
+            category_view=category_view,
             total_key="total_expense",
             list_key="categories",
         )
@@ -1708,6 +1710,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         include_transactions: bool = False,
         top_n: int = 10,
         category_match: str = "exact",
+        category_view: str | None = None,
     ) -> dict[str, Any]:
         return await self._get_flow_by_period(
             tx_type="income",
@@ -1724,6 +1727,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             include_transactions=include_transactions,
             top_n=top_n,
             category_match=category_match,
+            category_view=category_view,
             total_key="total_income",
             list_key="sources",
         )
@@ -1779,9 +1783,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     .all()
                 )
                 for category in root_rows:
+                    category_id = self._uuid_str(category.id)
                     buckets.setdefault(
-                        str(category.name),
+                        category_id or f"name:{category.name}",
                         {
+                            "category_id": category_id,
                             "category": str(category.name),
                             "monthly_amounts": dict.fromkeys(month_labels, 0.0),
                         },
@@ -1795,9 +1801,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     row.get("category_path") or row.get("category") or "Uncategorized"
                 )
                 root = path.split(" / ", 1)[0].strip() or "Uncategorized"
+                root_category_id = self._uuid_str(row.get("root_category_id"))
                 bucket = buckets.setdefault(
-                    root,
+                    root_category_id or f"name:{root}",
                     {
+                        "category_id": root_category_id,
                         "category": root,
                         "monthly_amounts": dict.fromkeys(month_labels, 0.0),
                     },
@@ -2418,6 +2426,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         include_transactions: bool,
         top_n: int,
         category_match: str,
+        category_view: str | None,
         total_key: str,
         list_key: str,
     ) -> dict[str, Any]:
@@ -2469,12 +2478,58 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     continue
                 filtered.append((row, amount_value, category_name))
 
+            normalized_group_by = (group_by or "category").lower()
+            normalized_category_view = CategoryView(
+                category_view
+                or (
+                    CategoryView.ROOT.value
+                    if normalized_group_by == "category"
+                    and (category_match or "exact").lower() == "root"
+                    else CategoryView.FULL_PATH.value
+                )
+            )
             grouped: dict[str, float] = defaultdict(float)
+            category_records: dict[str, dict[str, Any]] = {}
             for row, amount_value, category_name in filtered:
-                if (group_by or "category").lower() == "category" and (
-                    category_match or "exact"
-                ).lower() == "root":
-                    key = category_name.split(" / ", 1)[0]
+                if normalized_group_by == "category":
+                    path = str(row.get("category_path") or category_name)
+                    if normalized_category_view is CategoryView.ROOT:
+                        category_id = row.get("root_category_id")
+                        root_category_id = category_id
+                        name = str(
+                            row.get("root_category_name") or path.split(" / ", 1)[0]
+                        )
+                        output_path = name
+                    elif normalized_category_view is CategoryView.LEAF:
+                        category_id = row.get("category_id")
+                        root_category_id = row.get("root_category_id")
+                        name = str(
+                            row.get("category_name") or path.rsplit(" / ", 1)[-1]
+                        )
+                        output_path = path
+                    else:
+                        category_id = row.get("category_id")
+                        root_category_id = row.get("root_category_id")
+                        name = path
+                        output_path = path
+                    key = str(category_id or f"path:{output_path}")
+                    category_records.setdefault(
+                        key,
+                        {
+                            "category_id": (
+                                str(category_id) if category_id is not None else None
+                            ),
+                            "root_category_id": (
+                                str(root_category_id)
+                                if root_category_id is not None
+                                else None
+                            ),
+                            "name": name or "Uncategorized",
+                            "path": output_path or "Uncategorized",
+                            "currency": currency,
+                            "category_view": normalized_category_view.value,
+                        },
+                    )
                 else:
                     key = self._group_key(
                         group_by=group_by,
@@ -2502,16 +2557,19 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             else:
                 trend = []
                 cap = len(sorted_items) if top_n <= 0 else max(0, top_n)
-                list_items = [
-                    {
-                        "name": key,
-                        "amount": round(value, 2),
-                        "percentage": round(
-                            (value / total_value * 100) if total_value > 0 else 0.0, 2
-                        ),
-                    }
-                    for key, value in sorted_items[:cap]
-                ]
+                list_items = []
+                for key, value in sorted_items[:cap]:
+                    category_record = category_records.get(key, {"name": key})
+                    list_items.append(
+                        {
+                            **category_record,
+                            "amount": round(value, 2),
+                            "percentage": round(
+                                (value / total_value * 100) if total_value > 0 else 0.0,
+                                2,
+                            ),
+                        }
+                    )
 
             result: dict[str, Any] = {
                 "period": period_label,
@@ -2530,6 +2588,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "group_by": group_by,
                     "sort_by": sort_by,
                     "category_match": category_match,
+                    "category_view": normalized_category_view.value,
+                    "exclude_from_ei": True,
                 },
             }
 
@@ -2696,6 +2756,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             classification_basis = "varies_across_complete_months"
             requires_user_confirmation = False
         return {
+            "category_id": bucket.get("category_id"),
             "category": bucket["category"],
             "category_type": category_type,
             "classification_basis": classification_basis,

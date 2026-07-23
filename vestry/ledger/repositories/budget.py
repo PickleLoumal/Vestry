@@ -20,6 +20,7 @@ from vestry.application.services.journal import (
     Money,
     build_budget_comparison_snapshot,
 )
+from vestry.attribution.scope import scope_fingerprint
 from vestry.ledger.budget_pace import (
     BUDGET_HISTORY_WINDOW_MONTHS,
     BudgetHistoryMonth,
@@ -875,8 +876,8 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             category_id = self._uuid_str(category.id)
             if category_id is None:
                 continue
-            allocated = allocation_by_category.get(category_id, Decimal("0"))
-            spent = spent_by_root.get(category_id, Decimal("0"))
+            allocated = round(allocation_by_category.get(category_id, Decimal("0")), 2)
+            spent = round(spent_by_root.get(category_id, Decimal("0")), 2)
             category_remaining = allocated - spent
             category_utilization = (
                 (spent / allocated * Decimal("100")) if allocated > 0 else Decimal("0")
@@ -890,11 +891,11 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 {
                     "category_id": category_id,
                     "category_name": category.name,
-                    "allocated_amount": round(float(allocated), 2),
-                    "spent": round(float(spent), 2),
-                    "remaining": round(float(category_remaining), 2),
-                    "utilization_pct": round(float(category_utilization), 2),
-                    "allocation_pct": round(float(allocation_pct), 2),
+                    "allocated_amount": float(allocated),
+                    "spent": float(spent),
+                    "remaining": float(category_remaining),
+                    "utilization_pct": float(round(category_utilization, 2)),
+                    "allocation_pct": float(round(allocation_pct, 2)),
                     **self._budget_amount_pacing(
                         total_amount=allocated,
                         remaining=category_remaining,
@@ -911,8 +912,8 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
         tags: list[dict[str, Any]] = []
         for tag in tag_labels:
-            allocated = allocation_by_tag.get(tag, Decimal("0"))
-            spent = spent_by_tag.get(tag, Decimal("0"))
+            allocated = round(allocation_by_tag.get(tag, Decimal("0")), 2)
+            spent = round(spent_by_tag.get(tag, Decimal("0")), 2)
             tag_remaining = allocated - spent
             tag_utilization = (
                 (spent / allocated * Decimal("100")) if allocated > 0 else Decimal("0")
@@ -925,11 +926,11 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             tags.append(
                 {
                     "tag": tag,
-                    "allocated_amount": round(float(allocated), 2),
-                    "spent": round(float(spent), 2),
-                    "remaining": round(float(tag_remaining), 2),
-                    "utilization_pct": round(float(tag_utilization), 2),
-                    "allocation_pct": round(float(allocation_pct), 2),
+                    "allocated_amount": float(allocated),
+                    "spent": float(spent),
+                    "remaining": float(tag_remaining),
+                    "utilization_pct": float(round(tag_utilization, 2)),
+                    "allocation_pct": float(round(allocation_pct, 2)),
                     **self._budget_amount_pacing(
                         total_amount=allocated,
                         remaining=tag_remaining,
@@ -978,9 +979,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
 
     @staticmethod
     def _budget_scope_fingerprint(query_scope: dict[str, Any]) -> str:
-        return hashlib.sha256(
-            json.dumps(query_scope, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
+        return scope_fingerprint(query_scope)
 
     def _plan_source_revision(
         self,
@@ -1046,8 +1045,8 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             else Decimal("0")
         )
         return {
-            "period_daily_budget_amount": round(float(period_daily), 2),
-            "daily_budget_amount": round(float(dynamic_daily), 2),
+            "period_daily_budget_amount": float(round(period_daily, 2)),
+            "daily_budget_amount": float(round(dynamic_daily, 2)),
         }
 
     @staticmethod

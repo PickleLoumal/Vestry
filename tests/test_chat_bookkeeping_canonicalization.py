@@ -7,7 +7,7 @@ import pytest
 
 
 def _resolved_provider():
-    from vestry.orchestrator.langgraph.types import (
+    from vestry.runtime.providers.contracts import (
         ProviderCapabilities,
         ProviderName,
         ResolvedProvider,
@@ -26,52 +26,36 @@ def _resolved_provider():
     )
 
 
-def _graph_context():
-    from vestry.orchestrator.langgraph.types import (
-        GraphNodeContext,
-        GraphPhase,
-        GraphRunRequest,
-        GraphRunStatus,
-        ProviderName,
-    )
+def _turn_context():
+    from vestry.runtime.loop.event_stream import RunEventEmitter
+    from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
+    from vestry.runtime.providers.contracts import ProviderName
 
-    request = GraphRunRequest(
+    request = TurnRequest(
         run_id="run_bookkeeping_schema",
         query="帮我记一笔账: 四月二号 Golflab",
         provider=ProviderName.XAI,
+        session_id="session-bookkeeping-schema",
+        metadata={"actor": "user-1", "user_id": "user-1"},
     )
-    return GraphNodeContext(
+    return TurnExecutionContext(
         request=request,
         provider=_resolved_provider(),
-        phase=GraphPhase.SYNTHESIS,
-        status=GraphRunStatus.RUNNING,
-        current_phase=GraphPhase.SYNTHESIS,
-        phase_history=(GraphPhase.BOOTSTRAP, GraphPhase.PLANNING, GraphPhase.SYNTHESIS),
-        events=(),
-        context={},
-        provenance=(),
-        artifacts=(),
-        draft_markdown=None,
-        draft_visibility="user",
-        attribution_snapshot=None,
-        attributed_answer=None,
-        usage=None,
-        output=None,
-        error=None,
+        emitter=RunEventEmitter(run_id=request.run_id),
     )
 
 
 @pytest.mark.asyncio
-async def test_synthesis_node_service_injects_bookkeeping_schema_into_prompt(
+async def test_agent_turn_executor_injects_bookkeeping_schema_into_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
-    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
     from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
 
     captured_prompt_kwargs: dict[str, object] = {}
 
-    class _FakeResponsesAgentLoop:
+    class _FakeModelToolLoop:
         def __init__(
             self,
             *,
@@ -101,21 +85,17 @@ async def test_synthesis_node_service_injects_bookkeeping_schema_into_prompt(
         return "Prompt with bookkeeping schema."
 
     monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
-        lambda: (lambda _event: None),
-    )
-    monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
-        _FakeResponsesAgentLoop,
+        "vestry.runtime.loop.execution.ModelToolLoop",
+        _FakeModelToolLoop,
     )
 
-    service = SynthesisNodeService(
+    service = AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=_prompt_builder,
         bookkeeping_schema_provider=_bookkeeping_schema_provider,
     )
 
-    await service(_graph_context())
+    await service(_turn_context())
 
     assert captured_prompt_kwargs["account_schema"] == [
         "Account: 汇丰One(3197)",
@@ -124,17 +104,17 @@ async def test_synthesis_node_service_injects_bookkeeping_schema_into_prompt(
 
 
 @pytest.mark.asyncio
-async def test_synthesis_node_service_injects_active_goals_into_prompt(
+async def test_agent_turn_executor_injects_active_goals_into_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
     from vestry.orchestrator.prompts.fragments import ActiveGoalSummary
-    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
     from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
 
     captured_prompt_kwargs: dict[str, object] = {}
 
-    class _FakeResponsesAgentLoop:
+    class _FakeModelToolLoop:
         def __init__(
             self,
             *,
@@ -169,21 +149,17 @@ async def test_synthesis_node_service_injects_active_goals_into_prompt(
         return "Prompt with active goals."
 
     monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
-        lambda: (lambda _event: None),
-    )
-    monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
-        _FakeResponsesAgentLoop,
+        "vestry.runtime.loop.execution.ModelToolLoop",
+        _FakeModelToolLoop,
     )
 
-    service = SynthesisNodeService(
+    service = AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=_prompt_builder,
         active_goal_provider=_active_goal_provider,
     )
 
-    await service(_graph_context())
+    await service(_turn_context())
 
     active_goals = captured_prompt_kwargs["active_goals"]
     assert isinstance(active_goals, tuple)
@@ -222,7 +198,10 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
         "category options" in UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert "never set untargeted categories to 0" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Treat housing/住房 as fixed" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "Do not classify housing or any other category as fixed from its name"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
 
 
 def test_unified_prompt_requires_summarized_transaction_descriptions() -> None:

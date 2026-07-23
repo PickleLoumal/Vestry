@@ -356,6 +356,7 @@ def canonical_text_hash(value: str) -> str:
 def canonical_json_hash(value: Any) -> str:
     encoded = json.dumps(
         value,
+        allow_nan=False,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),

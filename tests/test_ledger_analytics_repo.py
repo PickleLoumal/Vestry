@@ -488,6 +488,8 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
         return_value=[
             {
                 "category_id": "social-root",
+                "root_category_id": "social-root",
+                "root_category_name": "社交",
                 "type": "expense",
                 "amount_base": 100.0,
                 "transaction_date": repo._today(),
@@ -498,6 +500,8 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
             },
             {
                 "category_id": "social-leaf",
+                "root_category_id": "social-root",
+                "root_category_name": "社交",
                 "type": "expense",
                 "amount_base": 250.0,
                 "transaction_date": repo._today(),
@@ -508,6 +512,8 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
             },
             {
                 "category_id": "food-leaf",
+                "root_category_id": "food-leaf",
+                "root_category_name": "餐饮",
                 "type": "expense",
                 "amount_base": 80.0,
                 "transaction_date": repo._today(),
@@ -547,9 +553,19 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
     assert result["start_date"] is not None
     assert result["end_date"] is not None
     assert result["categories"] == [
-        {"name": "社交", "amount": 350.0, "percentage": 100.0}
+        {
+            "category_id": "social-root",
+            "root_category_id": "social-root",
+            "name": "社交",
+            "path": "社交",
+            "currency": "HKD",
+            "category_view": "root",
+            "amount": 350.0,
+            "percentage": 100.0,
+        }
     ]
     assert result["filters"]["category_match"] == "root"
+    assert result["filters"]["category_view"] == "root"
 
 
 @pytest.mark.asyncio
