@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import errno
+import json
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from vestry.desktop import backups
+from vestry.desktop.embedded_pg import PostgresRuntime
+
+
+def _fake_postgres_runtime(tmp_path: Path) -> PostgresRuntime:
+    bin_dir = tmp_path / "pg-bin"
+    bin_dir.mkdir()
+    pg_dump = bin_dir / "pg_dump"
+    pg_dump.write_text(
+        """#!/bin/sh
+set -eu
+for argument in "$@"; do
+  case "$argument" in
+    --file=*) destination="${argument#--file=}" ;;
+  esac
+done
+test -n "${destination:-}"
+printf 'verified fake database dump' > "$destination"
+""",
+        encoding="utf-8",
+    )
+    pg_restore = bin_dir / "pg_restore"
+    pg_restore.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    pg_dump.chmod(0o755)
+    pg_restore.chmod(0o755)
+    return PostgresRuntime(
+        host="127.0.0.1",
+        port=5842,
+        user="postgres",
+        password="secret",
+        bin_dir=bin_dir,
+        pgdata=tmp_path / "pgdata",
+        reused_existing=True,
+    )
+
+
+def test_snapshot_is_verified_and_contains_portable_local_data(tmp_path: Path) -> None:
+    runtime = _fake_postgres_runtime(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "provider_credential_key").write_text("credential-key", encoding="utf-8")
+    uploads = home / "uploads"
+    uploads.mkdir()
+    (uploads / "statement.csv").write_text("private", encoding="utf-8")
+
+    snapshot = backups.create_snapshot(
+        home,
+        runtime,
+        reason="test",
+        app_version="1.2.3",
+    )
+    manifest = backups.verify_snapshot(snapshot, runtime=runtime)
+
+    assert snapshot.suffix == backups.LOCAL_BACKUP_SUFFIX
+    assert (snapshot.stat().st_mode & 0o777) == 0o600
+    assert manifest["app_version"] == "1.2.3"
+    assert manifest["databases"] == list(backups.DATABASES)
+    assert "files/provider_credential_key" in manifest["files"]
+    assert "files/uploads/statement.csv" in manifest["files"]
+
+
+def test_portable_backup_encryption_round_trips_and_rejects_wrong_password(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"sensitive financial backup" * 100)
+    encrypted = tmp_path / f"portable{backups.PORTABLE_BACKUP_SUFFIX}"
+    restored = tmp_path / "restored.bin"
+
+    backups._encrypt_file(source, encrypted, "correct horse battery staple")
+    backups._decrypt_file(encrypted, restored, "correct horse battery staple")
+
+    assert restored.read_bytes() == source.read_bytes()
+    assert (encrypted.stat().st_mode & 0o777) == 0o600
+    with pytest.raises(backups.DesktopBackupError, match=r"incorrect|damaged"):
+        backups._decrypt_file(encrypted, restored, "this password is wrong")
+
+
+def test_snapshot_rejects_files_not_covered_by_the_manifest(tmp_path: Path) -> None:
+    payload = tmp_path / "payload"
+    database_root = payload / "databases"
+    database_root.mkdir(parents=True)
+    files: dict[str, str] = {}
+    for database in backups.DATABASES:
+        dump = database_root / f"{database}.dump"
+        dump.write_bytes(b"verified dump")
+        files[dump.relative_to(payload).as_posix()] = backups._sha256(dump)
+    (payload / "untracked.txt").write_text("not authenticated", encoding="utf-8")
+    (payload / "manifest.json").write_text(
+        json.dumps(
+            {
+                "format_version": backups.BACKUP_FORMAT_VERSION,
+                "created_at": "2026-07-23T00:00:00+00:00",
+                "reason": "test",
+                "app_version": "1.2.3",
+                "databases": list(backups.DATABASES),
+                "files": files,
+            }
+        ),
+        encoding="utf-8",
+    )
+    snapshot = tmp_path / f"untracked{backups.LOCAL_BACKUP_SUFFIX}"
+    with tarfile.open(snapshot, "w:gz") as archive:
+        for candidate in payload.rglob("*"):
+            archive.add(candidate, arcname=candidate.relative_to(payload))
+
+    with pytest.raises(backups.DesktopBackupError, match="do not match"):
+        backups.verify_snapshot(snapshot)
+
+
+def test_restore_rejects_backup_created_by_newer_application(tmp_path: Path) -> None:
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"sensitive financial backup")
+    encrypted = tmp_path / f"portable{backups.PORTABLE_BACKUP_SUFFIX}"
+    backups._encrypt_file(source, encrypted, "correct horse battery staple")
+
+    with pytest.raises(backups.DesktopBackupError, match="newer Vestry"):
+        backups._assert_app_version_compatible(
+            {"app_version": "2.0.0"},
+            current_app_version="1.9.9",
+        )
+
+    backups._assert_app_version_compatible(
+        {"app_version": "1.9.9"},
+        current_app_version="2.0.0",
+    )
+
+
+class _MigrationProbe:
+    def __init__(self, current: str) -> None:
+        self.current = current
+
+    def execute_sql(
+        self,
+        _runtime: PostgresRuntime,
+        _database: str,
+        sql: str,
+    ) -> str:
+        if "to_regclass" in sql:
+            return "alembic_version"
+        return self.current
+
+
+def test_migration_backup_only_runs_when_an_existing_install_is_behind(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = _fake_postgres_runtime(tmp_path)
+    created = tmp_path / f"created{backups.LOCAL_BACKUP_SUFFIX}"
+    monkeypatch.setattr(
+        backups,
+        "create_snapshot",
+        lambda *_args, **_kwargs: created,
+    )
+    monkeypatch.setattr(backups, "_target_migration_heads", lambda _root: {"head-b"})
+    monkeypatch.setattr(backups, "prune_local_snapshots", lambda _home: None)
+
+    assert (
+        backups.backup_before_pending_migrations(
+            tmp_path,
+            _MigrationProbe("head-a"),  # type: ignore[arg-type]
+            runtime,
+            tmp_path,
+            app_version="1.2.3",
+            existing_installation=True,
+        )
+        == created
+    )
+    assert (
+        backups.backup_before_pending_migrations(
+            tmp_path,
+            _MigrationProbe("head-b"),  # type: ignore[arg-type]
+            runtime,
+            tmp_path,
+            app_version="1.2.3",
+            existing_installation=True,
+        )
+        is None
+    )
+def test_local_snapshot_retention_keeps_the_newest_files(tmp_path: Path) -> None:
+    backup_root = tmp_path / "backups"
+    backup_root.mkdir()
+    snapshots = []
+    for index in range(4):
+        snapshot = backup_root / f"{index}{backups.LOCAL_BACKUP_SUFFIX}"
+        snapshot.write_text(str(index), encoding="utf-8")
+        snapshot.touch()
+        snapshots.append(snapshot)
+
+    backups.prune_local_snapshots(tmp_path, keep=2)
+
+    remaining = sorted(backup_root.glob(f"*{backups.LOCAL_BACKUP_SUFFIX}"))
+    assert len(remaining) == 2
+    assert set(remaining) == set(snapshots[-2:])
+
+
+def test_disk_full_does_not_publish_partial_snapshot(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = _fake_postgres_runtime(tmp_path)
+    home = tmp_path / "home"
+    destination = tmp_path / "backups" / f"snapshot{backups.LOCAL_BACKUP_SUFFIX}"
+    real_open = backups.tarfile.open
+
+    def fail_archive_write(name, mode="r", *args, **kwargs):
+        if mode == "w:gz":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_open(name, mode, *args, **kwargs)
+
+    monkeypatch.setattr(backups.tarfile, "open", fail_archive_write)
+
+    with pytest.raises(OSError) as exc_info:
+        backups.create_snapshot(
+            home,
+            runtime,
+            reason="disk-full",
+            app_version="1.2.3",
+            destination=destination,
+        )
+
+    assert exc_info.value.errno == errno.ENOSPC
+    assert not destination.exists()
+    assert not destination.with_name(f".{destination.name}.tmp").exists()

@@ -227,6 +227,15 @@ class EmbeddedPostgres:
             return False
         return True
 
+    def execute_sql(
+        self,
+        runtime: PostgresRuntime,
+        database: str,
+        sql: str,
+    ) -> str:
+        """Execute trusted launcher-owned SQL and return unaligned output."""
+        return self._run_psql(runtime, database, sql)
+
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
