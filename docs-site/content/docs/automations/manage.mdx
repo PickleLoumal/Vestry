@@ -1,0 +1,98 @@
+---
+title: Manage automations
+description: Run, pause, resume, edit, inspect history, open linked chats, reset memory, and delete an automation.
+---
+
+Open **Automations** and select an item to reach its detail page.
+
+## Run now
+
+Select **Run now** to execute the automation immediately.
+
+Use this after:
+
+- creating the automation;
+- changing instructions;
+- changing schedule or access;
+- resetting memory;
+- correcting ledger data that affected the result.
+
+The manual run becomes part of run history like a scheduled run.
+
+## Pause and resume
+
+Select **Pause** to stop future scheduled runs. Existing run and chat history remains available.
+
+Select **Resume** to allow the schedule to continue. Before resuming after a long pause, review:
+
+- instructions;
+- schedule and timezone;
+- tools and skills;
+- provider/model availability;
+- whether financial assumptions are still current.
+
+## Edit details
+
+Use **Edit details** to change the same configuration used at creation: name, instructions, schedule, time, web search, tools, skills, and reviewed access.
+
+After a material change, run once manually and inspect the output.
+
+## Read run history
+
+The detail page lists runs and their state. Open a run to inspect the associated chat. Opening a run can mark it read.
+
+In the chat, review:
+
+- the instruction used for that run;
+- model progress and tools;
+- questions or permission issues;
+- sources;
+- final answer;
+- proposals and their state.
+
+## Execution memory
+
+Automation memory allows later runs to retain relevant execution context. It is useful for continuity but can also preserve an outdated assumption.
+
+Reset memory when:
+
+- the automation's purpose has changed;
+- an earlier run stored a wrong or obsolete assumption;
+- you want the next run to begin from the current instruction only;
+- results repeatedly refer to context that no longer applies.
+
+## Reset memory
+
+### Open the automation detail
+
+Review the displayed execution-memory summary.
+
+### Select Reset memory
+
+Confirm the reset action.
+
+### Understand what remains
+
+Vestry archives the prior local memory state and resets the active memory to its base title. Run and chat history are not deleted.
+
+### Test the next run
+
+Use **Run now** and confirm the obsolete context is gone.
+
+## Delete an automation
+
+Delete when the automation should no longer exist. Review the confirmation and preserve any run outputs you need.
+
+Deleting an automation does not automatically reverse ledger records or approved proposals created by its runs. Inspect those records separately.
+
+## Troubleshoot a failed run
+
+1. open the run and linked chat;
+2. identify whether failure came from the instruction, permission, tool, provider/model, web source, or ledger data;
+3. check AI provider keys and model settings;
+4. confirm required tools and skills remain enabled;
+5. narrow or correct the instruction;
+6. rerun manually;
+7. resume scheduled use only after the manual run succeeds.
+
+Run history is the audit trail. Diagnose an automation from its run and linked chat, not only from the latest summary on the automation card.

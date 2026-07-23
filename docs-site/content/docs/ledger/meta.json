@@ -1,0 +1,15 @@
+{
+  "title": "Core ledger",
+  "pages": [
+    "overview",
+    "accounts",
+    "account-details",
+    "transactions",
+    "categories",
+    "budgeting",
+    "goals",
+    "subscriptions",
+    "installments",
+    "csv-imports"
+  ]
+}

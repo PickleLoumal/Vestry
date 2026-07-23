@@ -1,0 +1,133 @@
+---
+title: Concepts
+description: Understand how the ledger, Vestry Intelligence, tools, skills, memory, sources, permissions, and accounting rules work together.
+---
+
+Vestry combines a deterministic financial system of record with an intelligence layer that can interpret that record and work through controlled capabilities.
+
+## The ledger is the source of record
+
+The ledger stores structured financial state:
+
+- accounts and balances;
+- transactions and transfers;
+- categories and tags;
+- budgets and goals;
+- subscriptions and installments;
+- posted adjustments and accepted changes.
+
+Ledger operations are deterministic: the same posted records produce the same accounting result. Correct an amount, account, category, date, or transaction direction in the structured ledger surface that owns it.
+
+## Vestry Intelligence interprets and acts
+
+Vestry Intelligence interprets requests and context, selects tools, performs analysis, asks for missing information, and publishes an answer. It can use:
+
+- ledger-reading tools;
+- calculators and domain tools;
+- enabled skills;
+- curated memory and Dream context;
+- automation execution memory;
+- uploaded files;
+- current web sources when permitted.
+
+AI output is probabilistic. Two runs can phrase or organize a result differently. Important numbers should be grounded in tools or cited sources rather than invented from prose.
+
+## Tools connect reasoning to capabilities
+
+Tools are the controlled bridge between reasoning and product capabilities. A tool can read structured data, calculate a result, search, prepare a proposal, or return evidence and a display contract.
+
+Tools have explicit schemas and availability. An unavailable or failed tool should be surfaced rather than silently replaced with fabricated data.
+
+## Skills define the method
+
+Skills are protocols that tell Vestry how to approach specialized work. A skill is not a data source and does not automatically grant tool access. It shapes the method, constraints, and allowed capabilities.
+
+## Memory provides durable context
+
+Memory stores curated user context and preferences. Dream provides a longer editable profile. Automation execution memory provides continuity within one recurring job.
+
+These layers do not override current ledger data. A stored statement such as “my cash is about 50,000” is context; the current account balance is the financial fact used for calculations.
+
+## Sources and verification support claims
+
+When Vestry uses external information, sources show where claims came from. Before publication, the answer goes through deterministic structural and attribution checks.
+
+Verification helps connect evidence to claims. It does not make an old source current, and it does not approve a financial change.
+
+## Permissions and proposals are separate
+
+Controlled work has two gates:
+
+1. **Tool permission** allows a capability to run.
+2. **Proposal approval** applies the prepared financial result.
+
+Allowing a tool to calculate or prepare work does not post that result to the ledger. The proposal must still be reviewed and approved through its explicit action.
+
+## Accounts have financial meaning
+
+An asset represents value you own. A liability represents value you owe. A credit card adds statement and repayment behavior to liability semantics.
+
+Choose the correct account type instead of relying on a manually negative number to imply financial meaning.
+
+## Opening balances need dates
+
+An opening balance is true **as of** a date. Transactions before or after that date change what the current balance should be.
+
+Use the same reference date when establishing a starting net-worth snapshot across accounts.
+
+## Transactions have economic types
+
+- **Income** increases value through earnings or another economic inflow.
+- **Expense** represents consumption or cost.
+- **Transfer** moves value between your own accounts.
+
+A card payment is generally a transfer from an asset account that reduces a liability. Counting it as a new expense after the original card purchase double counts spending.
+
+## Categories and tags have different roles
+
+Categories form an income or expense hierarchy. Use the leaf identity and full path. Tags add a second dimension such as business, project, or analytical grouping.
+
+Do not encode several unrelated dimensions into a long category name when one belongs in a tag.
+
+## Native and reporting currencies differ
+
+An account stores values in its native currency. Reporting currency consolidates multiple accounts for overview and analysis.
+
+For a cross-currency transfer, record the actual amount sent and received, include explicit fees where supported, and do not assume nominal equality.
+
+## Dates follow the profile timezone
+
+The profile timezone determines local day and period boundaries. It also affects schedule presentation.
+
+Transaction date represents the economic event. Statement dates, due dates, and automation run times retain their own separate meaning.
+
+## Recurring records are schedules
+
+A subscription or installment defines future behavior. **Auto post** creates eligible due entries when the posting workflow runs.
+
+Before auto-posting, check whether the period was already recorded manually. After posting, inspect the created transaction.
+
+## Reconciliation corrects a known endpoint
+
+Reconciliation posts the difference between the current ledger balance and a real target balance. Before reconciling, check missing or duplicate transactions, transfer direction, opening balance date, pending activity, and currency.
+
+Reconciliation is not a substitute for classifying activity correctly.
+
+## History preserves identity
+
+Renaming an account or category preserves its identity and dependencies. Creating a replacement can fragment history.
+
+Memory edits preserve a supersede chain. Proposal versions protect against approving stale data. Import history and posted ledger records have separate lifecycles.
+
+## Derived views follow source records
+
+Overview, trends, budget pace, goals, and analysis are derived. When a summary is wrong, trace it back in this order:
+
+1. account identity and balance;
+2. transaction type, direction, date, and currency;
+3. category and tag;
+4. budget or goal definition;
+5. recurring schedule;
+6. profile timezone and reporting currency.
+
+Use a dedicated product page for the final check. Vestry Intelligence explains what happened; the structured record confirms the resulting state.

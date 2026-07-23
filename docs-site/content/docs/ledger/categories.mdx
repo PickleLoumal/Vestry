@@ -1,0 +1,102 @@
+---
+title: Categories
+description: Build and maintain the hierarchical income and expense classification used across the ledger.
+---
+
+Open **Settings → Categories**. Categories are hierarchical: a parent group contains child labels used to classify transactions and recurring records.
+
+## Understand category identity
+
+A category path such as **Food → Groceries** is more precise than the leaf name alone. Vestry allows the same leaf name under different parents, but not duplicate leaf names under the same parent.
+
+For example, both paths can be meaningful:
+
+- **Personal → Software**
+- **Business → Software**
+
+The category's identity and path—not only its visible name—determine classification.
+
+## Find a category
+
+Use search and type filters to narrow the tree. Expand parent groups to inspect child labels. Clear filters before reordering if the full hierarchy is not visible.
+
+## Create a group
+
+### Choose the category type
+
+Work in the income or expense tree where the group belongs.
+
+### Select the create action
+
+Choose to create a **group** rather than a label.
+
+### Enter a distinct name
+
+Use a durable concept such as Housing, Food, Compensation, or Business operations.
+
+### Save and add labels
+
+A group organizes labels; transactions should use the appropriate selectable leaf.
+
+## Create a label
+
+Choose a parent group, create a label, and enter a name that describes a transaction purpose. Confirm it appears under the intended parent before using it in transactions, budgets, subscriptions, or installments.
+
+## Rename a category
+
+Use inline editing or the row action, change the name, and save. Renaming keeps the category identity and dependent records associated with it.
+
+Before renaming, consider whether the new name still accurately describes historical activity. Create a new category instead when the meaning itself has changed.
+
+## Reorder categories
+
+Use the available reorder controls to change presentation order within the valid tree. Reordering changes navigation and display, not financial totals.
+
+## Move categories in bulk
+
+### Select the rows
+
+Use category selection checkboxes. Confirm the selection includes only compatible items.
+
+### Choose Move
+
+Select the destination parent.
+
+### Check for name conflicts
+
+The destination cannot contain a child label with the same name.
+
+### Confirm and inspect paths
+
+Verify each moved label now appears under the correct group. Its path has changed, so filters and reporting will display the new hierarchy.
+
+## Delete categories
+
+Deletion can be blocked when a category is referenced by:
+
+- transactions or ledger history;
+- budgets;
+- subscriptions;
+- installments;
+- journal records;
+- child categories not included in the operation.
+
+When blocked, do not try to bypass the dependency:
+
+1. read the dependency message;
+2. decide whether historical records should keep the category;
+3. reclassify editable dependent records when appropriate;
+4. move child labels before deleting a group;
+5. retry only after the category is no longer required.
+
+Bulk delete follows the same rules. Selecting a group does not automatically make dependent history disposable.
+
+## Category maintenance practices
+
+- Prefer a stable two-level hierarchy over frequent renaming.
+- Use categories for economic purpose and tags for a second analytical dimension.
+- Keep income and expense concepts separate.
+- Do not create a new spelling variant when the intended category already exists.
+- Review uncategorized or low-confidence imports before posting them.
+
+Historical dependencies are intentional. A blocked deletion protects the meaning of earlier reports and recurring rules. Renaming, moving, or retiring a category is often safer than removing its identity.

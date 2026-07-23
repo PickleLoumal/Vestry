@@ -1,0 +1,48 @@
+---
+title: Provider keys
+description: Add, replace, and remove the encrypted provider credentials used by Vestry models and retrieval services.
+---
+
+Open **Settings → API Keys**. Provider credentials are stored separately from model choices.
+
+The page can store credentials for supported providers such as:
+
+- Z.ai;
+- Google Gemini;
+- xAI;
+- Voyage AI.
+
+## Add a provider key
+
+### Obtain the key
+
+Use the provider's official account. Create a current key with the access required for the model or service you intend to use.
+
+### Open the matching field
+
+Paste the key into its corresponding provider field. Do not place one provider's credential in another provider's field.
+
+### Save changes
+
+Vestry encrypts saved provider credentials. After saving, the original key is not returned to the browser; the field displays only its saved state.
+
+### Test the dependent feature
+
+Choose a compatible model or retrieval feature and run a small request.
+
+## Replace a key
+
+Paste the replacement into the same provider field and save. Then test every model or feature that depends on that provider.
+
+## Remove a key
+
+Use the provider field's clear action and save. Removing a key can immediately make dependent models or services unavailable.
+
+## Protect provider credentials
+
+- Keep a separate secure recovery copy.
+- Never paste a provider key into a conversation, automation instruction, tool argument, or support screenshot.
+- Revoke a key from the provider when exposure is suspected.
+- Treat provider-side access, billing, and usage limits separately from Vestry configuration.
+
+Vestry does not reveal the full saved value after encryption. Store recovery information through your normal secrets-management practice.

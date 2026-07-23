@@ -1,0 +1,142 @@
+---
+title: Transactions
+description: Record, filter, inspect, edit, and delete income, expenses, transfers, and cross-currency activity.
+---
+
+Transactions explain how account balances move. Open **Transactions** from Core ledger.
+
+## Read the transaction workspace
+
+The page shows period-level totals for **Expense**, **Income**, and **Balance**, followed by transaction activity. The active timezone is displayed because date boundaries determine which period includes a transaction.
+
+Use:
+
+- period presets or a custom date range;
+- category filters;
+- ledger-tag filters;
+- filter operators **is any of** and **is not**;
+- transaction detail for inspection and editing.
+
+## Add an expense
+
+### Select Add transaction
+
+Choose **Expense** as the transaction type.
+
+### Choose the account
+
+Select the account that paid or incurred the expense. Using a card means the amount owed may increase; using an asset account means its balance decreases.
+
+### Enter the amount
+
+Enter a positive amount in the relevant currency. Transaction type and account semantics determine direction.
+
+### Classify the expense
+
+Select the most specific category leaf and, when useful, a ledger/business tag. Categories describe economic purpose; tags provide an additional analytical dimension.
+
+### Set the date and description
+
+Use a date shortcut or custom date. Enter a description that makes the transaction identifiable later.
+
+### Review suggestions and save
+
+Vestry may suggest a title, account, category, or tag. Accept only suggestions that match the real transaction; dismiss the rest. Save and confirm the item appears in the expected period.
+
+## Add income
+
+Follow the same flow and choose **Income**. Select the account receiving the money and an income category. Do not classify:
+
+- transfers from another owned account as income;
+- credit-card refunds as new salary or business income without checking their economic meaning;
+- opening-balance corrections as current-period income.
+
+## Add a transfer
+
+### Choose Transfer
+
+The form changes from one account to **From** and **To** accounts.
+
+### Select direction
+
+Choose the source and destination. Use the swap action if they are reversed.
+
+### Enter the sent amount
+
+Enter the value removed from the source account.
+
+### Enter the received amount when currencies differ
+
+For a cross-currency transfer, enter the actual amount credited to the destination. The difference captures the real conversion outcome instead of assuming a 1:1 rate.
+
+### Set date and description
+
+Use the date the transfer belongs to in your ledger and name both sides clearly.
+
+### Save and verify both accounts
+
+Confirm the source decreased and destination increased. Income and expense totals should not be inflated by the internal movement.
+
+## Filter transactions
+
+### By period
+
+Choose a preset period or custom range. Custom dates are inclusive according to the product's displayed range and profile timezone.
+
+### By category or tag
+
+Add category and tag filters. Choose:
+
+- **is any of** to include transactions matching at least one selected value;
+- **is not** to exclude the selected values.
+
+Remove filter chips to return to the unfiltered period.
+
+## Inspect a transaction
+
+Select a transaction to open its detail sidebar. Review:
+
+- transaction type and direction;
+- account or transfer accounts;
+- amount and currency;
+- category path;
+- ledger tag;
+- date and description;
+- related installment progress when present.
+
+## Edit a transaction
+
+Use edit for a real transaction whose recorded fields are wrong.
+
+1. open the item;
+2. choose edit;
+3. correct type or accounts before classification;
+4. update amount, category, tag, date, or description;
+5. save;
+6. verify account balance, period totals, budget, and related progress.
+
+Changing a transaction type or transfer direction can affect two accounts and analytics. Re-check both.
+
+## Delete a transaction
+
+Delete only when the record should not exist, such as a duplicate import. Confirm the deletion, then verify:
+
+- the account balance;
+- income and expense totals;
+- budget usage;
+- subscription or installment relationships if applicable.
+
+If the transaction is real but classified incorrectly, edit it instead.
+
+## Common errors
+
+| Symptom | Corrective action |
+| --- | --- |
+| Transfer appears as income and expense | Replace the pair with one transfer |
+| Amount is on the wrong account | Edit the account or transfer direction |
+| Cross-currency destination is wrong | Enter both sent and received amounts |
+| Transaction is missing from the page | Check date range, timezone, category/tag exclusions |
+| Category totals are split unexpectedly | Check leaf category identity and hierarchy |
+| Balance is still wrong after edits | Trace opening balance and all intervening activity, then reconcile |
+
+Use descriptions for future review. A clear description helps both you and Vestry distinguish a real duplicate from two similar charges. Preserve merchant, counterparty, purpose, or statement reference where available.

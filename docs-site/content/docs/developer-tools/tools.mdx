@@ -1,0 +1,87 @@
+---
+title: Tool playground
+description: Inspect Vestry's registered tool contracts and execute available tools in a developer-oriented workspace.
+---
+
+Open **Settings → Tools** when the developer surface is enabled. This page is intended for contract inspection and controlled debugging, not ordinary financial entry.
+
+## Filter the catalog
+
+Search by tool name or user-facing name. Combine catalog filters such as:
+
+- all tools;
+- read-only;
+- native;
+- searchable;
+- proposal-capable;
+- group;
+- executable only.
+
+Select reset to clear the active filters.
+
+## Read a tool contract
+
+Select a tool. The detail pane shows:
+
+- registered name and user-facing name;
+- description;
+- executable or docs-only state;
+- native and exposure badges;
+- readiness;
+- group;
+- collapse kind;
+- result kind;
+- reference kind;
+- input parameters and required fields.
+
+If a tool is not executable, read its disabled reason instead of attempting to bypass the control.
+
+## Enter arguments
+
+Use either:
+
+- generated argument fields; or
+- **Arguments JSON** in the contract inspector.
+
+The inspector tabs show **Payload**, **Schema**, and **Result** contract information.
+
+Fix invalid JSON and complete required fields before running.
+
+## Execute a tool
+
+### Confirm the tool and exposure
+
+Verify whether it is read-only or capable of preparing a change.
+
+### Enter the smallest valid payload
+
+Use test-safe identifiers and a bounded query.
+
+### Select Run
+
+The run action is disabled when the contract is unavailable, JSON is invalid, or required fields are missing.
+
+### Inspect the result
+
+Review status, summary, run ID, call ID, duration, output, evidence, and display contract.
+
+### Verify side effects
+
+For any proposal-capable or mutating workflow, inspect the owning product page and proposal state.
+
+## Understand result panes
+
+- **Output** is the structured tool result.
+- **Evidence** contains supporting records or references when available.
+- **Display contract** describes how a result may be presented.
+- **Result** in the inspector describes the registered result contract, not necessarily the latest data alone.
+
+## Safety guidance
+
+- Prefer read-only tools for diagnosis.
+- Do not test mutation tools against valuable records without understanding the contract.
+- Do not place provider keys or secrets in arguments.
+- Keep run and call IDs when reporting a failure.
+- Use the proposal approval workflow for controlled financial changes.
+
+Developer surface. The tool playground exposes low-level contracts. Everyday users should use Vestry Intelligence or the dedicated ledger pages, where validation and review are presented in financial context.

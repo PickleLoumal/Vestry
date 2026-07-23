@@ -1,0 +1,75 @@
+---
+title: Memory
+description: Create, inspect, revise, version, and delete the curated context used by Vestry Intelligence.
+---
+
+Open **Settings → Memory**. Memory stores curated context; it is not a replacement for ledger facts or current tool results.
+
+## Memory types
+
+| Type | Purpose |
+| --- | --- |
+| User profile | Stable goals, constraints, and preferences |
+| Feedback | Preferred tone, format, and behavior to avoid |
+| Financial state | Point-in-time narrative context; numbers should normally come from tools |
+| Playbook | Reusable reasoning recipes |
+
+## Find a memory
+
+Use type filters to narrow the workspace. Select refresh when you expect a recent edit or new memory to appear.
+
+Open a memory card to inspect its title, body, type, confidence, provenance, and available actions.
+
+## Create a memory
+
+### Select New memory
+
+Choose the memory type.
+
+### Enter title and body
+
+Write one durable fact or instruction per memory where possible. Avoid embedding temporary balances in a stable preference.
+
+### Set confidence
+
+Confidence ranges from 0 to 1. Use a lower value for uncertain context and revise it when the fact becomes clear.
+
+### Handle protected financial state
+
+Financial-state memory requires an explicit override and acknowledgement because financial numbers should normally come from current tools and ledger records.
+
+### Create
+
+Save and verify the new memory appears under the selected type.
+
+## Edit a memory
+
+Editing creates a **new version**. The previous row is preserved in the audit chain.
+
+1. open the memory;
+2. choose edit;
+3. revise title, body, or confidence;
+4. save the new version;
+5. open history to confirm the supersede chain.
+
+This versioned behavior prevents silent rewriting of context that may have affected earlier work.
+
+## View history
+
+Use the history action to open the **Supersede chain**. Review which version replaced another and identify the active version.
+
+## Delete a memory
+
+The delete dialog asks for confirmation. Delete only when the memory should no longer be available as context.
+
+For a changed fact, editing to a corrected version usually provides a better audit trail than deleting without replacement.
+
+## Memory hygiene
+
+- Keep current balances and transaction totals in the ledger, not prose memory.
+- Use feedback memory for response style.
+- Date temporary constraints.
+- Version changed facts instead of accumulating contradictions.
+- Reset an automation's execution memory separately; that action does not delete curated memory or [Dream](/docs/vestry-intelligence/dream).
+
+Memory is context, not financial proof. If memory says one balance and the ledger tool returns another, investigate the ledger and source date. Do not force current financial analysis to follow stale prose.

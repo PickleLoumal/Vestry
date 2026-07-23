@@ -1,0 +1,141 @@
+---
+title: Troubleshooting
+description: Diagnose common ledger, chat, approval, import, automation, AI, desktop, and backup problems from the owning layer.
+---
+
+## Start with the owning record
+
+Before retrying an action:
+
+1. refresh the page;
+2. identify the exact record and current status;
+3. check whether the previous action already succeeded;
+4. inspect the dedicated product page;
+5. retry only from current state.
+
+This prevents duplicate transactions, imports, proposals, and recurring postings.
+
+## A balance is wrong
+
+Check in order:
+
+1. account type and native currency;
+2. opening balance and as-of date;
+3. missing or duplicate transactions;
+4. transfer direction;
+5. card payments recorded as expenses;
+6. pending versus posted activity;
+7. reconciliation history.
+
+Reconcile only after correcting structural errors.
+
+## Overview totals are wrong
+
+- Net worth: inspect account balances and liability semantics.
+- Income/expense: inspect transfers, duplicates, dates, and exclusions.
+- Budget: inspect effective month, global plan, category/tag allocation, and transaction classification.
+- Trends: inspect opening balances, reconciliations, and currency.
+
+## A transaction is missing
+
+- clear category and tag filters;
+- expand the date range;
+- check profile timezone;
+- inspect the account detail;
+- verify import or proposal completion;
+- search by description or amount.
+
+## A proposal will not approve
+
+If the card reports a conflict or failure:
+
+1. wait for the latest version;
+2. review changed fields;
+3. retry only when the group remains actionable;
+4. if not actionable, prepare a new proposal;
+5. check the dedicated page before duplicating the request.
+
+Typing approval text does not apply the proposal.
+
+## Chat appears stuck
+
+- wait for an active tool or permission card;
+- answer any displayed question;
+- check whether a proposal requires a separate decision;
+- select Stop if the run is no longer useful;
+- refresh the session and inspect the last durable event;
+- test a short read-only request with the same model;
+- check provider key and AI model settings.
+
+Do not assume a backend task is still running solely because an animation is visible.
+
+## Sources are missing or weak
+
+- explicitly allow or request web research;
+- request dated primary sources;
+- narrow geography and time;
+- separate ledger facts from web facts;
+- use Vestry Intelligence to identify unsupported assumptions;
+- rerun with a clearer evidence requirement.
+
+## CSV import is blocked
+
+Use the status:
+
+- **Needs input** — answer mapping questions.
+- **Confirm column mapping** — fix date/sign/amount interpretation.
+- **Confirm accounts/categories** — resolve unmatched destinations.
+- **Failed** — read the error before retrying.
+- **Posting to ledger** — do not start another import.
+
+After a failure, preserve the source file and session until you understand whether any rows posted.
+
+## Auto-post created nothing
+
+For subscriptions or installments, check:
+
+- active versus paused/closed;
+- auto-post toggle;
+- next due date;
+- profile timezone;
+- charged/liability account;
+- last run result;
+- whether the item was already posted.
+
+## An automation failed
+
+Open its run and linked chat. Check instruction, schedule, tools, skills, access, model/provider, web source, and memory. Fix the owning configuration and test with Run now before resuming.
+
+## An AI model cannot run
+
+1. confirm the matching provider key is saved;
+2. confirm the slot is enabled;
+3. save model preferences;
+4. test a compatible model;
+5. check provider quota/billing/status;
+6. inspect AI usage for recorded failure context.
+
+## Backup export or restore fails
+
+- verify desktop environment;
+- use a passphrase of at least 12 characters;
+- confirm export passphrases match;
+- use the exact restore passphrase;
+- keep the source backup unchanged;
+- do not proceed if snapshot verification fails;
+- report the error with diagnostics you have reviewed.
+
+## Get a useful support record
+
+When reporting a problem, include:
+
+- page and action;
+- exact visible error;
+- local date/time and timezone;
+- affected record ID or non-sensitive name;
+- run/call ID for a tool;
+- import or automation status;
+- expected versus observed result;
+- whether refresh changes the state.
+
+Do not include provider keys, backup passphrases, or sensitive full financial exports.

@@ -1,0 +1,110 @@
+---
+title: Create an automation
+description: Configure instructions, schedule, web access, tools, skills, and grants for a repeatable task.
+---
+
+Open **Automations**, then choose manual setup, a suggested automation, or AI-assisted creation.
+
+## Create manually
+
+### Enter a name
+
+Use a short operational name such as **Monday financial review**. The name appears in the automation roster and run history.
+
+### Write the instructions
+
+Describe the task as if handing it to a careful analyst. Define period, inputs, calculations, output, source behavior, and action limits.
+
+### Set Repeat
+
+Configure the repeat schedule. The schedule can use the supported cron form; for example, `0 9 * * 1-5` represents a weekday 09:00 pattern in the scheduling context shown by Vestry.
+
+### Set the run time
+
+Confirm the intended local time and make sure your profile timezone is correct.
+
+### Choose web search
+
+Enable web search only when the task needs current external information. A ledger-only status review usually does not.
+
+### Enable capabilities
+
+Search the capability catalog and enable only the tools required for the job. Read-only analysis should not receive unnecessary proposal or mutation access.
+
+### Enable skills
+
+Search the skill catalog and enable the domain protocols that materially improve this task.
+
+### Review access
+
+Inspect the final tool grants before saving. Confirm any required access prompts.
+
+### Create
+
+Save the automation, open its detail page, and use **Run now** once to test the result before relying on the schedule.
+
+## Create with AI
+
+Describe the outcome, cadence, and boundaries:
+
+Create a weekly automation for Friday at 18:00. Compare this week's actual spending with budget pace, list overdue subscriptions and installments, and give three actions. Use ledger data only and never prepare changes.
+
+Review the generated form field by field:
+
+- name and instructions;
+- repeat schedule and time;
+- web-search toggle;
+- enabled tools;
+- enabled skills;
+- access grants.
+
+Do not save a generated cron schedule you have not interpreted.
+
+## Write robust instructions
+
+### Define time precisely
+
+Prefer “previous calendar week in my profile timezone” over “recent spending.”
+
+### Define the output
+
+For example:
+
+Return: headline, four KPI values, three exceptions, recommended actions, and links to the relevant account or transaction context.
+
+### Define missing-data behavior
+
+For example:
+
+If an account balance is unavailable or a comparison period is incomplete, say so and do not estimate silently.
+
+### Define action boundaries
+
+For example:
+
+Read only. Do not create transactions, goals, budgets, subscriptions, installments, or proposals.
+
+## Test before scheduling
+
+Use **Run now**, then inspect:
+
+- whether the time window is correct;
+- whether the output is stable and useful;
+- whether web search was needed;
+- which tools actually ran;
+- whether sources support external claims;
+- whether the automation asked for unavailable access;
+- whether it prepared any unwanted proposal.
+
+Edit and rerun until the result is predictable.
+
+## Common setup problems
+
+| Problem | Correction |
+| --- | --- |
+| Run occurs at an unexpected time | Check profile timezone, schedule, and run time |
+| Result changes format every run | Specify an output contract in the instructions |
+| Too much access is requested | Remove unrelated tools and narrow the task |
+| External facts are stale | Enable web search and require dated primary sources |
+| Automation edits data unexpectedly | Add read-only boundary and remove proposal tools |
+| No useful context carries forward | Review execution memory and task instructions |

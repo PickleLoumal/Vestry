@@ -1,0 +1,300 @@
+---
+title: Evidence
+description: Understand how Vestry captures facts, binds them to claims, validates answers before publication, and verifies cited values afterward.
+---
+
+Evidence is the system Vestry uses to keep a statement connected to the information that supports it. It covers ledger facts, tool results, web sources, user-provided information, and calculations derived from those inputs.
+
+The important distinction is between an answer that sounds plausible and an answer whose claims can be inspected. Vestry does not treat a citation as decoration. It records which source supports which claim, where the source value came from, what scope it belongs to, and how a derived result was calculated.
+
+## The evidence chain
+
+Evidence moves through a fixed chain:
+
+- a source is read at a particular point in time;
+- the relevant facts are extracted into typed evidence;
+- each evidence item receives a stable identity, source location, revision, and scope;
+- Vestry binds evidence to the exact claims and values that use it;
+- the answer is compiled into a structured document and attribution graph;
+- Guardian validates that document and graph before the answer is published;
+- the final document, evidence graph, and source proofs are saved with the interaction;
+- post-hoc verification can later replay deterministic checks against the saved generation-time proofs.
+
+Every link matters. A correct number in a tool result is not enough if the answer cannot show which claim used it. A citation at the end of a paragraph is not enough if it does not identify the value, record, period, or calculation it is meant to support.
+
+## Evidence while an answer is being written
+
+Text that appears while Vestry is still answering is a temporary preview, not the saved answer. The preview can be extended or retracted as a response streams. Internal evidence aliases are never shown, incomplete attribution markers are withheld, and a value is displayed only after its evidence marker can be resolved.
+
+Provider-supplied source annotations are presentation hints rather than Evidence by themselves. A source can support the final answer only after Vestry has ingested it into the current attribution run, assigned a stable identity, and localized the part of the source that was used.
+
+After Guardian finishes validation, Vestry replaces the preview with one canonical answer document. Only that validated document and its attribution graph are saved as the completed answer.
+
+## Source snapshots
+
+When a Vestry tool returns evidence, the runtime keeps a private, immutable snapshot of the result used during that answer. The snapshot binds:
+
+- the tool and tool-call identity;
+- the arguments used for the call;
+- the canonical result payload;
+- the session, run, user, and ledger scope;
+- hashes of the arguments and payload;
+- the source record and field locator;
+- the time at which the result was captured.
+
+This is a generation-time proof. Later verification checks the answer against this saved snapshot instead of silently rereading a ledger that may have changed since the answer was written.
+
+For example, if an answer cites the balance of an account and the balance changes tomorrow, the original answer still points to the exact snapshot it used. Post-hoc verification asks whether the answer faithfully represented that snapshot, not whether the old balance still matches today's ledger.
+
+## Evidence records
+
+Vestry turns source material into typed evidence records. A record can represent a monetary amount, percentage, ratio, count, duration, date, scalar, qualitative fact, or calculated result.
+
+Where applicable, an evidence record retains:
+
+- its canonical and displayed value;
+- currency or unit;
+- account, transaction, entity, or ledger identity;
+- reporting period, effective date, and timezone;
+- source type and source revision;
+- the exact source range or structured field;
+- confidence at the time the evidence was generated;
+- formula inputs and calculation method for derived values.
+
+Typed evidence prevents superficially similar values from being treated as interchangeable. A percentage is not a scalar, a balance is not cash flow, and two amounts in different currencies or reporting periods cannot be combined without an explicit conversion or comparison rule.
+
+## Claims and values
+
+Vestry separates a source from the claim that uses it. The final answer contains atomic claims, answer spans, evidence spans, and explicit claim-to-evidence relationships.
+
+Exact values receive their own inspectable value binding. Qualitative statements, comparisons, and conclusions receive claim-level support. If a sentence compares two periods, its support must cover both sides of the comparison. If a number is calculated, the result must remain connected to the evidence used as its inputs.
+
+Vestry classifies claims as numeric, qualitative, comparative, derived, or recommendations. It also distinguishes claims that can be checked directly from claims that are interpretive or normative. This prevents a recommendation or judgment from being presented as though it were a verified ledger fact.
+
+Claim-to-evidence relationships can express more than support:
+
+- **Supports** means the bound evidence is consistent with the claim.
+- **Contradicts** means the evidence conflicts with the claim.
+- **Insufficient** means the available evidence does not establish the claim.
+
+Support can be direct, derived through a formula, or joint. Joint support requires multiple evidence items, such as both periods in a comparison or the numerator and denominator of a ratio. A binding can act as a premise, context, or counterevidence, and can be assessed as necessary, redundant, or not yet determined.
+
+This structure applies throughout the answer, including:
+
+- ordinary paragraphs;
+- headings;
+- lists;
+- tables;
+- notices, quotes, and structured artifacts;
+- calculated results.
+
+A source attached somewhere nearby does not automatically support every statement in the same paragraph. Vestry keeps support local to the claim it belongs to.
+
+## Verification before publication
+
+Vestry does not publish the model's draft as the final answer. The runtime first compiles the draft into a canonical answer document and an immutable attribution graph. Guardian then runs deterministic validation against both.
+
+Guardian checks:
+
+- document and graph identities, revisions, and content hashes;
+- whether every claim and answer span closes correctly;
+- whether citations point to known evidence and source spans;
+- whether displayed values match their canonical evidence;
+- whether visible quantities have evidence bindings;
+- whether units and quantity types are compatible;
+- whether calculation outputs match their stored formulas;
+- whether formula inputs exist and have compatible scope;
+- whether citation groups and claim relationships are internally consistent.
+
+This validation does not use fuzzy numeric matching and does not infer a source merely because two values look alike. The relationship must already be explicit.
+
+Only after this validation does Vestry emit the canonical answer and mark the turn complete. The verification event carries the same graph hash as the published attribution graph. The answer document has its own digest and is bound to that graph through its document identity and revision.
+
+## How Vestry handles verification issues
+
+Verification is claim-local whenever the integrity of the overall graph is still safe.
+
+A malformed value marker, unsupported visible quantity, or unclear claim can be withheld or marked unverifiable without discarding unrelated valid sections. The rest of the answer remains available with its intact evidence.
+
+Vestry blocks publication when the underlying structure is unsafe, such as corrupted identities, broken graph closure, or evidence relationships that cannot be reconciled. This is different from a localized authoring defect: graph integrity fails closed, while isolated claim problems are surfaced as claim-level flags.
+
+Verification does not invent missing evidence, turn an unsupported number into a cited one, or rewrite a weak source into a strong source.
+
+## Inspect evidence in an answer
+
+There are two ways to open Evidence from an answer.
+
+An exact value has a subtle dotted underline. Select the value to inspect the specific evidence record that produced it. Use this when you want to check an amount, percentage, count, duration, or calculated result.
+
+A small numbered control can appear at the end of a supported sentence. Select it to inspect all evidence bound to the complete sentence. The number shows how many distinct evidence items support that sentence. This is useful for comparisons and conclusions that depend on several facts.
+
+Exact-value and sentence-level controls can appear together. The value control remains specific to one quantity, while the sentence control collects the wider evidence needed by the claim.
+
+The view can show:
+
+- the fact or metric represented by the value;
+- the claim that used it;
+- source status and source type;
+- the original displayed value and unit;
+- generated or verified confidence;
+- the source URL when one exists;
+- the source range or structured record;
+- account, transaction, date, category, or other relevant properties;
+- the inputs behind a calculated value.
+
+Select an item in the Evidence view to open its detailed properties. A source URL is displayed when the captured evidence includes one. Use the answer's Sources control to open available web pages, then check the publisher, effective date, geography, and assumptions.
+
+### What you can inspect
+
+The detail view adapts to the type of evidence.
+
+**Transactions** show the amount, date, account, income or expense classification, and category when those fields are available.
+
+**Accounts** show the balance, account identity, account type, last activity, and currency.
+
+**Statements** can distinguish a statement amount, new charges, a projected open-cycle amount, or a remaining payment. The view can also show closing and due dates, statement balance, minimum payment, amount paid, account, and status.
+
+**Subscriptions, installments, and payments** can show cadence, due date, billing anchor, payment progress, account, category, tags, posting behavior, and source status. Installment evidence can additionally show principal, total amount, and the fee per payment.
+
+**Calculations** show the result, stored expression, period, method properties, and the evidence used as inputs. Each input retains its own label and displayed value.
+
+**Aggregates** show the calculated value together with its period, category or budget scope, filters, grouping, and calculation method where available.
+
+**External evidence** shows the source, captured date, displayed value, and recorded URL. **Quoted evidence** preserves the excerpt and its exact range in the captured source.
+
+### Understand evidence states
+
+The answer uses color and motion to communicate the state of a value:
+
+- a normal value uses dark text with a gray dotted underline;
+- unsupported or unverifiable evidence uses an amber treatment;
+- contradicted evidence uses a red treatment;
+- values being checked show an amber verification wave;
+- a shield in the Evidence view means post-hoc checking has completed for that evidence;
+- an amber verified value indicates that its applicable post-hoc checks passed.
+
+The visual state describes the evidence relationship. It does not approve a financial action or guarantee that an external source is current.
+
+## How calculated evidence is verified
+
+Vestry treats a calculated value as a dependency graph, not as a number accompanied by a prose explanation. A calculated result becomes verifiable only when every input can be bound to Evidence and the runtime can preserve a machine-readable formula.
+
+Guardian checks:
+
+- that every calculated output has exactly one formula;
+- that every formula input exists and is used;
+- that an input is not declared more than once;
+- that formula dependencies do not contain a cycle;
+- that the expression uses the supported Decimal evaluator;
+- that precision and rounding mode are explicit;
+- that the stored formula reproduces the displayed result at its declared precision;
+- that additive operations do not mix incompatible quantity identities;
+- that the derived claim binds the output of the correct formula.
+
+The formula evaluator supports a constrained arithmetic language rather than arbitrary executable code. A result cannot become verified calculation evidence merely because its prose description names a method.
+
+## Post-hoc verification
+
+Post-hoc verification is a second, independent check performed after the answer has been generated and saved. It audits the immutable answer and evidence graph against the source snapshots captured during generation.
+
+When an answer contains verifiable cited numbers, select **Verify cited numbers** from the answer toolbar. The shield icon identifies this action.
+
+The action appears only when:
+
+- the answer has completed and been saved;
+- it has a persisted interaction identity;
+- the canonical attribution graph is available;
+- at least one user-visible numeric evidence item is eligible for post-hoc verification.
+
+A qualitative answer with no eligible cited numbers does not show the action.
+
+While the check runs, the cited values show a verification wave. Vestry then saves the result with the interaction, so the latest matching result can be restored with the answer when the session is reopened.
+
+Post-hoc verification checks:
+
+- that the saved answer and attribution graph are still internally consistent;
+- that the expected tool-call proof exists and has the correct identity;
+- that the saved source payload and its hash match;
+- that a cited field resolves to the expected source record;
+- that the canonical value can be recomputed from that source field;
+- that raw fields retained during generation match the source record;
+- that the period and temporal scope are complete and consistent;
+- that ledger, entity, obligation, and query scope still match the proof;
+- that typed constants and unit conversions are valid;
+- that every input to a calculated result has a valid proof;
+- that the stored decimal formula reproduces the cited result.
+
+Calculated outputs do not need a second independent tool snapshot when they are produced by Vestry's deterministic formula system. Their proof is the stored formula plus the verified generation-time proofs of every input.
+
+Formula dependencies are verified recursively. Vestry also detects duplicate tool-call proofs and dependency cycles instead of accepting an ambiguous proof chain.
+
+Each result is bound to the verification algorithm version, answer-document digest, graph hash, and exact source-proof inputs. Repeating the operation therefore checks a particular saved answer and proof set, not an unspecified current version of the data.
+
+## Post-hoc result states
+
+| State | Meaning |
+| --- | --- |
+| Passed | Every applicable deterministic check succeeded against the saved generation-time proof. |
+| Failed | At least one applicable check found a contradiction, mismatch, broken dependency, or invalid proof. |
+| Unverifiable | Vestry cannot complete the proof because required generation-time material is unavailable or incomplete. It does not treat missing proof as a pass. |
+| Not applicable | The answer contains no evidence covered by that verification operation. |
+
+A failed result does not rewrite the answer. The affected value and its verified state remain visible in the Evidence view. An unverifiable result preserves the original generated confidence because the later system lacks enough material to replace it with a verified result.
+
+## Generated and verified confidence
+
+Generated confidence and verified confidence answer different questions.
+
+**Generated confidence** is established while Vestry produces the answer. The Evidence view uses the authoritative claim assessment when one is available, then the source item's captured confidence. When several claims use the same evidence, Vestry uses the most conservative applicable assessment.
+
+**Verified confidence** is produced by post-hoc deterministic checking. For an evidence item that passes, the saved proof has been fully checked. For a failed item, the verified result records the failure. For an unverifiable item, verified confidence remains unavailable rather than being guessed.
+
+Post-hoc checking does not overwrite the original evidence record. The generation attribution remains immutable, and the verification result is stored as a separate result plane.
+
+## User statements, Memory, and Dream
+
+Amounts, percentages, durations, and other quantities in the current request can be recorded as user evidence. Vestry treats them as authoritative records of what you supplied, not as independently verified external facts. Other statements can remain conversational context without automatically becoming formal Evidence.
+
+User quantity evidence retains the quoted value, source range, and a content hash for the message text from which it was extracted. When that proof is unavailable, the item remains user-asserted or unverifiable.
+
+Memory and Dream provide durable context about preferences, circumstances, and goals. They are not automatically promoted to ledger truth. If an answer needs an exact financial value, Vestry must obtain current evidence from an authoritative read or clearly present the analysis as conditional on the information you supplied.
+
+## Web evidence
+
+Web citations preserve source identity and record the page used by the answer. The Evidence detail view can show the recorded source and URL, while the answer's Sources control opens available pages. Verification can confirm that the answer is correctly bound to the captured source material, but it cannot make an outdated page current or prove that a publisher is authoritative.
+
+For material financial decisions, inspect:
+
+- the publication and effective date;
+- whether the source is primary or secondary;
+- country, market, and currency;
+- eligibility rules and exclusions;
+- whether newer official information is available.
+
+Evidence makes the source visible. Source selection and recency still matter.
+
+## Background quality evaluation
+
+When enabled, Vestry can run a separate semantic quality evaluation after the user-visible turn has completed. Support and correctness are measured as separate axes. The evaluator can track claim coverage, citation precision and recall, contradiction and insufficiency rates, necessary and redundant evidence, answer and source localization, formula provenance completeness, and evaluation latency.
+
+This evaluation is out of band. It cannot delay the final answer, change the canonical document, reopen tools, or reverse a completed turn. A failure in the evaluator is recorded as degraded quality telemetry rather than becoming a second answer or a new user-facing fact.
+
+## What Evidence does not guarantee
+
+Evidence improves traceability and detects structural or factual mismatches within the captured material. It does not guarantee that:
+
+- a web source is current, complete, or authoritative;
+- a user-provided assumption is externally true;
+- a recommendation matches your priorities;
+- a later change to the ledger was reflected in an older answer;
+- an approved financial change is safe merely because its explanation is well sourced.
+
+Use Evidence to inspect what an answer relied on. Use the ledger and dedicated product pages to confirm current financial state, and review dates and assumptions before acting on external information.
+
+## Evidence and financial changes
+
+Evidence verification and proposal approval are separate controls.
+
+Evidence answers: “What supports this statement or value?” Proposal approval answers: “Should this financial change be applied?” A verified explanation does not approve a transaction, budget, goal, subscription, installment, or other ledger mutation.
+
+Continue to review and approve financial changes from their proposal controls. Use Evidence to understand the facts and calculations behind the recommendation before making that decision.

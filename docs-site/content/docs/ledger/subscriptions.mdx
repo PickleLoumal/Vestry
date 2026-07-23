@@ -1,0 +1,103 @@
+---
+title: Subscriptions
+description: Track recurring services, control automatic posting, review upcoming charges, and manage subscription history.
+---
+
+Open **Subscriptions** from Core ledger. The page can be filtered by **Active**, **Due ≤7d**, **Paused**, or **All**.
+
+## Create a subscription
+
+### Select Add subscription
+
+The creation dialog opens with identity, billing, account, and behavior fields.
+
+### Enter the service identity
+
+Add the service name. Optionally add a valid website or app-store link; known services can use the link or name for recognizable presentation.
+
+### Enter price and currency
+
+Choose the billing currency and enter the amount charged each period.
+
+### Choose the frequency
+
+Select **Weekly**, **Monthly**, **Quarterly**, or **Yearly**.
+
+### Set the billing anchor date
+
+Enter a date representing the schedule anchor. Vestry uses it with frequency to determine upcoming charges.
+
+### Select the charged account
+
+Choose the account on which the charge should post.
+
+### Choose Auto post
+
+Enable **Auto post** if Vestry should create due charges automatically when the posting workflow runs. Leave it off if you want to post manually.
+
+### Create and verify
+
+Save the subscription. Check the next charge, monthly equivalent, and account.
+
+## Understand monthly equivalent
+
+The page can show a monthly equivalent and annualized cost so subscriptions with different cadences can be compared. These are normalized analytical values; the actual charge follows the configured frequency and amount.
+
+## Run due posting
+
+Select **Run auto-post** from the subscriptions page or detail page.
+
+Vestry checks active subscriptions with auto-post enabled and posts eligible due charges. If no items are due, the page reports that no charges are due.
+
+After running:
+
+1. open the affected subscription;
+2. confirm the next charge advanced;
+3. inspect the recent transaction;
+4. verify the selected account and amount;
+5. ensure the charge was not already entered manually.
+
+## Open subscription details
+
+Select a subscription to view:
+
+- current status and next charge;
+- charged account;
+- monthly equivalent and annualized amount;
+- category and tags when present;
+- recent transactions;
+- overdue state when a scheduled item has not posted.
+
+## Edit a subscription
+
+Use edit to change name, link, currency, amount, frequency, billing anchor, account, auto-post, or active state.
+
+When changing cadence or anchor:
+
+- confirm whether the next calculated date matches the real service;
+- check for a charge already entered for the current cycle;
+- avoid moving the anchor just to hide an overdue item.
+
+Turn **Active** off to pause future subscription behavior while retaining history.
+
+## Post one overdue item
+
+From the detail page, run the available posting action. Verify the resulting transaction and new next-charge date.
+
+If the item was already recorded manually, do not auto-post a duplicate. Correct the subscription schedule or relate the activity through the supported workflow.
+
+## Delete a subscription
+
+Delete only when the recurring definition should no longer exist. Historical transactions remain ledger records unless separately edited or deleted.
+
+For a service that may resume, pause it by turning **Active** off instead of deleting it.
+
+## Diagnose subscription issues
+
+| Problem | Check |
+| --- | --- |
+| No charge was posted | Active state, auto-post, next charge, account, run result |
+| Duplicate charge | Manual entry plus auto-post, or repeated subscription record |
+| Wrong monthly equivalent | Amount, currency, and frequency |
+| Charge hits wrong account | Edit the subscription account before the next run |
+| Service remains overdue | Inspect the last run error and schedule anchor |

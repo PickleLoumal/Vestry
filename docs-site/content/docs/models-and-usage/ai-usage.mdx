@@ -1,0 +1,74 @@
+---
+title: AI usage
+description: Review request volume, tokens, cache use, reasoning tokens, estimated cost, and individual model calls.
+---
+
+Open **Settings → AI usage**.
+
+## Choose a date range
+
+Use the date-range control to select the period. The summary and request table update to that range.
+
+Use exact date ranges when investigating a particular chat or automation run. Remember that time boundaries follow the displayed application context.
+
+## Read the summary
+
+The page reports:
+
+- **Requests** — recorded model requests;
+- **Total tokens** — combined recorded token activity;
+- **Cached input** — input tokens served through provider caching where reported;
+- **Reasoning** — reasoning tokens where the provider exposes them.
+
+Cost presentation depends on the usage data and pricing information available to the product. Treat it as the displayed estimate, not a provider invoice.
+
+## Inspect recent requests
+
+Each row can show provider, model, token breakdown, and cost context. Use row details or hover titles to compare:
+
+- input tokens;
+- cached input tokens;
+- output tokens;
+- reasoning tokens;
+- provider and model;
+- request timing.
+
+## Change pagination
+
+Use **Rows per page** to choose the table size. Select previous or next page to review older requests in the active date range.
+
+Changing pagination does not change the summary totals.
+
+## Investigate high usage
+
+### Narrow the date range
+
+Isolate the day or period where usage increased.
+
+### Identify provider and model
+
+Look for repeated or unusually large requests.
+
+### Correlate with work
+
+Check Vestry Intelligence sessions and automation runs from the same time.
+
+### Separate prompt, output, and reasoning
+
+Large input may come from long context or files; large output from verbose responses; large reasoning from high effort.
+
+### Adjust the owning workflow
+
+Narrow instructions, start a clean session, lower reasoning when appropriate, or reduce unnecessary automation frequency.
+
+## When numbers are missing
+
+Providers do not always expose every token class or cost dimension. Missing values do not necessarily mean zero use.
+
+If the page cannot load:
+
+- confirm the API is running;
+- refresh the range;
+- check authentication;
+- test whether a new model request appears;
+- inspect provider status separately when calls are failing.
