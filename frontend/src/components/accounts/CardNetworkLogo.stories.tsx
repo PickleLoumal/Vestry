@@ -5,23 +5,24 @@ import unionPayLogoUrl from '@/assets/cards/unionpay-logo.svg'
 import unionPayMonochromeLogoUrl from '@/assets/cards/unionpay-monochrome-logo.png'
 import visaLogoUrl from '@/assets/cards/visa-logo.svg'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import { AccountPickerTrigger } from '@/components/transactions/AccountTransactionCreateForm'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { type CSSProperties, type ReactNode, useId, useState } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 
 import { VestrySelectionMenuShell } from '../ui/vestry-selection-menu'
-import { EVIDENCE_DETAIL_PILL_CLASS } from '../widgets/evidenceDetailStyles'
-import { AccountAssignmentPicker } from './AccountAssignmentPicker'
-import { AccountCardPill, formatMaskedCardLast4 } from './AccountCardPill'
-import { AccountFilledIdentityPill } from './AccountFilledIdentityPill'
+import { AccountCardPill } from './AccountCardPill'
 import { AccountNetworkMark } from './AccountNetworkMark'
 import { AccountVestrySelectionOption } from './AccountVestrySelectionOption'
 import { CardNetworkLogo, getCardNetworkLogoGeometry } from './CardNetworkLogo'
 import {
+  VESTRY_ACCOUNT_PILL_SCALE_FROM_SM as PILL_SCALE_FROM_SM,
+  VESTRY_ACCOUNT_PILL_SM_METRICS as SM_PILL_METRICS,
   VestryAccountPill,
   type VestryAccountPillSize,
   type VestryAccountPillVariant,
+  vestryAccountPillStyle as proportionalPillStyle,
 } from './VestryAccountPill'
 import type { CardNetwork } from './cardNetwork'
 
@@ -51,6 +52,11 @@ function networkAccount(
   return {
     id,
     name,
+    type: 'asset',
+    // biome-ignore lint/style/useNamingConvention: mirrors the account API contract used by production components.
+    currency_code: 'HKD',
+    // biome-ignore lint/style/useNamingConvention: mirrors the account API contract used by production components.
+    current_balance: 12_500,
     // biome-ignore lint/style/useNamingConvention: mirrors the account API contract used by production components.
     card_last4: last4,
     // biome-ignore lint/style/useNamingConvention: mirrors the account API contract used by production components.
@@ -70,6 +76,8 @@ type CanonicalAccountPillPreset = {
   label: string
   consumer?: 'canonical'
   size: VestryAccountPillSize
+  canonicalGeometry?: boolean
+  selection?: boolean
   variant?: VestryAccountPillVariant
   shell?: 'quick-suggestion' | 'chat-mention' | 'landing-mention'
   passValue: boolean
@@ -82,67 +90,61 @@ type CanonicalAccountPillPreset = {
   fallbackToText?: boolean
 }
 
-type AppliedAccountPillPreset =
-  | CanonicalAccountPillPreset
-  | {
-      label: string
-      consumer: 'assignment-picker' | 'transaction-activity' | 'transaction-evidence-l2'
-    }
+type AppliedAccountPillPreset = CanonicalAccountPillPreset
 
 const APPLIED_ACCOUNT_PILL_PRESETS: AppliedAccountPillPreset[] = [
   {
     label: 'Transaction / subscription table',
     size: 'xs',
+    canonicalGeometry: true,
     variant: 'account',
     passValue: true,
     passAccountName: true,
     passCardLast4: true,
-    className: 'max-w-[11rem] border-transparent bg-zinc-50/80',
-    textClassName: 'max-w-[7rem]',
   },
   {
     label: 'Subscription calendar / Quant upcoming',
     size: 'xs',
+    canonicalGeometry: true,
     variant: 'account',
     passValue: true,
     passAccountName: true,
     passCardLast4: true,
-    className: 'max-w-[7.5rem] border-transparent bg-zinc-50/80',
-    textClassName: 'max-w-[5.5rem]',
   },
   {
     label: 'CSV review',
     size: 'xs',
+    canonicalGeometry: true,
     variant: 'account',
     passValue: true,
     passAccountName: true,
     passCardLast4: true,
-    className: 'max-w-full',
-    textClassName: 'max-w-[10rem] text-zinc-700',
   },
   {
     label: 'Quick suggestion',
-    size: 'sm',
+    size: 'inline',
+    canonicalGeometry: true,
     variant: 'account',
     passValue: false,
     passAccountName: true,
     passCardLast4: true,
     shell: 'quick-suggestion',
-    className: 'max-w-[15rem] border-0 bg-transparent p-0',
-    textClassName: 'max-w-[9rem]',
+    className: 'max-w-[18rem] border-dashed',
+    interactive: true,
   },
   {
     label: 'Goal permission',
-    size: 'sm',
+    size: 'inline',
+    canonicalGeometry: true,
     variant: 'account',
     passValue: false,
     passAccountName: true,
     passCardLast4: true,
-    className: 'max-w-full font-normal',
   },
   {
     label: 'Subscription permission',
-    size: 'sm',
+    size: 'inline',
+    canonicalGeometry: true,
     variant: 'account',
     passValue: true,
     passAccountName: true,
@@ -151,16 +153,20 @@ const APPLIED_ACCOUNT_PILL_PRESETS: AppliedAccountPillPreset[] = [
   {
     label: 'Transaction permission',
     size: 'xs',
+    canonicalGeometry: true,
+    variant: 'account',
     passValue: true,
-    passAccountName: false,
-    passCardLast4: false,
+    passAccountName: true,
+    passCardLast4: true,
   },
   {
     label: 'Installment permission',
     size: 'sm',
+    canonicalGeometry: true,
+    variant: 'account',
     passValue: true,
-    passAccountName: false,
-    passCardLast4: false,
+    passAccountName: true,
+    passCardLast4: true,
   },
   {
     label: 'Balance reconciliation',
@@ -214,34 +220,34 @@ const APPLIED_ACCOUNT_PILL_PRESETS: AppliedAccountPillPreset[] = [
   },
   {
     label: 'Account form / CSV queue / detail sidebar',
-    consumer: 'assignment-picker',
+    size: 'sm',
+    canonicalGeometry: true,
+    selection: true,
+    variant: 'account',
+    passValue: true,
+    passAccountName: true,
+    passCardLast4: true,
+    interactive: true,
   },
   {
     label: 'Transaction activity table',
-    consumer: 'transaction-activity',
+    size: 'sm',
+    canonicalGeometry: true,
+    variant: 'account',
+    passValue: true,
+    passAccountName: true,
+    passCardLast4: true,
   },
   {
     label: 'Chat evidence L2',
-    consumer: 'transaction-evidence-l2',
+    size: 'sm',
+    canonicalGeometry: true,
+    variant: 'account',
+    passValue: true,
+    passAccountName: true,
+    passCardLast4: true,
   },
 ]
-
-const PILL_SCALE_FROM_SM: Record<VestryAccountPillSize, number> = {
-  xs: 10 / 12,
-  sm: 1,
-  inline: 13 / 12,
-}
-
-const SM_PILL_METRICS = {
-  fontSize: 12,
-  lineHeight: 16,
-  fontWeight: 500,
-  gap: 4.5,
-  paddingBlock: 2,
-  paddingInlineStart: 7,
-  paddingInlineEnd: 8,
-  logoPaintedHeight: 9.5,
-} as const
 
 const STORYBOOK_PILL_INNER_BLEED_CLASS =
   "storybook-optical-pill relative isolate overflow-hidden before:pointer-events-none before:absolute before:inset-[3.5px] before:rounded-[inherit] before:bg-red-400/15 before:content-[''] [&>*]:relative [&>*]:z-[1] [&_[data-card-network-frame]]:overflow-visible [&_[data-card-network=visa]]:scale-[0.96] [&_[data-card-network=jcb]]:scale-[1.06]"
@@ -315,34 +321,6 @@ function withStorybookPillInnerBleed(
   ]
     .filter(Boolean)
     .join(' ')
-}
-
-function proportionalPillStyle(
-  size: VestryAccountPillSize,
-  {
-    selection = false,
-    compactTrailing = false,
-  }: { selection?: boolean; compactTrailing?: boolean } = {}
-): CSSProperties {
-  const scale = PILL_SCALE_FROM_SM[size]
-  const selectionEndPadding = SM_PILL_METRICS.paddingInlineStart - 2
-  const compactTrailingEndPadding = SM_PILL_METRICS.paddingInlineStart - 4
-
-  return {
-    height: 'auto',
-    fontSize: SM_PILL_METRICS.fontSize * scale,
-    lineHeight: `${SM_PILL_METRICS.lineHeight * scale}px`,
-    fontWeight: SM_PILL_METRICS.fontWeight,
-    gap: SM_PILL_METRICS.gap * scale,
-    paddingBlock: SM_PILL_METRICS.paddingBlock * scale,
-    paddingInlineStart: SM_PILL_METRICS.paddingInlineStart * scale,
-    paddingInlineEnd:
-      (compactTrailing
-        ? compactTrailingEndPadding
-        : selection
-          ? selectionEndPadding
-          : SM_PILL_METRICS.paddingInlineEnd) * scale,
-  }
 }
 
 const RAW_NETWORK_ASSETS = [
@@ -844,39 +822,6 @@ function AppliedAccountPillPreview({
   preset: AppliedAccountPillPreset
   account: (typeof NETWORK_ACCOUNTS)[number]
 }) {
-  if (preset.consumer === 'assignment-picker') {
-    return (
-      <AccountAssignmentPicker
-        label={account.name}
-        filled
-        leading={<AccountNetworkMark account={account} />}
-        meta={formatMaskedCardLast4(account.card_last4)}
-        ariaLabel={`Change account ${account.name}`}
-        accounts={NETWORK_ACCOUNTS}
-        onSelect={() => undefined}
-      />
-    )
-  }
-
-  if (preset.consumer === 'transaction-evidence-l2') {
-    return (
-      <AccountFilledIdentityPill
-        name={account.name}
-        className={withStorybookPillInnerBleed(EVIDENCE_DETAIL_PILL_CLASS)}
-      />
-    )
-  }
-
-  if (preset.consumer === 'transaction-activity') {
-    return (
-      <AccountFilledIdentityPill
-        account={account}
-        name={account.name}
-        className={withStorybookPillInnerBleed('[&_span.min-w-0]:max-w-[7rem]')}
-      />
-    )
-  }
-
   const pill = (
     <AccountCardPill
       value={preset.passValue ? account.name : undefined}
@@ -886,10 +831,34 @@ function AppliedAccountPillPreview({
       size={preset.size}
       variant={preset.variant}
       className={withStorybookPillInnerBleed(preset.className, preset.size)}
+      style={
+        preset.canonicalGeometry
+          ? proportionalPillStyle(preset.size, { selection: preset.selection })
+          : undefined
+      }
       logoClassName={preset.logoClassName}
+      logoPaintedHeight={
+        preset.canonicalGeometry
+          ? SM_PILL_METRICS.logoPaintedHeight * PILL_SCALE_FROM_SM[preset.size]
+          : undefined
+      }
       textClassName={preset.textClassName}
+      last4ClassName={
+        preset.canonicalGeometry ? 'font-normal tracking-[0.025em] tabular-nums' : undefined
+      }
       interactive={preset.interactive}
       fallbackToText={preset.fallbackToText}
+      trailing={
+        preset.selection ? (
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            size={Math.round(10 * PILL_SCALE_FROM_SM[preset.size])}
+            strokeWidth={1.8}
+            className="shrink-0 text-zinc-400"
+            aria-hidden
+          />
+        ) : undefined
+      }
     />
   )
 
@@ -899,7 +868,7 @@ function AppliedAccountPillPreview({
         type="button"
         aria-label={`Use suggested account: ${account.name}`}
         title={`Use suggested account: ${account.name}`}
-        className="relative inline-flex h-[26px] max-w-[18rem] items-center gap-1.5 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-normal text-zinc-600 transition-[color,background-color,border-color,transform] duration-150 ease-out after:absolute after:-inset-y-[7px] after:inset-x-0 after:content-[''] hover:border-zinc-400 hover:bg-zinc-50/70 hover:text-zinc-900 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+        className="group inline-flex rounded-full border-0 bg-transparent p-0 transition-transform duration-150 ease-out active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {pill}
       </button>
@@ -1030,6 +999,18 @@ function UsageContextsStory() {
           </div>
           <div className="border-t border-zinc-100 pt-5">
             <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400">
+              variant / footer account selector
+            </p>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+              {NETWORK_ACCOUNTS.map((account) => (
+                <div key={account.id} className="flex min-h-10 items-center">
+                  <AccountPickerTrigger account={account} />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="border-t border-zinc-100 pt-5">
+            <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400">
               variant / selection / dashed
             </p>
             <div className="space-y-5">
@@ -1079,16 +1060,6 @@ function UsageContextsStory() {
               />
             ))}
           </VestrySelectionMenuShell>
-        </div>
-      </AuditSection>
-
-      <AuditSection index="05" title="Filled ledger identity pills">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-          {NETWORK_ACCOUNTS.map((account) => (
-            <div key={account.id} className="flex min-h-10 items-center">
-              <AccountFilledIdentityPill account={account} />
-            </div>
-          ))}
         </div>
       </AuditSection>
     </AuditPage>

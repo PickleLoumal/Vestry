@@ -8,23 +8,64 @@ export type VestryAccountPillSize = 'xs' | 'sm' | 'inline'
 export type VestryAccountPillVariant = 'masked' | 'account'
 
 const SIZE_CLASS: Record<VestryAccountPillSize, string> = {
-  xs: 'gap-1 px-1.5 py-px text-[10px] font-normal leading-none text-muted-foreground',
-  sm: 'gap-1.5 px-2 py-0.5 text-xs font-medium text-zinc-900',
-  inline: 'h-6 gap-1.5 px-2.5 text-[13px] font-normal leading-none text-zinc-900',
+  xs: 'text-zinc-900',
+  sm: 'text-zinc-900',
+  inline: 'text-zinc-900',
 }
 
-const defaultLogoClassName = (size: VestryAccountPillSize, network: string): string => {
-  if (size === 'xs') {
-    if (network === 'visa') return 'h-1.5 shrink-0'
-    if (network === 'amex' || network === 'jcb') return 'h-2.5 shrink-0'
-    if (network === 'unionpay') return 'h-2 shrink-0'
-    return 'h-2.5 shrink-0'
+export const VESTRY_ACCOUNT_PILL_SCALE_FROM_SM: Record<VestryAccountPillSize, number> = {
+  xs: 10 / 12,
+  sm: 1,
+  inline: 13 / 12,
+}
+
+export const VESTRY_ACCOUNT_PILL_ICON_SIZE: Record<VestryAccountPillSize, number> = {
+  xs: 11,
+  sm: 14,
+  inline: 15,
+}
+
+export const VESTRY_ACCOUNT_PILL_SM_METRICS = {
+  fontSize: 12,
+  lineHeight: 16,
+  fontWeight: 500,
+  gap: 4.5,
+  paddingBlock: 2,
+  paddingInlineStart: 7,
+  paddingInlineEnd: 8,
+  logoPaintedHeight: 9.5,
+} as const
+
+export function vestryAccountPillStyle(
+  size: VestryAccountPillSize,
+  {
+    selection = false,
+    compactTrailing = false,
+  }: { selection?: boolean; compactTrailing?: boolean } = {}
+): CSSProperties {
+  const scale = VESTRY_ACCOUNT_PILL_SCALE_FROM_SM[size]
+  const selectionEndPadding = VESTRY_ACCOUNT_PILL_SM_METRICS.paddingInlineStart - 2
+  const compactTrailingEndPadding = VESTRY_ACCOUNT_PILL_SM_METRICS.paddingInlineStart - 4
+
+  return {
+    height: 'auto',
+    fontSize: VESTRY_ACCOUNT_PILL_SM_METRICS.fontSize * scale,
+    lineHeight: `${VESTRY_ACCOUNT_PILL_SM_METRICS.lineHeight * scale}px`,
+    fontWeight: VESTRY_ACCOUNT_PILL_SM_METRICS.fontWeight,
+    gap: VESTRY_ACCOUNT_PILL_SM_METRICS.gap * scale,
+    paddingBlock: VESTRY_ACCOUNT_PILL_SM_METRICS.paddingBlock * scale,
+    paddingInlineStart: VESTRY_ACCOUNT_PILL_SM_METRICS.paddingInlineStart * scale,
+    paddingInlineEnd:
+      (compactTrailing
+        ? compactTrailingEndPadding
+        : selection
+          ? selectionEndPadding
+          : VESTRY_ACCOUNT_PILL_SM_METRICS.paddingInlineEnd) * scale,
   }
-  if (size === 'inline') return 'size-[15px] shrink-0'
-  if (network === 'visa') return 'h-2.5 shrink-0'
-  if (network === 'amex' || network === 'jcb') return 'h-4 shrink-0'
-  if (network === 'unionpay') return 'h-3 shrink-0'
-  return 'h-3.5 shrink-0'
+}
+
+export function vestryAccountLogoPaintedHeight(size: VestryAccountPillSize): number {
+  return VESTRY_ACCOUNT_PILL_SM_METRICS.logoPaintedHeight * VESTRY_ACCOUNT_PILL_SCALE_FROM_SM[size]
 }
 
 export function formatMaskedCardLast4(last4: string | null | undefined): string | null {
@@ -96,6 +137,8 @@ export function VestryAccountPill({
 }) {
   const accountLabel = (accountName?.trim() || value?.trim() || '').trim()
   const resolvedNetwork = resolveCardNetwork(network, accountLabel)
+  const resolvedLogoPaintedHeight = logoPaintedHeight ?? vestryAccountLogoPaintedHeight(size)
+  const resolvedStyle = { ...vestryAccountPillStyle(size), ...style }
 
   if (variant === 'account') {
     const maskedLast4 = formatMaskedCardLast4(cardLast4)
@@ -104,7 +147,7 @@ export function VestryAccountPill({
     return (
       <span
         data-slot="vestry-account-pill"
-        style={style}
+        style={resolvedStyle}
         className={cn(
           'inline-flex min-w-0 items-center rounded-full border border-zinc-200/70 bg-white',
           SIZE_CLASS[size],
@@ -116,15 +159,9 @@ export function VestryAccountPill({
       >
         <AccountNetworkMark
           account={{ name: accountLabel || null, card_network: network }}
-          iconSize={size === 'xs' ? 11 : size === 'inline' ? 15 : 14}
-          paintedHeight={logoPaintedHeight}
-          className={cn(
-            resolvedNetwork !== 'generic' && logoPaintedHeight === undefined
-              ? defaultLogoClassName(size, resolvedNetwork)
-              : undefined,
-            muted && 'opacity-45 grayscale',
-            logoClassName
-          )}
+          iconSize={VESTRY_ACCOUNT_PILL_ICON_SIZE[size]}
+          paintedHeight={resolvedLogoPaintedHeight}
+          className={cn(muted && 'opacity-45 grayscale', logoClassName)}
         />
         {accountLabel ? (
           <span className={cn('min-w-0 max-w-[16rem] truncate', textClassName)}>
@@ -132,7 +169,14 @@ export function VestryAccountPill({
           </span>
         ) : null}
         {maskedLast4 ? (
-          <span className={cn('shrink-0 text-zinc-400', last4ClassName)}>{maskedLast4}</span>
+          <span
+            className={cn(
+              'shrink-0 font-normal tracking-[0.025em] text-zinc-400 tabular-nums',
+              last4ClassName
+            )}
+          >
+            {maskedLast4}
+          </span>
         ) : null}
         {trailing ? <span className="inline-flex shrink-0 items-center">{trailing}</span> : null}
       </span>
@@ -149,7 +193,7 @@ export function VestryAccountPill({
   return (
     <span
       data-slot="vestry-account-pill"
-      style={style}
+      style={resolvedStyle}
       className={cn(
         'inline-flex items-center rounded-full border border-zinc-200/70 bg-white',
         SIZE_CLASS[size],
@@ -163,14 +207,8 @@ export function VestryAccountPill({
         <CardNetworkLogo
           network={resolvedNetwork}
           tone="brand"
-          paintedHeight={logoPaintedHeight}
-          className={cn(
-            logoPaintedHeight === undefined
-              ? defaultLogoClassName(size, resolvedNetwork)
-              : undefined,
-            muted && 'opacity-45 grayscale',
-            logoClassName
-          )}
+          paintedHeight={resolvedLogoPaintedHeight}
+          className={cn(muted && 'opacity-45 grayscale', logoClassName)}
         />
       ) : null}
       <span className={cn(textClassName, last4ClassName)}>{displayValue}</span>

@@ -58,7 +58,14 @@ describe('AccountCardPill', () => {
     )
 
     const pill = container.querySelector('[data-slot="vestry-account-pill"]')
-    expect(pill).toHaveClass('h-6', 'px-2.5', 'text-[13px]', 'font-normal')
+    expect(pill).toHaveStyle({
+      height: 'auto',
+      fontSize: '13px',
+      lineHeight: `${(16 * 13) / 12}px`,
+      fontWeight: '500',
+      paddingInlineStart: `${(7 * 13) / 12}px`,
+      paddingInlineEnd: `${(8 * 13) / 12}px`,
+    })
     expect(pill?.querySelector('svg')).toHaveAttribute('width', '15')
   })
 
