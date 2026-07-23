@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from vestry.runtime import ToolResultEvent
-from vestry.runtime.chat_service import _proposal_approvals_from_events
+from vestry.runtime import ToolDisplayPayload, ToolResultEvent
+from vestry.runtime.turn_coordinator import _proposal_approvals_from_events
 
 
 def test_proposal_approvals_from_events_thaws_frozen_tool_output() -> None:
@@ -25,6 +25,15 @@ def test_proposal_approvals_from_events_thaws_frozen_tool_output() -> None:
                 "status": "pending",
             },
         },
+        display=ToolDisplayPayload(
+            user_facing_name="Transaction proposal",
+            group="ledger",
+            capability_kind="action",
+            interaction_kind="proposal",
+            activity_surface="work",
+            result_surface="interaction",
+            state="success",
+        ),
     )
     assert event.output is not None
     assert not isinstance(event.output, dict)

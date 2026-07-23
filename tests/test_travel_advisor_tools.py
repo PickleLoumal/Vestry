@@ -61,7 +61,7 @@ def test_registry_exposes_travel_tools() -> None:
 
 
 def test_travel_affordability_artifact_survives_tool_result_fetch_output() -> None:
-    from vestry.orchestrator.langgraph.nodes import _artifact_payloads_from_tool_output
+    from vestry.runtime.loop.execution import _artifact_payloads_from_tool_output
 
     artifact = {
         "artifact_id": "travel_budget_affordability_london_rome",

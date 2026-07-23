@@ -101,8 +101,17 @@ input dependencies.
 
 Dimensionful constants are not evidence. In particular, never subtract a raw
 numeric literal from a currency, duration, count, or other typed quantity. Pass
-the constant through `extra_context` with its current evidence alias. If a
-number appears only in retrieved memory or profile prose and has no alias, use
+financial values through `extra_context` with their current evidence aliases.
+For an analysis horizon, use a named typed constant with `dimension=day`,
+`provenance=analysis_horizon`, ISO start/end dates, and an explicit day-count
+rule so the runtime can recompute it. Use the declared unit-conversion constant
+for ratio-to-percentage scaling. For annual/monthly arithmetic, use value `12`
+with `dimension=month`, `provenance=unit_conversion`, and
+`conversion=months_per_year`; never construct 12 from repeated literal `1`
+values. Formula literals other than 0 and 1 are rejected. Declare
+`scope_relation=comparison` when inputs intentionally come
+from different query scopes, such as budget minus spend. If a number appears
+only in retrieved memory or profile prose and has no alias, use
 an evidence-producing authoritative read, make the scenario explicitly
 conditional without claiming an exact verified result, or omit the number.
 

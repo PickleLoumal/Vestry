@@ -1,7 +1,7 @@
 ---
 name: travel-budget
 display_name: Travel budget & affordability
-version: "4"
+version: "5"
 priority: 80
 enabled_by_default: true
 description: "Provides travel financial advice using user-supplied destination cost assumptions, trip budget scenarios, affordability checks, FX, runway impact, recovery planning, and inline evidence attribution. Use when the user asks about travel planning, vacation affordability, destination budgets, safe trip budgets, travel debt, post-trip recovery, or trip-related income/cashflow assumptions."
@@ -134,6 +134,10 @@ If the user already stated the fact clearly, **do not** ask again.
 6. **Deep context** (optional): **`quant_deep_scan`** when a fuller balance-sheet / cashflow picture is warranted and allowed.
 7. **FX:** **`market_fx_rates`** when trip or quotes differ from ledger currency.
 8. **Stress / ruin-style analytics** (only if relevant and user asks): **`cashflow_bankruptcy_prob`** — interpret strictly per tool definitions; do not anthropomorphize.
+
+`quant_get_budget_diagnostics` is a searchable capability. If it is materially
+needed, resolve it by exact name with `tool_search` and invoke the returned
+`tool_ref` through `use_tool`; do not assume its schema is directly exposed.
 
 ---
 

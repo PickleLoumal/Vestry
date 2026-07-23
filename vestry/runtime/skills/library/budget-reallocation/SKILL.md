@@ -1,13 +1,14 @@
 ---
 name: budget-reallocation
 display_name: Budget reallocation
-version: "1"
+version: "2"
 priority: 82
 enabled_by_default: true
 description: "Constrains personal budget reallocation with Budget Fit Framework gates, recent complete-month diagnostics, category sparsity checks, three total-budget tiers, and approval-safe budget proposals."
 when_to_use: "Use when the user asks to reallocate, rebalance, redesign, adjust, or propose a budget, especially category allocations, monthly budget targets, spending caps, or budget proposals based on recent spending."
 allowed_tools:
   - ask_user_question
+  - budget_analyze_execution
   - budget_get_plan
   - propose_budget_plan
   - quant_get_budget_diagnostics
@@ -52,8 +53,10 @@ For a full budget recommendation, read `workflow.md`, `fit-framework.md`, `alloc
 
 ## Mandatory summary
 
-1. Call `budget_get_plan` for the target month with an explicit `as_of` date. Stop if `availability` is not `available`; do not treat unavailable values as zero facts.
-2. Call `quant_get_budget_diagnostics` for 3 recent complete months.
+1. Call `budget_get_plan` for the target month with an explicit `as_of` date to read the authored allocation snapshot and proposal revision. Stop if `availability` is not `available`; do not treat unavailable values as zero facts. Call `budget_analyze_execution` separately when current spend, utilization, pace, ETA, or daily allowance is needed.
+2. `quant_get_budget_diagnostics` is searchable rather than directly exposed:
+   resolve it by exact name with `tool_search`, invoke it through `use_tool`, and
+   use 3 recent complete months.
 3. Use P75/P90/P95, SD, CV, reserve_hint, and buffer_need when diagnostics include them.
 4. If the primary budget goal is missing, the **next tool call must be `ask_user_question`**. Never ask this in a plain-text chat reply.
 5. Present three total-budget tiers: loose, balanced, tight.

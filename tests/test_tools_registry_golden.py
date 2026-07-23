@@ -31,7 +31,7 @@ def _build_registry():
 
 def _serialize(reg) -> dict:
     engine = build_default_tool_policy_engine()
-    req = ToolPoolRequest(provider="xai", route="langgraph", mode="chat")
+    req = ToolPoolRequest(provider="xai", route="vestry_loop", mode="chat")
     tools = []
     for td in sorted(reg.tool_defs, key=lambda d: d.name):
         decision = engine.evaluate(
@@ -158,9 +158,7 @@ def test_every_model_capability_has_exactly_one_supported_addressing_path():
 
     catalog = ToolRegistry(registry.tool_defs)
     provider_function_names = {
-        tool["name"]
-        for tool in registry.tools
-        if tool.get("type") == "function"
+        tool["name"] for tool in registry.tools if tool.get("type") == "function"
     }
     assert {"tool_search", "use_tool"}.issubset(provider_function_names)
 

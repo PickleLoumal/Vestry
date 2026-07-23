@@ -7,9 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from vestry.attribution.scope import scope_fingerprint
+
 
 def _available_budget_plan_payload(*, month: str) -> dict[str, object]:
-    return {
+    payload: dict[str, object] = {
         "availability": "available",
         "unavailable_reason": None,
         "issues": [],
@@ -22,7 +24,7 @@ def _available_budget_plan_payload(*, month: str) -> dict[str, object]:
             "category_grain": "root_expense",
             "respect_budget_exclusion": True,
         },
-        "scope_fingerprint": "scope-1",
+        "scope_fingerprint": "",
         "source_revision": "revision-1",
         "ledger_id": "ledger-test",
         "timezone": "Asia/Hong_Kong",
@@ -80,6 +82,10 @@ def _available_budget_plan_payload(*, month: str) -> dict[str, object]:
         "leaf_allocations": [],
         "tags": [],
     }
+    query_scope = payload["query_scope"]
+    assert isinstance(query_scope, dict)
+    payload["scope_fingerprint"] = scope_fingerprint(query_scope)
+    return payload
 
 
 def test_subscription_tools_register_search_and_change_contract() -> None:
@@ -3385,7 +3391,7 @@ async def test_all_tools_register_proposal_transaction_flow(
         for tool in registry.tool_defs
         if tool.name == "propose_budget_plan"
     )
-    assert "canonical effective monthly budget plan" in str(
+    assert "canonical authored monthly budget definition" in str(
         budget_get_plan_tool.get("description")
     )
     assert "complete replacement snapshots" in str(

@@ -1,7 +1,7 @@
 ---
 name: dream-profile
 display_name: Dream profile consolidation
-version: "4"
+version: "7"
 priority: 90
 enabled_by_default: false
 description: Maintain the authenticated user's Dream financial profile from current authoritative context without replacing the whole document.
@@ -22,17 +22,23 @@ never invent a second answer format or a Dream-specific citation renderer.
 
 ## Required workflow
 
-1. Call `dream_profile_snapshot_read` exactly once for the current attempt. It returns
+1. Resolve `dream_profile_snapshot_read` with `tool_search` using an exact-name
+   lookup, invoke the returned `tool_ref` through `use_tool`, and do this exactly
+   once for the current attempt. It returns
    the current revision, snapshot-scoped Markdown blocks, hashes, typed source
    availability, and the authoritative context permitted for consolidation.
-   Require `projection.state` to be `complete`. If it is `unavailable`, do not call
-   `dream_profile_commit`: report the safe blocked outcome through ordinary Chat.
-   Never infer missing content or request a persisted-result reference.
+   `projection.state=partial` means some block text, evidence, or profile text was
+   omitted. Continue only with visible material, treat every `omitted_block_id` as
+   read-only, and never reconstruct omitted evidence. Never infer missing content or
+   request a persisted-result reference.
 2. Evaluate material changes using only available paths in that snapshot. Do not use
    remembered numbers, live re-queries, or unavailable sections as current facts.
-3. Call `dream_profile_commit` once with the exact `snapshot_id`,
+3. Resolve `dream_profile_commit` with an exact-name `tool_search`, then invoke it
+   once through `use_tool` with the exact `snapshot_id`,
    `base_revision_id`, and every context path materially evaluated in
-   `evidence_refs`. If no profile change is justified, send an empty `operations`
+   `evidence_refs`. For an update, bind each ref to its zero-based operation index
+   using `<operation_index>:<section>.<leaf-path>`; every operation needs at least
+   one binding. If no profile change is justified, send an empty `operations`
    array; the tool records an explicit `no_change` evaluation without creating a
    profile revision.
 4. If a material change is justified, send only the smallest structured operation
@@ -58,9 +64,9 @@ Never submit an entire replacement profile. Use only these operations:
 
 Each existing block may be mutated at most once in a change set. Do not insert after a
 block removed by the same change set. Keep operations minimal: unchanged blocks must
-remain untouched. The runtime validates block hashes, evidence paths, document limits,
-profile revision, context fingerprint, no-change semantics, idempotency, and atomic
-revision creation.
+remain untouched. The runtime validates block hashes, operation-bound scalar evidence
+paths, document limits, profile revision, context fingerprint, no-change semantics,
+idempotency, and atomic revision creation.
 
 ## Evidence and judgment
 
@@ -82,7 +88,10 @@ financial records. Do not copy account identifiers, raw transaction descriptions
 intimate details, or raw conversations into the profile merely to make a claim look
 well supported.
 
-An update requires at least one resolvable `evidence_ref`. A path starts with one
-available context section such as `financial_position`, `budget_plan`, `installments`,
-or `goals`, followed by the exact returned fields. The runtime supplies user identity;
-never request, accept, or invent a user ID.
+An update requires at least one resolvable `evidence_ref` per operation, such as
+`0:financial_position.liquid_assets`. After the operation prefix, a path starts with
+one available context section such as `financial_position`, `budget_plan`,
+`installments`, or `goals`, followed by the exact returned scalar leaf. Use the
+`dream_ref` supplied beside compact snapshot evidence; never reference a whole section
+or container. The runtime supplies user identity; never request, accept, or invent a
+user ID.

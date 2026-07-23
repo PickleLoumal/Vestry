@@ -5,8 +5,9 @@ A budget proposal is incomplete until the user has selected a goal, selected a t
 ## Required order
 
 1. Load `budget-reallocation`; follow the system's inline attribution contract for any tool-backed quantities or claims.
-2. Fetch the target month with `budget_get_plan` and an explicit user-local `as_of` date. If the result is unavailable, report that no effective plan exists and do not calculate utilization, ETA, or daily allowance from zero placeholders.
-3. Fetch recent diagnostics with `quant_get_budget_diagnostics`, default `months=3`.
+2. Fetch the authored allocation snapshot with `budget_get_plan` and an explicit user-local `as_of` date. If the result is unavailable, report that no effective plan exists. When the request needs current spend, utilization, pace, ETA, or daily allowance, call `budget_analyze_execution` for the same month and cut-off; never derive those values from the plan-definition response.
+3. Resolve `quant_get_budget_diagnostics` by exact name with `tool_search`, invoke
+   the returned tool reference through `use_tool`, and default to `months=3`.
 4. If the user did not state the primary goal, the next tool call must be `ask_user_question` before budget math. Valid goal choices include sustainable spending control, savings improvement, cash-flow stress reduction, or preserving lifestyle with minimal cuts. Do not ask for this in prose.
 5. Build three total-budget tiers from both income and history:
    - Loose: executable but still cuts clear overspending.

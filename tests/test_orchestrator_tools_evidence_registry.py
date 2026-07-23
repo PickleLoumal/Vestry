@@ -91,8 +91,12 @@ def test_budget_diagnostics_tool_is_registered_end_to_end(empty_registry) -> Non
 
     function_names = _function_names_from_registry(empty_registry.tools)
 
-    assert "quant_get_budget_diagnostics" in function_names
+    assert "quant_get_budget_diagnostics" not in function_names
     assert "quant_get_budget_diagnostics" in empty_registry.custom_tool_handlers
+    assert (
+        empty_registry.get_tool_def("quant_get_budget_diagnostics").catalog.exposure
+        == "searchable"
+    )
     assert TOOL_EVIDENCE_CONFIGS["quant_get_budget_diagnostics"].extractors == (
         extract_quant_evidence,
     )

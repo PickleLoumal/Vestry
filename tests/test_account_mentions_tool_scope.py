@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
-from vestry.orchestrator.langgraph.nodes import _request_scoped_tool_registry
 from vestry.orchestrator.tools import ResponseToolRegistry
-from vestry.runtime.turn_context import RuntimeTurnContext
+from vestry.runtime.loop.context import TurnContextSnapshot
+from vestry.runtime.loop.execution import scope_tool_registry_for_turn
 
 
 @pytest.mark.asyncio
@@ -23,7 +25,7 @@ async def test_request_scoped_registry_defaults_account_snapshot_to_mentioned_ac
         custom_tool_handlers={"quant_account_snapshot": handler},
     )
 
-    scoped = _request_scoped_tool_registry(
+    scoped = scope_tool_registry_for_turn(
         registry,
         request_metadata={"mentioned_account_ids": ["acc-1"]},
     )
@@ -34,7 +36,7 @@ async def test_request_scoped_registry_defaults_account_snapshot_to_mentioned_ac
 
 
 @pytest.mark.asyncio
-async def test_runtime_turn_context_metadata_scopes_mentioned_account() -> None:
+async def test_turn_context_snapshot_metadata_scopes_mentioned_account() -> None:
     calls: list[dict[str, object]] = []
 
     async def handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -45,7 +47,7 @@ async def test_runtime_turn_context_metadata_scopes_mentioned_account() -> None:
         tools=[],
         custom_tool_handlers={"quant_account_snapshot": handler},
     )
-    turn_context = RuntimeTurnContext.from_chat_stream(
+    turn_context = TurnContextSnapshot.from_chat_stream(
         run_id="run-mentions-1",
         query="Review @HSBC One",
         session_id="sess-mentions-1",
@@ -61,9 +63,9 @@ async def test_runtime_turn_context_metadata_scopes_mentioned_account() -> None:
         ],
     )
 
-    scoped = _request_scoped_tool_registry(
+    scoped = scope_tool_registry_for_turn(
         registry,
-        request_metadata=turn_context.to_graph_metadata(),
+        request_metadata=turn_context.to_metadata(),
     )
     result = await scoped.custom_tool_handlers["quant_account_snapshot"]({})
 
@@ -85,7 +87,7 @@ async def test_request_scoped_registry_overrides_invalid_account_display_name() 
         custom_tool_handlers={"quant_account_snapshot": handler},
     )
 
-    scoped = _request_scoped_tool_registry(
+    scoped = scope_tool_registry_for_turn(
         registry,
         request_metadata={"mentioned_account_ids": [mentioned_account_id]},
     )
@@ -132,10 +134,18 @@ async def test_quant_account_snapshot_returns_single_account_payload(
                 ],
             }
 
-    monkeypatch.setattr(quant_tools, "LedgerAccountRepository", lambda: _Repo())
+    monkeypatch.setattr(
+        quant_tools,
+        "LedgerAccountRepository",
+        lambda **_kwargs: _Repo(),
+    )
 
     result = await quant_tools.quant_account_snapshot_impl(
-        agent=object(),
+        agent=SimpleNamespace(
+            sql_repo=SimpleNamespace(
+                resolved_ledger_id=AsyncMock(return_value="ledger-test")
+            )
+        ),
         account_id="acc-1",
     )
 

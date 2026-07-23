@@ -14,9 +14,16 @@
       "source_override": null,
       "summary": "Ask user question"
     },
-    "budget_get_plan": {
+    "budget_analyze_execution": {
       "extractors": [
         "extract_budget_plan_evidence"
+      ],
+      "source_override": null,
+      "summary": "Budget execution"
+    },
+    "budget_get_plan": {
+      "extractors": [
+        "extract_budget_plan_definition_evidence"
       ],
       "source_override": null,
       "summary": "Budget plan"
@@ -180,7 +187,7 @@
     },
     "quant_get_goals": {
       "extractors": [
-        "extract_no_evidence"
+        "extract_goal_evidence"
       ],
       "source_override": null,
       "summary": "Listing goals"
@@ -309,6 +316,7 @@
     "Skill",
     "ask_user_question",
     "bookkeeping_suggest_defaults",
+    "budget_analyze_execution",
     "budget_get_plan",
     "ledger_accounts_read",
     "ledger_card_statement_read",
@@ -318,9 +326,7 @@
     "propose_transaction",
     "propose_transactions",
     "quant_account_snapshot",
-    "quant_get_accounts",
     "quant_get_balance",
-    "quant_get_budget_diagnostics",
     "quant_get_cashflow",
     "quant_get_expenses",
     "quant_get_goals",
@@ -335,6 +341,7 @@
     "Skill",
     "ask_user_question",
     "bookkeeping_suggest_defaults",
+    "budget_analyze_execution",
     "budget_get_plan",
     "cashflow_bankruptcy_prob",
     "cashflow_project_runway",
@@ -397,6 +404,7 @@
     "Skill",
     "ask_user_question",
     "bookkeeping_suggest_defaults",
+    "budget_analyze_execution",
     "budget_get_plan",
     "cashflow_bankruptcy_prob",
     "cashflow_project_runway",
@@ -770,6 +778,99 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
+        "schema_digest": "sha256:0bf4db0ed4cc852b15753c0036765395283618958868116405ed05ed20817d8b",
+        "tool_ref": "budget_analyze_execution@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "default",
+        "group": "budget",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Budget Analyze Execution"
+      },
+      "evidence": {
+        "default_summary": "Budget execution",
+        "extractors": [
+          "extract_budget_plan_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "budget_analyze_execution",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "evidence_only",
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Analyze one effective monthly budget against ledger spending at an explicit as-of date. Returns overall pace, forecast and remaining-day metrics plus a complete category/tag cross-section. Every scope includes budget, spent, remaining and utilization; overspent, near-exhausted and top-spend scopes also include daily allowances, allocation share and overspend detail. This tool does not infer next-month targets or mutate the plan.",
+        "name": "budget_analyze_execution",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "as_of": {
+              "description": "Required inclusive user-local cut-off date in YYYY-MM-DD.",
+              "type": "string"
+            },
+            "focus_categories": {
+              "description": "Optional exact root-category names from the request or a prior plan read whose detailed execution metrics are needed.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 12,
+              "type": "array"
+            },
+            "focus_category_ids": {
+              "description": "Optional exact category IDs whose daily and allocation detail must be included even when they are not risk scopes.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 12,
+              "type": "array"
+            },
+            "focus_tags": {
+              "description": "Optional budget tags whose detailed execution metrics are needed.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 12,
+              "type": "array"
+            },
+            "month": {
+              "description": "Target month in YYYY-MM format.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "month",
+            "as_of"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "budget",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
         "schema_digest": "sha256:5e7cb2b81aba8c1c62d07a4c7e39cc85f8e374142d83ca0320b24d29395ccd1d",
         "tool_ref": "budget_get_plan@1"
       },
@@ -786,7 +887,7 @@
       "evidence": {
         "default_summary": "Budget plan",
         "extractors": [
-          "extract_budget_plan_evidence"
+          "extract_budget_plan_definition_evidence"
         ],
         "source_override": null
       },
@@ -806,7 +907,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read the canonical effective monthly budget plan and its execution state from the ledger at a stated as-of date. Returns source identity, query scope, complete category and budget-tag allocations, spend, remaining budget, pace, and ETA. This tool does not infer historical targets or create changes; use quant_get_budget_diagnostics for historical fit and propose_budget_plan for approval-gated replacement snapshots.",
+        "description": "Read the canonical authored monthly budget definition at a stated as-of date. Returns source identity plus complete category and budget-tag allocations, but no spend, utilization, pace, forecast, or historical statistics. Use this before approval-gated replacement proposals; use budget_analyze_execution for current-month performance and quant_get_budget_diagnostics for historical fit.",
         "name": "budget_get_plan",
         "parameters": {
           "additionalProperties": false,
@@ -1364,13 +1465,13 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: list recurring subscriptions and conservative duplicate groups. Use this for 'what subscriptions do I have' and 'which subscriptions are duplicated' instead of subscription_search unless the user is preparing a subscription edit.",
+        "description": "Read-only: list recurring subscriptions and conservative duplicate groups. Use this for 'what subscriptions do I have' and 'which subscriptions are duplicated' instead of subscription_search unless the user is preparing a subscription edit. Each current recurring charge is returned beside its cadence and evidence alias. The ledger amount is not an external annual-plan quote: an exact annual offer requires its own evidence-producing source before quant_eval_formula may use it.",
         "name": "ledger_subscriptions_read",
         "parameters": {
           "additionalProperties": false,
@@ -3877,7 +3978,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3938,7 +4039,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4001,7 +4102,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "analysis",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4066,7 +4167,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:88a0b7f0f4240b50fa89a4bf91faf5aa79f38e575604153476125c2ebe61b969",
+        "schema_digest": "sha256:d67e9b43e542499676c78d86de087e89e893f12fb9c0cb26100ecd7e89a82045",
         "tool_ref": "quant_eval_formula@1"
       },
       "display": {
@@ -4096,13 +4197,13 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total). Evaluates expressions over the live ledger snapshot (net_worth, liquid_assets, total_assets, total_liabilities, …) plus attributed inputs passed in extra_context. Each ad hoc input must include its current-turn evidence alias. Inputs and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals.",
+        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total). Every financial input must be passed in extra_context with its current-turn evidence alias; the calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals.",
         "name": "quant_eval_formula",
         "parameters": {
           "additionalProperties": false,
@@ -4111,8 +4212,45 @@
               "additionalProperties": {
                 "additionalProperties": false,
                 "properties": {
+                  "conversion": {
+                    "enum": [
+                      "ratio_to_percentage",
+                      "months_per_year"
+                    ],
+                    "type": "string"
+                  },
+                  "day_count": {
+                    "enum": [
+                      "inclusive",
+                      "exclusive_start"
+                    ],
+                    "type": "string"
+                  },
+                  "dimension": {
+                    "enum": [
+                      "day",
+                      "month",
+                      "scalar"
+                    ],
+                    "type": "string"
+                  },
+                  "end_date": {
+                    "description": "ISO end date for analysis_horizon.",
+                    "type": "string"
+                  },
                   "evidence_alias": {
                     "pattern": "^e_[a-f0-9]{20}$",
+                    "type": "string"
+                  },
+                  "provenance": {
+                    "enum": [
+                      "analysis_horizon",
+                      "unit_conversion"
+                    ],
+                    "type": "string"
+                  },
+                  "start_date": {
+                    "description": "ISO start date for analysis_horizon.",
                     "type": "string"
                   },
                   "value": {
@@ -4120,12 +4258,11 @@
                   }
                 },
                 "required": [
-                  "value",
-                  "evidence_alias"
+                  "value"
                 ],
                 "type": "object"
               },
-              "description": "Optional ad hoc inputs. Every value must name the current-turn evidence alias that owns that exact quantity.",
+              "description": "Named inputs. Financial quantities require evidence_alias. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses dimension=scalar, provenance=unit_conversion, conversion=ratio_to_percentage, and value=100. Annual/monthly conversion uses value=12, dimension=month, provenance=unit_conversion, conversion=months_per_year. Bare formula literals other than 0 and 1 are rejected.",
               "type": "object"
             },
             "formulas": {
@@ -4134,7 +4271,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "currency": {
-                    "description": "Three-letter ISO currency when unit=currency; defaults to the ledger reporting currency.",
+                    "description": "Required three-letter ISO currency when unit=currency.",
                     "type": "string"
                   },
                   "expected": {
@@ -4147,6 +4284,15 @@
                   },
                   "label": {
                     "description": "Optional display name for the result row.",
+                    "type": "string"
+                  },
+                  "per_unit": {
+                    "description": "Optional denominator for rate outputs, for example day for a currency-per-day daily average.",
+                    "enum": [
+                      "day",
+                      "month",
+                      "year"
+                    ],
                     "type": "string"
                   },
                   "scope_relation": {
@@ -4167,6 +4313,7 @@
                       "percentage",
                       "ratio",
                       "month",
+                      "day",
                       "count"
                     ],
                     "type": "string"
@@ -4193,7 +4340,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
-        "exposure": "direct",
+        "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
@@ -4311,12 +4458,12 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
-        "exposure": "direct",
+        "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:95be9788362c00b0b7ad535e577f53a0929ff6a3363705673416276d7b63bb18",
+        "schema_digest": "sha256:1927795f38bc8be691a14e2541002dacdc4ddd09478baeef10d82f78dfb39530",
         "tool_ref": "quant_get_budget_diagnostics@1"
       },
       "display": {
@@ -4352,13 +4499,22 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Analyze historical budget fit over recent complete months ending before an explicit as-of date. Returns root-category distributions, volatility, sparsity, fixed candidates, cash-flow summary, savings rate, and liquidity coverage. This is diagnostic evidence, not the canonical current plan and not a mutation tool; use budget_get_plan for current plan execution state.",
+        "description": "Analyze historical budget fit over recent complete months ending before an explicit as-of date. Returns root-category distributions, volatility, sparsity, fixed candidates, cash-flow summary, savings rate, and liquidity coverage. This is diagnostic evidence, not the canonical current plan and not a mutation tool; use budget_get_plan for authored allocations and budget_analyze_execution for current-month performance.",
         "name": "quant_get_budget_diagnostics",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "as_of": {
               "description": "User-local YYYY-MM-DD analysis cut-off.",
+              "type": "string"
+            },
+            "detail": {
+              "default": "summary",
+              "description": "summary groups decision statistics per category; monthly also projects each complete-month sample with its evidence alias.",
+              "enum": [
+                "summary",
+                "monthly"
+              ],
               "type": "string"
             },
             "months": {
@@ -4451,7 +4607,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:bbac28c2c7d900ee1cc6d3772f410258d5a8c0b4b8fa5a6f2748fe5e3ca48285",
+        "schema_digest": "sha256:828bae510fb1d359cda470cac2fac7b5764dc3ec2b6bfd950e68abfa91898b66",
         "tool_ref": "quant_get_expenses@1"
       },
       "display": {
@@ -4505,6 +4661,15 @@
               "enum": [
                 "exact",
                 "root"
+              ],
+              "type": "string"
+            },
+            "category_view": {
+              "description": "Output category grain, independent from category_match: root rolls descendants into their root; leaf keeps stable leaf identities; full_path keeps the complete path. When omitted, root matching uses root view and exact matching uses full_path.",
+              "enum": [
+                "root",
+                "leaf",
+                "full_path"
               ],
               "type": "string"
             },
@@ -4586,7 +4751,7 @@
       "evidence": {
         "default_summary": "Listing goals",
         "extractors": [
-          "extract_no_evidence"
+          "extract_goal_evidence"
         ],
         "source_override": null
       },
@@ -4600,7 +4765,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4632,7 +4797,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:f086632bbc3e7ff239b1035dfcbec50d60788a1c0a2b686601e7d80b1863efda",
+        "schema_digest": "sha256:658e1cd40ffe31f216613d685fe54d40e5aec8d070c0bd3ffb65ca6e71bd2798",
         "tool_ref": "quant_get_income@1"
       },
       "display": {
@@ -4686,6 +4851,15 @@
               "enum": [
                 "exact",
                 "root"
+              ],
+              "type": "string"
+            },
+            "category_view": {
+              "description": "Output category grain, independent from the include/exclude range. When omitted, root matching uses root view and exact matching uses full_path.",
+              "enum": [
+                "root",
+                "leaf",
+                "full_path"
               ],
               "type": "string"
             },

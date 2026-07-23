@@ -10,7 +10,9 @@ Run: ./venv/bin/python -m pytest tests/test_tools_e2e_golden.py -q
 
 from __future__ import annotations
 
+from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import numpy as np
 import numpy_financial as npf
@@ -216,6 +218,9 @@ async def test_valuation_prepay_impl_end_to_end_evidence() -> None:
     from vestry.orchestrator import tools as ot
 
     class _Repo:
+        async def get_reporting_currency(self):
+            return "HKD"
+
         async def get_monthly_cashflow(self, *, months: int):
             return []
 
@@ -247,30 +252,45 @@ async def test_valuation_prepay_impl_end_to_end_evidence() -> None:
 async def test_quant_eval_formula_end_to_end() -> None:
     from vestry.agents.quant import tools as qt
 
-    class _Repo:
-        async def get_net_worth(self, avg_monthly_expense: float = 0.0):
-            return {
-                "net_worth": 100.0,
-                "total_assets": 200.0,
-                "total_liabilities": 100.0,
-                "base_currency": "HKD",
-                "financial_structure": {"liquid_assets": 50.0},
-            }
-
-    agent = SimpleNamespace(sql_repo=_Repo())
+    agent = SimpleNamespace()
     out = await qt.quant_eval_formula_impl(
         agent,
         formulas=[
             {
                 "label": "ratio",
-                "formula": "liquid_assets / net_worth * 100",
+                "formula": "liquid_assets / net_worth * percent_scale",
                 "expected": 50.0,
+                "unit": "percentage",
             }
         ],
+        extra_context={
+            "liquid_assets": {"value": 50, "evidence_alias": "e_11111111111111111111"},
+            "net_worth": {"value": 100, "evidence_alias": "e_22222222222222222222"},
+            "percent_scale": {
+                "value": 100,
+                "dimension": "scalar",
+                "provenance": "unit_conversion",
+                "conversion": "ratio_to_percentage",
+            },
+        },
+        _quantity_context={
+            "liquid_assets": {
+                "decimal_value": Decimal("50"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+            },
+            "net_worth": {
+                "decimal_value": Decimal("100"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+            },
+        },
     )
     assert out["results"][0]["ok"] is True
     assert out["results"][0]["computed"] == "50.0"
-    assert out["results"][0]["attribution_expression"] == "x0 / x1 * 100"
+    assert out["results"][0]["attribution_expression"] == "x0 / x1 * x2"
 
 
 @pytest.mark.asyncio
@@ -282,7 +302,9 @@ async def test_cashflow_bankruptcy_impl_uses_seeded_mc(
 
     monkeypatch.setattr(cf.np.random, "default_rng", lambda *a, **k: _rng(42))
     agent = SimpleNamespace(
-        sql_repo=SimpleNamespace(),
+        sql_repo=SimpleNamespace(
+            get_reporting_currency=AsyncMock(return_value="HKD")
+        ),
         cashflow_engine=CashFlowEngine(),
     )
     out = await qt.cashflow_bankruptcy_prob_impl(

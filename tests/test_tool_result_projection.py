@@ -321,6 +321,10 @@ _QUANT_EVIDENCE_ONLY_TOOL_NAMES = (
     "quant_get_cashflow",
     "quant_get_budget_diagnostics",
     "quant_simulate_spending",
+    "quant_analyze_drawdown",
+    "quant_account_snapshot",
+    "quant_get_goals",
+    "quant_eval_formula",
 )
 
 
@@ -339,8 +343,9 @@ def test_quant_tools_opt_into_evidence_only() -> None:
     for name in _QUANT_EVIDENCE_ONLY_TOOL_NAMES:
         tool_def = defs_by_name.get(name)
         assert tool_def is not None, f"missing tool def: {name}"
-        expected = "analysis" if name == "quant_deep_scan" else "evidence_only"
-        assert tool_def.results.model_view == expected, name
+        assert tool_def.results.model_view == "evidence_only", name
+        assert tool_def.results.output_schema is not None, name
+        assert tool_def.results.validate_output is not None, name
 
 
 def test_budget_plan_uses_compact_evidence_model_view() -> None:
@@ -367,26 +372,28 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
 ) -> None:
     from types import SimpleNamespace
 
+    from vestry.attribution.scope import scope_fingerprint
     from vestry.orchestrator.tools.handlers import budget as budget_handlers
 
     class FakeBudgetRepo:
         async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
             assert month == "2026-07"
             assert as_of_date == date(2026, 7, 22)
+            query_scope = {
+                "ledger_id": "ledger-test",
+                "month": month,
+                "as_of": "2026-07-22",
+                "timezone": "Asia/Hong_Kong",
+                "reporting_currency": "HKD",
+                "category_grain": "root_expense",
+                "respect_budget_exclusion": True,
+            }
             return {
                 "availability": "available",
                 "unavailable_reason": None,
                 "issues": [],
-                "query_scope": {
-                    "ledger_id": "ledger-test",
-                    "month": month,
-                    "as_of": "2026-07-22",
-                    "timezone": "Asia/Hong_Kong",
-                    "reporting_currency": "HKD",
-                    "category_grain": "root_expense",
-                    "respect_budget_exclusion": True,
-                },
-                "scope_fingerprint": "scope-test",
+                "query_scope": query_scope,
+                "scope_fingerprint": scope_fingerprint(query_scope),
                 "source_revision": "revision-test",
                 "ledger_id": "ledger-test",
                 "timezone": "Asia/Hong_Kong",
@@ -440,9 +447,32 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
                     "historical_eta_date": None,
                     "historical_unavailable_reason": "insufficient_history",
                 },
-                "categories": [],
+                "categories": [
+                    {
+                        "category_id": "cat-shopping",
+                        "category_name": "Shopping",
+                        "allocated_amount": 500.0,
+                        "spent": 1_015.12,
+                        "remaining": -515.12,
+                        "utilization_pct": 203.02,
+                        "allocation_pct": 2.5,
+                        "period_daily_budget_amount": 16.13,
+                        "daily_budget_amount": -51.51,
+                    }
+                ],
                 "leaf_allocations": [],
-                "tags": [],
+                "tags": [
+                    {
+                        "tag": "Unexpected Expenses",
+                        "allocated_amount": 1_500.0,
+                        "spent": 1_255.98,
+                        "remaining": 244.02,
+                        "utilization_pct": 83.73,
+                        "allocation_pct": 7.5,
+                        "period_daily_budget_amount": 48.39,
+                        "daily_budget_amount": 24.4,
+                    }
+                ],
             }
 
     monkeypatch.setattr(budget_handlers, "LedgerBudgetRepository", FakeBudgetRepo)
@@ -457,6 +487,8 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
     )
 
     raw_output = await handler({"month": "2026-07", "as_of": "2026-07-22"})
+    assert tool_def.results.validate_output is not None
+    tool_def.results.validate_output(raw_output)
     materialized = _materialize_model_evidence(
         tool_name="budget_get_plan",
         output=raw_output,
@@ -473,11 +505,250 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
     )
 
     assert prepared.model_output["summary_text"]
-    assert prepared.model_output["evidence"]
-    assert any(
-        item.get("label") == "Monthly budget"
-        for item in prepared.model_output["evidence"]
+    assert "spent" not in raw_output
+    assert "pace" not in raw_output
+    assert set(raw_output["categories"][0]) == {
+        "category_id",
+        "category_name",
+        "allocated_amount",
+    }
+    assert prepared.model_output["scope"]["source_revision"] == "revision-test"
+    assert prepared.model_output["totals"]["budget"]["alias"].startswith("e_")
+    assert prepared.model_output["categories"] == [
+        {
+            "category_id": "cat-shopping",
+            "name": "Shopping",
+            "metrics": {
+                "budget": prepared.model_output["categories"][0]["metrics"]["budget"]
+            },
+        }
+    ]
+
+    execution_handler = registry.custom_tool_handlers["budget_analyze_execution"]
+    execution_def = next(
+        item for item in registry.tool_defs if item.name == "budget_analyze_execution"
     )
+    execution_output = await execution_handler(
+        {"month": "2026-07", "as_of": "2026-07-22"}
+    )
+    assert execution_def.results.validate_output is not None
+    execution_def.results.validate_output(execution_output)
+    execution_materialized = _materialize_model_evidence(
+        tool_name="budget_analyze_execution",
+        output=execution_output,
+        call_id="execution-call",
+    )
+    execution_prepared = prepare_tool_result(
+        call_id="execution-call",
+        tool_name="budget_analyze_execution",
+        output=execution_materialized,
+        tool_def=execution_def,
+        tool_result_store=None,
+        tool_runtime_state=None,
+        session_id="budget-session",
+        summary="Budget execution",
+    )
+    shopping = execution_prepared.model_output["categories"][0]
+    assert shopping["status"] == "overspent"
+    assert set(shopping["metrics"]) >= {
+        "budget",
+        "spent",
+        "remaining",
+        "utilization",
+        "remaining_daily_budget",
+        "overspend_amount",
+    }
+    assert "field" not in json.dumps(execution_prepared.model_output)
+
+
+def test_budget_execution_projection_groups_high_cardinality_evidence() -> None:
+    from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_budget_execution_for_model,
+    )
+
+    categories = []
+    for index in range(21):
+        allocated = 500.0 + (index * 50)
+        spent = allocated * (1.25 if index == 0 else (0.95 if index == 1 else 0.4))
+        categories.append(
+            {
+                "category_id": f"cat-{index:02d}",
+                "category_name": f"Category {index:02d}",
+                "allocated_amount": allocated,
+                "spent": spent,
+                "remaining": allocated - spent,
+                "utilization_pct": spent / allocated * 100,
+                "allocation_pct": allocated / 20_000 * 100,
+                "period_daily_budget_amount": allocated / 31,
+                "daily_budget_amount": (allocated - spent) / 10,
+            }
+        )
+    tags = [
+        {
+            "tag": name,
+            "allocated_amount": 5_000.0,
+            "spent": 3_000.0,
+            "remaining": 2_000.0,
+            "utilization_pct": 60.0,
+            "allocation_pct": 25.0,
+            "period_daily_budget_amount": 161.29,
+            "daily_budget_amount": 200.0,
+        }
+        for name in ("Fixed Expenses", "Daily Expenses", "Unexpected Expenses")
+    ]
+    payload = {
+        "availability": "available",
+        "month": "2026-07",
+        "as_of_date": "2026-07-22",
+        "currency": "HKD",
+        "source_revision": "revision-21",
+        "scope_fingerprint": "f" * 64,
+        "projection_focus": {
+            "category_ids": ["cat-05"],
+            "category_names": [],
+            "tags": [],
+        },
+        "total_amount": 20_000.0,
+        "allocated_amount": sum(item["allocated_amount"] for item in categories),
+        "tag_allocated_amount": 15_000.0,
+        "spent": sum(item["spent"] for item in categories),
+        "remaining": 7_000.0,
+        "utilization_pct": 65.0,
+        "period_day_count": 31,
+        "elapsed_day_count": 21,
+        "remaining_day_count": 10,
+        "period_daily_budget_amount": 645.16,
+        "daily_budget_amount": 700.0,
+        "pace": {
+            "status": "deficit",
+            "expected_amount": 13_548.39,
+            "expected_pct": 67.74,
+            "actual_pct": 75.0,
+            "delta_pct": 7.26,
+            "reserve_amount": 0.0,
+            "deficit_amount": 1_451.61,
+            "projected_month_end_amount": 22_142.86,
+            "projected_remaining_spend": 7_142.86,
+            "eta_status": "runs_out_before_month_end",
+            "eta_basis": "current_rate",
+        },
+        "categories": categories,
+        "tags": tags,
+    }
+    attached = _attach_evidence("budget_analyze_execution", payload)
+    materialized = _materialize_model_evidence(
+        tool_name="budget_analyze_execution", output=attached
+    )
+    grouped = project_budget_execution_for_model(materialized)
+    generic = project_model_output(materialized, "evidence_only")
+
+    assert len(materialized["evidence"]) >= 170
+    assert len(grouped["categories"]) == 21
+    assert len(grouped["tags"]) == 3
+    assert all(
+        set(row["metrics"]) >= {"budget", "spent", "remaining", "utilization"}
+        for row in grouped["categories"]
+    )
+    assert grouped["categories"][0]["status"] == "overspent"
+    assert "remaining_daily_budget" in grouped["categories"][0]["metrics"]
+    assert "requested_focus" in grouped["categories"][5]["attention_reasons"]
+    assert "remaining_daily_budget" in grouped["categories"][5]["metrics"]
+    assert "remaining_daily_budget" not in grouped["categories"][6]["metrics"]
+    assert len(json.dumps(grouped)) < len(json.dumps(generic)) * 0.55
+    assert "locator" not in json.dumps(grouped)
+    assert "field" not in json.dumps(grouped)
+
+
+def test_budget_diagnostics_projection_groups_categories_and_defers_months() -> None:
+    from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_budget_diagnostics_for_model,
+    )
+
+    months = [f"2026-{month:02d}" for month in range(1, 7)]
+    categories = []
+    for index in range(24):
+        average = 500.0 + (index * 25)
+        categories.append(
+            {
+                "category_id": f"cat-{index:02d}",
+                "category": f"Category {index:02d}",
+                "category_type": "variable_observed",
+                "classification_basis": "varies_across_complete_months",
+                "requires_user_confirmation": False,
+                "average": average,
+                "p75": average * 1.1,
+                "p90": average * 1.25,
+                "p95": average * 1.35,
+                "reserve_hint": average * 0.15,
+                "active_months": 6,
+                "zero_months": 0,
+                "monthly_amounts": {
+                    month: average + month_index
+                    for month_index, month in enumerate(months)
+                },
+            }
+        )
+    payload = {
+        "tool_name": "quant_get_budget_diagnostics",
+        "availability": "available",
+        "summary_text": "Budget diagnostics completed.",
+        "scope_fingerprint": "a" * 64,
+        "query_scope": {
+            "as_of": "2026-07-22",
+            "arguments": {"months": 6, "detail": "summary"},
+        },
+        "health": {"status": "healthy"},
+        "reporting_currency": "HKD",
+        "budget_diagnostics": {
+            "period": "last_6_complete_months",
+            "currency": "HKD",
+            "categories": categories,
+            "cash_flow_summary": {
+                "average_income": 40_000.0,
+                "average_expense": 25_000.0,
+                "average_net": 15_000.0,
+            },
+        },
+    }
+    attached = _attach_evidence("quant_get_budget_diagnostics", payload)
+    materialized = _materialize_model_evidence(
+        tool_name="quant_get_budget_diagnostics", output=attached
+    )
+    grouped = project_budget_diagnostics_for_model(materialized)
+    generic = project_model_output(materialized, "evidence_only")
+
+    assert len(materialized["evidence"]) == 291
+    category_items = [
+        entry["item"]
+        for entry in materialized["evidence"]
+        if entry["item"]["locator"].startswith("budget_diagnostics.categories.cat-00.")
+    ]
+    assert category_items
+    assert all("categories.0." not in item["locator"] for item in category_items)
+    assert all(
+        "source_record_key" not in item["metadata"]
+        for item in category_items
+        if ".monthly_amounts." in item["locator"]
+    )
+    assert len(grouped["categories"]) == 24
+    assert "monthly" not in grouped["categories"][0]
+    assert grouped["categories"][0]["classification"]["alias"].startswith("e_")
+    assert set(grouped["categories"][0]["metrics"]) == {
+        "average",
+        "p75",
+        "p90",
+        "p95",
+        "reserve_hint",
+    }
+    assert len(json.dumps(grouped)) < len(json.dumps(generic)) * 0.5
+
+    materialized["query_scope"]["arguments"]["detail"] = "monthly"
+    detailed = project_budget_diagnostics_for_model(materialized)
+    assert set(detailed["categories"][0]["monthly"]) == set(months)
 
 
 def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
