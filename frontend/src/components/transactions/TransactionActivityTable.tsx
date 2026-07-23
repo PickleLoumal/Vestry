@@ -1,5 +1,5 @@
 import type { AccountAssignmentLedgerAccount } from '@/components/accounts/AccountAssignmentPicker'
-import { AccountFilledIdentityPill } from '@/components/accounts/AccountFilledIdentityPill'
+import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -62,10 +62,13 @@ function ActivityAccountPill({
   if (!accountName) return null
   const account = accountId ? accountsById.get(accountId) : undefined
   return (
-    <AccountFilledIdentityPill
-      account={account ?? null}
-      name={accountName}
-      className="[&_span.min-w-0]:max-w-[7rem]"
+    <VestryAccountPill
+      value={accountName}
+      accountName={accountName}
+      cardLast4={account?.card_last4}
+      network={account?.card_network}
+      variant="account"
+      size="sm"
     />
   )
 }

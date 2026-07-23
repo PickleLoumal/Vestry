@@ -4,8 +4,10 @@ import { useTransactionsList } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { VestryCard } from '@/components/ui/VestryCard'
 import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
+import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { Alert02Icon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 
 const RECENT_ACTIVITY_LIMIT = 12
@@ -23,12 +25,30 @@ export function OverviewRecentActivity({
     startDate,
     endDate,
   })
+  const { data: accountsResponse } = useListAccountsAccountsGet()
   const transactions = data?.transactions ?? []
+  const accounts = useMemo(() => {
+    if (
+      !accountsResponse ||
+      !('data' in accountsResponse) ||
+      !Array.isArray(accountsResponse.data)
+    ) {
+      return null
+    }
+    return accountsResponse.data.map((account) => ({
+      id: account.id,
+      name: account.name,
+      card_last4: account.card_last4,
+      card_network: account.card_network,
+      currency_code: account.currency_code,
+      current_balance: account.current_balance,
+    }))
+  }, [accountsResponse])
 
   return (
     <section aria-labelledby="overview-recent-activity-title">
       <VestryCard>
-        <header className="flex h-6 w-full shrink-0 items-start justify-between gap-3 px-5 pr-[30px] pt-2.5 text-xs font-normal text-muted-foreground">
+        <header className="vestry-type-small flex h-6 w-full shrink-0 items-start justify-between gap-3 px-3 pt-2.5 text-xs font-normal text-muted-foreground">
           <h2
             id="overview-recent-activity-title"
             className="min-w-0 truncate text-xs font-normal text-muted-foreground"
@@ -69,9 +89,10 @@ export function OverviewRecentActivity({
             <p className="mt-2 text-[13px] tracking-[-0.01em] text-zinc-500">No recent activity.</p>
           </div>
         ) : (
-          <div className="px-5 pb-2 pt-2 pr-[30px]">
+          <div className="px-3 pb-2 pt-2">
             <TransactionActivityTable
               transactions={transactions}
+              accounts={accounts}
               amountBasis="reporting"
               loading={isLoading}
               horizontalScroll

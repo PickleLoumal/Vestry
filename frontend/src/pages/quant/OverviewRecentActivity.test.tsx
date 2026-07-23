@@ -1,4 +1,5 @@
 import { useTransactionsList } from '@/components/transactions/api'
+import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,10 +9,18 @@ vi.mock('@/components/transactions/api', () => ({
   useTransactionsList: vi.fn(),
 }))
 
+vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
+  useListAccountsAccountsGet: vi.fn(),
+}))
+
 const useTransactionsListMock = vi.mocked(useTransactionsList)
+const useListAccountsMock = vi.mocked(useListAccountsAccountsGet)
 
 describe('OverviewRecentActivity', () => {
   beforeEach(() => {
+    useListAccountsMock.mockReturnValue({ data: { data: [] } } as ReturnType<
+      typeof useListAccountsAccountsGet
+    >)
     useTransactionsListMock.mockReturnValue({
       data: { transactions: [], total: 0, page: 1, limit: 12 },
       isLoading: false,
@@ -47,13 +56,7 @@ describe('OverviewRecentActivity', () => {
     })
     const heading = screen.getByRole('heading', { name: 'Recent activity' })
     expect(heading).toHaveClass('text-xs', 'font-normal', 'text-muted-foreground')
-    expect(heading.closest('header')).toHaveClass(
-      'h-6',
-      'items-start',
-      'px-5',
-      'pr-[30px]',
-      'pt-2.5'
-    )
+    expect(heading.closest('header')).toHaveClass('h-6', 'items-start', 'px-3', 'pt-2.5')
     expect(screen.getByRole('link', { name: 'View transactions' })).toHaveClass(
       'h-6',
       'text-[11px]'
@@ -76,6 +79,6 @@ describe('OverviewRecentActivity', () => {
 
     expect(
       screen.getByRole('table', { name: 'Transaction activity' }).parentElement?.parentElement
-    ).toHaveClass('px-5', 'pr-[30px]', 'pt-2')
+    ).toHaveClass('px-3', 'pt-2')
   })
 })
