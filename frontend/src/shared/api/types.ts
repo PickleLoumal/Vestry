@@ -18,6 +18,7 @@
  */
 
 import type { components } from './schema'
+import type { RunwayState } from './generated/model/runwayState'
 
 // ============================================================================
 // Re-export codegen types with cleaner names
