@@ -33,15 +33,18 @@ from vestry.logging import get_logger
 from vestry.runtime.chat_run_events import (
     ATTENTION_RUNTIME_EVENTS,
     ITEM_KIND_EMITTED_EVENT,
+    ChatRunEventInvariantError,
     ChatRunEventRecord,
     ChatRunEventStore,
 )
 from vestry.runtime.contracts import (
+    ProviderAttemptSummary,
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
     RunStartedEvent,
     RuntimeStreamEvent,
+    ToolPermissionRequestEvent,
 )
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
@@ -49,8 +52,10 @@ from vestry.runtime.durable_intent import (
     DurableIntentLeaseLost,
     IntentFrontierCheckpoint,
     NullDurableIntentCheckpointStore,
+    is_retryable_intent_failure,
 )
 from vestry.runtime.json_types import thaw_json_object
+from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.transcript_items import (
@@ -61,7 +66,7 @@ from vestry.runtime.transcript_items import (
 
 if TYPE_CHECKING:
     from vestry.automation.scheduler import AutomationDispatchRequest
-    from vestry.runtime.chat_service import LangGraphChatService
+    from vestry.runtime.turn_coordinator import TurnCoordinator
 
 logger = get_logger(__name__)
 
@@ -85,6 +90,8 @@ _TRANSIENT_EVENT_NAMES = frozenset(
     }
 )
 _DEFAULT_GRACE_SECONDS = 30 * 60
+_CLOSE_TASK_DRAIN_TIMEOUT_SECONDS = 5.0
+_CLOSE_FLUSH_TIMEOUT_SECONDS = 5.0
 ChatRunEventListener = Callable[[ChatRunEventRecord], Awaitable[None]]
 AutomationHeartbeat = Callable[..., Awaitable[bool]]
 
@@ -95,38 +102,24 @@ class _InteractionPersistencePending(RuntimeError):
     retryable = True
 
 
-def _is_retryable_intent_failure(exc: BaseException) -> bool:
-    """Classify failures that must retain the last durable frontier."""
+class SessionEventSequenceInvariantError(RuntimeError):
+    """The coordinator emitted an event outside its run-owned sequence."""
 
-    if isinstance(exc, DurableIntentLeaseLost):
-        return True
-    explicit = getattr(exc, "retryable", None)
-    if explicit is not None:
-        return explicit is True
-    status = getattr(exc, "status_code", None)
-    if status is None:
-        status = getattr(getattr(exc, "response", None), "status_code", None)
-    if status in {408, 409, 425, 429, 500, 502, 503, 504}:
-        return True
-    text = str(exc).lower()
-    return any(
-        token in text
-        for token in (
-            "timeout",
-            "timed out",
-            "connection reset",
-            "connection refused",
-            "stream closed",
-            "remote protocol",
-            "temporarily unavailable",
-            "rate limit",
-            "api error 429",
-            "api error 500",
-            "api error 502",
-            "api error 503",
-            "api error 504",
-        )
-    )
+
+class SessionActorClosedError(RuntimeError):
+    """The session actor no longer accepts submissions or subscribers."""
+
+
+class SessionActorCloseError(RuntimeError):
+    """The actor could not durably quiesce within its shutdown bound."""
+
+
+class SessionManagerClosedError(RuntimeError):
+    """The session manager has begun its terminal shutdown."""
+
+
+class SessionManagerCloseError(RuntimeError):
+    """The manager could not drain every owned task and actor."""
 
 
 def _is_automation_lifecycle_record(record: ChatRunEventRecord) -> bool:
@@ -224,6 +217,9 @@ class ToolPermissionOp:
     # Internal cold-recovery ops may queue behind an unrelated live turn.
     # Client-originated ops keep False to preserve the live waiter race guard.
     recovery: bool = False
+    # Cold recovery already resolved this durable identity while reconciling;
+    # carrying it avoids a second state scan before opening the continuation.
+    run_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,7 +262,7 @@ class SessionActor:
         session_id: str,
         *,
         owner_user_id: str,
-        chat_service: LangGraphChatService,
+        coordinator: TurnCoordinator,
         event_store: ChatRunEventStore,
         proposal_service: Any | None = None,
         event_listener: ChatRunEventListener | None = None,
@@ -275,7 +271,7 @@ class SessionActor:
     ) -> None:
         self.session_id = session_id
         self.owner_user_id = owner_user_id
-        self._chat_service = chat_service
+        self._coordinator = coordinator
         self._store = event_store
         self._proposal_service = proposal_service
         self._event_listener = event_listener
@@ -290,6 +286,7 @@ class SessionActor:
         self._op_queue: asyncio.Queue[SessionOp] = asyncio.Queue()
         self._subscribers: set[SessionSubscriber] = set()
         self._loop_task: asyncio.Task[None] | None = None
+        self._reconciliation_task: asyncio.Task[None] | None = None
         self._active_turn: asyncio.Task[None] | None = None
         self._active_run_id: str | None = None
         self._deferred_turns: deque[UserTurnOp] = deque()
@@ -305,19 +302,37 @@ class SessionActor:
         self._next_abort_seq = 0
         self.last_active_at = time.monotonic()
         self._closed = False
+        self._close_task: asyncio.Task[None] | None = None
         self._reconciled = False
 
     # -- lifecycle ------------------------------------------------------
 
     async def ensure_started(self) -> None:
+        if self._closed:
+            raise SessionActorClosedError(
+                f"session actor {self.session_id!r} is closed"
+            )
         if self._loop_task is None or self._loop_task.done():
             self._loop_task = asyncio.create_task(
                 self._submission_loop(),
                 name=f"session-actor-{self.session_id}",
             )
+        reconciliation = self._reconciliation_task
         if not self._reconciled:
             self._reconciled = True
-            await self._reconcile_running_turns()
+            reconciliation = asyncio.create_task(
+                self._reconcile_running_turns(),
+                name=f"session-reconcile-{self.session_id}",
+            )
+            self._reconciliation_task = reconciliation
+        if reconciliation is not None:
+            try:
+                await asyncio.shield(reconciliation)
+            except BaseException:
+                if self._reconciliation_task is reconciliation:
+                    self._reconciliation_task = None
+                    self._reconciled = False
+                raise
 
     @property
     def closed(self) -> bool:
@@ -351,31 +366,121 @@ class SessionActor:
         return (reference - self.last_active_at) >= self.grace_seconds
 
     async def close(self) -> None:
+        # Close the acceptance gate synchronously before scheduling cleanup.
+        # Every caller then waits on the same completion task, matching Codex's
+        # shared session-loop termination future.
+        close_task = self._begin_close()
+        if close_task is asyncio.current_task():
+            return
+        await asyncio.shield(close_task)
+
+    def _begin_close(self) -> asyncio.Task[None]:
+        """Synchronously close admission and return the shared drain task."""
+
         self._closed = True
-        if self._realtime_flush_task is not None:
-            self._realtime_flush_task.cancel()
-            self._realtime_flush_task = None
+        close_task = self._close_task
+        if close_task is None:
+            close_task = asyncio.create_task(
+                self._close_impl(),
+                name=f"session-close-{self.session_id}",
+            )
+            self._close_task = close_task
+        return close_task
+
+    async def _close_impl(self) -> None:
+        current = asyncio.current_task()
+        tracked = {
+            task
+            for task in (
+                self._realtime_flush_task,
+                self._active_turn,
+                self._loop_task,
+                self._reconciliation_task,
+                self._continuation_recovery_task,
+                self._intent_lease_heartbeat_task,
+            )
+            if task is not None and task is not current and not task.done()
+        }
+        for task in tracked:
+            task.cancel()
+
+        pending_tasks: set[asyncio.Task[Any]] = set()
+        if tracked:
+            done, pending = await asyncio.wait(
+                tracked,
+                timeout=_CLOSE_TASK_DRAIN_TIMEOUT_SECONDS,
+            )
+            pending_tasks = set(pending)
+            for task in done:
+                try:
+                    task.result()
+                except asyncio.CancelledError:
+                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "session_actor_close_task_failed",
+                        session_id=self.session_id,
+                        task=task.get_name(),
+                        error=str(exc),
+                    )
+            for task in pending_tasks:
+                task.cancel()
+
+        # A cancellation handler can requeue an in-flight realtime batch. Flush
+        # only after every cooperative producer has stopped, so terminal order
+        # cannot be inverted during shutdown.
+        flush_error: BaseException | None = None
         if self._pending:
-            await self._flush(self._pending[0].run_id)
-        if self._active_turn is not None and not self._active_turn.done():
-            self._active_turn.cancel()
-        if self._loop_task is not None and not self._loop_task.done():
-            self._loop_task.cancel()
-        if (
-            self._continuation_recovery_task is not None
-            and not self._continuation_recovery_task.done()
-        ):
-            self._continuation_recovery_task.cancel()
-        if (
-            self._intent_lease_heartbeat_task is not None
-            and not self._intent_lease_heartbeat_task.done()
-        ):
-            self._intent_lease_heartbeat_task.cancel()
+            try:
+                await asyncio.wait_for(
+                    self._flush(self._pending[0].run_id),
+                    timeout=_CLOSE_FLUSH_TIMEOUT_SECONDS,
+                )
+            except Exception as exc:
+                flush_error = exc
+
+        self._deferred_turns.clear()
+        self._deferred_permission_continuations.clear()
+        while True:
+            try:
+                self._op_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
         self._subscribers.clear()
+        for attribute in (
+            "_realtime_flush_task",
+            "_active_turn",
+            "_loop_task",
+            "_reconciliation_task",
+            "_continuation_recovery_task",
+            "_intent_lease_heartbeat_task",
+        ):
+            task = getattr(self, attribute)
+            if task is not None and task.done():
+                setattr(self, attribute, None)
+
+        if pending_tasks:
+            names = sorted(task.get_name() for task in pending_tasks)
+            logger.error(
+                "session_actor_close_timeout",
+                session_id=self.session_id,
+                tasks=names,
+            )
+            raise SessionActorCloseError(
+                f"session actor {self.session_id!r} did not stop tasks: {names}"
+            )
+        if flush_error is not None:
+            raise SessionActorCloseError(
+                f"session actor {self.session_id!r} final flush failed"
+            ) from flush_error
 
     # -- subscribers ----------------------------------------------------
 
     def attach(self, *, actor: str) -> SessionSubscriber:
+        if self._closed:
+            raise SessionActorClosedError(
+                f"session actor {self.session_id!r} is closed"
+            )
         self._assert_actor(actor)
         subscriber = SessionSubscriber()
         self._subscribers.add(subscriber)
@@ -460,6 +565,10 @@ class SessionActor:
     # -- op submission --------------------------------------------------
 
     def submit(self, op: SessionOp) -> None:
+        if self._closed:
+            raise SessionActorClosedError(
+                f"session actor {self.session_id!r} is closed"
+            )
         actor = getattr(op, "actor", None)
         if isinstance(actor, str):
             self._assert_actor(actor)
@@ -485,6 +594,8 @@ class SessionActor:
                 )
 
     async def _dispatch(self, op: SessionOp) -> None:
+        if self._closed:
+            return
         if isinstance(op, UserTurnOp):
             await self._start_turn(op)
         elif isinstance(op, InterruptOp):
@@ -498,6 +609,8 @@ class SessionActor:
     # -- turn execution -------------------------------------------------
 
     async def _start_turn(self, op: UserTurnOp) -> None:
+        if self._closed:
+            return
         if self.has_active_turn:
             if op.queue_if_busy and not any(
                 pending.run_id == op.run_id for pending in self._deferred_turns
@@ -598,44 +711,17 @@ class SessionActor:
                 milestone="actor_dequeued",
                 **latency_attributes,
             )
-        turn_seq = (
-            await self._next_seq_for_run(run_id)
-            if run_id is not None and op.intent_resume is not None
-            else 0
-        )
+        turn_seq = await self._next_seq_for_run(run_id) if run_id is not None else 0
         self._next_abort_seq = turn_seq
         turn_events: list[RuntimeStreamEvent] = []
-        admission_published = False
         terminal_intent_action: str | None = None
+        self._active_run_id = run_id
         if run_id is not None and intent_lease_id is not None:
             self._start_intent_lease_heartbeat(
                 run_id=run_id,
                 lease_id=intent_lease_id,
             )
         try:
-            if run_id is not None and op.intent_resume is None:
-                start_metadata = dict(op.runtime_metadata or {})
-                if op.mentions:
-                    start_metadata["mentions"] = [
-                        dict(mention) for mention in op.mentions
-                    ]
-                admitted_event = RunStartedEvent(
-                    run_id=run_id,
-                    sequence=turn_seq,
-                    node="session",
-                    graph="vestry_langgraph",
-                    input=op.query,
-                    thread_id=self.session_id,
-                    metadata=start_metadata,
-                )
-                turn_events.append(admitted_event)
-                self._active_run_id = run_id
-                self._next_abort_seq = turn_seq
-                await self._enqueue_event(admitted_event)
-                turn_seq += 1
-                self._next_abort_seq = turn_seq
-                admission_published = True
-
             from vestry.agents.ledger import proposal_runtime_context
             from vestry.application.services.profiles import ProfileService
 
@@ -652,38 +738,35 @@ class SessionActor:
                 async for event in self._open_turn_stream(
                     op,
                     actor_timezone=actor_tz,
+                    sequence_start=turn_seq,
                 ):
-                    run_id = event.run_id
-                    if isinstance(event, RunStartedEvent) and (
-                        admission_published or op.intent_resume is not None
-                    ):
-                        continue
+                    if run_id is None:
+                        run_id = event.run_id
+                    elif event.run_id != run_id:
+                        raise SessionEventSequenceInvariantError(
+                            "Vestry Loop changed run identity: "
+                            f"expected {run_id!r}, received {event.run_id!r}"
+                        )
                     # Whitelist source for active-chain replay filtering: the
                     # in-flight run must never be dropped by the active_tip
                     # filter while it is still streaming (it has no
                     # ``rag_conversations`` row until persist). Idempotent —
                     # same value every iteration.
                     self._active_run_id = run_id
+                    turn_seq = self._advance_event_sequence(
+                        event,
+                        expected=turn_seq,
+                    )
+                    self._next_abort_seq = turn_seq
                     if event.event in _TRANSIENT_EVENT_NAMES:
                         self._broadcast_transient(event)
                         continue
-                    # Re-stamp with an actor-assigned, gap-free per-turn
-                    # sequence. The LangGraph runtime can emit colliding
-                    # ``.sequence`` values across parallel branches (a tool
-                    # branch and the synthesis branch reuse numbers); the
-                    # ``(run_id, seq)`` persistence key would then silently drop
-                    # the colliding event — including ``run_completed`` — via
-                    # ``ON CONFLICT DO NOTHING``, stranding the turn as running.
-                    if int(event.sequence) != turn_seq:
-                        event = event.model_copy(update={"sequence": turn_seq})
                     turn_events.append(event)
                     # A successful terminal is the commit marker for the typed
                     # transcript.  Persist both in one store transaction before
                     # subscribers can observe ``run_completed``.
-                    self._next_abort_seq = turn_seq
                     if isinstance(event, RunCompletedEvent):
-                        await self._flush(run_id)
-                        await self._commit_completed_rollout(
+                        await self._commit_terminal(
                             run_id=run_id,
                             query=op.query,
                             events=turn_events,
@@ -691,19 +774,22 @@ class SessionActor:
                         )
                         terminal_intent_action = "complete"
                     elif isinstance(event, RunFailedEvent):
-                        # A graph-level failure is already a durable terminal,
+                        # A Vestry Loop failure is already a durable terminal,
                         # not an exception that reaches the outer handler.
                         # Persist it first, then retire the private frontier so
                         # a dead run cannot retain a claimed lease until the
                         # next process reconciliation.
-                        await self._enqueue_event(event)
+                        await self._commit_terminal(
+                            run_id=run_id,
+                            query=op.query,
+                            events=turn_events,
+                            terminal=event,
+                        )
                         terminal_intent_action = "abandon"
                     else:
                         await self._enqueue_event(event)
-                    turn_seq += 1
-                    self._next_abort_seq = turn_seq
                 await self._flush(run_id)
-                # Exhausting the chat-service generator is part of the commit:
+                # Exhausting the coordinator generator is part of the commit:
                 # it persists ``rag_conversations`` after yielding the terminal.
                 # Retiring the intent before that point lets its heartbeat see
                 # a missing lease, cancel this task, and strand a completed run
@@ -783,7 +869,13 @@ class SessionActor:
             )
             if run_id is not None:
                 await self._flush(run_id)
-                if _is_retryable_intent_failure(exc) and intent_lease_id is not None:
+                if isinstance(exc, ChatRunEventInvariantError):
+                    await self._abandon_intent_checkpoint(
+                        run_id=run_id,
+                        lease_id=intent_lease_id,
+                    )
+                    raise
+                if is_retryable_intent_failure(exc) and intent_lease_id is not None:
                     released = await self._release_intent_checkpoint(
                         run_id=run_id,
                         lease_id=intent_lease_id,
@@ -827,6 +919,7 @@ class SessionActor:
         op: UserTurnOp,
         *,
         actor_timezone: str | None = None,
+        sequence_start: int,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         common = {
             "provider": op.provider,
@@ -841,9 +934,10 @@ class SessionActor:
             "_runtime_metadata": op.runtime_metadata,
             "_preparation_started_at_ns": op.received_at_ns,
             "_actor_timezone": actor_timezone,
+            "_sequence_start": sequence_start,
         }
         if op.intent_resume is not None:
-            return self._chat_service.stream(
+            return self._coordinator.stream(
                 query=op.query,
                 session_id=self.session_id,
                 mentions=[dict(m) for m in op.mentions],
@@ -853,7 +947,7 @@ class SessionActor:
                 **common,
             )
         if op.mode == "edit" and op.interaction_id:
-            return self._chat_service.stream_edit(
+            return self._coordinator.stream_edit(
                 session_id=self.session_id,
                 interaction_id=op.interaction_id,
                 query=op.query,
@@ -862,7 +956,7 @@ class SessionActor:
                 **common,
             )
         if op.mode == "regenerate" and op.interaction_id:
-            return self._chat_service.stream_regenerate(
+            return self._coordinator.stream_regenerate(
                 session_id=self.session_id,
                 interaction_id=op.interaction_id,
                 query=op.query,
@@ -870,7 +964,7 @@ class SessionActor:
                 expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
                 **common,
             )
-        return self._chat_service.stream(
+        return self._coordinator.stream(
             query=op.query,
             session_id=self.session_id,
             mentions=[dict(m) for m in op.mentions],
@@ -936,26 +1030,64 @@ class SessionActor:
             ),
         ]
 
-    async def _commit_completed_rollout(
+    async def _commit_terminal(
         self,
         *,
         run_id: str,
         query: str,
         events: list[RuntimeStreamEvent],
-        terminal: RunCompletedEvent,
+        terminal: RunCompletedEvent | RunFailedEvent,
     ) -> None:
-        records = await self._store.append_completed_rollout(
+        await self._flush(run_id)
+        items: list[ModelRolloutItem] = []
+        if isinstance(terminal, RunCompletedEvent):
+            provider_visible_query = await self._provider_visible_query(
+                run_id=run_id,
+                fallback=query,
+                events=events,
+            )
+            items = self._completed_response_items(
+                run_id=run_id,
+                query=provider_visible_query,
+                events=events,
+            )
+        records = await self._store.commit_terminal(
             run_id=run_id,
             session_id=self.session_id,
             user_id=self.owner_user_id,
-            items=self._completed_response_items(
-                run_id=run_id,
-                query=query,
-                events=events,
-            ),
+            items=items,
             terminal=terminal,
         )
         await self._deliver_records(records)
+
+    async def _provider_visible_query(
+        self,
+        *,
+        run_id: str,
+        fallback: str,
+        events: list[RuntimeStreamEvent],
+    ) -> str:
+        current_start = next(
+            (event for event in events if isinstance(event, RunStartedEvent)),
+            None,
+        )
+        if current_start is not None and current_start.input.strip():
+            return current_start.input
+        # Permission and durable-intent continuations resume the existing run
+        # without publishing another RunStarted. Recover the provider-visible
+        # user input from the canonical event log before building rollout
+        # items; synthetic continuation labels must never enter model history.
+        records = await self._store.list_events(
+            run_id=run_id,
+            user_id=self.owner_user_id,
+        )
+        for record in records:
+            if record.event.get("event") != "run_started":
+                continue
+            original_input = record.event.get("input")
+            if isinstance(original_input, str) and original_input.strip():
+                return original_input
+        return fallback
 
     async def _interrupt(self) -> None:
         turn = self._active_turn
@@ -972,7 +1104,7 @@ class SessionActor:
         # gone; fall back to a detached continuation built from the persisted
         # pending permission snapshot.
         try:
-            result = await self._chat_service.resolve_tool_permission(
+            result = await self._coordinator.resolve_tool_permission(
                 session_id=self.session_id,
                 call_id=op.call_id,
                 approved=op.approved,
@@ -997,6 +1129,8 @@ class SessionActor:
             )
 
     def _start_tool_permission_continuation(self, op: ToolPermissionOp) -> None:
+        if self._closed:
+            return
         if self.has_active_turn:
             # A normal turn may be in the narrow publish-before-wait window.
             # Its durable decision is already latched and the live loop will
@@ -1032,16 +1166,91 @@ class SessionActor:
 
     async def _run_tool_permission_continuation(self, op: ToolPermissionOp) -> None:
         run_id: str | None = None
-        self._next_abort_seq = 0
+        intent_lease_id: str | None = None
         turn_seq = 0
-        sequence_initialized = False
+        self._next_abort_seq = 0
         turn_events: list[RuntimeStreamEvent] = []
+        stream: AsyncGenerator[RuntimeStreamEvent, None] | None = None
+        terminal_intent_action: Literal["complete", "release", "abandon"] | None = (
+            None
+        )
+        next_permission_pending = False
         from vestry.agents.ledger import proposal_runtime_context
         from vestry.application.services.profiles import ProfileService
 
         owner_id = op.user_id or self.owner_user_id
         actor_tz = await ProfileService().get_timezone(owner_id)
         try:
+            claim_continuation = getattr(
+                self._coordinator,
+                "claim_tool_permission_continuation",
+                None,
+            )
+            if not callable(claim_continuation):
+                raise RuntimeError(
+                    "Detached tool permission execution requires a durable claim"
+                )
+            continuation_claim = await claim_continuation(
+                session_id=self.session_id,
+                call_id=op.call_id,
+                actor=op.actor,
+                user_id=owner_id,
+            )
+            if continuation_claim is None:
+                logger.info(
+                    "session_actor_permission_continuation_claim_lost",
+                    session_id=self.session_id,
+                    call_id=op.call_id,
+                )
+                return
+            run_id = continuation_claim.run_id
+            intent_lease_id = continuation_claim.lease_id
+            if op.run_id is not None and op.run_id != run_id:
+                raise RuntimeError(
+                    "Claimed tool continuation belongs to a different run"
+                )
+            intent_claim = await self._intent_store.claim_for_tool_continuation(
+                user_id=owner_id,
+                session_id=self.session_id,
+                run_id=run_id,
+                call_id=op.call_id,
+                continuation_lease_id=intent_lease_id,
+            )
+            if intent_claim is None:
+                active_intent = await self._intent_store.exists_active(
+                    user_id=owner_id,
+                    session_id=self.session_id,
+                    run_id=run_id,
+                )
+                if active_intent:
+                    raise DurableIntentLeaseLost(
+                        "Tool continuation lost ownership before intent takeover"
+                    )
+                repair = getattr(
+                    self._coordinator,
+                    "repair_completed_tool_permission_continuation",
+                    None,
+                )
+                if callable(repair):
+                    await repair(
+                        session_id=self.session_id,
+                        call_id=op.call_id,
+                        actor=op.actor,
+                        user_id=owner_id,
+                    )
+                if await self._has_terminal_event(run_id):
+                    return
+                raise RuntimeError(
+                    "Tool continuation has no active durable intent checkpoint"
+                )
+            self._start_intent_lease_heartbeat(
+                run_id=run_id,
+                lease_id=intent_lease_id,
+                continuation_call_id=op.call_id,
+            )
+            turn_seq = await self._next_seq_for_run(run_id)
+            self._next_abort_seq = turn_seq
+            self._active_run_id = run_id
             with (
                 ledger_owner_scope(owner_id),
                 actor_timezone_scope(actor_tz),
@@ -1050,45 +1259,99 @@ class SessionActor:
                     actor=op.actor,
                 ),
             ):
-                stream = self._chat_service.stream_tool_permission_continuation(
+                stream = self._coordinator.resolve_tool_permission_stream(
                     session_id=self.session_id,
                     call_id=op.call_id,
                     approved=op.approved,
                     actor=op.actor,
                     user_id=op.user_id,
                     answers=op.answers,
+                    _intent_lease_id=intent_lease_id,
+                    _sequence_start=turn_seq,
                 )
-                async for event in stream:
-                    run_id = event.run_id
-                    self._active_run_id = run_id
-                    if event.event in _TRANSIENT_EVENT_NAMES:
-                        self._broadcast_transient(event)
-                        continue
-                    if not sequence_initialized:
-                        turn_seq = await self._next_seq_for_run(run_id)
-                        sequence_initialized = True
-                    if int(event.sequence) != turn_seq:
-                        event = event.model_copy(update={"sequence": turn_seq})
-                    turn_events.append(event)
-                    self._next_abort_seq = turn_seq
-                    if isinstance(event, RunCompletedEvent):
-                        await self._flush(run_id)
-                        await self._commit_completed_rollout(
-                            run_id=run_id,
-                            query="Tool permission resolved.",
-                            events=turn_events,
-                            terminal=event,
+                try:
+                    async for event in stream:
+                        if event.run_id != run_id:
+                            raise SessionEventSequenceInvariantError(
+                                "Vestry Loop permission continuation changed run "
+                                f"identity: expected {run_id!r}, "
+                                f"received {event.run_id!r}"
+                            )
+                        turn_seq = self._advance_event_sequence(
+                            event,
+                            expected=turn_seq,
                         )
-                    else:
-                        await self._enqueue_event(event)
-                    turn_seq += 1
-                    self._next_abort_seq = turn_seq
+                        self._next_abort_seq = turn_seq
+                        if event.event in _TRANSIENT_EVENT_NAMES:
+                            self._broadcast_transient(event)
+                            continue
+                        turn_events.append(event)
+                        if isinstance(event, RunCompletedEvent):
+                            await self._commit_terminal(
+                                run_id=run_id,
+                                query="Tool permission resolved.",
+                                events=turn_events,
+                                terminal=event,
+                            )
+                            terminal_intent_action = "complete"
+                        elif isinstance(event, RunFailedEvent):
+                            await self._commit_terminal(
+                                run_id=run_id,
+                                query="Tool permission resolved.",
+                                events=turn_events,
+                                terminal=event,
+                            )
+                            # Every publicly committed RunFailed is an immutable
+                            # terminal, irrespective of the client-facing
+                            # retryable hint. Same-run recovery is valid only
+                            # before a terminal is published.
+                            terminal_intent_action = "abandon"
+                        else:
+                            if isinstance(event, ToolPermissionRequestEvent):
+                                next_permission_pending = True
+                            await self._enqueue_event(event)
+                finally:
+                    await stream.aclose()
                 await self._flush(run_id)
+            if terminal_intent_action == "complete" and not (
+                await self._ensure_completed_interaction_persisted(run_id)
+            ):
+                raise _InteractionPersistencePending(
+                    "Completed interaction persistence is pending"
+                )
+            await self._stop_intent_lease_heartbeat_and_wait()
+            if terminal_intent_action == "complete":
+                await self._complete_intent_checkpoint(
+                    run_id=run_id,
+                    lease_id=intent_lease_id,
+                )
+            elif terminal_intent_action == "abandon":
+                await self._abandon_intent_checkpoint(
+                    run_id=run_id,
+                    lease_id=intent_lease_id,
+                )
+            else:
+                await self._release_intent_checkpoint(
+                    run_id=run_id,
+                    lease_id=intent_lease_id,
+                )
+                if not next_permission_pending:
+                    self._schedule_continuation_recovery(0.05)
         except asyncio.CancelledError:
             if run_id is not None:
                 await self._flush(run_id)
+                await self._stop_intent_lease_heartbeat_and_wait()
+                if intent_lease_id is not None:
+                    await self._release_intent_checkpoint(
+                        run_id=run_id,
+                        lease_id=intent_lease_id,
+                    )
+                await self._release_tool_permission_continuation_claim(
+                    op,
+                    user_id=owner_id,
+                )
                 if not self._closed:
-                    await self._emit_aborted(run_id, reason="interrupted")
+                    self._schedule_continuation_recovery(0.05)
             raise
         except Exception as exc:
             logger.warning(
@@ -1099,8 +1362,49 @@ class SessionActor:
             )
             if run_id is not None:
                 await self._flush(run_id)
-                await self._emit_failed(run_id, message=str(exc))
+                await self._stop_intent_lease_heartbeat_and_wait()
+                if isinstance(exc, ChatRunEventInvariantError):
+                    await self._abandon_intent_checkpoint(
+                        run_id=run_id,
+                        lease_id=intent_lease_id,
+                    )
+                    raise
+                if (
+                    is_retryable_intent_failure(exc)
+                    and intent_lease_id is not None
+                ):
+                    await self._release_intent_checkpoint(
+                        run_id=run_id,
+                        lease_id=intent_lease_id,
+                    )
+                    await self._release_tool_permission_continuation_claim(
+                        op,
+                        user_id=owner_id,
+                    )
+                    self._schedule_continuation_recovery(0.05)
+                else:
+                    await self._abandon_intent_checkpoint(
+                        run_id=run_id,
+                        lease_id=intent_lease_id,
+                    )
+                    await self._emit_failed(run_id, message=str(exc))
+                    repair = getattr(
+                        self._coordinator,
+                        "repair_completed_tool_permission_continuation",
+                        None,
+                    )
+                    if callable(repair):
+                        with contextlib.suppress(Exception):
+                            await repair(
+                                session_id=self.session_id,
+                                call_id=op.call_id,
+                                actor=op.actor,
+                                user_id=owner_id,
+                            )
         finally:
+            self._stop_intent_lease_heartbeat()
+            if self._intent_lease_lost_run_id == run_id:
+                self._intent_lease_lost_run_id = None
             if run_id is not None:
                 run_latency_registry.abandon(
                     run_id,
@@ -1117,6 +1421,34 @@ class SessionActor:
                 )
             elif self._deferred_turns and not self._closed:
                 await self._start_turn(self._deferred_turns.popleft())
+
+    async def _release_tool_permission_continuation_claim(
+        self,
+        op: ToolPermissionOp,
+        *,
+        user_id: str,
+    ) -> None:
+        release = getattr(
+            self._coordinator,
+            "release_tool_permission_continuation",
+            None,
+        )
+        if not callable(release):
+            return
+        try:
+            await release(
+                session_id=self.session_id,
+                call_id=op.call_id,
+                actor=op.actor,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            logger.info(
+                "session_actor_permission_continuation_release_skipped",
+                session_id=self.session_id,
+                call_id=op.call_id,
+                error=str(exc),
+            )
 
     async def _decide_proposal(self, op: ProposalDecisionOp) -> None:
         service = self._proposal_service
@@ -1195,6 +1527,8 @@ class SessionActor:
         await self._flush(event.run_id)
 
     def _schedule_realtime_flush(self, run_id: str) -> None:
+        if self._closed:
+            return
         task = self._realtime_flush_task
         if task is not None and not task.done():
             return
@@ -1226,10 +1560,7 @@ class SessionActor:
     async def _flush(self, run_id: str | None) -> None:
         if run_id is None:
             return
-        flush_task = self._realtime_flush_task
-        if flush_task is not None and flush_task is not asyncio.current_task():
-            flush_task.cancel()
-            self._realtime_flush_task = None
+        await self._stop_realtime_flush_and_wait()
         async with self._flush_lock:
             if not self._pending:
                 return
@@ -1248,6 +1579,22 @@ class SessionActor:
                 self._pending = [*events, *self._pending]
                 raise
             await self._deliver_records(records)
+
+    async def _stop_realtime_flush_and_wait(self) -> None:
+        """Cancel and join the timer before another caller owns its batch."""
+
+        task = self._realtime_flush_task
+        if task is None:
+            return
+        current = asyncio.current_task()
+        if task is current:
+            self._realtime_flush_task = None
+            return
+        self._realtime_flush_task = None
+        if not task.done():
+            task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
     async def _deliver_records(self, records: list[ChatRunEventRecord]) -> None:
         for record in records:
@@ -1292,17 +1639,26 @@ class SessionActor:
             }
         )
 
-    async def _emit_synthetic(self, event: RuntimeStreamEvent) -> None:
-        await self._flush(event.run_id)  # ensure buffer ordering
-        self._pending.append(event)
-        await self._flush(event.run_id)
+    async def _emit_synthetic_terminal(
+        self,
+        event: RunCompletedEvent | RunFailedEvent,
+    ) -> None:
+        await self._commit_terminal(
+            run_id=event.run_id,
+            query="",
+            events=[event],
+            terminal=event,
+        )
 
     async def _emit_aborted(self, run_id: str, *, reason: str) -> None:
         usage_snapshot = run_usage_registry.get(run_id)
-        await self._emit_synthetic(
-            RunFailedEvent(
-                run_id=run_id,
-                sequence=self._next_abort_seq,
+        emitter = RunEventEmitter(
+            run_id=run_id,
+            start_sequence=self._next_abort_seq,
+        )
+        await self._emit_synthetic_terminal(
+            emitter.emit(
+                RunFailedEvent,
                 error=RunError(
                     code="TURN_ABORTED",
                     message="Turn was interrupted. Ask again to continue.",
@@ -1315,15 +1671,23 @@ class SessionActor:
                     if usage_snapshot is not None
                     else None
                 ),
+                provider_attempts=(
+                    usage_snapshot.provider_attempts
+                    if usage_snapshot is not None
+                    else ProviderAttemptSummary()
+                ),
             )
         )
 
     async def _emit_failed(self, run_id: str, *, message: str) -> None:
         usage_snapshot = run_usage_registry.get(run_id)
-        await self._emit_synthetic(
-            RunFailedEvent(
-                run_id=run_id,
-                sequence=self._next_abort_seq,
+        emitter = RunEventEmitter(
+            run_id=run_id,
+            start_sequence=self._next_abort_seq,
+        )
+        await self._emit_synthetic_terminal(
+            emitter.emit(
+                RunFailedEvent,
                 error=RunError(
                     code="SESSION_TURN_FAILED",
                     message=message.strip() or "Session turn failed",
@@ -1335,6 +1699,11 @@ class SessionActor:
                     if usage_snapshot is not None
                     else None
                 ),
+                provider_attempts=(
+                    usage_snapshot.provider_attempts
+                    if usage_snapshot is not None
+                    else ProviderAttemptSummary()
+                ),
             )
         )
 
@@ -1342,9 +1711,13 @@ class SessionActor:
         """Persist a terminal for a submission that never entered the turn task."""
 
         await self._flush(self._active_run_id)
-        event = RunFailedEvent(
+        sequence_start = await self._next_seq_for_run(run_id)
+        emitter = RunEventEmitter(
             run_id=run_id,
-            sequence=0,
+            start_sequence=sequence_start,
+        )
+        event = emitter.emit(
+            RunFailedEvent,
             error=RunError(
                 code="SESSION_TURN_BUSY",
                 message="Another turn is already running for this session.",
@@ -1352,20 +1725,16 @@ class SessionActor:
                 details={"reason": reason},
             ),
         )
-        async with self._flush_lock:
-            records = await self._store.append_batch(
-                run_id=run_id,
-                session_id=self.session_id,
-                user_id=self.owner_user_id,
-                events=[event],
-            )
-        await self._deliver_records(records)
+        await self._emit_synthetic_terminal(event)
 
     async def _reconcile_running_turns(self) -> None:
         """Recover durable continuations before aborting stale running turns."""
+
+        if self._closed:
+            return
         try:
             list_states = getattr(
-                self._chat_service,
+                self._coordinator,
                 "list_tool_continuation_states",
                 None,
             )
@@ -1395,9 +1764,11 @@ class SessionActor:
             return
         with ledger_owner_scope(self.owner_user_id):
             live_intent_states = []
+            terminal_run_ids: set[str] = set()
             terminal_repair_pending = False
             for state in intent_states:
                 if await self._has_terminal_event(state.run_id):
+                    terminal_run_ids.add(state.run_id)
                     # The canonical terminal and transcript commit won the
                     # race. Retire the private checkpoint only after canonical
                     # interaction history is present (or repaired from events).
@@ -1415,6 +1786,34 @@ class SessionActor:
                     continue
                 live_intent_states.append(state)
             intent_states = tuple(live_intent_states)
+            live_durable_states = []
+            repair_permission = getattr(
+                self._coordinator,
+                "repair_completed_tool_permission_continuation",
+                None,
+            )
+            for state in durable_states:
+                state_is_terminal = bool(
+                    state.run_id is not None
+                    and (
+                        state.run_id in terminal_run_ids
+                        or await self._has_terminal_event(state.run_id)
+                    )
+                )
+                if not state_is_terminal:
+                    live_durable_states.append(state)
+                    continue
+                assert state.run_id is not None
+                terminal_run_ids.add(state.run_id)
+                if callable(repair_permission):
+                    with contextlib.suppress(Exception):
+                        await repair_permission(
+                            session_id=self.session_id,
+                            call_id=state.call_id,
+                            actor=self.owner_user_id,
+                            user_id=self.owner_user_id,
+                        )
+            durable_states = tuple(live_durable_states)
             protected_run_ids = {
                 state.run_id for state in durable_states if state.run_id is not None
             }
@@ -1440,7 +1839,30 @@ class SessionActor:
                 self._next_abort_seq = await self._next_seq_for_run(run_id)
                 await self._emit_aborted(run_id, reason="server_restart")
 
+            # A nonterminal permission checkpoint is the authoritative frontier
+            # for its run. Claim it first; ordinary intent recovery must never
+            # replay the provider frontier behind the user-decision boundary.
+            permission_frontier_run_ids = {
+                state.run_id for state in durable_states if state.run_id is not None
+            }
+            for state in durable_states:
+                if not state.recoverable:
+                    continue
+                self._start_tool_permission_continuation(
+                    ToolPermissionOp(
+                        kind="tool_permission",
+                        call_id=state.call_id,
+                        approved=False,
+                        actor=self.owner_user_id,
+                        user_id=self.owner_user_id,
+                        recovery=True,
+                        run_id=state.run_id,
+                    )
+                )
+
             for state in intent_states:
+                if state.run_id in permission_frontier_run_ids:
+                    continue
                 if not state.recoverable:
                     continue
                 try:
@@ -1532,28 +1954,6 @@ class SessionActor:
                         queue_if_busy=True,
                     )
                 )
-            # Intent checkpoints are already claimed by this actor and need a
-            # heartbeat, so start them before permission recovery. Permission
-            # continuations acquire their own lease only when actually run and
-            # can safely queue behind the active intent.
-            for state in durable_states:
-                if not state.recoverable:
-                    continue
-                self._start_tool_permission_continuation(
-                    ToolPermissionOp(
-                        kind="tool_permission",
-                        call_id=state.call_id,
-                        # The durable first-write-wins decision is loaded after
-                        # this worker acquires the checkpoint lease. These values
-                        # are inert placeholders and cannot override the stored
-                        # resolution.
-                        approved=False,
-                        actor=self.owner_user_id,
-                        user_id=self.owner_user_id,
-                        recovery=True,
-                    )
-                )
-
             retry_delays = [
                 state.retry_after_seconds
                 for state in durable_states
@@ -1577,6 +1977,8 @@ class SessionActor:
         """Wake once at lease expiry; this is lease scheduling, not polling."""
 
         self._cancel_continuation_recovery_timer()
+        if self._closed:
+            return
         delay = max(0.05, float(retry_after_seconds) + 0.05)
 
         async def _recover_after_lease() -> None:
@@ -1611,8 +2013,11 @@ class SessionActor:
         *,
         run_id: str,
         lease_id: str,
+        continuation_call_id: str | None = None,
     ) -> None:
         self._stop_intent_lease_heartbeat()
+        if self._closed:
+            return
 
         async def _heartbeat() -> None:
             consecutive_failures = 0
@@ -1620,12 +2025,23 @@ class SessionActor:
                 while not self._closed:
                     await asyncio.sleep(45.0 if consecutive_failures == 0 else 5.0)
                     try:
-                        renewed = await self._intent_store.renew(
-                            user_id=self.owner_user_id,
-                            session_id=self.session_id,
-                            run_id=run_id,
-                            lease_id=lease_id,
-                        )
+                        if continuation_call_id is None:
+                            renewed = await self._intent_store.renew(
+                                user_id=self.owner_user_id,
+                                session_id=self.session_id,
+                                run_id=run_id,
+                                lease_id=lease_id,
+                            )
+                        else:
+                            renewed = (
+                                await self._intent_store.renew_for_tool_continuation(
+                                    user_id=self.owner_user_id,
+                                    session_id=self.session_id,
+                                    run_id=run_id,
+                                    call_id=continuation_call_id,
+                                    lease_id=lease_id,
+                                )
+                            )
                     except Exception as exc:
                         consecutive_failures += 1
                         logger.warning(
@@ -1678,7 +2094,7 @@ class SessionActor:
 
     async def _ensure_completed_interaction_persisted(self, run_id: str) -> bool:
         ensure = getattr(
-            self._chat_service,
+            self._coordinator,
             "ensure_completed_interaction_persisted",
             None,
         )
@@ -1795,6 +2211,32 @@ class SessionActor:
             for record in records
         )
 
+    async def _tool_continuation_run_id(
+        self,
+        *,
+        call_id: str,
+        user_id: str,
+    ) -> str:
+        list_states = getattr(
+            self._coordinator,
+            "list_tool_continuation_states",
+            None,
+        )
+        if not callable(list_states):
+            raise RuntimeError(
+                "Tool permission continuation cannot resolve its run identity"
+            )
+        states = await list_states(
+            session_id=self.session_id,
+            user_id=user_id,
+        )
+        for state in states:
+            if state.call_id == call_id and state.run_id is not None:
+                return state.run_id
+        raise RuntimeError(
+            f"Tool permission continuation {call_id!r} has no durable run identity"
+        )
+
     async def _next_seq_for_run(self, run_id: str) -> int:
         records = await self._store.list_events(
             run_id=run_id,
@@ -1804,6 +2246,21 @@ class SessionActor:
         for record in records:
             last = max(last, record.seq)
         return last + 1
+
+    @staticmethod
+    def _advance_event_sequence(
+        event: RuntimeStreamEvent,
+        *,
+        expected: int,
+    ) -> int:
+        actual = int(event.sequence)
+        if actual != expected:
+            raise SessionEventSequenceInvariantError(
+                "Vestry Loop event sequence mismatch for "
+                f"run {event.run_id!r}: expected {expected}, received {actual} "
+                f"({event.event})"
+            )
+        return expected + 1
 
     @staticmethod
     def _proposal_payload(record: Any) -> Any:
@@ -1820,7 +2277,7 @@ class SessionManager:
     def __init__(
         self,
         *,
-        chat_service: LangGraphChatService,
+        coordinator: TurnCoordinator,
         event_store: ChatRunEventStore,
         proposal_service: Any | None = None,
         event_listener: ChatRunEventListener | None = None,
@@ -1829,7 +2286,7 @@ class SessionManager:
         grace_seconds: float = _DEFAULT_GRACE_SECONDS,
         eviction_interval_seconds: float = 60.0,
     ) -> None:
-        self._chat_service = chat_service
+        self._coordinator = coordinator
         self._event_store = event_store
         self._proposal_service = proposal_service
         self._event_listener = event_listener
@@ -1857,7 +2314,7 @@ class SessionManager:
                 actor = SessionActor(
                     session_id,
                     owner_user_id=owner_user_id,
-                    chat_service=self._chat_service,
+                    coordinator=self._coordinator,
                     event_store=self._event_store,
                     proposal_service=self._proposal_service,
                     event_listener=self._event_listener,
@@ -2163,6 +2620,7 @@ __all__ = [
     "InterruptOp",
     "ProposalDecisionOp",
     "SessionActor",
+    "SessionEventSequenceInvariantError",
     "SessionManager",
     "SessionOp",
     "SessionSubscriber",
