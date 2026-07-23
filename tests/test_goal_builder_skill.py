@@ -5,12 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from vestry.orchestrator.langgraph.skill_discovery import classify_skills
 from vestry.orchestrator.tool_runtime_context import (
     reset_active_tool_runtime_state,
     set_active_tool_runtime_state,
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.runtime.loop.models import TurnRequest, TurnRoute
+from vestry.runtime.loop.prefetch import TurnPrefetch
+from vestry.runtime.providers.contracts import ProviderName
 from vestry.runtime.skills.context import skill_invocation_scope
 from vestry.runtime.skills.registry import SkillRegistry
 from vestry.runtime.skills.skill_tool import skill_tool_handler
@@ -31,7 +33,12 @@ class _GoalDiscoveryClient:
                     "content": [
                         {
                             "type": "output_text",
-                            "text": json.dumps(["goal-builder"]),
+                            "text": json.dumps(
+                                {
+                                    "route": "agentic",
+                                    "skills": ["goal-builder"],
+                                }
+                            ),
                         }
                     ],
                 }
@@ -74,19 +81,54 @@ def test_goal_builder_manifest_maps_only_to_real_registry_tools() -> None:
 
 @pytest.mark.parametrize("query", ["我想存钱", "我想建一个goal", "我想为旅行攒钱"])
 @pytest.mark.asyncio
-async def test_goal_builder_is_discoverable_for_simple_intents(query: str) -> None:
+async def test_goal_builder_is_discoverable_for_simple_intents(
+    query: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from vestry.runtime import model_routing
+    from vestry.runtime.loop import prefetch as prefetch_module
+    from vestry.runtime.skills import registry as skill_registry_module
+
     manifest = SkillRegistry.default().get("goal-builder")
     assert manifest is not None
     client = _GoalDiscoveryClient()
 
-    result = await classify_skills(
-        query,
-        [manifest],
-        client=client,
-        model="grok-test",
+    def _resolve(_slot: object, *, provider_registry: object):
+        del provider_registry
+        return client, SimpleNamespace(model="grok-test")
+
+    monkeypatch.setattr(
+        model_routing,
+        "resolve_provider_client",
+        _resolve,
+    )
+    monkeypatch.setattr(
+        skill_registry_module,
+        "get_skill_registry",
+        lambda: SkillRegistry({manifest.id: manifest}),
+    )
+    monkeypatch.setattr(
+        prefetch_module,
+        "get_settings",
+        lambda: SimpleNamespace(skill_discovery_enabled=True),
     )
 
-    assert result == ["goal-builder"]
+    prefetch = TurnPrefetch.start(
+        request=TurnRequest(
+            run_id=f"goal-builder-{query}",
+            query=query,
+            provider=ProviderName.XAI,
+        ),
+        provider_registry=object(),
+    )
+    plan = await prefetch.collect()
+    await prefetch.close()
+
+    assert plan.route is TurnRoute.AGENTIC
+    assert plan.recommended_skill_ids == ("goal-builder",)
+    assert len(client.calls) == 1
     classifier_prompt = str(client.calls[0]["input"])
     assert query in classifier_prompt
     assert "goal-builder" in classifier_prompt
@@ -108,14 +150,17 @@ async def test_goal_builder_protocol_loads_without_inlining_companions() -> None
     assert result["summary"] == "Learning goal builder skill"
     protocol = result["protocol_markdown"]
     assert protocol.startswith("Base directory for this skill:")
-    assert "read existing Goals and real ledger accounts before asking" in protocol
+    assert "Read existing Goals and real ledger accounts before asking" in protocol
     assert "one atomic question per call" in protocol
     assert "Existing" in protocol and "Virtual" in protocol
     assert "exactly one `propose_goal_change`" in protocol
     assert "single ProposalCard" in protocol
-    assert "funded Goal is not automatically completed" in protocol
+    assert "reports `funded` progress only and never auto-completes" in protocol
     assert "active` and standard priority as non-material defaults" in protocol
-    assert "market_fx_rates` only when a pre-proposal estimate materially helps" in protocol
+    assert (
+        "market_fx_rates` only when a pre-proposal estimate materially helps"
+        in protocol
+    )
     assert "workflow.md" in protocol
     assert "Stop instead of proposing" not in protocol
 

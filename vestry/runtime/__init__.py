@@ -1,4 +1,4 @@
-"""Public runtime contracts for LangGraph-first streaming."""
+"""Public contracts for framework-free Vestry Loop streaming."""
 
 from .chat_run_events import (
     ChatRunEventRecord,
@@ -16,9 +16,9 @@ from .contracts import (
     AssistantMessagePhase,
     AssistantMessageStartedEvent,
     JsonValue,
-    PhaseEvent,
     ProvenanceLocator,
     ProvenanceRecord,
+    ProviderAttemptSummary,
     ReasoningDeltaEvent,
     ReasoningWindowCompletedEvent,
     ReasoningWindowStartedEvent,
@@ -57,9 +57,9 @@ __all__ = [
     "ChatRunEventRecord",
     "ChatRunEventStore",
     "JsonValue",
-    "PhaseEvent",
     "ProvenanceLocator",
     "ProvenanceRecord",
+    "ProviderAttemptSummary",
     "ReasoningDeltaEvent",
     "ReasoningWindowCompletedEvent",
     "ReasoningWindowStartedEvent",

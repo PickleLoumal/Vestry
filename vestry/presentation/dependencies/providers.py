@@ -30,7 +30,7 @@ from vestry.domain.interfaces import (
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
-    build_langgraph_tool_pool_request,
+    build_vestry_loop_tool_pool_request,
 )
 from vestry.runtime.model_routing import set_model_preferences_memory_provider
 
@@ -43,13 +43,12 @@ if TYPE_CHECKING:
     from vestry.infrastructure.rag.digest import SessionDigestService
     from vestry.infrastructure.rag.entity_extractor import EntityExtractor
     from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
-    from vestry.orchestrator.langgraph.memory_extractor import (
-        MemoryExtractorNodeService,
-    )
-    from vestry.orchestrator.langgraph.retrieval import LangGraphRetrievalService
     from vestry.orchestrator.tools import ResponseToolRegistry
-    from vestry.runtime.chat_service import LangGraphChatService
-    from vestry.runtime.graph_service import GraphRuntimeService
+    from vestry.runtime.loop.engine import VestryLoop
+    from vestry.runtime.post_turn.memory_extractor import PostTurnMemoryExtractor
+    from vestry.runtime.providers import ProviderRegistry
+    from vestry.runtime.retrieval import ContextRetrievalService
+    from vestry.runtime.turn_coordinator import TurnCoordinator
 
 logger = get_logger(__name__)
 
@@ -291,12 +290,12 @@ def get_dream_consolidation_service():
 
 
 @lru_cache(maxsize=1)
-def get_memory_extractor() -> MemoryExtractorNodeService | None:
-    """Provider for the post-turn ``MemoryExtractorNodeService`` (PR3).
+def get_memory_extractor() -> PostTurnMemoryExtractor | None:
+    """Provider for the post-turn ``PostTurnMemoryExtractor``.
 
     Returns ``None`` when curated memory is off, when the extractor
     feature flag is off, or when the curated service or xAI client
-    couldn't initialize. The chat service tolerates a ``None`` and
+    couldn't initialize. The turn coordinator tolerates a ``None`` and
     silently skips post-turn extraction in that case.
     """
     from vestry.config import get_settings
@@ -310,12 +309,12 @@ def get_memory_extractor() -> MemoryExtractorNodeService | None:
         return None
 
     try:
-        from vestry.orchestrator.langgraph.memory_extractor import (
-            MemoryExtractorNodeService,
+        from vestry.runtime.post_turn.memory_extractor import (
+            PostTurnMemoryExtractor,
         )
 
-        provider_registry = get_langgraph_provider_registry()
-        extractor = MemoryExtractorNodeService(
+        provider_registry = get_provider_registry()
+        extractor = PostTurnMemoryExtractor(
             curated=curated,
             provider_registry=provider_registry,
             settings=settings,
@@ -399,7 +398,7 @@ def get_rag_store() -> RagStore | None:
 @lru_cache(maxsize=1)
 def get_knowledge_store() -> KnowledgeStore | None:
     """
-    Get the KnowledgeStore singleton for LangGraph retrieval.
+    Get the KnowledgeStore singleton for Vestry Loop context retrieval.
 
     Returns None when semantic knowledge retrieval is unavailable.
     """
@@ -418,20 +417,18 @@ def get_knowledge_store() -> KnowledgeStore | None:
 
 
 @lru_cache(maxsize=1)
-def get_langgraph_retrieval_service() -> LangGraphRetrievalService:
-    """
-    Get the LangGraph retrieval service with runtime-aware source availability.
-    """
-    from vestry.orchestrator.langgraph.nodes import (
+def get_context_retrieval_service() -> ContextRetrievalService:
+    """Get context retrieval with runtime-aware source availability."""
+    from vestry.runtime.loop.execution import (
         AvailableSourceRetrievalQueryRewriter,
     )
-    from vestry.orchestrator.langgraph.retrieval import LangGraphRetrievalService
+    from vestry.runtime.retrieval import ContextRetrievalService
 
     memory_service = get_memory_service()
     knowledge_store = get_knowledge_store()
     rag_store = get_rag_store()
 
-    return LangGraphRetrievalService(
+    return ContextRetrievalService(
         memory_service=memory_service,
         knowledge_store=knowledge_store,
         rag_store=rag_store,
@@ -507,8 +504,9 @@ def get_tool_result_store():
 
 
 @lru_cache(maxsize=1)
-def get_langgraph_provider_registry():
-    from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
+def get_provider_registry() -> ProviderRegistry:
+    """Return the process-wide registry of provider-native adapters."""
+    from vestry.runtime.providers import ProviderRegistry
 
     return ProviderRegistry()
 
@@ -527,7 +525,7 @@ def get_bookkeeping_schema_provider():
         account_lines = [
             f"Account: {name}"
             for account in accounts
-            if isinstance((name := account.get('name')), str) and name.strip()
+            if isinstance((name := account.get("name")), str) and name.strip()
         ]
         category_lines = [
             f"Category [{category_type}]: {path}"
@@ -548,27 +546,26 @@ def get_bookkeeping_schema_provider():
 
 
 @lru_cache(maxsize=1)
-def get_graph_runtime_service() -> GraphRuntimeService:
-    """
-    Get the LangGraph runtime service for the new chat path.
-    """
+def get_vestry_loop() -> VestryLoop:
+    """Build the framework-free Vestry Loop from production services."""
     from vestry.attribution.evaluation import ShadowEvaluationRunner
     from vestry.attribution.semantic_checker import LLMSemanticChecker
     from vestry.infrastructure.rag.attribution_evaluations import (
         RagAttributionEvaluationStore,
     )
-    from vestry.orchestrator.langgraph.nodes import build_production_node_services
     from vestry.orchestrator.prompts.system import build_unified_system_prompt
-    from vestry.runtime.graph_service import GraphRuntimeService
+    from vestry.runtime.loop.engine import VestryLoop
+    from vestry.runtime.loop.execution import build_loop_services
 
-    retrieval_service = get_langgraph_retrieval_service()
+    retrieval_service = get_context_retrieval_service()
     tool_registry = _get_tool_registry(
-        request_ctx=build_langgraph_tool_pool_request(),
+        request_ctx=build_vestry_loop_tool_pool_request(),
     )
     guardian_agent = get_guardian_agent()
     from vestry.config import settings
+
     memory_service = get_memory_service()
-    provider_registry = get_langgraph_provider_registry()
+    provider_registry = get_provider_registry()
     shadow_runner = ShadowEvaluationRunner(
         checker=LLMSemanticChecker(provider_registry=provider_registry),
         store=(
@@ -579,8 +576,8 @@ def get_graph_runtime_service() -> GraphRuntimeService:
         max_concurrency=4,
     )
 
-    return GraphRuntimeService(
-        node_services=build_production_node_services(
+    return VestryLoop(
+        services=build_loop_services(
             retrieval_service=retrieval_service,
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
@@ -597,11 +594,15 @@ def get_graph_runtime_service() -> GraphRuntimeService:
     )
 
 
+async def close_vestry_runtime() -> None:
+    """Close the process-owned Vestry Loop and every resource it owns."""
+
+    await get_vestry_loop().close()
+
+
 @lru_cache(maxsize=1)
-def get_langgraph_chat_service() -> LangGraphChatService:
-    """
-    Get the LangGraph-backed chat runtime service.
-    """
+def get_turn_coordinator() -> TurnCoordinator:
+    """Get the process-wide coordinator around the Vestry Loop."""
     from vestry.application.services.session_titles import (
         ProviderSessionTitleGenerator,
         SessionTitleService,
@@ -609,23 +610,22 @@ def get_langgraph_chat_service() -> LangGraphChatService:
     from vestry.orchestrator.onboarding_runtime import (
         build_onboarding_runtime_facade,
     )
-    from vestry.runtime.chat_service import LangGraphChatService
+    from vestry.runtime.turn_coordinator import TurnCoordinator
 
     def provider_resolver(*, provider, provider_model):
-        return get_langgraph_provider_registry().resolve(
+        return get_provider_registry().resolve(
             provider=provider,
             provider_model=provider_model,
         )
 
-    return LangGraphChatService(
-        runtime_service=get_graph_runtime_service(),
+    return TurnCoordinator(
+        loop=get_vestry_loop(),
         memory_service=get_memory_service(),
         tool_permission_store=get_tool_permission_store(),
         tool_result_store=get_tool_result_store(),
         tool_registry_factory=lambda request_ctx: _get_tool_registry(
             request_ctx=request_ctx
         ),
-        provider_resolver=provider_resolver,
         memory_extractor=get_memory_extractor(),
         onboarding_facade_factory=build_onboarding_runtime_facade,
         # No provider/provider_model here: the session_title model slot
@@ -691,7 +691,7 @@ def get_session_manager():
         return None
     settings = get_settings()
     return SessionManager(
-        chat_service=get_langgraph_chat_service(),
+        coordinator=get_turn_coordinator(),
         event_store=event_store,
         proposal_service=get_proposal_service(),
         grace_seconds=getattr(settings, "ws_session_grace_seconds", 30 * 60),
@@ -761,6 +761,4 @@ def get_analysis_service(
 ScoutAgentDep = Annotated[IScoutAgent, Depends(get_scout_agent)]
 QuantAgentDep = Annotated[IQuantAgent, Depends(get_quant_agent)]
 GuardianAgentDep = Annotated[IGuardianAgent, Depends(get_guardian_agent)]
-LangGraphChatServiceDep = Annotated[
-    "LangGraphChatService", Depends(get_langgraph_chat_service)
-]
+TurnCoordinatorDep = Annotated["TurnCoordinator", Depends(get_turn_coordinator)]

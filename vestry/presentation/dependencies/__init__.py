@@ -17,7 +17,7 @@ Agent Providers:
     get_scout_agent, get_quant_agent, get_guardian_agent:
         Individual agent factory functions.
 
-    LangGraph chat uses get_langgraph_chat_service / get_graph_runtime_service;
+    Vestry Loop chat uses get_turn_coordinator / get_vestry_loop;
     the legacy ``Orchestrator`` class is not wired as a FastAPI dependency.
 
 Type Aliases:
@@ -53,19 +53,19 @@ from vestry.presentation.dependencies.auth import (
 from vestry.presentation.dependencies.providers import (
     # Type aliases for cleaner signatures
     GuardianAgentDep,
-    LangGraphChatServiceDep,
     QuantAgentDep,
     ScoutAgentDep,
+    TurnCoordinatorDep,
+    close_vestry_runtime,
     get_analysis_service,
     get_attribution_evaluation_store,
     get_chat_run_event_store,
-    get_graph_runtime_service,
+    get_context_retrieval_service,
     get_guardian_agent,
     get_knowledge_store,
-    get_langgraph_chat_service,
-    get_langgraph_retrieval_service,
     get_memory_service,
     get_proposal_service,
+    get_provider_registry,
     get_quant_agent,
     get_rag_store,
     get_scout_agent,
@@ -73,26 +73,28 @@ from vestry.presentation.dependencies.providers import (
     get_session_manager,
     get_session_read_state_service,
     get_tool_definition_registry,
+    get_turn_coordinator,
+    get_vestry_loop,
 )
 
 __all__ = [
     "AdminPrincipal",
     "CurrentUser",
     "GuardianAgentDep",
-    "LangGraphChatServiceDep",
     "QuantAgentDep",
     "ScoutAgentDep",
+    "TurnCoordinatorDep",
+    "close_vestry_runtime",
     "get_analysis_service",
     "get_attribution_evaluation_store",
     "get_chat_run_event_store",
+    "get_context_retrieval_service",
     "get_current_user",
-    "get_graph_runtime_service",
     "get_guardian_agent",
     "get_knowledge_store",
-    "get_langgraph_chat_service",
-    "get_langgraph_retrieval_service",
     "get_memory_service",
     "get_proposal_service",
+    "get_provider_registry",
     "get_quant_agent",
     "get_rag_store",
     "get_scout_agent",
@@ -100,6 +102,8 @@ __all__ = [
     "get_session_manager",
     "get_session_read_state_service",
     "get_tool_definition_registry",
+    "get_turn_coordinator",
+    "get_vestry_loop",
     "require_csrf_header",
     "verify_admin_principal",
     "verify_bearer_token",

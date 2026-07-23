@@ -61,6 +61,7 @@ from vestry.presentation.dependencies.auth import (
     verify_tool_attribution_token,
 )
 from vestry.presentation.schemas.agents import (
+    AccountingJobKindSummaryResponse,
     InteractionFeedbackRequest,
     InteractionFeedbackResponse,
     ProposalApproveAllRequest,
@@ -70,6 +71,7 @@ from vestry.presentation.schemas.agents import (
     ProposalRejectItemRequest,
     ProviderSelectionRequest,
     ProviderSelectionResponse,
+    RunAccountingBarrierResponse,
     SessionDeleteResponse,
     SessionOrganizationResponse,
     SessionOrganizationUpdate,
@@ -106,6 +108,12 @@ from vestry.presentation.schemas.ws import (
     SubscribeOp,
     ToolPermissionOpModel,
     UserTurnOpModel,
+)
+from vestry.runtime.accounting_barrier import (
+    ACCOUNTING_BARRIER_CONTRACT_FINGERPRINT,
+    ACCOUNTING_BARRIER_CONTRACT_VERSION,
+    AccountingBarrierNotFound,
+    accounting_barrier_store_for,
 )
 from vestry.runtime.model_routing import (
     MODEL_OPTIONS,
@@ -907,7 +915,7 @@ async def switch_provider(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> ProviderSelectionResponse:
     """
-    Resolve provider + provider-native model for the LangGraph chat runtime.
+    Resolve the provider and provider-native model for Vestry Loop.
     """
     del current_user
     resolved = _resolve_provider_selection(body.provider, body.provider_model)
@@ -1178,6 +1186,56 @@ async def lookup_session_titles(
         user_id=current_user.actor,
     )
     return SessionTitleLookupResponse(titles=titles, statuses=statuses)
+
+
+@router.get(
+    "/runs/{run_id}/accounting-barrier",
+    response_model=RunAccountingBarrierResponse,
+)
+async def get_run_accounting_barrier(
+    run_id: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+) -> RunAccountingBarrierResponse:
+    """Return payload-free post-terminal accounting for this owner's run."""
+
+    if memory_service is None:
+        raise HTTPException(status_code=503, detail="Memory service unavailable")
+    store = accounting_barrier_store_for(memory_service)
+    try:
+        snapshot = await store.get(user_id=current_user.actor, run_id=run_id)
+    except (AccountingBarrierNotFound, ValueError) as exc:
+        # The same response covers an absent barrier and another owner's run.
+        raise HTTPException(
+            status_code=404,
+            detail="Run accounting barrier not found",
+        ) from exc
+    return RunAccountingBarrierResponse(
+        contract_version=ACCOUNTING_BARRIER_CONTRACT_VERSION,
+        contract_fingerprint=ACCOUNTING_BARRIER_CONTRACT_FINGERPRINT,
+        run_id=snapshot.run_id,
+        session_id=snapshot.session_id,
+        terminal_event=snapshot.terminal_event,
+        sealed=snapshot.sealed,
+        quiescent=snapshot.quiescent,
+        expected_jobs=snapshot.expected_jobs,
+        registered_jobs=snapshot.registered_jobs,
+        terminal_jobs=snapshot.terminal_jobs,
+        failed_jobs=snapshot.failed_jobs,
+        cancelled_jobs=snapshot.cancelled_jobs,
+        manifest_fingerprint=snapshot.manifest_fingerprint,
+        job_kind_summaries={
+            kind: AccountingJobKindSummaryResponse(
+                expected_jobs=summary.expected_jobs,
+                registered_jobs=summary.registered_jobs,
+                terminal_jobs=summary.terminal_jobs,
+                failed_jobs=summary.failed_jobs,
+                cancelled_jobs=summary.cancelled_jobs,
+            )
+            for kind, summary in snapshot.job_kind_summaries.items()
+        },
+        updated_at=snapshot.updated_at,
+    )
 
 
 @router.patch(
