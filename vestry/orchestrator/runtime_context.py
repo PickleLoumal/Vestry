@@ -1,7 +1,7 @@
 """Per-request runtime identity carried via ``contextvars``.
 
 The orchestrator's tool dispatch path
-(``vestry.orchestrator.responses_loop.ResponsesAgentLoop``) calls handlers
+(``vestry.runtime.loop.model_loop.ModelToolLoop``) calls handlers
 with only the LLM-supplied ``arguments`` dict — there is no slot for
 request-scoped identity (``user_id``, ``session_id``).
 

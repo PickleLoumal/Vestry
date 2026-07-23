@@ -1,23 +1,10 @@
-"""
-Orchestrator contracts for LangGraph tool execution.
-
-Core schemas:
-- QuantDirectives: Quant agent execution directives
-- ScoutDirectives: Scout agent execution directives
-- ToolCallRecord: Executed tool call result
-- OrchestrationResult: Data collection output for streaming synthesis
-"""
+"""Typed directives for Vestry's specialist Quant and Scout agents."""
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
-
-# These imports are needed at runtime for Pydantic model validation
-from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
-from vestry.domain.health import DataHealthReport
-from vestry.infrastructure.rag.models import KnowledgeEntry
 
 
 class QuantDirectives(BaseModel):
@@ -153,59 +140,4 @@ class ScoutDirectives(BaseModel):
         ge=1,
         le=20,
         description="Maximum agent turns when use_agentic_mode=True. More turns = deeper research.",
-    )
-
-
-class ToolCallSpec(BaseModel):
-    """
-    Legacy tool call request shape.
-
-    LangGraph ReAct now owns tool ordering and argument decisions at runtime.
-    We keep this lightweight model for compatibility with remaining call sites.
-    """
-
-    name: str
-    arguments: dict[str, Any] = Field(default_factory=dict)
-
-    @property
-    def depends_on(self) -> list[str]:
-        """Compatibility shim for legacy scheduler code."""
-        return []
-
-    @property
-    def inject_from(self) -> dict[str, str]:
-        """Compatibility shim for legacy scheduler code."""
-        return {}
-
-
-class ToolCallRecord(BaseModel):
-    """Recorded tool call with output or error."""
-
-    name: str
-    ok: bool
-    output: dict[str, Any] | None = None
-    error: str | None = None
-
-
-class OrchestrationResult(BaseModel):
-    """
-    Result of tool-driven orchestration.
-
-    Contains tool outputs and routing information for Presenter.
-    """
-
-    model_config = {"arbitrary_types_allowed": True}
-
-    output_schema: str = Field(
-        default="general_advice",
-        description="ResponseType value for output tool selection.",
-    )
-    quant_report: QuantReport | SpendingSimulationReport | None = None
-    scout_payload: dict[str, Any] | None = None
-    health: DataHealthReport | None = None
-    tool_calls: list[ToolCallRecord] = Field(default_factory=list)
-    reasoning: str | None = None
-    cfo_knowledge: list[KnowledgeEntry] = Field(
-        default_factory=list,
-        description="CFO knowledge entries retrieved during orchestration (for streaming reuse).",
     )

@@ -5,13 +5,13 @@ from dataclasses import dataclass
 import pytest
 
 from vestry.onboarding.service import build_onboarding_service
-from vestry.orchestrator.langgraph.types import (
-    GraphRunResult,
-    GraphRunStatus,
-    thaw_json_object,
-)
 from vestry.presentation.dependencies import providers
-from vestry.runtime.graph_service import GraphStreamUpdate
+from vestry.runtime import RunError, RunFailedEvent
+from vestry.runtime.json_types import thaw_json_object
+from vestry.runtime.loop.engine import VestryLoop
+from vestry.runtime.loop.event_stream import RunEventEmitter
+from vestry.runtime.loop.models import TurnOutcome, TurnRequest, TurnStatus
+from vestry.runtime.model_routing import ModelSlot, resolve
 
 
 @dataclass(frozen=True)
@@ -31,22 +31,33 @@ class _OnboardingFacade:
         return _OnboardingState()
 
 
-class _RecordingRuntime:
-    request = None
+class _RecordingLoop(VestryLoop):
+    request: TurnRequest | None = None
 
-    async def stream(self, request):
+    def __init__(self) -> None:
+        self.request = None
+
+    async def execute(
+        self,
+        request: TurnRequest,
+        *,
+        emitter: RunEventEmitter,
+        emit_started: bool,
+    ) -> TurnOutcome:
+        assert emit_started is False
         self.request = request
-        yield GraphStreamUpdate(
-            result=GraphRunResult(
-                request=request,
-                provider=None,
-                status=GraphRunStatus.COMPLETED,
-                phase_history=(),
-                events=(),
-                context={},
-                output=None,
-                error=None,
-            )
+        error = RunError(
+            code="TEST_LOOP_STOP",
+            message="Onboarding wiring captured the canonical request.",
+            retryable=False,
+        )
+        emitter.emit(RunFailedEvent, node="test_loop", error=error)
+        return TurnOutcome(
+            request=request,
+            provider=None,
+            status=TurnStatus.FAILED,
+            events=emitter.events,
+            error=error,
         )
 
 
@@ -66,14 +77,28 @@ async def test_production_chat_provider_prepares_an_active_onboarding_turn(
 ) -> None:
     import vestry.orchestrator.onboarding_runtime as onboarding_runtime
 
-    runtime = _RecordingRuntime()
+    async def _provider_credentials(_actor: str) -> dict[str, str]:
+        return {}
+
+    async def _timezone(_self: object, _user_id: str) -> str:
+        return "UTC"
+
+    loop = _RecordingLoop()
     facade = _OnboardingFacade()
-    providers.get_langgraph_chat_service.cache_clear()
-    monkeypatch.setattr(providers, "get_graph_runtime_service", lambda: runtime)
+    providers.get_turn_coordinator.cache_clear()
+    monkeypatch.setattr(providers, "get_vestry_loop", lambda: loop)
     monkeypatch.setattr(providers, "get_memory_service", lambda: None)
     monkeypatch.setattr(providers, "get_memory_extractor", lambda: None)
     monkeypatch.setattr(providers, "get_tool_permission_store", object)
     monkeypatch.setattr(providers, "get_tool_result_store", object)
+    monkeypatch.setattr(
+        "vestry.runtime.turn_coordinator.load_actor_provider_credentials",
+        _provider_credentials,
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        _timezone,
+    )
     monkeypatch.setattr(
         onboarding_runtime,
         "build_onboarding_runtime_facade",
@@ -81,10 +106,10 @@ async def test_production_chat_provider_prepares_an_active_onboarding_turn(
     )
 
     try:
-        service = providers.get_langgraph_chat_service()
+        coordinator = providers.get_turn_coordinator()
         events = [
             event
-            async for event in service.stream(
+            async for event in coordinator.stream(
                 query="开始设置",
                 session_id="onboarding-session-1",
                 provider="xai",
@@ -95,17 +120,21 @@ async def test_production_chat_provider_prepares_an_active_onboarding_turn(
             )
         ]
     finally:
-        providers.get_langgraph_chat_service.cache_clear()
+        providers.get_turn_coordinator.cache_clear()
 
-    assert events == []
-    assert runtime.request is not None
-    assert runtime.request.provider.value == "xai"
-    assert runtime.request.provider_model == "grok-4.5"
-    metadata = thaw_json_object(runtime.request.metadata)
-    assert metadata["provider_options"] == {
-        "thinking": False,
-        "reasoning_effort": "low",
-    }
+    assert events[-1].event == "run_failed"
+    assert loop.request is not None
+    onboarding_binding = resolve(ModelSlot.ONBOARDING)
+    assert loop.request.provider.value == onboarding_binding.provider
+    assert loop.request.provider_model == onboarding_binding.model
+    metadata = thaw_json_object(loop.request.metadata)
+    expected_options = {"thinking": False}
+    if (
+        onboarding_binding.provider == "xai"
+        and onboarding_binding.model == "grok-4.5"
+    ):
+        expected_options["reasoning_effort"] = "low"
+    assert metadata["provider_options"] == expected_options
     assert metadata["current_route"] == "/onboarding"
     assert metadata["onboarding_active"] is True
     assert metadata["onboarding_state"]["current_step"] == "baseline"

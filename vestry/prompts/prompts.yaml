@@ -63,7 +63,7 @@ prompts:
     runtime_entrypoint: vestry.prompts.strategist.system.STRATEGIST_IDENTITY
     status: active
   - id: strategist/unified-system-v1
-    purpose: Responses-native Strategist system prompt used by LangGraph runtime.
+    purpose: Responses-native Strategist system prompt used by Vestry Loop.
     owner: strategist
     agent: strategist
     source: agents/strategist/unified-system-v1.md

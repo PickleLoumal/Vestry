@@ -1,4 +1,4 @@
-"""Canonical LangGraph runtime events and terminal output contracts."""
+"""Canonical Vestry Loop events and terminal output contracts."""
 
 from __future__ import annotations
 
@@ -224,6 +224,57 @@ class TokenUsage(RuntimeModel):
     reasoning_tokens: int = Field(default=0, ge=0)
 
 
+class ProviderAttemptSummary(RuntimeModel):
+    """Reconcile physical provider requests and provider-reported token usage."""
+
+    started: int = Field(default=0, ge=0)
+    completed: int = Field(default=0, ge=0)
+    failed: int = Field(default=0, ge=0)
+    cancelled: int = Field(default=0, ge=0)
+    retried: int = Field(default=0, ge=0)
+    in_flight: int = Field(default=0, ge=0)
+    usage_reported_attempts: int = Field(default=0, ge=0)
+    usage_missing_attempts: int = Field(default=0, ge=0)
+    unknown_usage_attempts: int = Field(default=0, ge=0)
+    usage: TokenUsage = Field(default_factory=TokenUsage)
+    provider_usage_evaluable: bool = Field(default=False)
+
+    @model_validator(mode="after")
+    def validate_attempt_reconciliation(self) -> ProviderAttemptSummary:
+        terminal = self.completed + self.failed + self.cancelled
+        if terminal + self.in_flight != self.started:
+            raise ValueError(
+                "provider attempt terminals plus in_flight must equal started"
+            )
+        if self.retried > self.failed + self.cancelled:
+            raise ValueError("retried attempts must have a failed/cancelled terminal")
+        if self.usage_reported_attempts + self.usage_missing_attempts != self.completed:
+            raise ValueError(
+                "every completed attempt must report provider usage or be marked "
+                "missing"
+            )
+        if self.unknown_usage_attempts != self.failed + self.cancelled:
+            raise ValueError(
+                "every failed or cancelled attempt must have unknown provider usage"
+            )
+        expected_evaluable = bool(
+            self.started
+            and self.in_flight == 0
+            and self.completed == self.started
+            and self.usage_reported_attempts == self.started
+            and self.usage_missing_attempts == 0
+            and self.unknown_usage_attempts == 0
+            and self.failed == 0
+            and self.cancelled == 0
+            and self.retried == 0
+        )
+        if self.provider_usage_evaluable is not expected_evaluable:
+            raise ValueError(
+                "provider_usage_evaluable does not match provider attempt evidence"
+            )
+        return self
+
+
 class RunOutput(RuntimeModel):
     """Terminal run payload exposed to consumers on completion."""
 
@@ -235,6 +286,13 @@ class RunOutput(RuntimeModel):
     provider_model: str | None = Field(
         default=None,
         description="Primary synthesis model id for run-level cost attribution.",
+    )
+    provider_attempts: ProviderAttemptSummary = Field(
+        default_factory=ProviderAttemptSummary,
+        description=(
+            "Physical request reconciliation and provider-returned token usage. "
+            "Strict token comparisons must require provider_usage_evaluable."
+        ),
     )
 
     @model_validator(mode="after")
@@ -276,7 +334,7 @@ class RuntimeEventBase(RuntimeModel):
     sequence: int = Field(ge=0)
     node: str | None = Field(
         default=None,
-        description="LangGraph node name when the event maps cleanly to one node.",
+        description="Semantic runtime producer for the event, when applicable.",
     )
 
 
@@ -284,7 +342,6 @@ class RunStartedEvent(RuntimeEventBase):
     """Start-of-run envelope."""
 
     event: Literal["run_started"] = "run_started"
-    graph: str = Field(default="vestry", min_length=1)
     input: PreservedText = Field(min_length=1)
     thread_id: str | None = Field(default=None)
     assistant_id: str | None = Field(default=None)
@@ -298,16 +355,6 @@ class RunStartedEvent(RuntimeEventBase):
                 "non-whitespace character"
             )
         return self
-
-
-class PhaseEvent(RuntimeEventBase):
-    """Phase transition or phase progress envelope."""
-
-    event: Literal["phase"] = "phase"
-    phase: str = Field(min_length=1)
-    status: Literal["started", "completed", "failed"]
-    message: str | None = Field(default=None)
-    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
 
 
 class WorkUpdateEvent(RuntimeEventBase):
@@ -330,11 +377,10 @@ class WorkUpdateEvent(RuntimeEventBase):
 class WorkActivityEvent(RuntimeEventBase):
     """Replayable, user-facing lifecycle activity for one run.
 
-    Unlike :class:`PhaseEvent`, this contract describes stable product
-    semantics rather than LangGraph implementation phases.  A producer emits
-    the same ``item_id`` with ``started`` and ``completed`` status so clients
-    can update one ordered row without exposing prompts, memory contents, or
-    provider internals.
+    This contract describes stable product semantics rather than implementation
+    phases. A producer emits the same ``item_id`` with ``started`` and
+    ``completed`` status so clients can update one ordered row without exposing
+    prompts, memory contents, or provider internals.
     """
 
     event: Literal["work_activity"] = "work_activity"
@@ -651,11 +697,14 @@ class RunFailedEvent(RuntimeEventBase):
         default=None,
         description="Primary synthesis model id for run-level cost attribution.",
     )
+    provider_attempts: ProviderAttemptSummary = Field(
+        default_factory=ProviderAttemptSummary,
+        description="Provider attempts observed before the terminal failure.",
+    )
 
 
 RuntimeStreamEvent = Annotated[
     RunStartedEvent
-    | PhaseEvent
     | WorkUpdateEvent
     | WorkActivityEvent
     | RetrievalEvent
@@ -693,9 +742,9 @@ __all__ = [
     "AssistantMessagePhase",
     "AssistantMessageStartedEvent",
     "JsonValue",
-    "PhaseEvent",
     "ProvenanceLocator",
     "ProvenanceRecord",
+    "ProviderAttemptSummary",
     "ReasoningDeltaEvent",
     "ReasoningWindowCompletedEvent",
     "ReasoningWindowStartedEvent",

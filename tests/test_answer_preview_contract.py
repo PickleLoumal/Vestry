@@ -4,12 +4,10 @@ import pytest
 from pydantic import TypeAdapter
 
 
-def _graph_context():
-    from vestry.orchestrator.langgraph.types import (
-        GraphNodeContext,
-        GraphPhase,
-        GraphRunRequest,
-        GraphRunStatus,
+def _turn_context():
+    from vestry.runtime.loop.event_stream import RunEventEmitter
+    from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
+    from vestry.runtime.providers.contracts import (
         ProviderCapabilities,
         ProviderName,
         ResolvedProvider,
@@ -26,28 +24,14 @@ def _graph_context():
             supports_tool_resumption=True,
         ),
     )
-    return GraphNodeContext(
-        request=GraphRunRequest(
+    return TurnExecutionContext(
+        request=TurnRequest(
             run_id="run-preview",
             query="Say hello",
             provider=ProviderName.XAI,
         ),
         provider=provider,
-        phase=GraphPhase.SYNTHESIS,
-        status=GraphRunStatus.RUNNING,
-        current_phase=GraphPhase.SYNTHESIS,
-        phase_history=(GraphPhase.BOOTSTRAP, GraphPhase.SYNTHESIS),
-        events=(),
-        context={},
-        provenance=(),
-        artifacts=(),
-        draft_markdown=None,
-        draft_visibility="user",
-        attribution_snapshot=None,
-        attributed_answer=None,
-        usage=None,
-        output=None,
-        error=None,
+        emitter=RunEventEmitter(run_id="run-preview"),
     )
 
 
@@ -74,7 +58,7 @@ def test_answer_preview_delta_is_a_typed_runtime_event() -> None:
 
 def test_answer_preview_is_excluded_from_interaction_snapshots() -> None:
     from vestry.runtime import AnswerPreviewDeltaEvent, RunStartedEvent
-    from vestry.runtime.chat_service import _public_runtime_events
+    from vestry.runtime.turn_coordinator import _public_runtime_events
 
     started = RunStartedEvent(
         run_id="run-preview",
@@ -132,17 +116,16 @@ def test_answer_preview_lifecycle_controls_are_typed_runtime_events() -> None:
 
 
 @pytest.mark.asyncio
-async def test_synthesis_publishes_each_model_text_delta_as_answer_preview(
+async def test_agent_turn_publishes_each_model_text_delta_as_answer_preview(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
-    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime import AnswerPreviewDeltaEvent
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
+    from vestry.runtime.loop.models import AgentOutcome
 
-    written_events: list[object] = []
-
-    class _FakeResponsesAgentLoop:
+    class _FakeModelToolLoop:
         def __init__(self, **_kwargs: object) -> None:
             pass
 
@@ -152,46 +135,44 @@ async def test_synthesis_publishes_each_model_text_delta_as_answer_preview(
             yield RuntimeCompleted(response_id="resp-preview", usage={})
 
     monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
-        lambda: written_events.append,
-    )
-    monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
-        _FakeResponsesAgentLoop,
+        "vestry.runtime.loop.execution.ModelToolLoop",
+        _FakeModelToolLoop,
     )
 
-    result = await SynthesisNodeService(
+    context = _turn_context()
+    result = await AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=lambda **_: "You are helpful.",
-    )(_graph_context())
+    )(context)
 
     preview_events = [
-        event for event in written_events if isinstance(event, AnswerPreviewDeltaEvent)
+        event
+        for event in context.emitter.events
+        if isinstance(event, AnswerPreviewDeltaEvent)
     ]
+    assert isinstance(result, AgentOutcome)
     assert [event.delta for event in preview_events] == ["Hel", "lo"]
-    assert [event.sequence for event in preview_events] == [0, 1]
+    assert preview_events[1].sequence == preview_events[0].sequence + 1
     assert result.draft_markdown == "Hello"
 
 
 @pytest.mark.asyncio
-async def test_synthesis_retracts_preview_when_candidate_text_becomes_commentary(
+async def test_agent_turn_retracts_preview_when_candidate_text_becomes_commentary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
-    from vestry.orchestrator.responses_loop import (
-        RuntimeAnswerDraftRetract,
-        RuntimeCompleted,
-        RuntimeTextDelta,
-    )
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime import (
         AnswerPreviewDeltaEvent,
         AnswerPreviewRetractEvent,
     )
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import (
+        RuntimeAnswerDraftRetract,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
 
-    written_events: list[object] = []
-
-    class _FakeResponsesAgentLoop:
+    class _FakeModelToolLoop:
         def __init__(self, **_kwargs: object) -> None:
             pass
 
@@ -202,22 +183,19 @@ async def test_synthesis_retracts_preview_when_candidate_text_becomes_commentary
             yield RuntimeCompleted(response_id="resp-preview", usage={})
 
     monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
-        lambda: written_events.append,
-    )
-    monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
-        _FakeResponsesAgentLoop,
+        "vestry.runtime.loop.execution.ModelToolLoop",
+        _FakeModelToolLoop,
     )
 
-    result = await SynthesisNodeService(
+    context = _turn_context()
+    result = await AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=lambda **_: "You are helpful.",
-    )(_graph_context())
+    )(context)
 
     preview_events = [
         event
-        for event in written_events
+        for event in context.emitter.events
         if isinstance(event, AnswerPreviewDeltaEvent | AnswerPreviewRetractEvent)
     ]
     assert [event.event for event in preview_events] == [
@@ -231,19 +209,18 @@ async def test_synthesis_retracts_preview_when_candidate_text_becomes_commentary
 
 
 @pytest.mark.asyncio
-async def test_synthesis_projects_attribution_markers_without_leaking_aliases(
+async def test_agent_turn_projects_attribution_markers_without_leaking_aliases(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from decimal import Decimal
 
     from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
     from vestry.attribution.run import AttributionRun
-    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
-    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime import AnswerPreviewDeltaEvent, AnswerPreviewRetractEvent
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
 
-    written_events: list[object] = []
     attribution_run = AttributionRun.open(
         run_id="run-preview",
         session_id="run-preview",
@@ -269,7 +246,7 @@ async def test_synthesis_projects_attribution_markers_without_leaking_aliases(
         ],
     )[0]
 
-    class _FakeResponsesAgentLoop:
+    class _FakeModelToolLoop:
         def __init__(self, **_kwargs: object) -> None:
             pass
 
@@ -285,26 +262,23 @@ async def test_synthesis_projects_attribution_markers_without_leaking_aliases(
             yield RuntimeCompleted(response_id="resp-preview", usage={})
 
     monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
-        lambda: written_events.append,
+        "vestry.runtime.loop.execution.ModelToolLoop",
+        _FakeModelToolLoop,
     )
     monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
-        _FakeResponsesAgentLoop,
-    )
-    monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.AttributionRun.open",
+        "vestry.runtime.loop.execution.AttributionRun.open",
         lambda **_kwargs: attribution_run,
     )
 
-    result = await SynthesisNodeService(
+    context = _turn_context()
+    result = await AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=lambda **_: "You are helpful.",
-    )(_graph_context())
+    )(context)
 
     preview_events = [
         event
-        for event in written_events
+        for event in context.emitter.events
         if isinstance(event, AnswerPreviewDeltaEvent | AnswerPreviewRetractEvent)
     ]
     projected = ""
@@ -313,10 +287,7 @@ async def test_synthesis_projects_attribution_markers_without_leaking_aliases(
             projected += event.delta
         else:
             projected = projected[: -event.chars]
-    assert projected == (
-        "## Spotify — **HKD 500.00**\n\n"
-        "交通 — **HKD 500.00**。 "
-    )
+    assert projected == ("## Spotify — **HKD 500.00**\n\n交通 — **HKD 500.00**。 ")
     assert "[value:" not in projected
     assert "[cite:" not in projected
     assert handle.alias not in projected

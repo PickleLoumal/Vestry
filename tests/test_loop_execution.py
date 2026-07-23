@@ -1,0 +1,338 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from vestry.attribution.run import AttributionRun
+from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.runtime.loop.event_stream import RunEventEmitter
+from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
+from vestry.runtime.loop.models import (
+    AgentOutcome,
+    TurnExecutionContext,
+    TurnRequest,
+    TurnRoute,
+)
+from vestry.runtime.providers.contracts import (
+    ProviderCapabilities,
+    ProviderName,
+    ResolvedProvider,
+)
+
+
+class _Client:
+    enabled = True
+
+    async def prewarm_transport(self) -> None:  # pragma: no cover - protocol shape
+        return None
+
+    async def close(self) -> None:  # pragma: no cover - protocol shape
+        return None
+
+    async def create(
+        self,
+        **kwargs: Any,
+    ) -> Any:  # pragma: no cover - fake loop owns IO
+        raise AssertionError(f"unexpected provider call: {kwargs}")
+
+
+def _execution_context(
+    *,
+    route: TurnRoute = TurnRoute.AGENTIC,
+    query: str = "你好",
+) -> TurnExecutionContext:
+    request = TurnRequest(
+        run_id="run-loop-execution",
+        query=query,
+        provider=ProviderName.GLM,
+        provider_model="glm-test",
+        session_id="session-loop-execution",
+        metadata={
+            "actor": "user-1",
+            "user_id": "user-1",
+            "intent_lease_id": "lease-1",
+        },
+    )
+    return TurnExecutionContext(
+        request=request,
+        provider=ResolvedProvider(
+            name=ProviderName.GLM,
+            model="glm-test",
+            client=_Client(),
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=False,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+        emitter=RunEventEmitter(run_id=request.run_id, start_sequence=7),
+        route=route,
+    )
+
+
+@pytest.mark.asyncio
+async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.runtime.loop import execution
+
+    captured: dict[str, Any] = {}
+
+    class _FakeLoop:
+        def __init__(self, **kwargs: Any) -> None:
+            captured["constructor"] = kwargs
+
+        async def run(self, **kwargs: Any):
+            captured["run"] = kwargs
+            yield RuntimeTextDelta(text="你好!")
+            yield RuntimeCompleted(response_id="response-1", usage={})
+
+    async def _unexpected_dependency() -> Any:
+        raise AssertionError("direct route loaded a dynamic dependency")
+
+    def _unexpected_prompt(**_: Any) -> str:
+        raise AssertionError("direct route built the full system prompt")
+
+    monkeypatch.setattr(execution, "ModelToolLoop", _FakeLoop)
+    executor = execution.AgentTurnExecutor(
+        tool_registry=ResponseToolRegistry(
+            tools=[{"type": "function", "name": "expensive_tool"}],
+            custom_tool_handlers={"expensive_tool": _unexpected_dependency},
+        ),
+        system_prompt_builder=_unexpected_prompt,
+        bookkeeping_schema_provider=_unexpected_dependency,
+        active_goal_provider=_unexpected_dependency,
+        memory_service=object(),  # type: ignore[arg-type]
+    )
+    context = _execution_context(route=TurnRoute.DIRECT)
+
+    outcome = await executor(context)
+
+    assert outcome.draft_markdown == "你好!"
+    assert captured["constructor"]["tool_registry"].tools == []
+    assert captured["constructor"]["custom_tool_handlers"] == {}
+    assert captured["run"]["tools"] == []
+    assert captured["run"]["opening_route"] == "direct"
+    assert captured["run"]["input"] == [
+        {"role": "system", "content": execution._DIRECT_SYSTEM_PROMPT},
+        {"role": "user", "content": "你好"},
+    ]
+    sequences = [event.sequence for event in context.emitter.events]
+    assert sequences == list(range(7, 7 + len(sequences)))
+
+
+def test_explicit_tool_admission_requires_exact_canonical_identifier() -> None:
+    from vestry.runtime.loop.execution import _explicitly_named_tools
+
+    available = ("quant_get_balance", "quant_get_cashflow")
+
+    assert _explicitly_named_tools(
+        "请只调用 quant_get_balance(include_breakdown=false)。",
+        available_names=available,
+    ) == ("quant_get_balance",)
+    assert _explicitly_named_tools(
+        "不要把 quant_get_balance_preview 当成真实工具。",
+        available_names=available,
+    ) == ()
+
+
+@pytest.mark.asyncio
+async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.tool_contract import ToolDef
+    from vestry.runtime.loop import execution
+
+    captured: dict[str, Any] = {}
+
+    async def _handler(arguments: dict[str, Any]) -> dict[str, Any]:
+        return arguments
+
+    def _tool(name: str) -> ToolDef:
+        return ToolDef(
+            name=name,
+            input_schema={"type": "object", "properties": {}},
+            handler=_handler,
+            description_builder=f"Execute {name}.",
+        )
+
+    class _FakeLoop:
+        def __init__(self, **kwargs: Any) -> None:
+            captured["constructor"] = kwargs
+
+        async def run(self, **kwargs: Any):
+            captured["run"] = kwargs
+            yield RuntimeTextDelta(text="HKD 7,500")
+            yield RuntimeCompleted(response_id="response-1", usage={})
+
+    async def _system_prompt(*_: Any, **kwargs: Any) -> str:
+        captured["prompt_tool_names"] = {
+            tool["name"] for tool in kwargs["tool_registry"].tools
+        }
+        return "system"
+
+    tool_names = (
+        "quant_get_balance",
+        "quant_get_expenses",
+        "tool_result_fetch",
+        "tool_search",
+        "use_tool",
+    )
+    tool_defs = tuple(_tool(name) for name in tool_names)
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers=dict.fromkeys(tool_names, _handler),
+        tool_defs=tool_defs,
+    )
+    monkeypatch.setattr(execution, "ModelToolLoop", _FakeLoop)
+    executor = execution.AgentTurnExecutor(
+        tool_registry=registry,
+        system_prompt_builder=lambda **_: "unused",
+    )
+    monkeypatch.setattr(executor, "_build_system_prompt", _system_prompt)
+
+    await executor(
+        _execution_context(
+            query=(
+                "只调用 quant_get_balance(include_breakdown=false), 不要调用其他工具。"
+            )
+        )
+    )
+
+    expected = {
+        "quant_get_balance",
+        "tool_result_fetch",
+        "tool_search",
+        "use_tool",
+    }
+    assert {tool["name"] for tool in captured["run"]["tools"]} == expected
+    assert captured["prompt_tool_names"] == expected
+    assert set(
+        captured["run"]["runtime_metadata"]["admitted_tool_names"]
+    ) == expected
+    assert "quant_get_expenses" not in {
+        tool["name"]
+        for tool in captured["constructor"]["tool_registry"].tools
+    }
+
+
+@pytest.mark.asyncio
+async def test_transcript_replay_is_scoped_to_the_active_branch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.runtime.loop import execution
+
+    captured: dict[str, Any] = {}
+
+    class _Memory:
+        async def get_active_chain_interaction_ids(
+            self,
+            session_id: str,
+            *,
+            user_id: str | None = None,
+        ) -> set[str]:
+            captured["active_chain"] = (session_id, user_id)
+            return {"run-b", "run-a"}
+
+    class _Transcript:
+        def __init__(self, **_: Any) -> None:
+            pass
+
+        @classmethod
+        async def from_event_store(cls, *_: Any, **kwargs: Any) -> _Transcript:
+            captured["transcript"] = kwargs
+            return cls()
+
+    monkeypatch.setattr(execution, "ChatRunEventsTranscriptStore", _Transcript)
+
+    await execution._build_transcript_store(
+        memory_service=_Memory(),  # type: ignore[arg-type]
+        session_id="session-1",
+        user_id="user-1",
+        exclude_run_id="run-current",
+    )
+
+    assert captured["active_chain"] == ("session-1", "user-1")
+    assert captured["transcript"]["run_ids"] == ("run-a", "run-b")
+    assert captured["transcript"]["exclude_run_id"] == "run-current"
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_returns_outcome_without_emitting_events() -> None:
+    from vestry.runtime.loop.execution import AnswerVerifier
+
+    context = _execution_context()
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-loop-execution",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown="你好!",
+        draft_visibility="user",
+        attribution_snapshot=snapshot,
+    )
+    guardian = SimpleNamespace(
+        validate=lambda _answer: SimpleNamespace(
+            is_valid=True,
+            issues=(),
+            checked_claim_count=0,
+            checked_mention_count=0,
+            checked_formula_count=0,
+            checked_citation_group_count=0,
+        )
+    )
+
+    result = await AnswerVerifier(guardian_agent=guardian)(context, agent)
+
+    assert result.record.status == "passed"
+    assert result.answer.document.blocks
+    assert context.emitter.events == ()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("draft", "expected_text", "expected_issue"),
+    (
+        (
+            "Observed count: [value:e_00000000000000000000].",
+            "Observed count: ….",
+            "UNKNOWN_EVIDENCE_ALIAS",
+        ),
+        (
+            "Observed count: [value:e_00000000000000000000",
+            "Observed count: …",
+            "MALFORMED_ATTRIBUTION_MARKER",
+        ),
+    ),
+)
+async def test_answer_verifier_withholds_invalid_value_markers_claim_locally(
+    draft: str,
+    expected_text: str,
+    expected_issue: str,
+) -> None:
+    from vestry.agents.guardian import GuardianAgent
+    from vestry.runtime.loop.execution import AnswerVerifier
+
+    context = _execution_context()
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-loop-execution",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown=draft,
+        draft_visibility="user",
+        attribution_snapshot=snapshot,
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert result.record.status == "flagged"
+    assert result.answer.document.plain_text == expected_text
+    assert {issue.code for issue in result.answer.attribution.issues} == {
+        expected_issue
+    }
+    assert result.answer.attribution.assessments[0].status == "unverifiable"
+    assert context.emitter.events == ()

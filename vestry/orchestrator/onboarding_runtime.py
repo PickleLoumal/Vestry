@@ -28,17 +28,10 @@ from vestry.orchestrator.tool_contract import (
 from vestry.orchestrator.tool_policy import PermissionDecision
 
 if TYPE_CHECKING:
-    from vestry.runtime.turn_context import RuntimeTurnContext
+    from vestry.runtime.loop.context import TurnContextSnapshot
 
 
 ONBOARDING_STATE_READ_TOOL_NAME = "onboarding_state_read"
-ONBOARDING_PROVIDER = "xai"
-ONBOARDING_PROVIDER_MODEL = "grok-4.5"
-ONBOARDING_PROVIDER_OPTIONS: dict[str, Any] = {
-    "thinking": False,
-    # grok-4.5 cannot disable reasoning; xAI documents low as the minimum.
-    "reasoning_effort": "low",
-}
 ONBOARDING_BASELINE_DRAFT_UPDATE_TOOL_NAME = "onboarding_baseline_draft_update"
 ONBOARDING_PROFILE_DRAFT_UPDATE_TOOL_NAME = "onboarding_profile_draft_update"
 ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME = "onboarding_accounts_draft_update"
@@ -104,6 +97,16 @@ class OnboardingRuntimeFacade(Protocol):
 
 
 OnboardingFacadeFactory = Callable[[], OnboardingRuntimeFacade]
+
+
+def _onboarding_provider_options(*, provider: str, model: str) -> dict[str, Any]:
+    """Return fast-mode options supported by the resolved onboarding transport."""
+
+    options: dict[str, Any] = {"thinking": False}
+    if provider == "xai" and model == "grok-4.5":
+        # grok-4.5 cannot disable reasoning; xAI documents low as the minimum.
+        options["reasoning_effort"] = "low"
+    return options
 
 
 def build_onboarding_runtime_facade() -> OnboardingRuntimeFacade:
@@ -1607,10 +1610,10 @@ async def _active_runtime_state(
 
 
 async def prepare_onboarding_turn_context(
-    turn_context: RuntimeTurnContext,
+    turn_context: TurnContextSnapshot,
     *,
     facade_factory: OnboardingFacadeFactory = build_onboarding_runtime_facade,
-) -> RuntimeTurnContext:
+) -> TurnContextSnapshot:
     """Attach a fresh server-owned onboarding snapshot to an onboarding turn.
 
     Route metadata alone never grants capability.  A turn is active only when
@@ -1655,17 +1658,20 @@ async def prepare_onboarding_turn_context(
         turn_context,
         provider=binding.provider,
         provider_model=binding.model,
-        provider_options=dict(ONBOARDING_PROVIDER_OPTIONS),
+        provider_options=_onboarding_provider_options(
+            provider=binding.provider,
+            model=binding.model,
+        ),
         current_route="/onboarding",
         extra_metadata=extra_metadata,
     )
 
 
 def fail_closed_onboarding_turn_context(
-    turn_context: RuntimeTurnContext,
+    turn_context: TurnContextSnapshot,
     *,
     reason: str = "state_unavailable",
-) -> RuntimeTurnContext:
+) -> TurnContextSnapshot:
     """Classify an unverified turn as onboarding so no write tools can escape."""
 
     from dataclasses import replace
@@ -1682,14 +1688,17 @@ def fail_closed_onboarding_turn_context(
         turn_context,
         provider=binding.provider,
         provider_model=binding.model,
-        provider_options=dict(ONBOARDING_PROVIDER_OPTIONS),
+        provider_options=_onboarding_provider_options(
+            provider=binding.provider,
+            model=binding.model,
+        ),
         current_route="/onboarding",
         extra_metadata=extra_metadata,
     )
 
 
 def render_onboarding_system_prompt(
-    turn_context: RuntimeTurnContext,
+    turn_context: TurnContextSnapshot,
 ) -> str | None:
     """Render deterministic stage instructions from the server state snapshot."""
 
@@ -1873,7 +1882,7 @@ def render_onboarding_system_prompt(
 
 
 def render_onboarding_profile_preferences_prompt(
-    turn_context: RuntimeTurnContext,
+    turn_context: TurnContextSnapshot,
 ) -> str | None:
     """Render confirmed communication preferences without exposing draft fields."""
 

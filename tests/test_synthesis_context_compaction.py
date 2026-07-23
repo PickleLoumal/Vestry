@@ -5,17 +5,15 @@ from types import SimpleNamespace
 import pytest
 
 from vestry.attribution import AttributionRun
-from vestry.orchestrator.context_manager import MessageTranscriptStore
-from vestry.orchestrator.langgraph.types import (
-    GraphNodeContext,
-    GraphPhase,
-    GraphRunRequest,
-    GraphRunStatus,
+from vestry.runtime.durable_intent import IntentFrontierState
+from vestry.runtime.loop.context_assembly import MessageTranscriptStore
+from vestry.runtime.loop.event_stream import RunEventEmitter
+from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
+from vestry.runtime.providers.contracts import (
     ProviderCapabilities,
     ProviderName,
     ResolvedProvider,
 )
-from vestry.runtime.durable_intent import IntentFrontierState
 
 
 class _FakeProviderClient:
@@ -43,16 +41,16 @@ class _FakeMemory:
         return []
 
 
-def _context() -> GraphNodeContext:
-    request = GraphRunRequest(
+def _context() -> TurnExecutionContext:
+    request = TurnRequest(
         run_id="run-compact",
         query="继续细化六月预算",
         provider=ProviderName.XAI,
         provider_model="grok-test",
-        thread_id="session-compact",
+        session_id="session-compact",
         metadata={"session_id": "session-compact", "actor": "dev-token"},
     )
-    return GraphNodeContext(
+    return TurnExecutionContext(
         request=request,
         provider=ResolvedProvider(
             name=ProviderName.XAI,
@@ -65,36 +63,22 @@ def _context() -> GraphNodeContext:
                 supports_tool_resumption=True,
             ),
         ),
-        phase=GraphPhase.SYNTHESIS,
-        status=GraphRunStatus.RUNNING,
-        current_phase=GraphPhase.SYNTHESIS,
-        phase_history=(GraphPhase.BOOTSTRAP, GraphPhase.PLANNING, GraphPhase.SYNTHESIS),
-        events=(),
-        context={},
-        provenance=(),
-        artifacts=(),
-        draft_markdown=None,
-        draft_visibility="user",
-        attribution_snapshot=None,
-        attributed_answer=None,
-        usage=None,
-        output=None,
-        error=None,
+        emitter=RunEventEmitter(run_id=request.run_id),
     )
 
 
 @pytest.mark.asyncio
-async def test_synthesis_compacts_rollout_history_before_provider_input(
+async def test_agent_executor_compacts_rollout_history_before_provider_input(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.langgraph import nodes
-    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
     from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop import execution
+    from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
 
     captured_loop_input: list[dict[str, str]] = []
     persisted_checkpoints: list[object] = []
 
-    class _FakeResponsesAgentLoop:
+    class _FakeModelToolLoop:
         def __init__(self, **kwargs):
             del kwargs
 
@@ -129,12 +113,15 @@ async def test_synthesis_compacts_rollout_history_before_provider_input(
             )
         )
 
-    monkeypatch.setattr(nodes, "get_stream_writer", lambda: (lambda _event: None))
-    monkeypatch.setattr(nodes, "ResponsesAgentLoop", _FakeResponsesAgentLoop)
-    monkeypatch.setattr(nodes, "_build_transcript_store", _fake_build_transcript_store)
-    monkeypatch.setattr(nodes, "ChatRunEventStore", _FakeEventStore)
+    monkeypatch.setattr(execution, "ModelToolLoop", _FakeModelToolLoop)
     monkeypatch.setattr(
-        nodes,
+        execution,
+        "_build_transcript_store",
+        _fake_build_transcript_store,
+    )
+    monkeypatch.setattr(execution, "ChatRunEventStore", _FakeEventStore)
+    monkeypatch.setattr(
+        execution,
         "get_settings",
         lambda: SimpleNamespace(
             skill_discovery_enabled=False,
@@ -145,7 +132,7 @@ async def test_synthesis_compacts_rollout_history_before_provider_input(
         ),
     )
 
-    service = nodes.SynthesisNodeService(
+    service = execution.AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
@@ -160,14 +147,25 @@ async def test_synthesis_compacts_rollout_history_before_provider_input(
 
 
 @pytest.mark.asyncio
-async def test_intent_frontier_uses_provider_prompt_usage_not_tool_payload_size(
+async def test_intent_frontier_budget_includes_tool_payload_size(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.langgraph import nodes
     from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop import execution
 
+    persisted: list[object] = []
+
+    class _FakeEventStore:
+        def __init__(self, *, memory):
+            del memory
+
+        async def append_context_checkpoint(self, **kwargs):
+            persisted.append(kwargs["checkpoint"])
+            return []
+
+    monkeypatch.setattr(execution, "ChatRunEventStore", _FakeEventStore)
     monkeypatch.setattr(
-        nodes,
+        execution,
         "get_settings",
         lambda: SimpleNamespace(
             context_compaction_enabled=True,
@@ -176,7 +174,7 @@ async def test_intent_frontier_uses_provider_prompt_usage_not_tool_payload_size(
             context_compaction_retained_user_message_tokens=20_000,
         ),
     )
-    service = nodes.SynthesisNodeService(
+    service = execution.AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
@@ -186,9 +184,23 @@ async def test_intent_frontier_uses_provider_prompt_usage_not_tool_payload_size(
         provider_model="grok-test",
         previous_response_id="resp-3",
         continuation_state=None,
-        next_input=[{"type": "function_call_output", "output": "pending"}],
+        next_input=[
+            {
+                "type": "function_call_output",
+                "call_id": "call-large",
+                "output": "x" * 400_000,
+            }
+        ],
         loop_state={},
         response_items=(
+            {
+                "type": "function_call",
+                "call_id": "call-large",
+                "wire_tool_name": "large_tool",
+                "effective_tool_name": "large_tool",
+                "tool_ref": "tool:large",
+                "arguments": "{}",
+            },
             {
                 "type": "function_call_output",
                 "call_id": "call-large",
@@ -207,17 +219,22 @@ async def test_intent_frontier_uses_provider_prompt_usage_not_tool_payload_size(
         session_id="session-compact",
         user_id="dev-token",
         system_prompt="System prompt.",
+        initial_provider_input=[
+            {"role": "system", "content": "System prompt."},
+            {"role": "user", "content": "继续细化六月预算"},
+        ],
     )
 
-    assert result is None
+    assert result is not None
+    assert len(persisted) == 1
 
 
 @pytest.mark.asyncio
 async def test_intent_frontier_rebuild_keeps_pending_input_once_and_omits_payloads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.langgraph import nodes
     from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop import execution
 
     persisted: list[object] = []
 
@@ -229,9 +246,9 @@ async def test_intent_frontier_rebuild_keeps_pending_input_once_and_omits_payloa
             persisted.append(kwargs["checkpoint"])
             return []
 
-    monkeypatch.setattr(nodes, "ChatRunEventStore", _FakeEventStore)
+    monkeypatch.setattr(execution, "ChatRunEventStore", _FakeEventStore)
     monkeypatch.setattr(
-        nodes,
+        execution,
         "get_settings",
         lambda: SimpleNamespace(
             context_compaction_enabled=True,
@@ -240,7 +257,7 @@ async def test_intent_frontier_rebuild_keeps_pending_input_once_and_omits_payloa
             context_compaction_retained_user_message_tokens=20_000,
         ),
     )
-    service = nodes.SynthesisNodeService(
+    service = execution.AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
@@ -260,9 +277,17 @@ async def test_intent_frontier_rebuild_keeps_pending_input_once_and_omits_payloa
         loop_state={"response_items": [{"output": "LOOP_SENTINEL"}]},
         response_items=(
             {
+                "type": "function_call",
+                "call_id": "call-large",
+                "wire_tool_name": "large_tool",
+                "effective_tool_name": "large_tool",
+                "tool_ref": "tool:large",
+                "arguments": "{}",
+            },
+            {
                 "type": "function_call_output",
                 "call_id": "call-large",
-                "output": "TOOL_PAYLOAD_SENTINEL" * 10_000,
+                "output": "TOOL_PAYLOAD_SENTINEL" * 20_000,
             },
         ),
         provider_prompt_tokens=90_000,
@@ -277,6 +302,10 @@ async def test_intent_frontier_rebuild_keeps_pending_input_once_and_omits_payloa
         session_id="session-compact",
         user_id="dev-token",
         system_prompt="System prompt.",
+        initial_provider_input=[
+            {"role": "system", "content": "System prompt."},
+            {"role": "user", "content": "继续细化六月预算"},
+        ],
     )
 
     assert result is not None

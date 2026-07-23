@@ -6,7 +6,7 @@ import pytest
 
 
 def _resolved_provider():
-    from vestry.orchestrator.langgraph.types import (
+    from vestry.runtime.providers.contracts import (
         ProviderCapabilities,
         ProviderName,
         ResolvedProvider,
@@ -25,53 +25,36 @@ def _resolved_provider():
     )
 
 
-def _graph_context():
-    from vestry.orchestrator.langgraph.types import (
-        GraphNodeContext,
-        GraphPhase,
-        GraphRunRequest,
-        GraphRunStatus,
-        ProviderName,
-    )
+def _turn_context():
+    from vestry.runtime.loop.event_stream import RunEventEmitter
+    from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
+    from vestry.runtime.providers.contracts import ProviderName
 
-    return GraphNodeContext(
-        request=GraphRunRequest(
+    return TurnExecutionContext(
+        request=TurnRequest(
             run_id="run-commentary-node",
             query="Analyze my finances",
             provider=ProviderName.XAI,
         ),
         provider=_resolved_provider(),
-        phase=GraphPhase.SYNTHESIS,
-        status=GraphRunStatus.RUNNING,
-        current_phase=GraphPhase.SYNTHESIS,
-        phase_history=(GraphPhase.BOOTSTRAP, GraphPhase.SYNTHESIS),
-        events=(),
-        context={},
-        provenance=(),
-        artifacts=(),
-        draft_markdown=None,
-        draft_visibility="user",
-        attribution_snapshot=None,
-        attributed_answer=None,
-        usage=None,
-        output=None,
-        error=None,
+        emitter=RunEventEmitter(run_id="run-commentary-node"),
     )
 
 
 @pytest.mark.asyncio
-async def test_synthesis_ignores_legacy_revision_state_and_runs_one_normal_loop(
+async def test_agent_turn_ignores_legacy_revision_state_and_runs_one_normal_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.attribution.run import AttributionRun
-    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
-    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime import TokenUsage
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
+    from vestry.runtime.loop.models import AgentOutcome
 
     captured_run_kwargs: dict[str, object] = {}
 
-    class _FakeResponsesAgentLoop:
+    class _FakeModelToolLoop:
         def __init__(self, **_kwargs: object) -> None:
             return None
 
@@ -84,12 +67,8 @@ async def test_synthesis_ignores_legacy_revision_state_and_runs_one_normal_loop(
             )
 
     monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
-        lambda: (lambda _event: None),
-    )
-    monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
-        _FakeResponsesAgentLoop,
+        "vestry.runtime.loop.execution.ModelToolLoop",
+        _FakeModelToolLoop,
     )
 
     snapshot = AttributionRun.open(
@@ -97,30 +76,12 @@ async def test_synthesis_ignores_legacy_revision_state_and_runs_one_normal_loop(
         session_id="session-commentary-node",
     ).freeze()
     context = replace(
-        _graph_context(),
-        draft_markdown="Lydia appears in 4 recent transactions.",
-        attribution_snapshot=snapshot,
-        usage=TokenUsage(input_tokens=5, output_tokens=4, reasoning_tokens=1),
+        _turn_context(),
         rollout_response_items=(
             {"type": "function_call", "call_id": "call-ledger"},
         ),
-        context={
-            "attribution_revision": {
-                "required": True,
-                "attempts": 1,
-                "terminal_codes": ["UNSUPPORTED_GENERATED_QUANTITY"],
-                "issues": [
-                    {
-                        "code": "UNSUPPORTED_GENERATED_QUANTITY",
-                        "surface": "4",
-                        "start": 17,
-                        "end": 18,
-                    }
-                ],
-            }
-        },
     )
-    service = SynthesisNodeService(
+    service = AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(
             tools=[
                 {
@@ -157,8 +118,9 @@ async def test_synthesis_ignores_legacy_revision_state_and_runs_one_normal_loop(
         "Do not call tools" not in str(item.get("content"))
         for item in loop_input
     )
+    assert isinstance(result, AgentOutcome)
     assert result.attribution_snapshot != snapshot
-    assert "attribution_revision" not in result.state_updates
+    assert result.tool_runtime_state is None
     assert result.usage == TokenUsage(
         input_tokens=3,
         output_tokens=2,
@@ -167,21 +129,19 @@ async def test_synthesis_ignores_legacy_revision_state_and_runs_one_normal_loop(
 
 
 @pytest.mark.asyncio
-async def test_synthesis_projects_runtime_work_update_as_distinct_public_event(
+async def test_agent_turn_projects_runtime_work_update_as_distinct_public_event(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
-    from vestry.orchestrator.responses_loop import (
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime import WorkUpdateEvent
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import (
         RuntimeCompleted,
         RuntimeTextDelta,
         RuntimeWorkUpdate,
     )
-    from vestry.orchestrator.tools import ResponseToolRegistry
-    from vestry.runtime import WorkUpdateEvent
 
-    written_events: list[object] = []
-
-    class _FakeResponsesAgentLoop:
+    class _FakeModelToolLoop:
         def __init__(self, **_kwargs: object) -> None:
             return None
 
@@ -197,27 +157,28 @@ async def test_synthesis_projects_runtime_work_update_as_distinct_public_event(
             yield RuntimeCompleted(response_id="resp-final", usage={})
 
     monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
-        lambda: written_events.append,
-    )
-    monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
-        _FakeResponsesAgentLoop,
+        "vestry.runtime.loop.execution.ModelToolLoop",
+        _FakeModelToolLoop,
     )
 
-    await SynthesisNodeService(
+    context = _turn_context()
+    await AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
         system_prompt_builder=lambda **_: "You are helpful.",
-    )(_graph_context())
+    )(context)
 
     update = next(
-        event for event in written_events if isinstance(event, WorkUpdateEvent)
+        event
+        for event in context.emitter.events
+        if isinstance(event, WorkUpdateEvent)
     )
+    expected_sequence = context.emitter.events.index(update)
+    assert update.sequence == expected_sequence
     assert update.model_dump(mode="json", exclude_none=True) == {
         "event": "work_update",
         "run_id": "run-commentary-node",
-        "sequence": 0,
-        "node": "synthesis",
+        "sequence": expected_sequence,
+        "node": "agent",
         "item_id": "run-commentary-node:work:provider-turn:0",
         "provider_turn": 0,
         "state": "working",
@@ -226,21 +187,11 @@ async def test_synthesis_projects_runtime_work_update_as_distinct_public_event(
         "source": "runtime_policy",
     }
 
+
 @pytest.mark.asyncio
-async def test_synthesis_emits_commentary_between_tools_but_buffers_only_final_turn(
+async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
-    from vestry.orchestrator.responses_loop import (
-        RuntimeAssistantMessage,
-        RuntimeAssistantMessageDelta,
-        RuntimeAssistantMessageStart,
-        RuntimeCompleted,
-        RuntimeTextDelta,
-        RuntimeToolEnd,
-        RuntimeToolExecutionGroup,
-        RuntimeToolStart,
-    )
     from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime import (
@@ -250,10 +201,19 @@ async def test_synthesis_emits_commentary_between_tools_but_buffers_only_final_t
         ToolCallEvent,
         ToolResultEvent,
     )
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import (
+        RuntimeAssistantMessage,
+        RuntimeAssistantMessageDelta,
+        RuntimeAssistantMessageStart,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+        RuntimeToolExecutionGroup,
+        RuntimeToolStart,
+    )
 
-    written_events: list[object] = []
-
-    class _FakeResponsesAgentLoop:
+    class _FakeModelToolLoop:
         def __init__(self, **_kwargs: object) -> None:
             return None
 
@@ -334,15 +294,12 @@ async def test_synthesis_emits_commentary_between_tools_but_buffers_only_final_t
             )
 
     monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
-        lambda: written_events.append,
-    )
-    monkeypatch.setattr(
-        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
-        _FakeResponsesAgentLoop,
+        "vestry.runtime.loop.execution.ModelToolLoop",
+        _FakeModelToolLoop,
     )
 
-    result = await SynthesisNodeService(
+    context = _turn_context()
+    result = await AgentTurnExecutor(
         tool_registry=ResponseToolRegistry(
             tools=[],
             custom_tool_handlers={},
@@ -365,22 +322,22 @@ async def test_synthesis_emits_commentary_between_tools_but_buffers_only_final_t
             ),
         ),
         system_prompt_builder=lambda **_: "You are helpful.",
-    )(_graph_context())
+    )(context)
 
     timeline_events = [
-            event
-            for event in written_events
-            if isinstance(
-                event,
-                (
-                    AssistantMessageStartedEvent,
-                    AssistantMessageDeltaEvent,
-                    AssistantMessageEvent,
-                    ToolCallEvent,
-                    ToolResultEvent,
-                ),
-            )
-        ]
+        event
+        for event in context.emitter.events
+        if isinstance(
+            event,
+            (
+                AssistantMessageStartedEvent,
+                AssistantMessageDeltaEvent,
+                AssistantMessageEvent,
+                ToolCallEvent,
+                ToolResultEvent,
+            ),
+        )
+    ]
     assert [type(event) for event in timeline_events] == [
         AssistantMessageStartedEvent,
         AssistantMessageDeltaEvent,
@@ -404,7 +361,10 @@ async def test_synthesis_emits_commentary_between_tools_but_buffers_only_final_t
     assert {event.item_id for event in first_lifecycle} == {
         "resp-1:assistant:commentary"
     }
-    assert [event.sequence for event in first_lifecycle] == [0, 1, 2, 3]
+    first_sequence = first_lifecycle[0].sequence
+    assert [event.sequence for event in first_lifecycle] == list(
+        range(first_sequence, first_sequence + 4)
+    )
     first_call = next(
         event
         for event in timeline_events
