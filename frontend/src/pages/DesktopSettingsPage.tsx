@@ -53,9 +53,7 @@ export function DesktopSettingsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
-      <AccountsWorkspaceHeader
-        breadcrumbs={[{ label: 'Desktop app', icon: ComputerIcon }]}
-      />
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Desktop app', icon: ComputerIcon }]} />
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-10 lg:px-16 lg:pt-12">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
@@ -69,9 +67,7 @@ export function DesktopSettingsPage() {
           <section className="overflow-hidden rounded-[16px] border border-zinc-200">
             <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
               <div>
-                <SettingsRowTitle
-                  description="Adds Vestry to the macOS menu bar using a native system menu."
-                >
+                <SettingsRowTitle description="Adds Vestry to the macOS menu bar using a native system menu.">
                   Show in menu bar
                 </SettingsRowTitle>
                 <p className="mt-1 text-sm leading-5 text-zinc-500">

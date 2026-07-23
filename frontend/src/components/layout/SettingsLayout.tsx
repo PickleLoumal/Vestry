@@ -137,8 +137,7 @@ export function SettingsLayout() {
     () => buildSettingsSections(showTools, hasDesktopApi),
     [hasDesktopApi, showTools]
   )
-  const isDesktopShell =
-    isLocalAppMode() || hasDesktopApi
+  const isDesktopShell = isLocalAppMode() || hasDesktopApi
 
   return (
     <div

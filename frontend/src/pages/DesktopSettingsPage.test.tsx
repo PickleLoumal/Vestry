@@ -7,6 +7,7 @@ const setMenuBarPreferences = vi.hoisted(() => vi.fn())
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 
 vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
+  // biome-ignore lint/style/useNamingConvention: mirrors the component export.
   AccountsWorkspaceHeader: () => null,
 }))
 vi.mock('sonner', () => ({ toast }))
