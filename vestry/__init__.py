@@ -37,7 +37,9 @@ See Also:
     - `vestry.orchestrator`: Intent classification and routing
 """
 
-__all__ = ["create_app"]
+from vestry._version import __version__
+
+__all__ = ["__version__", "create_app"]
 
 
 def __getattr__(name: str):

@@ -772,8 +772,10 @@ async def _repl(ledger_id: str | None) -> None:
     git = "Git" if (cwd / ".git").exists() else "No-git"
 
     # Bloomberg-style top bar
+    from vestry._version import __version__
+
     console.print(
-        f"\n\n[bg:#ffb000] [#000000] Vestry Terminal v0.1.0 [/] [/] [bg:#3f3f46] [#ffffff] {cwd} [/] [/] [bg:#52525b] [#ffffff] {git} [/] [/]\n"
+        f"\n\n[bg:#ffb000] [#000000] Vestry Terminal v{__version__} [/] [/] [bg:#3f3f46] [#ffffff] {cwd} [/] [/] [bg:#52525b] [#ffffff] {git} [/] [/]\n"
     )
 
     console.print(" [yellow]>[/] [bold]Ready for financial operations[/]\n\n")
