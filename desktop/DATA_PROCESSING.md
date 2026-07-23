@@ -34,8 +34,10 @@ financial data remains on-device while these features are enabled.
 
 ## Vestry-operated services
 
-- Supabase: sign-in, access validation, account identifiers, and beta feedback
-  the user explicitly submits
+- Supabase Singapore (AWS ap-southeast-1): sign-in, access validation, account
+  identifiers, and beta feedback the user explicitly submits. The current
+  us-west-2 project is a development project and must not receive invited-beta
+  user data.
 - PostHog EU: optional allowlisted pseudonymous product events; no screen
   recording or free-form prompt/ledger fields
 - Sentry DE: optional scrubbed crash metadata; screenshots, native minidumps,
@@ -56,11 +58,13 @@ until the user has seen the notice and explicitly enables each purpose.
 
 ## Published notice requirements
 
-The stable release Privacy Notice and Hong Kong PICS must identify the actual
-Supabase project region, the retention periods contracted for Supabase,
-PostHog, and Sentry, and one working privacy-request channel. Provider-account
+The invited-beta and stable-release Privacy Notice and Hong Kong PICS must
+identify the actual Supabase project region, the retention periods contracted
+for Supabase, PostHog, and Sentry, and one working privacy-request channel.
+Both releases are blocked until the packaged app connects only to the
+Singapore project and the migration has been verified. Provider-account
 features must link to or name the selected provider's region, retention, and
-deletion controls. A stable release is blocked if any of those values is still
+deletion controls. A release is also blocked if any of those values is still
 unknown; this inventory deliberately does not invent deployment facts that are
 not present in public runtime configuration.
 

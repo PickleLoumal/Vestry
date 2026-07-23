@@ -19,10 +19,10 @@
     "queueTtlDays": 7
   },
   "privacy": {
-    "supabaseRegion": "Hong Kong or the contracted project region",
+    "supabaseRegion": "Singapore (AWS ap-southeast-1)",
     "supabaseRetention": "Account lifetime plus the published deletion window",
     "posthogRetention": "12 months",
-    "sentryRetention": "90 days",
+    "sentryRetention": "30 days",
     "privacyNoticeUrl": "https://vestry.example/privacy",
     "privacyRequestUrl": "https://vestry.example/privacy-request"
   },

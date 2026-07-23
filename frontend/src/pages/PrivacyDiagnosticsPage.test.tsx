@@ -66,16 +66,13 @@ describe('PrivacyDiagnosticsPage', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   })
 
-  it('describes local storage and provider-bound data separately', () => {
+  it('keeps provider processing inventories out of the diagnostics settings surface', () => {
     render(<PrivacyDiagnosticsPage />)
 
     expect(screen.getByText(/ledger and uploaded files are stored on this Mac/i)).toBeVisible()
-    expect(screen.getAllByText(/selected financial context/i)).toHaveLength(2)
-    expect(screen.getByText(/PostHog EU/i)).toBeVisible()
-    expect(screen.getByText(/Sentry DE/i)).toBeVisible()
-    expect(screen.getAllByText('Region / retention')).toHaveLength(4)
-    expect(screen.getAllByText('Deletion')).toHaveLength(4)
-    expect(screen.queryByText(/Financial data remains on this device/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('When data leaves this device')).not.toBeInTheDocument()
+    expect(screen.queryByText('Processing details')).not.toBeInTheDocument()
+    expect(screen.queryByText('AI and embedding providers')).not.toBeInTheDocument()
   })
 
   it('exports a password-encrypted desktop backup', async () => {

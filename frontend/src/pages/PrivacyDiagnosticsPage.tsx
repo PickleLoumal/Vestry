@@ -24,9 +24,6 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 type BackupMode = 'export' | 'restore'
-type ReleasePrivacy = Awaited<
-  ReturnType<NonNullable<typeof window.vestryDesktop>['getAppInfo']>
->['privacy']
 
 export function PrivacyDiagnosticsPage() {
   const { me } = useUserAuth()
@@ -39,7 +36,6 @@ export function PrivacyDiagnosticsPage() {
   const [backupPassphrase, setBackupPassphrase] = useState('')
   const [backupPassphraseConfirmation, setBackupPassphraseConfirmation] = useState('')
   const [backupBusy, setBackupBusy] = useState(false)
-  const [releasePrivacy, setReleasePrivacy] = useState<ReleasePrivacy | null>(null)
 
   useEffect(() => {
     if (!me?.id) return
@@ -52,14 +48,6 @@ export function PrivacyDiagnosticsPage() {
       )
       .catch(() => setQueueSummary({ pending: 0, failed: 0 }))
   }, [me?.id])
-
-  useEffect(() => {
-    const getAppInfo = window.vestryDesktop?.getAppInfo
-    if (!getAppInfo) return
-    void getAppInfo()
-      .then((info) => setReleasePrivacy(info.privacy))
-      .catch(() => undefined)
-  }, [])
 
   const changed = JSON.stringify(preferences) !== JSON.stringify(savedPreferences)
 
@@ -134,75 +122,6 @@ export function PrivacyDiagnosticsPage() {
               send the data needed to provide the request you choose to make.
             </p>
           </header>
-
-          <section className="rounded-[16px] border border-zinc-200 p-4">
-            <h2 className="text-sm font-medium text-zinc-900">When data leaves this device</h2>
-            <div className="mt-2 space-y-2 text-sm leading-6 text-zinc-500">
-              <p>
-                AI conversations can send your prompt, selected financial context, and tool results
-                to the AI provider configured in Vestry. Search and market-data features send their
-                query or ticker symbols to the provider used for that request.
-              </p>
-              <p>
-                Supabase handles sign-in, access validation, and feedback you explicitly submit.
-                Product analytics and crash reporting are optional and remain disabled until you
-                turn them on.
-              </p>
-            </div>
-          </section>
-
-          <section className="overflow-hidden rounded-[16px] border border-zinc-200">
-            <div className="border-b border-zinc-200 px-4 py-3">
-              <h2 className="text-sm font-medium text-zinc-900">Processing details</h2>
-              <p className="mt-1 text-sm leading-6 text-zinc-500">
-                Region and retention for providers you configure are controlled by that provider
-                account. Vestry-operated diagnostics use the regions listed below.
-              </p>
-            </div>
-            <DataFlowRow
-              service="AI and embedding providers"
-              purpose="Generate the response or embedding you request."
-              data="Prompt, selected financial context, tool results, conversation state, or selected text."
-              regionRetention="Your selected provider’s account region and retention settings."
-              deletion="Delete the local conversation in Vestry and use the provider account’s activity or privacy controls for its copy."
-            />
-            <DataFlowRow
-              service="Search and market-data providers"
-              purpose="Return the search or quote you request."
-              data="Search terms, ticker symbols, and minimum lookup parameters."
-              regionRetention="The provider’s published processing regions and retention terms."
-              deletion="Use the provider’s privacy controls; deleting Vestry history removes the local request record."
-            />
-            <DataFlowRow
-              service="Supabase"
-              purpose="Sign-in, access validation, and feedback you explicitly submit."
-              data="Account identifiers, authentication events, and submitted feedback."
-              regionRetention={`${releasePrivacy?.supabaseRegion ?? 'The project region stated in the published Privacy Notice'}; ${releasePrivacy?.supabaseRetention ?? 'the published retention schedule'}. Unsent queued feedback expires within seven days.`}
-              deletion={`Delete queued feedback before submission, or use ${releasePrivacy?.privacyRequestUrl ?? 'the privacy-request method in the published Privacy Notice'} after submission.`}
-            />
-            <DataFlowRow
-              service="Optional diagnostics"
-              purpose="Measure feature reliability and diagnose crashes after you opt in."
-              data="Allowlisted pseudonymous events to PostHog EU; scrubbed crash metadata to Sentry DE."
-              regionRetention={`European Union for PostHog (${releasePrivacy?.posthogRetention ?? 'published retention schedule'}) and Germany for Sentry (${releasePrivacy?.sentryRetention ?? 'published retention schedule'}).`}
-              deletion={`Turn either option off at any time and use ${releasePrivacy?.privacyRequestUrl ?? 'the privacy-request method in the published Privacy Notice'} for previously submitted data.`}
-              last
-            />
-            {releasePrivacy?.privacyNoticeUrl ? (
-              <div className="px-4 py-3 text-sm leading-6 text-zinc-500">
-                Read the{' '}
-                <a
-                  className="font-medium text-zinc-800 underline underline-offset-2"
-                  href={releasePrivacy.privacyNoticeUrl}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  published Privacy Notice
-                </a>
-                .
-              </div>
-            ) : null}
-          </section>
 
           <section className="divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200">
             <SettingRow
@@ -420,38 +339,6 @@ function ActionRow({
       <Button type="button" variant="outline" size="sm" className="w-28" onClick={onClick}>
         {action}
       </Button>
-    </div>
-  )
-}
-
-function DataFlowRow({
-  service,
-  purpose,
-  data,
-  regionRetention,
-  deletion,
-  last = false,
-}: {
-  service: string
-  purpose: string
-  data: string
-  regionRetention: string
-  deletion: string
-  last?: boolean
-}) {
-  return (
-    <div className={last ? 'px-4 py-4' : 'border-b border-zinc-200 px-4 py-4'}>
-      <h3 className="text-sm font-medium text-zinc-900">{service}</h3>
-      <dl className="mt-2 grid gap-2 text-sm leading-6 text-zinc-500 sm:grid-cols-[110px_1fr]">
-        <dt className="font-medium text-zinc-700">Purpose</dt>
-        <dd>{purpose}</dd>
-        <dt className="font-medium text-zinc-700">Data</dt>
-        <dd>{data}</dd>
-        <dt className="font-medium text-zinc-700">Region / retention</dt>
-        <dd>{regionRetention}</dd>
-        <dt className="font-medium text-zinc-700">Deletion</dt>
-        <dd>{deletion}</dd>
-      </dl>
     </div>
   )
 }
