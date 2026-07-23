@@ -34,7 +34,7 @@ def _actor(service: _CapturingProposalService, *, owner_user_id: str) -> Session
     return SessionActor(
         "session-1",
         owner_user_id=owner_user_id,
-        chat_service=None,  # type: ignore[arg-type]
+        coordinator=None,  # type: ignore[arg-type]
         event_store=None,  # type: ignore[arg-type]
         proposal_service=service,
     )

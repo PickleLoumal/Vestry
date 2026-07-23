@@ -187,6 +187,71 @@ create unique index if not exists idx_intent_write_execution_once
     )
     where read_only = false;
 
+-- Immutable execution facts distinguish provider-visible logical calls,
+-- journal replay/dedupe, and physical work. Raw arguments and outputs never
+-- enter this acceptance/operations audit surface.
+create table if not exists rag_intent_tool_execution_attempts (
+    event_id uuid primary key default gen_random_uuid(),
+    user_id text not null,
+    session_id text not null,
+    run_id text not null,
+    attempt_id uuid not null,
+    provider_call_id text not null check (btrim(provider_call_id) <> ''),
+    journal_call_id text,
+    related_attempt_id uuid,
+    lease_id uuid not null,
+    provider_turn bigint not null check (provider_turn >= 0),
+    tool_name text not null check (btrim(tool_name) <> ''),
+    arguments_hash text not null
+        check (arguments_hash ~ '^sha256:[0-9a-f]{64}$'),
+    semantic_key text not null check (btrim(semantic_key) <> ''),
+    read_only boolean not null,
+    stage text not null check (stage in (
+        'logical_admitted', 'deduplicated', 'journal_claimed',
+        'replay', 'physical_started', 'physical_completed',
+        'physical_cancelled', 'physical_failed', 'uncertain'
+    )),
+    source_revision text,
+    outcome text,
+    created_at timestamptz not null default now(),
+    unique (user_id, session_id, run_id, attempt_id, stage),
+    check (
+        (stage = 'logical_admitted'
+            and journal_call_id is null and related_attempt_id is null
+            and source_revision is null and outcome is null)
+        or (stage = 'deduplicated'
+            and journal_call_id is null and related_attempt_id is not null
+            and source_revision is null and outcome is null)
+        or (stage in (
+                'journal_claimed', 'replay', 'physical_started', 'uncertain'
+            )
+            and journal_call_id is not null and related_attempt_id is null
+            and source_revision is null and outcome is null)
+        or (stage = 'physical_completed'
+            and journal_call_id is not null and related_attempt_id is null
+            and outcome is not null
+            and outcome in ('success', 'error'))
+        or (stage = 'physical_cancelled'
+            and journal_call_id is not null and related_attempt_id is null
+            and source_revision is null
+            and outcome is not null and outcome = 'cancelled')
+        or (stage = 'physical_failed'
+            and journal_call_id is not null and related_attempt_id is null
+            and source_revision is null
+            and outcome is not null and btrim(outcome) <> '')
+    )
+);
+
+create index if not exists idx_intent_tool_attempts_run_time
+    on rag_intent_tool_execution_attempts (
+        user_id, session_id, run_id, created_at, event_id
+    );
+
+create index if not exists idx_intent_tool_attempts_semantic_stage
+    on rag_intent_tool_execution_attempts (
+        user_id, run_id, semantic_key, stage
+    );
+
 create index if not exists idx_session_meta_owner_archive
     on rag_session_meta (user_id, archived_at);
 
@@ -461,6 +526,107 @@ create table if not exists chat_run_events (
     user_id text
 );
 
+create unique index if not exists idx_session_meta_owner_session_unique
+on rag_session_meta (user_id, session_id);
+
+-- Post-terminal accounting freezes the complete background-work manifest
+-- before clients poll for quiescence. Projections are monotonic and the event
+-- log is append-only/payload-free.
+create table if not exists rag_run_accounting_barriers (
+    user_id text not null,
+    run_id text not null,
+    session_id text not null,
+    terminal_event text not null
+        check (terminal_event in ('run_completed', 'run_failed')),
+    terminal_global_seq bigint not null,
+    expected_job_count integer not null check (expected_job_count >= 0),
+    manifest_fingerprint text not null
+        check (manifest_fingerprint ~ '^sha256:[0-9a-f]{64}$'),
+    sealed_at timestamptz,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, run_id),
+    unique (user_id, session_id, run_id),
+    constraint rag_run_accounting_session_fkey
+        foreign key (user_id, session_id)
+        references rag_session_meta (user_id, session_id)
+        on delete cascade,
+    constraint rag_run_accounting_terminal_fkey
+        foreign key (terminal_global_seq)
+        references chat_run_events (global_seq)
+        on delete restrict
+);
+
+create table if not exists rag_run_accounting_jobs (
+    user_id text not null,
+    run_id text not null,
+    job_id text not null check (
+        job_id ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,191}$'
+    ),
+    job_kind text not null check (job_kind ~ '^[a-z][a-z0-9_]{0,95}$'),
+    status text not null default 'expected' check (status in (
+        'expected', 'registered', 'running',
+        'completed', 'failed', 'cancelled'
+    )),
+    registered_at timestamptz,
+    started_at timestamptz,
+    terminal_at timestamptz,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, run_id, job_id),
+    constraint rag_run_accounting_jobs_barrier_fkey
+        foreign key (user_id, run_id)
+        references rag_run_accounting_barriers (user_id, run_id)
+        on delete cascade,
+    constraint rag_run_accounting_jobs_timestamps check (
+        (status = 'expected'
+            and registered_at is null
+            and started_at is null
+            and terminal_at is null)
+        or (status = 'registered'
+            and registered_at is not null
+            and started_at is null
+            and terminal_at is null)
+        or (status = 'running'
+            and registered_at is not null
+            and started_at is not null
+            and terminal_at is null)
+        or (status in ('completed', 'failed', 'cancelled')
+            and registered_at is not null
+            and terminal_at is not null)
+    )
+);
+
+create table if not exists rag_run_accounting_events (
+    event_seq bigserial primary key,
+    user_id text not null,
+    run_id text not null,
+    session_id text not null,
+    event_type text not null check (event_type in (
+        'terminal_observed', 'job_expected', 'job_registered', 'job_started',
+        'job_completed', 'job_failed', 'job_cancelled', 'barrier_sealed'
+    )),
+    job_id text,
+    job_kind text,
+    created_at timestamptz not null default now(),
+    constraint rag_run_accounting_events_barrier_fkey
+        foreign key (user_id, session_id, run_id)
+        references rag_run_accounting_barriers (user_id, session_id, run_id)
+        on delete cascade,
+    constraint rag_run_accounting_events_job_fkey
+        foreign key (user_id, run_id, job_id)
+        references rag_run_accounting_jobs (user_id, run_id, job_id)
+        on delete cascade,
+    constraint rag_run_accounting_events_shape check (
+        (event_type in ('terminal_observed', 'barrier_sealed')
+            and job_id is null and job_kind is null)
+        or (event_type in (
+                'job_expected', 'job_registered', 'job_started',
+                'job_completed', 'job_failed', 'job_cancelled'
+            ) and job_id is not null and job_kind is not null)
+    )
+);
+
 create table if not exists rag_memory_short (
     id text primary key,
     session_id text not null,
@@ -567,10 +733,73 @@ create index if not exists idx_dream_profile_revisions_user_created on rag_dream
 create index if not exists idx_interaction_feedback_session on rag_interaction_feedback (session_id);
 create index if not exists idx_interaction_feedback_user_session on rag_interaction_feedback (user_id, session_id);
 create unique index if not exists idx_chat_run_events_run_kind_seq on chat_run_events (run_id, item_kind, seq);
+-- Repair the one unambiguous pre-CAS corruption shape: a legacy actor could
+-- append TURN_ABORTED after the loop's canonical terminal was already durable.
+delete from chat_run_events as redundant
+using chat_run_events as canonical
+where redundant.run_id = canonical.run_id
+  and redundant.item_kind = 'emitted_event'
+  and canonical.item_kind = 'emitted_event'
+  and redundant.global_seq > canonical.global_seq
+  and redundant.event->>'event' = 'run_failed'
+  and redundant.event->'error'->>'code' = 'TURN_ABORTED'
+  and canonical.event->>'event' in ('run_completed', 'run_failed');
+-- Legacy permission resumes re-entered the loop after the durable tool result
+-- and emitted another start for the same run.  Only that structurally exact
+-- continuation marker is redundant; unknown duplicate-start shapes still fail.
+delete from chat_run_events as redundant
+using chat_run_events as canonical,
+      chat_run_events as permission_result
+where redundant.run_id = canonical.run_id
+  and permission_result.run_id = redundant.run_id
+  and redundant.item_kind = 'emitted_event'
+  and canonical.item_kind = 'emitted_event'
+  and permission_result.item_kind = 'emitted_event'
+  and redundant.global_seq > canonical.global_seq
+  and redundant.event->>'event' = 'run_started'
+  and canonical.event->>'event' = 'run_started'
+  and permission_result.seq = redundant.seq - 1
+  and permission_result.event->>'event' = 'tool_result';
+do $$
+begin
+    if exists (
+        select 1
+        from chat_run_events
+        where item_kind = 'emitted_event'
+          and event->>'event' in ('run_completed', 'run_failed')
+        group by run_id
+        having count(*) > 1
+    ) then
+        raise exception 'chat_run_events contains multiple terminals for one run';
+    end if;
+    if exists (
+        select 1
+        from chat_run_events
+        where item_kind = 'emitted_event'
+          and event->>'event' = 'run_started'
+        group by run_id
+        having count(*) > 1
+    ) then
+        raise exception 'chat_run_events contains multiple starts for one run';
+    end if;
+end
+$$;
+create unique index if not exists idx_chat_run_events_one_terminal
+    on chat_run_events (run_id)
+    where item_kind = 'emitted_event'
+      and event->>'event' in ('run_completed', 'run_failed');
+create unique index if not exists idx_chat_run_events_one_start
+    on chat_run_events (run_id)
+    where item_kind = 'emitted_event'
+      and event->>'event' = 'run_started';
 create index if not exists idx_chat_run_events_session_seq on chat_run_events (session_id, global_seq);
 create index if not exists idx_chat_run_events_user_session_seq on chat_run_events (user_id, session_id, global_seq);
 create index if not exists idx_chat_run_events_session_created on chat_run_events (session_id, created_at);
 create index if not exists idx_chat_run_events_run on chat_run_events (run_id, seq);
+create index if not exists idx_run_accounting_jobs_state on rag_run_accounting_jobs (user_id, run_id, status, job_kind);
+create unique index if not exists idx_run_accounting_events_run_fact on rag_run_accounting_events (user_id, run_id, event_type) where job_id is null;
+create unique index if not exists idx_run_accounting_events_job_fact on rag_run_accounting_events (user_id, run_id, job_id, event_type) where job_id is not null;
+create index if not exists idx_run_accounting_events_run_time on rag_run_accounting_events (user_id, run_id, event_seq);
 create index if not exists idx_automations_owner_status_next on automations (user_id, status, next_run_at);
 create index if not exists idx_automation_runs_owner_created on automation_runs (user_id, created_at desc);
 create index if not exists idx_automation_runs_due on automation_runs (available_at, created_at) where status = 'queued';
@@ -635,6 +864,140 @@ as $$
     )
 $$;
 
+create or replace function enforce_run_accounting_barrier_state()
+returns trigger
+language plpgsql
+as $$
+declare
+    terminal_matches boolean;
+    actual_jobs integer;
+    unregistered_jobs integer;
+begin
+    if tg_op = 'DELETE' then
+        if pg_trigger_depth() > 1 then
+            return old;
+        end if;
+        raise exception 'run accounting barriers are durable';
+    end if;
+    if tg_op = 'INSERT' then
+        select exists (
+            select 1 from chat_run_events as event
+            where event.global_seq = new.terminal_global_seq
+              and event.user_id = new.user_id
+              and event.session_id = new.session_id
+              and event.run_id = new.run_id
+              and event.item_kind = 'emitted_event'
+              and event.event->>'event' = new.terminal_event
+        ) into terminal_matches;
+        if not terminal_matches then
+            raise exception 'run accounting terminal is not durable';
+        end if;
+        return new;
+    end if;
+    if (new.user_id, new.run_id, new.session_id, new.terminal_event,
+        new.terminal_global_seq, new.expected_job_count,
+        new.manifest_fingerprint, new.created_at)
+       is distinct from
+       (old.user_id, old.run_id, old.session_id, old.terminal_event,
+        old.terminal_global_seq, old.expected_job_count,
+        old.manifest_fingerprint, old.created_at) then
+        raise exception 'run accounting barrier identity is immutable';
+    end if;
+    if old.sealed_at is not null and new.sealed_at is distinct from old.sealed_at then
+        raise exception 'run accounting barrier seal is immutable';
+    end if;
+    if old.sealed_at is null and new.sealed_at is not null then
+        select count(*), count(*) filter (where status = 'expected')
+        into actual_jobs, unregistered_jobs
+        from rag_run_accounting_jobs
+        where user_id = new.user_id and run_id = new.run_id;
+        if actual_jobs <> new.expected_job_count or unregistered_jobs <> 0 then
+            raise exception 'run accounting manifest is not ready to seal';
+        end if;
+    end if;
+    return new;
+end
+$$;
+
+drop trigger if exists trg_run_accounting_barrier_state
+on rag_run_accounting_barriers;
+create trigger trg_run_accounting_barrier_state
+before insert or update or delete on rag_run_accounting_barriers
+for each row execute function enforce_run_accounting_barrier_state();
+
+create or replace function enforce_run_accounting_job_state()
+returns trigger
+language plpgsql
+as $$
+declare
+    barrier_sealed timestamptz;
+begin
+    if tg_op = 'DELETE' then
+        if pg_trigger_depth() > 1 then
+            return old;
+        end if;
+        raise exception 'run accounting jobs are durable';
+    end if;
+    select sealed_at into barrier_sealed
+    from rag_run_accounting_barriers
+    where user_id = new.user_id and run_id = new.run_id;
+    if tg_op = 'INSERT' then
+        if new.status <> 'expected' or barrier_sealed is not null then
+            raise exception 'accounting jobs must enter as expected before seal';
+        end if;
+        return new;
+    end if;
+    if (new.user_id, new.run_id, new.job_id, new.job_kind, new.created_at)
+       is distinct from
+       (old.user_id, old.run_id, old.job_id, old.job_kind, old.created_at) then
+        raise exception 'run accounting job identity is immutable';
+    end if;
+    if old.status = new.status then
+        return new;
+    end if;
+    if old.status = 'expected' then
+        if new.status <> 'registered' or barrier_sealed is not null then
+            raise exception 'invalid accounting job registration';
+        end if;
+    elsif old.status = 'registered' then
+        if new.status not in ('running', 'completed', 'failed', 'cancelled') then
+            raise exception 'invalid registered accounting job transition';
+        end if;
+    elsif old.status = 'running' then
+        if new.status not in ('completed', 'failed', 'cancelled') then
+            raise exception 'invalid running accounting job transition';
+        end if;
+    else
+        raise exception 'terminal accounting job is immutable';
+    end if;
+    return new;
+end
+$$;
+
+drop trigger if exists trg_run_accounting_job_state
+on rag_run_accounting_jobs;
+create trigger trg_run_accounting_job_state
+before insert or update or delete on rag_run_accounting_jobs
+for each row execute function enforce_run_accounting_job_state();
+
+create or replace function enforce_run_accounting_event_append_only()
+returns trigger
+language plpgsql
+as $$
+begin
+    if tg_op = 'DELETE' and pg_trigger_depth() > 1 then
+        return old;
+    end if;
+    raise exception 'run accounting events are append-only';
+end
+$$;
+
+drop trigger if exists trg_run_accounting_event_append_only
+on rag_run_accounting_events;
+create trigger trg_run_accounting_event_append_only
+before update or delete on rag_run_accounting_events
+for each row execute function enforce_run_accounting_event_append_only();
+
 do $$
 declare
     table_name text;
@@ -647,6 +1010,7 @@ begin
         'rag_tool_continuations',
         'rag_intent_checkpoints',
         'rag_intent_tool_executions',
+        'rag_intent_tool_execution_attempts',
         'automations',
         'automation_runs',
         'automation_run_attempts',
@@ -658,6 +1022,9 @@ begin
         'rag_dream_profile_read_cursors',
         'rag_interaction_feedback',
         'chat_run_events',
+        'rag_run_accounting_barriers',
+        'rag_run_accounting_jobs',
+        'rag_run_accounting_events',
         'rag_memory_curated'
     ] loop
         execute format('alter table %I enable row level security', table_name);
@@ -694,6 +1061,21 @@ create policy rag_intent_tool_executions_owner_all
 on rag_intent_tool_executions
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
+
+drop policy if exists rag_intent_tool_execution_attempts_owner_select
+on rag_intent_tool_execution_attempts;
+create policy rag_intent_tool_execution_attempts_owner_select
+on rag_intent_tool_execution_attempts
+for select using (user_id = current_memory_user_id());
+
+drop policy if exists rag_intent_tool_execution_attempts_owner_insert
+on rag_intent_tool_execution_attempts;
+create policy rag_intent_tool_execution_attempts_owner_insert
+on rag_intent_tool_execution_attempts
+for insert with check (user_id = current_memory_user_id());
+
+revoke update, delete on rag_intent_tool_execution_attempts from vestry_memory;
+grant select, insert on rag_intent_tool_execution_attempts to vestry_memory;
 
 create policy automations_owner_all on automations
 for all using (user_id = current_memory_user_id())
@@ -790,6 +1172,37 @@ with check (user_id = current_memory_user_id());
 create policy chat_run_events_owner_all on chat_run_events
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
+
+create policy rag_run_accounting_barriers_owner_all
+on rag_run_accounting_barriers
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy rag_run_accounting_jobs_owner_all
+on rag_run_accounting_jobs
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+drop policy if exists rag_run_accounting_events_owner_select
+on rag_run_accounting_events;
+create policy rag_run_accounting_events_owner_select
+on rag_run_accounting_events
+for select using (user_id = current_memory_user_id());
+
+drop policy if exists rag_run_accounting_events_owner_insert
+on rag_run_accounting_events;
+create policy rag_run_accounting_events_owner_insert
+on rag_run_accounting_events
+for insert with check (user_id = current_memory_user_id());
+
+revoke delete on rag_run_accounting_barriers from vestry_memory;
+revoke delete on rag_run_accounting_jobs from vestry_memory;
+revoke update, delete on rag_run_accounting_events from vestry_memory;
+grant select, insert, update on rag_run_accounting_barriers to vestry_memory;
+grant select, insert, update on rag_run_accounting_jobs to vestry_memory;
+grant select, insert on rag_run_accounting_events to vestry_memory;
+grant usage, select on sequence rag_run_accounting_events_event_seq_seq
+to vestry_memory;
 
 create policy rag_memory_curated_owner_all on rag_memory_curated
 for all using (user_id = current_memory_user_id())

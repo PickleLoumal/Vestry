@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from vestry.automation.schema import build_local_automation_schema_sql
+
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "supabase/migrations/20260710000100_automation_runtime.sql"
 DREAM_V2_MIGRATION = (
@@ -95,15 +97,42 @@ def test_automation_runtime_has_no_dream_specific_bootstrap() -> None:
 
 def test_dream_v2_migration_terminalizes_retired_inflight_contracts() -> None:
     migration = DREAM_V2_MIGRATION.read_text().lower()
-    local_bootstrap = (ROOT / "vestry/automation/schema.py").read_text().lower()
+    local_bootstrap = build_local_automation_schema_sql(
+        memory_table_schema="public"
+    ).lower()
 
     for source in (migration, local_bootstrap):
-        assert "contains_retired_dream_tool" in source
-        assert "update memory.rag_tool_continuations" in source
-        assert "status = 'completed'" in source
-        assert "update memory.rag_intent_checkpoints" in source
-        assert "status = 'abandoned'" in source
-        assert "update memory.automation_run_attempts" in source
-        assert "dream_tool_contract_retired" in source
-        assert "status in ('running', 'needs_approval')" in source
-        assert "aliases" not in source
+        normalized = source.replace("memory.", "").replace('"public".', "")
+        assert "contains_retired_dream_tool" in normalized
+        assert "update rag_tool_continuations" in normalized
+        assert "status = 'completed'" in normalized
+        assert "update rag_intent_checkpoints" in normalized
+        assert "status = 'abandoned'" in normalized
+        assert "update automation_run_attempts" in normalized
+        assert "dream_tool_contract_retired" in normalized
+        assert "status in ('running', 'needs_approval')" in normalized
+        assert "aliases" not in normalized
+
+
+def test_desktop_dream_v2_bootstrap_uses_local_memory_table_schema() -> None:
+    public_bootstrap = build_local_automation_schema_sql(
+        memory_table_schema="public"
+    ).lower()
+    custom_bootstrap = build_local_automation_schema_sql(
+        memory_table_schema='custom"schema'
+    ).lower()
+    migration = DREAM_V2_MIGRATION.read_text().lower()
+    memory_owned_tables = (
+        "rag_intent_tool_executions",
+        "rag_intent_checkpoints",
+        "rag_tool_continuations",
+    )
+
+    # The local SQL binds RAG references to MemoryService's active schema.
+    # Supabase owns the separate, statically migrated `memory` schema.
+    for table in memory_owned_tables:
+        assert f'"public".{table}' in public_bootstrap
+        assert f'"custom""schema".{table}' in custom_bootstrap
+        assert f"memory.{table}" in migration
+
+    assert "__vestry_memory_table_schema__" not in public_bootstrap

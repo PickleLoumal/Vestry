@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-_AUTOMATION_SCHEMA_SQL = """
+_MEMORY_TABLE_SCHEMA_TOKEN = "__VESTRY_MEMORY_TABLE_SCHEMA__"
+
+_AUTOMATION_SCHEMA_SQL_TEMPLATE = """
 CREATE SCHEMA IF NOT EXISTS memory;
 
 CREATE TABLE IF NOT EXISTS memory.automations (
@@ -219,13 +221,13 @@ BEGIN
         FROM memory.automation_local_migrations
         WHERE name = 'dream-structured-commit-v2-retired-contract-drain'
     ) THEN
-        UPDATE memory.rag_intent_tool_executions AS execution
+        UPDATE __VESTRY_MEMORY_TABLE_SCHEMA__.rag_intent_tool_executions AS execution
         SET status = 'uncertain',
             updated_at = NOW()
         WHERE status = 'executing'
           AND EXISTS (
               SELECT 1
-              FROM memory.rag_tool_continuations AS continuation
+              FROM __VESTRY_MEMORY_TABLE_SCHEMA__.rag_tool_continuations AS continuation
               WHERE continuation.user_id = execution.user_id
                 AND continuation.session_id = execution.session_id
                 AND continuation.run_id = execution.run_id
@@ -233,7 +235,7 @@ BEGIN
                 AND pg_temp.contains_retired_dream_tool(continuation.snapshot)
           );
 
-        UPDATE memory.rag_intent_checkpoints AS checkpoint
+        UPDATE __VESTRY_MEMORY_TABLE_SCHEMA__.rag_intent_checkpoints AS checkpoint
         SET status = 'abandoned',
             checkpoint = '{}'::jsonb,
             checkpoint_hash =
@@ -244,7 +246,7 @@ BEGIN
         WHERE status IN ('active', 'claimed')
           AND EXISTS (
               SELECT 1
-              FROM memory.rag_tool_continuations AS continuation
+              FROM __VESTRY_MEMORY_TABLE_SCHEMA__.rag_tool_continuations AS continuation
               WHERE continuation.user_id = checkpoint.user_id
                 AND continuation.session_id = checkpoint.session_id
                 AND continuation.run_id = checkpoint.run_id
@@ -261,7 +263,7 @@ BEGIN
         WHERE status IN ('running', 'needs_approval')
           AND EXISTS (
               SELECT 1
-              FROM memory.rag_tool_continuations AS continuation
+              FROM __VESTRY_MEMORY_TABLE_SCHEMA__.rag_tool_continuations AS continuation
               WHERE continuation.user_id = attempt.user_id
                 AND (
                     continuation.session_id = attempt.session_id
@@ -271,7 +273,7 @@ BEGIN
                 AND pg_temp.contains_retired_dream_tool(continuation.snapshot)
           );
 
-        UPDATE memory.rag_tool_continuations
+        UPDATE __VESTRY_MEMORY_TABLE_SCHEMA__.rag_tool_continuations
         SET status = 'completed',
             snapshot = '{}'::jsonb,
             version = version + 1,
@@ -547,6 +549,26 @@ $$;
 """
 
 
-async def ensure_automation_schema(conn: Any) -> None:
+def build_local_automation_schema_sql(*, memory_table_schema: str) -> str:
+    """Bind MemoryService-owned tables to the active local database schema."""
+    if not memory_table_schema or "\x00" in memory_table_schema:
+        raise ValueError(
+            "memory_table_schema must be a non-empty PostgreSQL identifier"
+        )
+    escaped_schema = memory_table_schema.replace('"', '""')
+    quoted_schema = f'"{escaped_schema}"'
+    return _AUTOMATION_SCHEMA_SQL_TEMPLATE.replace(
+        _MEMORY_TABLE_SCHEMA_TOKEN,
+        quoted_schema,
+    )
+
+
+async def ensure_automation_schema(
+    conn: Any,
+    *,
+    memory_table_schema: str,
+) -> None:
     """Create the private Automation tables during local schema bootstrap."""
-    await conn.execute(_AUTOMATION_SCHEMA_SQL)
+    await conn.execute(
+        build_local_automation_schema_sql(memory_table_schema=memory_table_schema)
+    )

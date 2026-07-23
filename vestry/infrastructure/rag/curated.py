@@ -4,8 +4,8 @@ Backs the ``rag_memory_curated`` table created by
 ``MemoryService._create_curated_table_if_needed``. This service is
 intentionally storage-only:
 
-- It does NOT decide *when* to write (PR3 will add the LangGraph node and
-  background extraction sub-agent that calls ``write``).
+- It does NOT decide *when* to write (the post-turn memory extractor owns that
+  policy and calls ``write``).
 - It does NOT format prompts (PR1's ``memory_taxonomy`` module owns the
   prompt fragments; ``MemoryContext.to_prompt_context`` owns rendering).
 - It does NOT own connection-pool lifecycle. Pools are injected from

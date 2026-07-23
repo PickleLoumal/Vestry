@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -28,25 +30,44 @@ class _FakeConnection:
         self.transaction_depth = 0
         self.transaction_count = 0
         self._global_seq = 0
-        self.terminal_exists = False
+        self.rows: list[dict[str, Any]] = []
         self.max_insert_rows: int | None = None
 
     async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
-        assert self.transaction_depth > 0 or "append_completed_rollout" not in sql
         self.fetch_calls.append((sql, args))
+        if "INSERT INTO chat_run_events" not in sql:
+            run_id = str(args[0])
+            item_kind = str(args[1])
+            rows = [
+                row
+                for row in self.rows
+                if row["run_id"] == run_id and row["item_kind"] == item_kind
+            ]
+            if "event->>'event' = ANY" in sql:
+                names = set(args[2])
+                rows = [
+                    row
+                    for row in rows
+                    if row["event"].get("event") in names
+                ]
+            elif "seq = ANY" in sql:
+                seqs = set(args[2])
+                rows = [row for row in rows if row["seq"] in seqs]
+            return sorted(rows, key=lambda row: row["seq"])
+
         run_id = str(args[0])
         session_id = str(args[1])
         user_id = args[2]
         item_kind = str(args[3])
         seqs = list(args[4])
         rows: list[dict[str, Any]] = []
-        pairs = list(zip(seqs, args[5], strict=True))
+        payloads = [json.loads(value) for value in args[5]]
+        pairs = list(zip(seqs, payloads, strict=True))
         if self.max_insert_rows is not None:
             pairs = pairs[: self.max_insert_rows]
         for seq, payload in pairs:
             self._global_seq += 1
-            rows.append(
-                {
+            row = {
                     "global_seq": self._global_seq,
                     "run_id": run_id,
                     "session_id": session_id,
@@ -56,13 +77,12 @@ class _FakeConnection:
                     "event": payload,
                     "created_at": datetime(2026, 5, 30, tzinfo=UTC),
                 }
-            )
+            rows.append(row)
+            self.rows.append(row)
         return rows
 
     async def fetchval(self, sql: str, *args: Any) -> int:
         self.fetchval_calls.append((sql, args))
-        if "EXISTS" in sql:
-            return int(self.terminal_exists)
         return 3
 
     async def execute(self, sql: str, *args: Any) -> None:
@@ -201,7 +221,7 @@ async def test_append_context_checkpoint_uses_context_checkpoint_kind() -> None:
 
 
 @pytest.mark.asyncio
-async def test_append_completed_rollout_commits_items_before_terminal_atomically() -> (
+async def test_commit_terminal_commits_items_before_terminal_atomically() -> (
     None
 ):
     memory = _FakeMemory()
@@ -221,7 +241,7 @@ async def test_append_completed_rollout_commits_items_before_terminal_atomically
         output=_run_output("a1", run_id="run-1", duration_ms=12),
     )
 
-    records = await store.append_completed_rollout(
+    records = await store.commit_terminal(
         run_id="run-1",
         session_id="session-1",
         items=items,
@@ -241,9 +261,8 @@ async def test_append_completed_rollout_commits_items_before_terminal_atomically
 
 
 @pytest.mark.asyncio
-async def test_append_completed_rollout_is_idempotent_after_terminal_commit() -> None:
+async def test_commit_terminal_is_idempotent_after_terminal_commit() -> None:
     memory = _FakeMemory()
-    memory.conn.terminal_exists = True
     store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
     terminal = RunCompletedEvent(
         run_id="run-1",
@@ -251,19 +270,25 @@ async def test_append_completed_rollout_is_idempotent_after_terminal_commit() ->
         output=_run_output("done", run_id="run-1", duration_ms=12),
     )
 
-    records = await store.append_completed_rollout(
+    items = [response_item_from_message(role="user", content="u1")]
+    await store.commit_terminal(
         run_id="run-1",
         session_id="session-1",
-        items=[response_item_from_message(role="user", content="u1")],
+        items=items,
+        terminal=terminal,
+    )
+    records = await store.commit_terminal(
+        run_id="run-1",
+        session_id="session-1",
+        items=items,
         terminal=terminal,
     )
 
     assert records == []
-    assert memory.conn.fetch_calls == []
 
 
 @pytest.mark.asyncio
-async def test_append_completed_rollout_rejects_partial_response_item_insert() -> None:
+async def test_commit_terminal_rejects_partial_response_item_insert() -> None:
     memory = _FakeMemory()
     memory.conn.max_insert_rows = 1
     store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
@@ -274,7 +299,7 @@ async def test_append_completed_rollout_rejects_partial_response_item_insert() -
     )
 
     with pytest.raises(RuntimeError, match="response-item insert was incomplete"):
-        await store.append_completed_rollout(
+        await store.commit_terminal(
             run_id="run-1",
             session_id="session-1",
             items=[
@@ -285,3 +310,30 @@ async def test_append_completed_rollout_rejects_partial_response_item_insert() -
         )
 
     assert memory.conn.transaction_depth == 0
+
+
+@pytest.mark.asyncio
+async def test_read_session_rollout_forwards_active_run_ids() -> None:
+    memory = _FakeMemory()
+    store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
+    store.list_events = AsyncMock(return_value=[])  # type: ignore[method-assign]
+
+    records = await store.read_session_rollout(
+        "session-1",
+        after_seq=7,
+        run_ids=("run-main", "run-live"),
+        user_id="user-1",
+    )
+
+    assert records == []
+    store.list_events.assert_awaited_once_with(
+        session_id="session-1",
+        after_seq=7,
+        item_kinds=(
+            ITEM_KIND_EMITTED_EVENT,
+            ITEM_KIND_RESPONSE_ITEM,
+            ITEM_KIND_CONTEXT_CHECKPOINT,
+        ),
+        run_ids=("run-main", "run-live"),
+        user_id="user-1",
+    )

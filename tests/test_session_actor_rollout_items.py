@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 
@@ -28,7 +29,10 @@ from vestry.runtime.durable_intent import (
     DurableIntentState,
     IntentFrontierCheckpoint,
 )
-from vestry.runtime.permission_session import DurableToolContinuationState
+from vestry.runtime.permission_session import (
+    DurableToolContinuationClaim,
+    DurableToolContinuationState,
+)
 from vestry.runtime.run_latency import RunLatencyRegistry
 from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.session_actor import SessionActor, ToolPermissionOp, UserTurnOp
@@ -41,7 +45,7 @@ async def test_aborted_turn_emits_usage_already_acknowledged_by_provider() -> No
     actor = SessionActor(
         "session-aborted-with-usage",
         owner_user_id="dev-token",
-        chat_service=object(),  # type: ignore[arg-type]
+        coordinator=object(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
     run_usage_registry.record(
@@ -168,7 +172,7 @@ class _FakeStore:
         )
         return []
 
-    async def append_completed_rollout(
+    async def commit_terminal(
         self,
         *,
         run_id: str,
@@ -222,17 +226,18 @@ class _FakeStore:
         return list(self.running_ids)
 
 
-class _FakeChatService:
+class _FakeCoordinator:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 
     async def stream(self, **kwargs: Any):
         self.calls.append(kwargs)
-        run_id = "run-1"
+        run_id = str(kwargs.get("_run_id") or "run-1")
+        sequence = int(kwargs["_sequence_start"])
         query = str(kwargs["query"])
         yield RunStartedEvent(
             run_id=run_id,
-            sequence=0,
+            sequence=sequence,
             input=query,
             thread_id=str(kwargs["session_id"]),
         )
@@ -243,13 +248,13 @@ class _FakeChatService:
         )
         yield AnswerDocumentEvent(
             run_id=run_id,
-            sequence=1,
+            sequence=sequence + 1,
             document=output.document,
             attribution=output.attribution,
         )
         yield RunCompletedEvent(
             run_id=run_id,
-            sequence=2,
+            sequence=sequence + 2,
             output=output,
         )
 
@@ -259,7 +264,7 @@ class _FakeChatService:
             yield event
 
 
-class _FakeContinuationChatService:
+class _FakeContinuationCoordinator:
     def __init__(
         self,
         *,
@@ -272,12 +277,28 @@ class _FakeContinuationChatService:
         self.durable_states = durable_states
         self.active_continuations = 0
         self.max_active_continuations = 0
+        self.claim_leases: dict[str, str] = {}
+        self.repair_calls: list[dict[str, Any]] = []
 
     async def list_tool_continuation_states(
         self,
         **_kwargs: Any,
     ) -> tuple[DurableToolContinuationState, ...]:
-        return self.durable_states
+        if self.durable_states:
+            return self.durable_states
+        call_id = (
+            str(self.resolve_calls[-1]["call_id"])
+            if self.resolve_calls
+            else "call-continue"
+        )
+        return (
+            DurableToolContinuationState(
+                call_id=call_id,
+                run_id=self.run_id,
+                status="resolved",
+                recoverable=True,
+            ),
+        )
 
     async def resolve_tool_permission(self, **kwargs: Any) -> dict[str, str]:
         self.resolve_calls.append(kwargs)
@@ -287,21 +308,39 @@ class _FakeContinuationChatService:
             "call_id": str(kwargs["call_id"]),
         }
 
-    async def stream_tool_permission_continuation(self, **kwargs: Any):
+    async def claim_tool_permission_continuation(
+        self, **kwargs: Any
+    ) -> DurableToolContinuationClaim:
+        call_id = str(kwargs["call_id"])
+        lease_id = self.claim_leases.setdefault(call_id, str(uuid4()))
+        return DurableToolContinuationClaim(
+            user_id=str(kwargs.get("user_id") or kwargs["actor"]),
+            session_id=str(kwargs["session_id"]),
+            run_id=self.run_id,
+            call_id=call_id,
+            lease_id=lease_id,
+        )
+
+    async def release_tool_permission_continuation(self, **kwargs: Any) -> None:
+        self.claim_leases.pop(str(kwargs["call_id"]), None)
+
+    async def repair_completed_tool_permission_continuation(
+        self, **kwargs: Any
+    ) -> bool:
+        self.repair_calls.append(kwargs)
+        self.claim_leases.pop(str(kwargs["call_id"]), None)
+        return True
+
+    async def resolve_tool_permission_stream(self, **kwargs: Any):
         self.continuation_calls.append(kwargs)
         run_id = self.run_id
+        sequence = int(kwargs["_sequence_start"])
         self.active_continuations += 1
         self.max_active_continuations = max(
             self.max_active_continuations,
             self.active_continuations,
         )
         try:
-            yield RunStartedEvent(
-                run_id=run_id,
-                sequence=0,
-                input="Approved tool permission for remember.",
-                thread_id=str(kwargs["session_id"]),
-            )
             output = _run_output(
                 "已保存记忆。",
                 run_id=run_id,
@@ -309,35 +348,73 @@ class _FakeContinuationChatService:
             )
             yield AnswerDocumentEvent(
                 run_id=run_id,
-                sequence=1,
+                sequence=sequence,
                 document=output.document,
                 attribution=output.attribution,
             )
             yield RunCompletedEvent(
                 run_id=run_id,
-                sequence=2,
+                sequence=sequence + 1,
                 output=output,
             )
         finally:
             self.active_continuations -= 1
 
 
-class _PendingPermissionChatService:
+class _FakeContinuationIntentStore:
+    def __init__(self) -> None:
+        self.completed: list[tuple[str, str | None]] = []
+        self.released: list[tuple[str, str]] = []
+        self.abandoned: list[tuple[str, str | None]] = []
+
+    async def claim_for_tool_continuation(self, **_kwargs: Any) -> object:
+        return object()
+
+    async def renew_for_tool_continuation(self, **_kwargs: Any) -> bool:
+        return True
+
+    async def exists_active(self, **_kwargs: Any) -> bool:
+        return True
+
+    async def complete(
+        self, *, run_id: str, lease_id: str | None, **_kwargs: Any
+    ) -> bool:
+        self.completed.append((run_id, lease_id))
+        return True
+
+    async def release(
+        self, *, run_id: str, lease_id: str, **_kwargs: Any
+    ) -> bool:
+        self.released.append((run_id, lease_id))
+        return True
+
+    async def abandon(
+        self, *, run_id: str, lease_id: str | None, **_kwargs: Any
+    ) -> bool:
+        self.abandoned.append((run_id, lease_id))
+        return True
+
+    async def list_states(self, **_kwargs: Any) -> tuple[Any, ...]:
+        return ()
+
+
+class _PendingPermissionCoordinator:
     def __init__(self) -> None:
         self.permission_persisted = asyncio.Event()
         self._wait_forever = asyncio.Event()
 
     async def stream(self, **kwargs: Any):
         run_id = str(kwargs.get("_run_id") or "run-pending-permission")
+        sequence = int(kwargs["_sequence_start"])
         yield RunStartedEvent(
             run_id=run_id,
-            sequence=0,
+            sequence=sequence,
             input=str(kwargs["query"]),
             thread_id=str(kwargs["session_id"]),
         )
         yield ToolPermissionRequestEvent(
             run_id=run_id,
-            sequence=1,
+            sequence=sequence + 1,
             call_id="call-dream-pending",
             tool_name="dream_profile_commit",
             arguments={},
@@ -355,11 +432,11 @@ async def test_busy_session_rejects_the_second_ws_turn_without_leaking_latency_t
     from vestry.presentation.schemas.ws import UserTurnOpModel
 
     store = _FakeStore()
-    chat_service = _PendingPermissionChatService()
+    coordinator = _PendingPermissionCoordinator()
     actor = SessionActor(
         "session-busy",
         owner_user_id="dev-token",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
     subscriber = actor.attach(actor="dev-token")
@@ -388,7 +465,7 @@ async def test_busy_session_rejects_the_second_ws_turn_without_leaking_latency_t
         ),
         actor="dev-token",
     )
-    await asyncio.wait_for(chat_service.permission_persisted.wait(), timeout=1)
+    await asyncio.wait_for(coordinator.permission_persisted.wait(), timeout=1)
 
     _submit_ws_op(
         actor,
@@ -430,7 +507,7 @@ async def test_turn_setup_failure_emits_a_terminal_and_closes_its_latency_trace(
     actor = SessionActor(
         "session-setup-failure",
         owner_user_id="dev-token",
-        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
     subscriber = actor.attach(actor="dev-token")
@@ -477,15 +554,15 @@ async def test_turn_setup_failure_emits_a_terminal_and_closes_its_latency_trace(
 
 
 @pytest.mark.asyncio
-async def test_graph_failure_retires_the_durable_intent_checkpoint() -> None:
-    run_id = "run-graph-failure"
+async def test_loop_failure_retires_the_durable_intent_checkpoint() -> None:
+    run_id = "run-loop-failure"
     lease_id = "7f0cbf04-fddb-4dd5-a02e-c315369effeb"
 
-    class _FailedChatService:
-        async def stream(self, **_kwargs: Any):
+    class _FailedCoordinator:
+        async def stream(self, **kwargs: Any):
             yield RunFailedEvent(
                 run_id=run_id,
-                sequence=0,
+                sequence=int(kwargs["_sequence_start"]),
                 error=RunError(
                     code="SYNTHESIS_FAILED",
                     message="contract rejected",
@@ -508,9 +585,9 @@ async def test_graph_failure_retires_the_durable_intent_checkpoint() -> None:
 
     intent_store = _IntentStore()
     actor = SessionActor(
-        "session-graph-failure",
+        "session-loop-failure",
         owner_user_id="dev-token",
-        chat_service=_FailedChatService(),  # type: ignore[arg-type]
+        coordinator=_FailedCoordinator(),  # type: ignore[arg-type]
         event_store=_FakeStore(),  # type: ignore[arg-type]
         intent_checkpoint_store=intent_store,  # type: ignore[arg-type]
     )
@@ -533,6 +610,62 @@ async def test_graph_failure_retires_the_durable_intent_checkpoint() -> None:
 
 
 @pytest.mark.asyncio
+async def test_sequence_collision_fails_the_run_without_actor_restamping() -> None:
+    run_id = "run-sequence-collision"
+
+    class _SequenceCollisionCoordinator:
+        async def stream(self, **kwargs: Any):
+            sequence = int(kwargs["_sequence_start"])
+            yield RunStartedEvent(
+                run_id=run_id,
+                sequence=sequence,
+                input=str(kwargs["query"]),
+                thread_id=str(kwargs["session_id"]),
+            )
+            output = _run_output(
+                "This envelope must not be rewritten.",
+                run_id=run_id,
+                session_id=str(kwargs["session_id"]),
+            )
+            yield AnswerDocumentEvent(
+                run_id=run_id,
+                sequence=sequence,
+                document=output.document,
+                attribution=output.attribution,
+            )
+
+    store = _FakeStore()
+    actor = SessionActor(
+        "session-sequence-collision",
+        owner_user_id="dev-token",
+        coordinator=_SequenceCollisionCoordinator(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._run_turn(
+        UserTurnOp(
+            kind="user_turn",
+            query="Trigger a collision",
+            actor="dev-token",
+            user_id="dev-token",
+            provider="xai",
+            provider_model="grok-test",
+            run_id=run_id,
+        )
+    )
+
+    persisted = [
+        event for _run_id, _session_id, batch in store.batches for event in batch
+    ]
+    assert [event.event for event in persisted] == ["run_started", "run_failed"]
+    assert [event.sequence for event in persisted] == [0, 1]
+    terminal = persisted[-1]
+    assert isinstance(terminal, RunFailedEvent)
+    assert terminal.error.code == "SESSION_TURN_FAILED"
+    assert "expected 1, received 0" in terminal.error.message
+
+
+@pytest.mark.asyncio
 async def test_turn_cleanup_abandons_latency_when_terminal_persistence_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -552,7 +685,7 @@ async def test_turn_cleanup_abandons_latency_when_terminal_persistence_fails(
     actor = SessionActor(
         "session-terminal-failure",
         owner_user_id="dev-token",
-        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
         event_store=_UnavailableStore(),  # type: ignore[arg-type]
     )
 
@@ -580,7 +713,7 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
 
@@ -621,34 +754,57 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
 
 @pytest.mark.asyncio
 async def test_session_actor_broadcasts_answer_preview_without_persisting_it() -> None:
-    class _PreviewChatService(_FakeChatService):
+    class _PreviewCoordinator(_FakeCoordinator):
         async def stream(self, **kwargs: Any):
-            async for event in super().stream(**kwargs):
-                yield event
-                if isinstance(event, RunStartedEvent):
-                    yield AnswerPreviewDeltaEvent(
-                        run_id=event.run_id,
-                        sequence=1,
-                        node="synthesis",
-                        delta="六月",
-                    )
-                    yield AnswerPreviewRetractEvent(
-                        run_id=event.run_id,
-                        sequence=2,
-                        node="synthesis",
-                        chars=1,
-                    )
-                    yield AnswerPreviewResetEvent(
-                        run_id=event.run_id,
-                        sequence=3,
-                        node="synthesis",
-                    )
+            self.calls.append(kwargs)
+            run_id = str(kwargs.get("_run_id") or "run-1")
+            sequence = int(kwargs["_sequence_start"])
+            query = str(kwargs["query"])
+            yield RunStartedEvent(
+                run_id=run_id,
+                sequence=sequence,
+                input=query,
+                thread_id=str(kwargs["session_id"]),
+            )
+            yield AnswerPreviewDeltaEvent(
+                run_id=run_id,
+                sequence=sequence + 1,
+                node="synthesis",
+                delta="六月",
+            )
+            yield AnswerPreviewRetractEvent(
+                run_id=run_id,
+                sequence=sequence + 2,
+                node="synthesis",
+                chars=1,
+            )
+            yield AnswerPreviewResetEvent(
+                run_id=run_id,
+                sequence=sequence + 3,
+                node="synthesis",
+            )
+            output = _run_output(
+                "六月预算先稳现金流。",
+                run_id=run_id,
+                session_id=str(kwargs["session_id"]),
+            )
+            yield AnswerDocumentEvent(
+                run_id=run_id,
+                sequence=sequence + 4,
+                document=output.document,
+                attribution=output.attribution,
+            )
+            yield RunCompletedEvent(
+                run_id=run_id,
+                sequence=sequence + 5,
+                output=output,
+            )
 
     store = _FakeStore()
     actor = SessionActor(
         "session-preview",
         owner_user_id="dev-token",
-        chat_service=_PreviewChatService(),  # type: ignore[arg-type]
+        coordinator=_PreviewCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
     subscriber = actor.attach(actor="dev-token")
@@ -685,6 +841,11 @@ async def test_session_actor_broadcasts_answer_preview_without_persisting_it() -
         "answer_preview_retract",
         "answer_preview_reset",
     ]
+    assert [
+        event.sequence
+        for _run_id, _session_id, batch in store.batches
+        for event in batch
+    ] == [0, 4, 5]
 
 
 @pytest.mark.asyncio
@@ -693,7 +854,7 @@ async def test_session_actor_reasoning_is_live_before_timed_persistence() -> Non
     actor = SessionActor(
         "session-reasoning-live-first",
         owner_user_id="dev-token",
-        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
     subscriber = actor.attach(actor="dev-token")
@@ -724,14 +885,16 @@ async def test_session_actor_does_not_publish_completed_when_rollout_commit_fail
     None
 ):
     class _FailingCompletedRolloutStore(_FakeStore):
-        async def append_completed_rollout(self, **_kwargs: Any) -> list[Any]:
-            raise RuntimeError("rollout commit unavailable")
+        async def commit_terminal(self, **kwargs: Any) -> list[Any]:
+            if isinstance(kwargs["terminal"], RunCompletedEvent):
+                raise RuntimeError("rollout commit unavailable")
+            return await super().commit_terminal(**kwargs)
 
     store = _FailingCompletedRolloutStore()
     actor = SessionActor(
         "session-failed-commit",
         owner_user_id="dev-token",
-        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
     subscriber = actor.attach(actor="dev-token")
@@ -762,15 +925,31 @@ async def test_session_actor_does_not_publish_completed_when_rollout_commit_fail
 @pytest.mark.asyncio
 async def test_permission_continuation_uses_the_same_completion_barrier() -> None:
     class _FailingCompletedRolloutStore(_FakeStore):
-        async def append_completed_rollout(self, **_kwargs: Any) -> list[Any]:
-            raise RuntimeError("continuation rollout commit unavailable")
+        async def commit_terminal(self, **kwargs: Any) -> list[Any]:
+            if isinstance(kwargs["terminal"], RunCompletedEvent):
+                raise RuntimeError("continuation rollout commit unavailable")
+            return await super().commit_terminal(**kwargs)
 
     store = _FailingCompletedRolloutStore()
+    await store.append_batch(
+        run_id="run-permission-1",
+        session_id="session-failed-continuation",
+        user_id="dev-token",
+        events=[
+            RunStartedEvent(
+                run_id="run-permission-1",
+                sequence=0,
+                input="Approved tool permission for remember.",
+                thread_id="session-failed-continuation",
+            )
+        ],
+    )
     actor = SessionActor(
         "session-failed-continuation",
         owner_user_id="dev-token",
-        chat_service=_FakeContinuationChatService(),  # type: ignore[arg-type]
+        coordinator=_FakeContinuationCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=_FakeContinuationIntentStore(),  # type: ignore[arg-type]
     )
 
     await actor._run_tool_permission_continuation(
@@ -791,7 +970,10 @@ async def test_permission_continuation_uses_the_same_completion_barrier() -> Non
         "answer_document",
         "run_failed",
     ]
-    assert [event.sequence for event in persisted_events] == [0, 1, 2]
+    # The coordinator-issued completed event at sequence 2 failed its atomic
+    # rollout commit. The actor's synthetic terminal therefore starts at the
+    # next owned sequence instead of rewriting the failed event envelope.
+    assert [event.sequence for event in persisted_events] == [0, 1, 3]
 
 
 @pytest.mark.asyncio
@@ -800,7 +982,7 @@ async def test_session_actor_builds_typed_rollout_before_verified_final() -> Non
     actor = SessionActor(
         "session-typed",
         owner_user_id="dev-token",
-        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
     completed = RunCompletedEvent(
@@ -885,11 +1067,11 @@ async def test_session_actor_builds_typed_rollout_before_verified_final() -> Non
 @pytest.mark.asyncio
 async def test_session_actor_persists_provider_visible_run_started_input() -> None:
     store = _FakeStore()
-    chat_service = _FakeChatService()
+    coordinator = _FakeCoordinator()
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
     mention = {
@@ -915,19 +1097,19 @@ async def test_session_actor_persists_provider_visible_run_started_input() -> No
     )
 
     assert store.response_items[0]["content"] == "Original question"
-    assert chat_service.calls[0]["mentions"] == [mention]
-    assert chat_service.calls[0]["_preparation_started_at_ns"] == 123_456_789
-    assert chat_service.calls[0]["_actor_timezone"] == "UTC"
+    assert coordinator.calls[0]["mentions"] == [mention]
+    assert coordinator.calls[0]["_preparation_started_at_ns"] == 123_456_789
+    assert coordinator.calls[0]["_actor_timezone"] == "UTC"
 
 
 @pytest.mark.asyncio
-async def test_session_actor_forwards_glm_provider_options_to_chat_service() -> None:
+async def test_session_actor_forwards_glm_provider_options_to_coordinator() -> None:
     store = _FakeStore()
-    chat_service = _FakeChatService()
+    coordinator = _FakeCoordinator()
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
 
@@ -943,9 +1125,9 @@ async def test_session_actor_forwards_glm_provider_options_to_chat_service() -> 
         )
     )
 
-    assert chat_service.calls[0]["provider"] == "glm"
-    assert chat_service.calls[0]["provider_model"] == "glm-5.2"
-    assert chat_service.calls[0]["provider_options"] == {"thinking": True}
+    assert coordinator.calls[0]["provider"] == "glm"
+    assert coordinator.calls[0]["provider_model"] == "glm-5.2"
+    assert coordinator.calls[0]["provider_options"] == {"thinking": True}
 
 
 @pytest.mark.asyncio
@@ -953,11 +1135,11 @@ async def test_session_actor_forwards_automation_identity_and_runtime_metadata()
     None
 ):
     store = _FakeStore()
-    chat_service = _FakeChatService()
+    coordinator = _FakeCoordinator()
     actor = SessionActor(
         "automation-session-1",
         owner_user_id="tenant-1",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
 
@@ -982,9 +1164,9 @@ async def test_session_actor_forwards_automation_identity_and_runtime_metadata()
         )
     )
 
-    assert chat_service.calls[0]["_run_id"] == "automation-attempt-1"
-    assert chat_service.calls[0]["_surface"] == "automation.scheduled"
-    assert chat_service.calls[0]["_runtime_metadata"] == {
+    assert coordinator.calls[0]["_run_id"] == "automation-attempt-1"
+    assert coordinator.calls[0]["_surface"] == "automation.scheduled"
+    assert coordinator.calls[0]["_runtime_metadata"] == {
         "automation_id": "automation-1",
         "automation_run_id": "occurrence-1",
         "automation_enabled_tool_names": ["dream_profile_commit"],
@@ -997,12 +1179,26 @@ async def test_session_actor_forwards_automation_identity_and_runtime_metadata()
 @pytest.mark.asyncio
 async def test_session_actor_runs_detached_tool_permission_continuation() -> None:
     store = _FakeStore()
-    chat_service = _FakeContinuationChatService()
+    await store.append_batch(
+        run_id="run-permission-1",
+        session_id="session-1",
+        user_id="dev-token",
+        events=[
+            RunStartedEvent(
+                run_id="run-permission-1",
+                sequence=0,
+                input="Approved tool permission for remember.",
+                thread_id="session-1",
+            )
+        ],
+    )
+    coordinator = _FakeContinuationCoordinator()
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=_FakeContinuationIntentStore(),  # type: ignore[arg-type]
     )
 
     await actor._resolve_tool_permission(
@@ -1017,8 +1213,8 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
     if actor._active_turn is not None:
         await asyncio.wait_for(actor._active_turn, timeout=1)
 
-    assert chat_service.resolve_calls[0]["call_id"] == "call_remember_1"
-    assert chat_service.continuation_calls == [
+    assert coordinator.resolve_calls[0]["call_id"] == "call_remember_1"
+    assert coordinator.continuation_calls == [
         {
             "session_id": "session-1",
             "call_id": "call_remember_1",
@@ -1026,6 +1222,8 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
             "actor": "dev-token",
             "user_id": "dev-token",
             "answers": None,
+            "_intent_lease_id": coordinator.claim_leases["call_remember_1"],
+            "_sequence_start": 1,
         }
     ]
     persisted_events = [
@@ -1061,7 +1259,7 @@ async def test_live_turn_permission_race_does_not_queue_duplicate_continuation()
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=_FakeContinuationChatService(),  # type: ignore[arg-type]
+        coordinator=_FakeContinuationCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
     live_turn_gate = asyncio.Event()
@@ -1112,7 +1310,7 @@ async def test_reconcile_preserves_run_with_unresolved_tool_permission() -> None
     actor = SessionActor(
         "automation:automation-1",
         owner_user_id="tenant-1",
-        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
 
@@ -1160,7 +1358,7 @@ async def test_reconcile_aborts_run_after_permission_was_resolved() -> None:
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
 
@@ -1227,7 +1425,7 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
             return DurableIntentClaim(checkpoint=checkpoint, lease_id=lease_id)
 
         async def complete(self, *, run_id: str, lease_id: str | None, **_kwargs: Any):
-            assert chat_service.persisted_after_terminal
+            assert coordinator.persisted_after_terminal
             self.completed.append((run_id, lease_id))
             return True
 
@@ -1243,19 +1441,14 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
         async def exists_active(self, **_kwargs: Any) -> bool:
             return True
 
-    class _IntentResumeChatService:
+    class _IntentResumeCoordinator:
         def __init__(self) -> None:
             self.calls: list[dict[str, Any]] = []
             self.persisted_after_terminal = False
 
         async def stream(self, **kwargs: Any):
             self.calls.append(kwargs)
-            yield RunStartedEvent(
-                run_id=run_id,
-                sequence=0,
-                input=str(kwargs["query"]),
-                thread_id=session_id,
-            )
+            sequence = int(kwargs["_sequence_start"])
             output = _run_output(
                 "恢复后完成。",
                 run_id=run_id,
@@ -1263,11 +1456,15 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
             )
             yield AnswerDocumentEvent(
                 run_id=run_id,
-                sequence=1,
+                sequence=sequence,
                 document=output.document,
                 attribution=output.attribution,
             )
-            yield RunCompletedEvent(run_id=run_id, sequence=2, output=output)
+            yield RunCompletedEvent(
+                run_id=run_id,
+                sequence=sequence + 1,
+                output=output,
+            )
             self.persisted_after_terminal = True
 
     store = _FakeStore()
@@ -1286,11 +1483,11 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
         ],
     )
     intent_store = _IntentStore()
-    chat_service = _IntentResumeChatService()
+    coordinator = _IntentResumeCoordinator()
     actor = SessionActor(
         session_id,
         owner_user_id="dev-token",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
         intent_checkpoint_store=intent_store,  # type: ignore[arg-type]
     )
@@ -1300,23 +1497,24 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
     assert recovery is not None
     await asyncio.wait_for(recovery, timeout=1)
 
-    assert chat_service.calls[0]["_intent_resume"]["prepared_outputs"] == [
+    assert coordinator.calls[0]["_intent_resume"]["prepared_outputs"] == [
         {
             "type": "function_call_output",
             "call_id": "call-ledger",
             "output": '{"ok":true}',
         }
     ]
-    assert chat_service.calls[0]["mentions"] == [
+    assert coordinator.calls[0]["mentions"] == [
         {
             "type": "account",
             "id": "account-hsbc-one",
             "label_snapshot": "HSBC One",
         }
     ]
-    assert chat_service.calls[0]["provider_options"] == {
+    assert coordinator.calls[0]["provider_options"] == {
         "routing": {"regions": ["HK", "SG"]}
     }
+    assert coordinator.calls[0]["_sequence_start"] == 1
     assert intent_store.completed == [(run_id, lease_id)]
     assert not any(
         event.event == "run_failed"
@@ -1363,7 +1561,7 @@ async def test_reconcile_auto_recovers_a_durable_resolved_or_expired_claim(
             ),
         ],
     )
-    chat_service = _FakeContinuationChatService(
+    coordinator = _FakeContinuationCoordinator(
         run_id=run_id,
         durable_states=(
             DurableToolContinuationState(
@@ -1377,8 +1575,9 @@ async def test_reconcile_auto_recovers_a_durable_resolved_or_expired_claim(
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=_FakeContinuationIntentStore(),  # type: ignore[arg-type]
     )
 
     await actor._reconcile_running_turns()
@@ -1386,7 +1585,8 @@ async def test_reconcile_auto_recovers_a_durable_resolved_or_expired_claim(
     assert recovery is not None
     await asyncio.wait_for(recovery, timeout=1)
 
-    assert [call["call_id"] for call in chat_service.continuation_calls] == [call_id]
+    assert [call["call_id"] for call in coordinator.continuation_calls] == [call_id]
+    assert coordinator.continuation_calls[0]["_sequence_start"] == 3
     persisted_events = [
         event for _run_id, _session_id, batch in store.batches for event in batch
     ]
@@ -1402,7 +1602,7 @@ async def test_reconcile_preserves_valid_claim_without_duplicate_execution() -> 
     store = _FakeStore()
     run_id = "run-valid-claim"
     store.running_ids = [run_id]
-    chat_service = _FakeContinuationChatService(
+    coordinator = _FakeContinuationCoordinator(
         run_id=run_id,
         durable_states=(
             DurableToolContinuationState(
@@ -1416,20 +1616,131 @@ async def test_reconcile_preserves_valid_claim_without_duplicate_execution() -> 
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
 
     await actor._reconcile_running_turns()
 
     assert actor._active_turn is None
-    assert chat_service.continuation_calls == []
+    assert coordinator.continuation_calls == []
     assert store.batches == []
 
 
 @pytest.mark.asyncio
+async def test_reconcile_retires_terminal_permission_without_reopening_stream() -> None:
+    run_id = "run-terminal-permission"
+    call_id = "call-terminal-permission"
+    store = _FakeStore()
+    output = _run_output(
+        "已完成。",
+        run_id=run_id,
+        session_id="session-terminal-permission",
+    )
+    await store.append_batch(
+        run_id=run_id,
+        session_id="session-terminal-permission",
+        user_id="dev-token",
+        events=[RunCompletedEvent(run_id=run_id, sequence=0, output=output)],
+    )
+    coordinator = _FakeContinuationCoordinator(
+        run_id=run_id,
+        durable_states=(
+            DurableToolContinuationState(
+                call_id=call_id,
+                run_id=run_id,
+                status="resolved",
+                recoverable=True,
+            ),
+        ),
+    )
+    actor = SessionActor(
+        "session-terminal-permission",
+        owner_user_id="dev-token",
+        coordinator=coordinator,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=_FakeContinuationIntentStore(),  # type: ignore[arg-type]
+    )
+
+    await actor._reconcile_running_turns()
+
+    assert actor._active_turn is None
+    assert coordinator.continuation_calls == []
+    assert coordinator.repair_calls == [
+        {
+            "session_id": "session-terminal-permission",
+            "call_id": call_id,
+            "actor": "dev-token",
+            "user_id": "dev-token",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_permission_frontier_preempts_overlapping_intent_recovery() -> None:
+    run_id = "run-overlapping-frontiers"
+    call_id = "call-overlapping-frontiers"
+
+    class _OverlappingIntentStore(_FakeContinuationIntentStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.ordinary_claims = 0
+            self.continuation_claims = 0
+
+        async def list_states(self, **_kwargs: Any) -> tuple[DurableIntentState, ...]:
+            return (
+                DurableIntentState(
+                    run_id=run_id,
+                    status="active",
+                    recoverable=True,
+                    retry_after_seconds=None,
+                ),
+            )
+
+        async def claim(self, **_kwargs: Any) -> None:
+            self.ordinary_claims += 1
+            return None
+
+        async def claim_for_tool_continuation(self, **_kwargs: Any) -> object:
+            self.continuation_claims += 1
+            return object()
+
+    store = _FakeStore()
+    coordinator = _FakeContinuationCoordinator(
+        run_id=run_id,
+        durable_states=(
+            DurableToolContinuationState(
+                call_id=call_id,
+                run_id=run_id,
+                status="resolved",
+                recoverable=True,
+            ),
+        ),
+    )
+    intent_store = _OverlappingIntentStore()
+    actor = SessionActor(
+        "session-overlapping-frontiers",
+        owner_user_id="dev-token",
+        coordinator=coordinator,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=intent_store,  # type: ignore[arg-type]
+    )
+
+    await actor._reconcile_running_turns()
+    recovery = actor._active_turn
+    assert recovery is not None
+    await asyncio.wait_for(recovery, timeout=1)
+
+    assert intent_store.ordinary_claims == 0
+    assert intent_store.continuation_claims == 1
+    assert [call["call_id"] for call in coordinator.continuation_calls] == [
+        call_id
+    ]
+
+
+@pytest.mark.asyncio
 async def test_valid_claim_wakes_once_at_lease_expiry_then_recovers() -> None:
-    class _LeaseAwareChatService(_FakeContinuationChatService):
+    class _LeaseAwareCoordinator(_FakeContinuationCoordinator):
         def __init__(self) -> None:
             super().__init__(run_id="run-lease-expiry")
             self.list_calls = 0
@@ -1450,25 +1761,26 @@ async def test_valid_claim_wakes_once_at_lease_expiry_then_recovers() -> None:
             )
 
     store = _FakeStore()
-    chat_service = _LeaseAwareChatService()
+    coordinator = _LeaseAwareCoordinator()
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=_FakeContinuationIntentStore(),  # type: ignore[arg-type]
     )
 
     await actor._reconcile_running_turns()
-    assert chat_service.continuation_calls == []
+    assert coordinator.continuation_calls == []
     assert actor._continuation_recovery_task is not None
 
     for _ in range(20):
-        if chat_service.continuation_calls and not actor.has_active_turn:
+        if coordinator.continuation_calls and not actor.has_active_turn:
             break
         await asyncio.sleep(0.01)
 
-    assert chat_service.list_calls == 2
-    assert [call["call_id"] for call in chat_service.continuation_calls] == [
+    assert coordinator.list_calls == 2
+    assert [call["call_id"] for call in coordinator.continuation_calls] == [
         "call-lease-expiry"
     ]
 
@@ -1476,7 +1788,7 @@ async def test_valid_claim_wakes_once_at_lease_expiry_then_recovers() -> None:
 @pytest.mark.asyncio
 async def test_reconcile_serializes_multiple_recoverable_continuations() -> None:
     store = _FakeStore()
-    chat_service = _FakeContinuationChatService(
+    coordinator = _FakeContinuationCoordinator(
         run_id="run-multiple-recovery",
         durable_states=(
             DurableToolContinuationState(
@@ -1496,8 +1808,9 @@ async def test_reconcile_serializes_multiple_recoverable_continuations() -> None
     actor = SessionActor(
         "session-1",
         owner_user_id="dev-token",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=_FakeContinuationIntentStore(),  # type: ignore[arg-type]
     )
 
     await actor._reconcile_running_turns()
@@ -1505,25 +1818,25 @@ async def test_reconcile_serializes_multiple_recoverable_continuations() -> None
     assert first is not None
     await asyncio.wait_for(first, timeout=1)
     for _ in range(10):
-        if len(chat_service.continuation_calls) == 2 and not actor.has_active_turn:
+        if len(coordinator.continuation_calls) == 2 and not actor.has_active_turn:
             break
         await asyncio.sleep(0)
 
-    assert [call["call_id"] for call in chat_service.continuation_calls] == [
+    assert [call["call_id"] for call in coordinator.continuation_calls] == [
         "call-recovery-1",
         "call-recovery-2",
     ]
-    assert chat_service.max_active_continuations == 1
+    assert coordinator.max_active_continuations == 1
 
 
 @pytest.mark.asyncio
 async def test_shutdown_preserves_an_unresolved_permission_turn() -> None:
     store = _FakeStore()
-    chat_service = _PendingPermissionChatService()
+    coordinator = _PendingPermissionCoordinator()
     actor = SessionActor(
         "automation:automation-1",
         owner_user_id="tenant-1",
-        chat_service=chat_service,  # type: ignore[arg-type]
+        coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
     op = UserTurnOp(
@@ -1538,7 +1851,7 @@ async def test_shutdown_preserves_an_unresolved_permission_turn() -> None:
     )
     task = asyncio.create_task(actor._run_turn(op))
     actor._active_turn = task
-    await asyncio.wait_for(chat_service.permission_persisted.wait(), timeout=1)
+    await asyncio.wait_for(coordinator.permission_persisted.wait(), timeout=1)
 
     await actor.close()
     with pytest.raises(asyncio.CancelledError):

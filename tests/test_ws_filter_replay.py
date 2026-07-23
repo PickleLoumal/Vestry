@@ -34,13 +34,13 @@ from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.contracts import (
-    PhaseEvent,
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
     RunOutput,
     RunStartedEvent,
     RuntimeStreamEvent,
+    WorkActivityEvent,
 )
 from vestry.runtime.session_actor import SessionActor, SessionManager
 
@@ -107,6 +107,7 @@ async def test_ws_live_tail_skips_optional_activity_but_advances_cursor() -> Non
             "data": {"event": "run_completed", "run_id": "run-1"},
         }
     ]
+
 
 # ---------------------------------------------------------------------------
 # DB fixtures (mirror tests/test_structured_history_storage.py)
@@ -221,8 +222,14 @@ def _started(run_id: str, seq: int, *, text: str = "hello") -> RunStartedEvent:
     return RunStartedEvent(run_id=run_id, sequence=seq, input=text)
 
 
-def _phase(run_id: str, seq: int) -> PhaseEvent:
-    return PhaseEvent(run_id=run_id, sequence=seq, phase="synthesis", status="started")
+def _work_activity(run_id: str, seq: int) -> WorkActivityEvent:
+    return WorkActivityEvent(
+        run_id=run_id,
+        sequence=seq,
+        item_id=f"{run_id}:starting-analysis",
+        activity_key="starting_analysis",
+        status="started",
+    )
 
 
 def _completed(run_id: str, seq: int) -> RunCompletedEvent:
@@ -562,7 +569,11 @@ async def test_running_run_ids_excludes_terminal_runs(
         store, session_id, run_failed, _started(run_failed, 0), _failed(run_failed, 1)
     )
     await _append(
-        store, session_id, run_live, _started(run_live, 0), _phase(run_live, 1)
+        store,
+        session_id,
+        run_live,
+        _started(run_live, 0),
+        _work_activity(run_live, 1),
     )
 
     running = await store.running_run_ids(session_id)
@@ -587,7 +598,7 @@ def _actor(
     return SessionActor(
         session_id,
         owner_user_id=owner_user_id,
-        chat_service=None,  # type: ignore[arg-type]  # unused by fetch_replay
+        coordinator=None,  # type: ignore[arg-type]  # unused by fetch_replay
         event_store=store,
     )
 
@@ -598,7 +609,7 @@ async def test_session_manager_separates_same_session_id_by_owner(
 ) -> None:
     store = ChatRunEventStore(memory=memory_service)
     manager = SessionManager(
-        chat_service=None,  # type: ignore[arg-type]
+        coordinator=None,  # type: ignore[arg-type]
         event_store=store,
     )
     session_id = f"sess-{uuid.uuid4().hex}"

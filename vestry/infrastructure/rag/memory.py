@@ -235,6 +235,7 @@ class MemoryService:
         self._pool: asyncpg.Pool | None = None
         self._table_ensured: bool = False
         self._tiered_tables_ensured: bool = False
+        self._accounting_barrier_schema_ensured: bool = False
         self._schema_bootstrap_lock = asyncio.Lock()
 
     async def initialize(self) -> None:
@@ -760,6 +761,80 @@ class MemoryService:
         """)
 
         await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_intent_tool_execution_attempts (
+                event_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                attempt_id UUID NOT NULL,
+                provider_call_id TEXT NOT NULL
+                    CHECK (btrim(provider_call_id) <> ''),
+                journal_call_id TEXT,
+                related_attempt_id UUID,
+                lease_id UUID NOT NULL,
+                provider_turn BIGINT NOT NULL CHECK (provider_turn >= 0),
+                tool_name TEXT NOT NULL CHECK (btrim(tool_name) <> ''),
+                arguments_hash TEXT NOT NULL
+                    CHECK (arguments_hash ~ '^sha256:[0-9a-f]{64}$'),
+                semantic_key TEXT NOT NULL CHECK (btrim(semantic_key) <> ''),
+                read_only BOOLEAN NOT NULL,
+                stage TEXT NOT NULL CHECK (stage IN (
+                    'logical_admitted', 'deduplicated', 'journal_claimed',
+                    'replay', 'physical_started', 'physical_completed',
+                    'physical_cancelled', 'physical_failed', 'uncertain'
+                )),
+                source_revision TEXT,
+                outcome TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (user_id, session_id, run_id, attempt_id, stage),
+                CHECK (
+                    (stage = 'logical_admitted'
+                        AND journal_call_id IS NULL
+                        AND related_attempt_id IS NULL
+                        AND source_revision IS NULL AND outcome IS NULL)
+                    OR (stage = 'deduplicated'
+                        AND journal_call_id IS NULL
+                        AND related_attempt_id IS NOT NULL
+                        AND source_revision IS NULL AND outcome IS NULL)
+                    OR (stage IN (
+                            'journal_claimed', 'replay',
+                            'physical_started', 'uncertain'
+                        )
+                        AND journal_call_id IS NOT NULL
+                        AND related_attempt_id IS NULL
+                        AND source_revision IS NULL AND outcome IS NULL)
+                    OR (stage = 'physical_completed'
+                        AND journal_call_id IS NOT NULL
+                        AND related_attempt_id IS NULL
+                        AND outcome IS NOT NULL
+                        AND outcome IN ('success', 'error'))
+                    OR (stage = 'physical_cancelled'
+                        AND journal_call_id IS NOT NULL
+                        AND related_attempt_id IS NULL
+                        AND source_revision IS NULL
+                        AND outcome IS NOT NULL AND outcome = 'cancelled')
+                    OR (stage = 'physical_failed'
+                        AND journal_call_id IS NOT NULL
+                        AND related_attempt_id IS NULL
+                        AND source_revision IS NULL
+                        AND outcome IS NOT NULL AND btrim(outcome) <> '')
+                )
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_intent_tool_attempts_run_time
+            ON rag_intent_tool_execution_attempts (
+                user_id, session_id, run_id, created_at, event_id
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_intent_tool_attempts_semantic_stage
+            ON rag_intent_tool_execution_attempts (
+                user_id, run_id, semantic_key, stage
+            )
+        """)
+
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_user_skill_preferences (
                 actor TEXT PRIMARY KEY,
                 payload JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -1101,6 +1176,81 @@ class MemoryService:
             CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_run_kind_seq
             ON chat_run_events (run_id, item_kind, seq)
         """)
+        # Older session actors could append a synthetic TURN_ABORTED after the
+        # loop had already committed its canonical terminal.  This is the only
+        # duplicate shape that can be repaired without guessing: the earlier
+        # terminal remains canonical and the later synthetic abort is redundant.
+        await conn.execute("""
+            DELETE FROM chat_run_events AS redundant
+            USING chat_run_events AS canonical
+            WHERE redundant.run_id = canonical.run_id
+              AND redundant.item_kind = 'emitted_event'
+              AND canonical.item_kind = 'emitted_event'
+              AND redundant.global_seq > canonical.global_seq
+              AND redundant.event->>'event' = 'run_failed'
+              AND redundant.event->'error'->>'code' = 'TURN_ABORTED'
+              AND canonical.event->>'event' IN ('run_completed', 'run_failed')
+        """)
+        # The legacy permission-resume path re-entered the loop after persisting
+        # its tool result and emitted another RunStartedEvent for the same run.
+        # A later start immediately following that run's tool_result is therefore
+        # a continuation marker, not a second lifecycle start.  Keep the original
+        # start; leave every other duplicate shape for the hard invariant below.
+        await conn.execute("""
+            DELETE FROM chat_run_events AS redundant
+            USING chat_run_events AS canonical,
+                  chat_run_events AS permission_result
+            WHERE redundant.run_id = canonical.run_id
+              AND permission_result.run_id = redundant.run_id
+              AND redundant.item_kind = 'emitted_event'
+              AND canonical.item_kind = 'emitted_event'
+              AND permission_result.item_kind = 'emitted_event'
+              AND redundant.global_seq > canonical.global_seq
+              AND redundant.event->>'event' = 'run_started'
+              AND canonical.event->>'event' = 'run_started'
+              AND permission_result.seq = redundant.seq - 1
+              AND permission_result.event->>'event' = 'tool_result'
+        """)
+        await conn.execute("""
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1
+                    FROM chat_run_events
+                    WHERE item_kind = 'emitted_event'
+                      AND event->>'event' IN ('run_completed', 'run_failed')
+                    GROUP BY run_id
+                    HAVING COUNT(*) > 1
+                ) THEN
+                    RAISE EXCEPTION
+                        'chat_run_events contains multiple terminals for one run';
+                END IF;
+                IF EXISTS (
+                    SELECT 1
+                    FROM chat_run_events
+                    WHERE item_kind = 'emitted_event'
+                      AND event->>'event' = 'run_started'
+                    GROUP BY run_id
+                    HAVING COUNT(*) > 1
+                ) THEN
+                    RAISE EXCEPTION
+                        'chat_run_events contains multiple starts for one run';
+                END IF;
+            END
+            $$
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_one_terminal
+            ON chat_run_events (run_id)
+            WHERE item_kind = 'emitted_event'
+              AND event->>'event' IN ('run_completed', 'run_failed')
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_one_start
+            ON chat_run_events (run_id)
+            WHERE item_kind = 'emitted_event'
+              AND event->>'event' = 'run_started'
+        """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_session_seq
             ON chat_run_events (session_id, global_seq)
@@ -1117,6 +1267,16 @@ class MemoryService:
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_run
             ON chat_run_events (run_id, seq)
         """)
+
+        # Post-terminal job accounting is a separate runtime contract, but its
+        # terminal foreign key depends on the event log created immediately
+        # above. Cloud deployments install the same schema via migration.
+        from vestry.runtime.accounting_barrier import (
+            ensure_accounting_barrier_schema,
+        )
+
+        await ensure_accounting_barrier_schema(conn)
+        self._accounting_barrier_schema_ensured = True
 
         # A read state is a per-user consumer cursor over the durable session
         # event log. Keep it separate from rag_session_meta so lifecycle/title
@@ -1191,7 +1351,15 @@ class MemoryService:
         # migration instead, keeping both installation modes aligned.
         from vestry.automation.schema import ensure_automation_schema
 
-        await ensure_automation_schema(conn)
+        memory_table_schema = await conn.fetchval("SELECT current_schema()")
+        if not isinstance(memory_table_schema, str) or not memory_table_schema:
+            raise RuntimeError(
+                "PostgreSQL did not report an active memory table schema"
+            )
+        await ensure_automation_schema(
+            conn,
+            memory_table_schema=memory_table_schema,
+        )
 
         logger.debug("rag_conversations_table_ensured")
 
@@ -4277,7 +4445,7 @@ class MemoryService:
         Returns:
             Number of rows deleted from rag_conversations
         """
-        async with self._connection() as conn:
+        async with self._connection() as conn, conn.transaction():
             owner = user_id or self._default_user_id
             if self._use_tiered:
                 await conn.execute(
@@ -4322,12 +4490,28 @@ class MemoryService:
                     session_id,
                     owner,
                 )
-            # The event log is the source of both transcript replay and unread
-            # attention. It belongs to the session lifecycle and must not
-            # survive a user-owned session deletion.
+            # Continuations and durable intent frontiers are private session
+            # state. Delete the immutable physical-attempt audit first, then
+            # the checkpoint root (which cascades its execution journal).
             await conn.execute(
                 """
-                DELETE FROM chat_run_events
+                DELETE FROM rag_intent_tool_execution_attempts
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                """
+                DELETE FROM rag_tool_continuations
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                """
+                DELETE FROM rag_intent_checkpoints
                 WHERE session_id = $1 AND user_id = $2
                 """,
                 session_id,
@@ -4349,6 +4533,17 @@ class MemoryService:
                 session_id,
                 owner,
             )
+            result = await conn.execute(
+                """
+                DELETE FROM rag_conversations
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            # Session metadata is the lifecycle root for read cursors and the
+            # post-terminal accounting tree. Its cascade removes that tree
+            # before the accounting terminal FK would block event deletion.
             await conn.execute(
                 """
                 DELETE FROM rag_session_meta
@@ -4357,9 +4552,11 @@ class MemoryService:
                 session_id,
                 owner,
             )
-            result = await conn.execute(
+            # The event log owns transcript replay and unread attention. It
+            # must not survive a successful user-owned session deletion.
+            await conn.execute(
                 """
-                DELETE FROM rag_conversations
+                DELETE FROM chat_run_events
                 WHERE session_id = $1 AND user_id = $2
                 """,
                 session_id,
@@ -4843,8 +5040,15 @@ class MemoryService:
                       AND (SELECT cnt FROM completed_turns) = 0
                       AND COALESCE(title_source, '') <> 'manual'
                       AND (
-                        COALESCE(title, '') = ''
-                        OR COALESCE(title_status, '') IN ('', 'pending', 'failed')
+                        (
+                            COALESCE(title, '') = ''
+                            AND title_updated_at IS NULL
+                        )
+                        OR COALESCE(title_status, '') IN ('', 'failed')
+                        OR (
+                            COALESCE(title_status, '') = 'pending'
+                            AND title_updated_at < NOW() - INTERVAL '5 minutes'
+                        )
                       )
                     RETURNING 1
                 )
@@ -4865,29 +5069,25 @@ class MemoryService:
         title_error: str | None,
         user_id: str | None = None,
     ) -> bool:
-        """Write generated title output unless a manual title won the race."""
+        """Complete a live session title unless deletion or a manual title won."""
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
             row = await conn.fetchrow(
                 """
-                INSERT INTO rag_session_meta (
-                    session_id, user_id, title, title_status, title_source,
-                    title_error, title_updated_at, updated_at
-                )
-                VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
-                ON CONFLICT (session_id) DO UPDATE SET
-                    user_id = EXCLUDED.user_id,
-                    title = EXCLUDED.title,
-                    title_status = EXCLUDED.title_status,
-                    title_source = EXCLUDED.title_source,
-                    title_error = EXCLUDED.title_error,
+                UPDATE rag_session_meta
+                SET
+                    title = $3,
+                    title_status = $4,
+                    title_source = $5,
+                    title_error = $6,
                     title_updated_at = NOW(),
                     updated_at = NOW()
-                WHERE rag_session_meta.user_id = EXCLUDED.user_id
-                  AND COALESCE(rag_session_meta.title_source, '') <> 'manual'
+                WHERE session_id = $1
+                  AND user_id = $2
+                  AND COALESCE(title_source, '') <> 'manual'
                   AND (
-                    COALESCE(rag_session_meta.title, '') = ''
-                    OR COALESCE(rag_session_meta.title_status, '') IN ('pending', 'failed')
+                    COALESCE(title, '') = ''
+                    OR COALESCE(title_status, '') IN ('pending', 'failed')
                   )
                 RETURNING 1 AS did_write
                 """,

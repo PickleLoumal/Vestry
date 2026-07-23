@@ -26,6 +26,7 @@ AI_USAGE_SCENARIOS = frozenset(
     {
         "chat",
         "turn_opening_policy",
+        "turn_prefetch",
         "skill_discovery",
         "transaction_suggestions",
         "transaction_parse",
@@ -77,6 +78,12 @@ _usage_context: ContextVar[AiUsageContext | None] = ContextVar(
     "vestry_ai_usage_context",
     default=None,
 )
+
+
+def current_ai_usage_context() -> AiUsageContext:
+    """Return the immutable accounting labels bound to the current task."""
+
+    return _usage_context.get() or AiUsageContext()
 
 
 def _positive_int(value: object) -> int:

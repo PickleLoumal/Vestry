@@ -60,3 +60,50 @@ def test_supabase_memory_bootstrap_freezes_runtime_rag_tables_and_rls() -> None:
     assert "automation_run_attempts_owner_all" in bootstrap
     assert "using hnsw" in bootstrap.lower()
     assert "using ivfflat" in bootstrap.lower()
+
+
+def test_tool_execution_attempt_audit_is_append_only_and_payload_free() -> None:
+    bootstrap = (ROOT / "supabase/bootstrap/002_memory_schema.sql").read_text()
+    migration = (
+        ROOT
+        / "supabase/migrations/20260722050000_tool_execution_attempt_audit.sql"
+    ).read_text()
+
+    for source in (bootstrap, migration):
+        normalized = source.lower()
+        assert "rag_intent_tool_execution_attempts" in normalized
+        assert "logical_admitted" in normalized
+        assert "deduplicated" in normalized
+        assert "physical_started" in normalized
+        assert "physical_completed" in normalized
+        assert "source_revision" in normalized
+        assert "semantic_key" in normalized
+        assert "unique (user_id, session_id, run_id, attempt_id, stage)" in normalized
+        table = normalized.split(
+            "rag_intent_tool_execution_attempts", 1
+        )[1].split(");", 1)[0]
+        assert "arguments json" not in table
+        assert "output json" not in table
+
+    assert (
+        "revoke update, delete on rag_intent_tool_execution_attempts "
+        "from vestry_memory"
+    ) in migration.lower()
+    assert "for select using" in migration.lower()
+    assert "for insert with check" in migration.lower()
+
+
+def test_chat_run_lifecycle_install_repairs_only_known_legacy_shapes() -> None:
+    bootstrap = (ROOT / "supabase/bootstrap/002_memory_schema.sql").read_text()
+    migration = (
+        ROOT
+        / "supabase/migrations/20260722060000_chat_run_lifecycle_invariants.sql"
+    ).read_text()
+
+    for source in (bootstrap, migration):
+        normalized = source.lower()
+        assert "permission_result.seq = redundant.seq - 1" in normalized
+        assert "permission_result.event->>'event' = 'tool_result'" in normalized
+        assert "chat_run_events contains multiple starts for one run" in normalized
+        assert "idx_chat_run_events_one_start" in normalized
+        assert "idx_chat_run_events_one_terminal" in normalized
