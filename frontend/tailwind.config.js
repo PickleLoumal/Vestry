@@ -3,19 +3,6 @@ export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
-      colors: {
-        paper: '#EAE0D5',
-        'paper-light': '#F5EFE6',
-        brown: {
-          900: '#261C19',
-          800: '#4A3B32',
-          600: '#8C6B50',
-          400: '#C4B5A8',
-          100: '#E6DDD3',
-          50: '#F0EBE5',
-          20: 'rgba(38, 28, 25, 0.05)',
-        },
-      },
       fontFamily: {
         mono: [
           'ui-monospace',
