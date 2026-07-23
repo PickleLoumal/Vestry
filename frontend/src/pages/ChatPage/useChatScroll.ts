@@ -1,5 +1,3 @@
-import Lenis from 'lenis'
-import 'lenis/dist/lenis.css'
 import {
   APP_SIDEBAR_RESIZE_END_EVENT,
   isAppSidebarResizing,
@@ -27,6 +25,10 @@ interface UseChatScrollResult {
   tailSpacerRef: RefObject<HTMLDivElement | null>
   handleScroll: () => void
   handleUserScrollIntent: () => void
+  /** Pause follow and capture the viewport before an interactive height change. */
+  beginLayoutChange: () => void
+  /** Reconcile anchor geometry and restore the captured viewport after the change. */
+  finishLayoutChange: () => void
   /** ChatGPT-style: after send, pin the current user turn near the top. */
   requestScrollToActiveMessage: () => void
   scrollTranscriptToBottom: () => void
@@ -35,16 +37,10 @@ interface UseChatScrollResult {
 type FollowMode = 'bottom' | 'active-turn' | 'paused'
 
 export const ACTIVE_TURN_TOP_OFFSET_PX = 48
-/** Set on the scroll container while a user turn is anchored; DOM-side gate for external spacer writers. */
-export const ANCHOR_ACTIVE_DATA_ATTR = 'data-chat-anchor-active'
-export const ACTIVE_TURN_ANCHOR_SELECTOR = '[data-chat-active-turn-anchor]'
-export const TAIL_SPACER_SELECTOR = '[data-chat-tail-spacer]'
 const FOLLOW_SCROLL_EPSILON_PX = 1
-const PROGRAMMATIC_SCROLL_GUARD_MS = 150
 const FOLLOW_RETRY_FRAMES = 8
 const RESUME_SCROLL_THRESHOLD_PX = 10
 const USER_SCROLL_INTENT_WINDOW_MS = 900
-const ENABLE_CHAT_LENIS = import.meta.env.MODE !== 'test'
 
 const arrayLength = (value: unknown): number => (Array.isArray(value) ? value.length : 0)
 
@@ -58,8 +54,7 @@ const objectValue = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null
 
-const objectString = (value: unknown, key: string): string =>
-  stringValue(objectValue(value)?.[key])
+const objectString = (value: unknown, key: string): string => stringValue(objectValue(value)?.[key])
 
 const runTimelineLayoutSignature = (value: unknown): string => {
   if (!Array.isArray(value)) {
@@ -142,24 +137,6 @@ export const computeAnchorScrollGeometry = (
   return { targetTop, requiredTailSpacerHeight, effectiveMaxScrollTop }
 }
 
-/**
- * DOM-based anchor spacer sync for writers outside the hook (e.g. the thinking
- * block's expand/collapse compensation). No-ops unless the hook marked the
- * container as anchor-active.
- */
-export const syncAnchorTailSpacerDom = (container: HTMLElement) => {
-  if (container.getAttribute(ANCHOR_ACTIVE_DATA_ATTR) !== 'true') {
-    return
-  }
-  const anchor = container.querySelector(ACTIVE_TURN_ANCHOR_SELECTOR) as HTMLElement | null
-  const tailSpacer = container.querySelector(TAIL_SPACER_SELECTOR) as HTMLElement | null
-  if (!anchor || !tailSpacer) {
-    return
-  }
-  const { requiredTailSpacerHeight } = computeAnchorScrollGeometry(container, anchor, tailSpacer)
-  tailSpacer.style.height = `${requiredTailSpacerHeight}px`
-}
-
 interface LatestUserTurn {
   key: string
   /** True when the turn has no settled reply yet (just sent / still streaming). */
@@ -230,11 +207,6 @@ export function useChatScroll({
   const tailSpacerRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const resizeObserverRef = useRef<ResizeObserver | null>(null)
-  const lenisRef = useRef<Lenis | null>(null)
-  const lenisWrapperRef = useRef<HTMLDivElement | null>(null)
-  const lenisContentRef = useRef<HTMLDivElement | null>(null)
-  const lenisSetupRafRef = useRef<number | null>(null)
-  const scrollContentElementRef = useRef<HTMLDivElement | null>(null)
   const followModeRef = useRef<FollowMode>('bottom')
   /**
    * True once a user turn has been anchored ("pinned near top"). While active, the
@@ -246,86 +218,16 @@ export function useChatScroll({
   const anchorActiveRef = useRef(false)
   /** Id of the user turn the anchor currently belongs to (null = derive on next render). */
   const anchoredTurnKeyRef = useRef<string | null>(null)
-  const lastProgrammaticScroll = useRef(0)
   const pendingFollowRaf = useRef<number | null>(null)
   const lastUserScrollIntent = useRef(0)
+  const lastObservedScrollTopRef = useRef<number | null>(null)
+  const layoutChangeScrollTopRef = useRef<number | null>(null)
   const contentHeightRef = useRef<number | null>(null)
   const pendingContentHeightRef = useRef<number | null>(null)
   const transcriptLayoutSignature = useMemo(
     () => chatHistory.map(messageLayoutSignature).join('|'),
     [chatHistory]
   )
-
-  const markProgrammaticScroll = useCallback(() => {
-    lastProgrammaticScroll.current = Date.now()
-  }, [])
-
-  const clearPendingLenisSetup = useCallback(() => {
-    if (lenisSetupRafRef.current !== null) {
-      cancelAnimationFrame(lenisSetupRafRef.current)
-      lenisSetupRafRef.current = null
-    }
-  }, [])
-
-  const destroyChatLenis = useCallback(() => {
-    clearPendingLenisSetup()
-    lenisRef.current?.destroy()
-    lenisRef.current = null
-    lenisWrapperRef.current = null
-    lenisContentRef.current = null
-  }, [clearPendingLenisSetup])
-
-  const ensureChatLenis = useCallback(() => {
-    if (
-      !ENABLE_CHAT_LENIS ||
-      typeof window === 'undefined' ||
-      typeof ResizeObserver === 'undefined'
-    ) {
-      return
-    }
-
-    const wrapper = scrollContainerRef.current
-    const content = scrollContentElementRef.current
-    if (!wrapper || !content) {
-      return
-    }
-
-    if (
-      lenisRef.current &&
-      lenisWrapperRef.current === wrapper &&
-      lenisContentRef.current === content
-    ) {
-      lenisRef.current.resize()
-      return
-    }
-
-    destroyChatLenis()
-    lenisRef.current = new Lenis({
-      wrapper,
-      content,
-      eventsTarget: wrapper,
-      smoothWheel: true,
-      syncTouch: false,
-      lerp: 0.1,
-      autoRaf: true,
-      autoResize: false,
-      allowNestedScroll: true,
-    })
-    lenisWrapperRef.current = wrapper
-    lenisContentRef.current = content
-  }, [destroyChatLenis])
-
-  const scheduleChatLenisSetup = useCallback(() => {
-    if (!ENABLE_CHAT_LENIS || typeof window === 'undefined') {
-      return
-    }
-
-    clearPendingLenisSetup()
-    lenisSetupRafRef.current = window.requestAnimationFrame(() => {
-      lenisSetupRafRef.current = null
-      ensureChatLenis()
-    })
-  }, [clearPendingLenisSetup, ensureChatLenis])
 
   const clearTailSpacer = useCallback(() => {
     if (tailSpacerRef.current) {
@@ -342,16 +244,7 @@ export function useChatScroll({
 
   const scrollContainerTo = useCallback(
     (container: HTMLElement, top: number, behavior: ScrollBehavior) => {
-      const lenis = lenisRef.current
-      if (lenis && lenisWrapperRef.current === container) {
-        lenis.scrollTo(top, {
-          immediate: behavior !== 'smooth',
-          force: true,
-          duration: behavior === 'smooth' ? 0.45 : undefined,
-        })
-        return
-      }
-
+      lastObservedScrollTopRef.current = top
       container.scrollTo({ top, behavior })
     },
     []
@@ -359,14 +252,6 @@ export function useChatScroll({
 
   const setAnchorActive = useCallback((active: boolean) => {
     anchorActiveRef.current = active
-    const container = scrollContainerRef.current
-    if (container) {
-      if (active) {
-        container.setAttribute(ANCHOR_ACTIVE_DATA_ATTR, 'true')
-      } else {
-        container.removeAttribute(ANCHOR_ACTIVE_DATA_ATTR)
-      }
-    }
   }, [])
 
   /**
@@ -403,7 +288,6 @@ export function useChatScroll({
     }
 
     applyAnchorTailSpacer(container, activeMessage)
-    lenisRef.current?.resize()
   }, [applyAnchorTailSpacer])
 
   const scrollContainerToBottom = useCallback(
@@ -415,10 +299,9 @@ export function useChatScroll({
 
       syncTailSpacerToAnchor()
       scrollContainerTo(container, maxScrollTopFor(container), behavior)
-      markProgrammaticScroll()
       return true
     },
-    [markProgrammaticScroll, scrollContainerTo, syncTailSpacerToAnchor]
+    [scrollContainerTo, syncTailSpacerToAnchor]
   )
 
   const scrollActiveTurnIntoView = useCallback(
@@ -436,11 +319,10 @@ export function useChatScroll({
       // streamed chunk/layout pass fought user input and caused visible jitter.
       if (Math.abs(container.scrollTop - finalTop) > FOLLOW_SCROLL_EPSILON_PX) {
         scrollContainerTo(container, finalTop, behavior)
-        markProgrammaticScroll()
       }
       return true
     },
-    [applyAnchorTailSpacer, markProgrammaticScroll, scrollContainerTo, setAnchorActive]
+    [applyAnchorTailSpacer, scrollContainerTo, setAnchorActive]
   )
 
   const followCurrentMode = useCallback(
@@ -491,26 +373,39 @@ export function useChatScroll({
 
   const markUserScrollIntent = useCallback(() => {
     lastUserScrollIntent.current = Date.now()
-  }, [])
-
-  const isActiveTurnStillPinned = useCallback((): boolean => {
-    const container = scrollContainerRef.current
-    const activeMessage = activeMessageRef.current
-    if (!container || !activeMessage) {
-      return false
+    if (lastObservedScrollTopRef.current === null) {
+      lastObservedScrollTopRef.current = scrollContainerRef.current?.scrollTop ?? null
     }
-
-    const containerTop = container.getBoundingClientRect().top
-    const activeTop = activeMessage.getBoundingClientRect().top
-    const distanceFromPinnedOffset = Math.abs(activeTop - containerTop - ACTIVE_TURN_TOP_OFFSET_PX)
-    return distanceFromPinnedOffset <= ACTIVE_TURN_TOP_OFFSET_PX
   }, [])
+
+  const acceptUserScrollPosition = useCallback(
+    (container: HTMLElement) => {
+      lastObservedScrollTopRef.current = container.scrollTop
+
+      if (followModeRef.current === 'active-turn') {
+        if (isAtBottom(container)) {
+          followModeRef.current = 'bottom'
+          scrollContainerToBottom('auto')
+          return
+        }
+        followModeRef.current = 'paused'
+        clearPendingFollow()
+        return
+      }
+
+      if (isAtBottom(container)) {
+        followModeRef.current = 'bottom'
+        scrollContainerToBottom('auto')
+        return
+      }
+
+      followModeRef.current = 'paused'
+      clearPendingFollow()
+    },
+    [clearPendingFollow, scrollContainerToBottom]
+  )
 
   const handleScroll = useCallback(() => {
-    if (Date.now() - lastProgrammaticScroll.current < PROGRAMMATIC_SCROLL_GUARD_MS) {
-      return
-    }
-
     const container = scrollContainerRef.current
     if (!container) {
       return
@@ -523,32 +418,37 @@ export function useChatScroll({
       return
     }
 
-    if (followModeRef.current === 'active-turn') {
-      // While pinned, the anchor position usually *is* the max scroll point, so a
-      // plain isAtBottom check here used to fire on any wheel tick and destroy the
-      // anchored layout. Small movements near the pin stay in active-turn (the next
-      // content update realigns); larger ones hand control to the user.
-      if (isActiveTurnStillPinned()) {
-        return
-      }
-      if (isAtBottom(container)) {
-        followModeRef.current = 'bottom'
-        return
-      }
-      followModeRef.current = 'paused'
-      clearPendingFollow()
+    const lastObservedScrollTop = lastObservedScrollTopRef.current
+    const hasUserMovement =
+      lastObservedScrollTop !== null &&
+      Math.abs(container.scrollTop - lastObservedScrollTop) > FOLLOW_SCROLL_EPSILON_PX
+    if (!hasUserMovement) {
       return
     }
+    acceptUserScrollPosition(container)
+  }, [acceptUserScrollPosition])
 
-    if (isAtBottom(container)) {
-      followModeRef.current = 'bottom'
-      scrollContainerToBottom('auto')
+  const beginLayoutChange = useCallback(() => {
+    const container = scrollContainerRef.current
+    if (!container) {
       return
     }
-
+    layoutChangeScrollTopRef.current = container.scrollTop
     followModeRef.current = 'paused'
     clearPendingFollow()
-  }, [clearPendingFollow, isActiveTurnStillPinned, scrollContainerToBottom])
+  }, [clearPendingFollow])
+
+  const finishLayoutChange = useCallback(() => {
+    const container = scrollContainerRef.current
+    const preservedScrollTop = layoutChangeScrollTopRef.current
+    layoutChangeScrollTopRef.current = null
+    if (!container || preservedScrollTop === null) {
+      return
+    }
+
+    syncTailSpacerToAnchor()
+    scrollContainerTo(container, preservedScrollTop, 'auto')
+  }, [scrollContainerTo, syncTailSpacerToAnchor])
 
   const scrollTranscriptToBottom = useCallback(() => {
     followModeRef.current = 'bottom'
@@ -573,10 +473,6 @@ export function useChatScroll({
       }
 
       if (previousHeight === height) {
-        // ResizeObserver also reports width-only changes. Lenis auto-resize is
-        // disabled so sidebar drags can be suspended; keep ordinary viewport
-        // and container resizes correct through this coalesced observer.
-        lenisRef.current?.resize()
         return
       }
 
@@ -585,8 +481,6 @@ export function useChatScroll({
         return
       }
 
-      lenisRef.current?.resize()
-
       if (followModeRef.current === 'bottom' || followModeRef.current === 'active-turn') {
         scheduleFollow('auto', FOLLOW_RETRY_FRAMES)
         return
@@ -594,24 +488,21 @@ export function useChatScroll({
 
       // Paused: keep the anchor spacer in sync (shrink as content grows, grow back
       // on collapse) so geometry stays stable without moving the user's viewport.
+      // A resize is never permission to resume follow: with an anchor spacer the
+      // pinned position is also the numeric max scroll position, so isAtBottom
+      // would misclassify a layout change as an explicit return to the bottom.
       syncTailSpacerToAnchor()
-      if (isAtBottom(container)) {
-        followModeRef.current = 'bottom'
-        scrollContainerToBottom('auto')
-      }
     },
-    [scheduleFollow, scrollContainerToBottom, syncTailSpacerToAnchor]
+    [scheduleFollow, syncTailSpacerToAnchor]
   )
 
   const scrollContentRef = useCallback<RefCallback<HTMLDivElement>>(
     (node) => {
       resizeObserverRef.current?.disconnect()
       resizeObserverRef.current = null
-      scrollContentElementRef.current = node
       contentHeightRef.current = null
 
       if (!node || typeof ResizeObserver === 'undefined') {
-        destroyChatLenis()
         return
       }
 
@@ -628,9 +519,8 @@ export function useChatScroll({
       })
       observer.observe(node)
       resizeObserverRef.current = observer
-      scheduleChatLenisSetup()
     },
-    [destroyChatLenis, handleContentResize, scheduleChatLenisSetup]
+    [handleContentResize]
   )
 
   useEffect(() => {
@@ -638,7 +528,6 @@ export function useChatScroll({
       const pendingHeight = pendingContentHeightRef.current
       pendingContentHeightRef.current = null
       if (pendingHeight == null) {
-        lenisRef.current?.resize()
         return
       }
       handleContentResize(pendingHeight)
@@ -692,9 +581,8 @@ export function useChatScroll({
       clearPendingFollow()
       resizeObserverRef.current?.disconnect()
       resizeObserverRef.current = null
-      destroyChatLenis()
     },
-    [clearPendingFollow, destroyChatLenis]
+    [clearPendingFollow]
   )
 
   return {
@@ -705,6 +593,8 @@ export function useChatScroll({
     tailSpacerRef,
     handleScroll,
     handleUserScrollIntent: markUserScrollIntent,
+    beginLayoutChange,
+    finishLayoutChange,
     requestScrollToActiveMessage,
     scrollTranscriptToBottom,
   }

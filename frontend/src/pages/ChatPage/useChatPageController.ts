@@ -21,13 +21,14 @@ import {
   scopedChatStorageKey,
   setStorageItem,
 } from './chatStreamUtils'
-import type { ChatMention } from './mentions/types'
+import { type ChatMention, chatMentionsEqual } from './mentions/types'
 import type { MessageFeedback } from './types'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
 
 const DEFAULT_MODEL = DEFAULT_CHAT_MODEL_ID
 const CHAT_DRAFT_PREFIX = 'vestry_chat_draft:'
+const CHAT_DRAFT_PERSIST_DELAY_MS = 250
 
 type InteractionFeedbackResponse = {
   interaction_id: string
@@ -116,7 +117,9 @@ export function useChatPageController({
   const [editingMessageDraft, setEditingMessageDraft] = useState<EditingMessageDraft | null>(null)
   const [composerFocusKey, setComposerFocusKey] = useState(0)
   const setComposerMentions = useCallback((nextMentions: ChatMention[]) => {
-    setMentions(nextMentions)
+    setMentions((currentMentions) =>
+      chatMentionsEqual(currentMentions, nextMentions) ? currentMentions : nextMentions
+    )
   }, [])
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
@@ -191,7 +194,10 @@ export function useChatPageController({
   }, [sessionId, userId])
 
   useEffect(() => {
-    setStorageItem(draftStorageKey(sessionId, userId), JSON.stringify({ input, mentions }))
+    const timeoutId = window.setTimeout(() => {
+      setStorageItem(draftStorageKey(sessionId, userId), JSON.stringify({ input, mentions }))
+    }, CHAT_DRAFT_PERSIST_DELAY_MS)
+    return () => window.clearTimeout(timeoutId)
   }, [input, mentions, sessionId, userId])
 
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
@@ -222,6 +228,8 @@ export function useChatPageController({
     scrollContentRef,
     handleScroll,
     handleUserScrollIntent,
+    beginLayoutChange,
+    finishLayoutChange,
     requestScrollToActiveMessage,
     scrollTranscriptToBottom,
   } = useChatScroll({
@@ -965,6 +973,8 @@ export function useChatPageController({
     handleRegenerate,
     handleScroll,
     handleUserScrollIntent,
+    beginLayoutChange,
+    finishLayoutChange,
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
