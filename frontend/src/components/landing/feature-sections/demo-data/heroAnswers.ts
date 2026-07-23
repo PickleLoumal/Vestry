@@ -68,8 +68,8 @@ const TOKYO = {
     'Planned ten-day Tokyo budget',
     'HK$27,800',
     '27800',
-    'scout',
-    'travel_destination_cost_search',
+    'web',
+    'web_search',
     'travel.tokyo.standard.total'
   ),
   postTrip: money(
