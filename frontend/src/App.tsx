@@ -11,8 +11,8 @@ import { beforeSendAnalyticsEvent } from '@/lib/analytics'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Analytics } from '@vercel/analytics/react'
-import { Suspense, lazy } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { Suspense, lazy, useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
 import { SettingsLayout } from './components/layout/SettingsLayout'
 import { useMarketData } from './hooks'
@@ -124,6 +124,11 @@ const OnboardingPage = lazy(() =>
     default: module.OnboardingPage,
   }))
 )
+const DesktopSettingsPage = lazy(() =>
+  import('./pages/DesktopSettingsPage').then((module) => ({
+    default: module.DesktopSettingsPage,
+  }))
+)
 
 // Create a client
 const queryClient = new QueryClient({
@@ -135,6 +140,18 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+function DesktopNavigationBridge() {
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    return window.vestryDesktop?.onNavigate((navigationPath) => {
+      navigate(navigationPath)
+    })
+  }, [navigate])
+
+  return null
+}
 
 function AppContent() {
   const { marketData, marketLoading } = useMarketData()
@@ -178,6 +195,7 @@ function AppContent() {
             <Route path="/settings" element={<SettingsLayout />}>
               <Route index element={<Navigate to="profile" replace />} />
               <Route path="profile" element={<ProfilePage />} />
+              <Route path="desktop" element={<DesktopSettingsPage />} />
               <Route path="privacy" element={<PrivacyDiagnosticsPage />} />
               <Route path="ai-models" element={<AiModelsPage />} />
               <Route path="ai-providers" element={<AiProviderKeysPage />} />
@@ -202,6 +220,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+        <DesktopNavigationBridge />
         <AdminAuthProvider>
           <UserAuthProvider>
             <BetaFeedbackProvider>

@@ -5,6 +5,7 @@ export default defineConfig({
     'src/main.ts',
     'src/preload.ts',
     'src/csp.ts',
+    'src/desktop-preferences.ts',
     'src/navigation.ts',
     'src/security.ts',
     'src/sentry-scrub.ts',

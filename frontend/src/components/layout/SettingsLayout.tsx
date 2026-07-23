@@ -7,6 +7,7 @@ import {
   Analytics01Icon,
   Archive03Icon,
   Book03Icon,
+  ComputerIcon,
   DashboardSpeed01Icon,
   FileImportIcon,
   Key01Icon,
@@ -38,7 +39,10 @@ type SettingsNavSection = {
 
 const SETTINGS_SIDEBAR_WIDTH = 248
 
-function buildSettingsSections(showTools: boolean): SettingsNavSection[] {
+function buildSettingsSections(
+  showTools: boolean,
+  showDesktopSettings: boolean
+): SettingsNavSection[] {
   const aiItems: SettingsNavItem[] = [
     { text: 'AI models', href: '/settings/ai-models', icon: AiBrowserIcon },
     {
@@ -66,6 +70,20 @@ function buildSettingsSections(showTools: boolean): SettingsNavSection[] {
   ]
 
   return [
+    ...(showDesktopSettings
+      ? [
+          {
+            title: 'App',
+            items: [
+              {
+                text: 'Desktop app',
+                href: '/settings/desktop',
+                icon: ComputerIcon,
+              },
+            ],
+          } satisfies SettingsNavSection,
+        ]
+      : []),
     {
       title: 'Personal',
       items: [
@@ -114,9 +132,13 @@ export function SettingsLayout() {
   const navigate = useNavigate()
   const { me } = useUserAuth()
   const showTools = Boolean(me?.isAdmin)
-  const sections = useMemo(() => buildSettingsSections(showTools), [showTools])
+  const hasDesktopApi = typeof window !== 'undefined' && Boolean(window.vestryDesktop)
+  const sections = useMemo(
+    () => buildSettingsSections(showTools, hasDesktopApi),
+    [hasDesktopApi, showTools]
+  )
   const isDesktopShell =
-    isLocalAppMode() || (typeof window !== 'undefined' && Boolean(window.vestryDesktop))
+    isLocalAppMode() || hasDesktopApi
 
   return (
     <div
