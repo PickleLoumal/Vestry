@@ -318,6 +318,12 @@ class ChatRunEventStore:
     ) -> list[ChatRunEventRecord]:
         """Persist a compaction checkpoint with replacement history."""
 
+        if checkpoint.created_for_run_id != run_id:
+            raise ValueError(
+                "checkpoint.created_for_run_id must match "
+                "append_context_checkpoint.run_id"
+            )
+
         async with self._memory._connection() as conn, conn.transaction():
             await self._lock_run_lifecycle(conn, run_id=run_id)
             await self._raise_if_terminal(

@@ -624,6 +624,14 @@ def _rollout_response_items(
                 error=str(exc),
             )
             continue
+        record_run_id = getattr(records[index], "run_id", None)
+        if checkpoint.created_for_run_id != record_run_id:
+            logger.warning(
+                "chat_run_events_checkpoint_run_mismatch",
+                run_id=record_run_id,
+                created_for_run_id=checkpoint.created_for_run_id,
+            )
+            continue
         base = _checkpoint_projection(checkpoint.replacement_history, policy=policy)
         start = index + 1
         break

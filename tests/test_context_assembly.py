@@ -200,6 +200,33 @@ def test_chat_run_events_store_reverse_scans_checkpoint():
     ]
 
 
+def test_chat_run_events_store_skips_checkpoint_owned_by_different_run():
+    valid_replacement = [
+        response_item_from_message(role="user", content="kept-u", run_id="valid"),
+        response_item_from_message(
+            role="assistant", content="kept-a", run_id="valid"
+        ),
+    ]
+    mismatched = _checkpoint(
+        "newer-record",
+        [response_item_from_message(role="user", content="injected", run_id="x")],
+    )
+    mismatched.event["created_for_run_id"] = "different-run"
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            *_committed("old", "old-u", "old-a"),
+            _checkpoint("valid", valid_replacement),
+            *_committed("suffix", "suffix-u", "suffix-a"),
+            mismatched,
+        )
+    )
+
+    assert store.history_pairs() == [
+        ConversationTurn(user="kept-u", assistant="kept-a"),
+        ConversationTurn(user="suffix-u", assistant="suffix-a"),
+    ]
+
+
 def test_chat_run_events_store_prefers_response_item_rollout():
     store = ChatRunEventsTranscriptStore(
         records=(

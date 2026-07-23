@@ -221,6 +221,29 @@ async def test_append_context_checkpoint_uses_context_checkpoint_kind() -> None:
 
 
 @pytest.mark.asyncio
+async def test_append_context_checkpoint_rejects_run_mismatch() -> None:
+    memory = _FakeMemory()
+    store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
+    checkpoint = ContextCheckpointItem(
+        message="Summary",
+        replacement_history=[],
+        original_item_count=0,
+        reason="token_budget",
+        trigger="auto",
+        created_for_run_id="different-run",
+    )
+
+    with pytest.raises(ValueError, match="created_for_run_id must match"):
+        await store.append_context_checkpoint(
+            run_id="run-compact",
+            session_id="session-1",
+            checkpoint=checkpoint,
+        )
+
+    assert memory.conn.fetch_calls == []
+
+
+@pytest.mark.asyncio
 async def test_commit_terminal_commits_items_before_terminal_atomically() -> (
     None
 ):
