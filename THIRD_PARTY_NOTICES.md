@@ -40,9 +40,23 @@ project accordingly.
 | cashflower | MIT |
 | numpy, scipy | BSD-3-Clause |
 | chromadb | Apache-2.0 |
-| LangChain / LangGraph | MIT |
+| langchain-core | MIT |
 | React, Vite, TanStack Query | MIT |
 | electron-builder, electron-updater | MIT |
+
+## Vestry Loop architecture references
+
+The framework-free runtime adopts session/task ownership, event ordering,
+provider-loop, tool-dispatch, compaction, and recovery semantics from the
+following pinned open-source revisions. Their source code is not bundled as a
+runtime dependency; the exact files and applied invariants are recorded in
+[`docs/architecture/vestry-loop.md`](docs/architecture/vestry-loop.md).
+
+| Project | Revision | License |
+|---------|----------|---------|
+| OpenAI Codex | `65ae4c26e088913176a50d6daeb742d00942caee` | Apache-2.0 |
+| xAI grok-build | `3af4d5d39897855bdcc74f23e690024a5dc05573` | Apache-2.0 |
+| NousResearch Hermes Agent | `8967e73e67838c8a67cc412e9c8eb9d791cc1f20` | MIT |
 
 ## CSV import design references
 
