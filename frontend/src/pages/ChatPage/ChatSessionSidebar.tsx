@@ -927,8 +927,8 @@ export function ChatSessionSidebar({
     ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
     : 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
   const hoverFromIdle = embedded
-    ? 'bg-gradient-to-l from-[#F3F3F4] via-[#F3F3F4]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
-    : 'bg-gradient-to-l from-[#F3F3F4] via-[#F3F3F4]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
+    ? 'bg-gradient-to-l from-[#FCFCFC] via-[#FCFCFC]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
+    : 'bg-gradient-to-l from-[#FCFCFC] via-[#FCFCFC]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
 
   const renderSessionRow = (session: SessionInfo, pinnedRow = false) => {
     const isEditing = editingSessionId === session.id
