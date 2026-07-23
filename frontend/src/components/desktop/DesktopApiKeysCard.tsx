@@ -5,8 +5,8 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 
 /**
- * Write-only BYOK management shared by browser and desktop surfaces.
- * Credentials are encrypted by the backend and scoped to the authenticated user.
+ * Write-only BYOK management for providers that remain user-funded.
+ * Vestry-funded GLM and Voyage credentials are intentionally not exposed.
  */
 
 const KEY_FIELDS = [
@@ -17,14 +17,6 @@ const KEY_FIELDS = [
   {
     name: 'gemini',
     label: 'Google Gemini API key',
-  },
-  {
-    name: 'glm',
-    label: 'Z.ai API key',
-  },
-  {
-    name: 'voyage',
-    label: 'Voyage AI API key',
   },
 ] as const
 

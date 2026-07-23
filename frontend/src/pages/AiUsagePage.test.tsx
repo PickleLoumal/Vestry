@@ -25,6 +25,7 @@ vi.mock('recharts', () => ({
 import {
   AiUsagePage,
   fillUsageDays,
+  formatShadowCredits,
   formatUsageCost,
   formatUsageModelLabel,
   resolveUsageRecentTotal,
@@ -42,6 +43,10 @@ const usageResponse = {
     output_tokens: 20,
     reasoning_tokens: 3,
     total_tokens: 120,
+    shadow_credit_microcredits: 83_520,
+    shadow_cost_usd_ticks: 2_088_000,
+    glm_credit_microcredits: 83_520,
+    voyage_credit_microcredits: 0,
   },
   daily: [
     {
@@ -52,6 +57,10 @@ const usageResponse = {
       output_tokens: 20,
       reasoning_tokens: 3,
       total_tokens: 120,
+      shadow_credit_microcredits: 83_520,
+      shadow_cost_usd_ticks: 2_088_000,
+      glm_credit_microcredits: 83_520,
+      voyage_credit_microcredits: 0,
     },
   ],
   recent: [
@@ -60,6 +69,7 @@ const usageResponse = {
       created_at: '2026-07-18T08:00:00Z',
       scenario: 'chat',
       provider: 'glm',
+      provider_request_id: 'glm-provider-request-1',
       model: 'glm-5.2',
       model_label: 'glm-5.2-max',
       reasoning_effort: 'max',
@@ -71,6 +81,15 @@ const usageResponse = {
       cost_usd_ticks: 2_088_000,
       cost_source: 'estimated',
       duration_ms: 400,
+      run_id: 'run-1',
+      session_id: 'session-1',
+      credit_receipt_id: 'credit-receipt-1',
+      credit_microcredits: 83_520,
+      usage_kind: 'inference',
+      input_type: null,
+      credit_pricing_version: 'vestry-credit-usd-0.0025-v1',
+      provider_pricing_version: 'zai-on-demand-2026-07-18',
+      billing_scope: 'user',
     },
   ],
   recent_total: 603,
@@ -133,13 +152,17 @@ describe('AiUsagePage', () => {
       'Date',
       'Feature',
       'Model',
+      'Type',
       'Tokens',
+      'Credits',
       'Cost',
     ])
     expect(tableView.getByText('glm-5.2-max')).toBeInTheDocument()
     expect(tableView.getByText('Chat')).toBeInTheDocument()
     expect(tableView.getByText('Session titles')).toBeInTheDocument()
     expect(tableView.getAllByText('120').length).toBeGreaterThan(0)
+    expect(tableView.getAllByText('Inference')).toHaveLength(2)
+    expect(tableView.getAllByText('0.084').length).toBeGreaterThan(0)
     expect(tableView.getAllByText('~$0.0002').length).toBeGreaterThan(0)
     // Default 30d includes both June + July fixture rows from the mock.
     expect(screen.getByText('Showing 1-2 of 2')).toBeInTheDocument()
@@ -212,6 +235,10 @@ describe('AiUsagePage', () => {
           output_tokens: 2,
           reasoning_tokens: 0,
           total_tokens: 12,
+          shadow_credit_microcredits: 0,
+          shadow_cost_usd_ticks: 0,
+          glm_credit_microcredits: 0,
+          voyage_credit_microcredits: 0,
         },
         {
           date: '2026-07-18',
@@ -221,6 +248,10 @@ describe('AiUsagePage', () => {
           output_tokens: 3,
           reasoning_tokens: 1,
           total_tokens: 23,
+          shadow_credit_microcredits: 0,
+          shadow_cost_usd_ticks: 0,
+          glm_credit_microcredits: 0,
+          voyage_credit_microcredits: 0,
         },
       ],
       '2026-07-16',
@@ -236,6 +267,9 @@ describe('AiUsagePage', () => {
     expect(formatUsageCost(37_756_000, 'estimated')).toBe('~$0.0038')
     expect(formatUsageCost(0, 'estimated')).toBe('Free')
     expect(formatUsageCost(null, null)).toBe('—')
+    expect(formatShadowCredits(83_520)).toBe('0.084')
+    expect(formatShadowCredits(48)).toBe('<0.001')
+    expect(formatShadowCredits(null)).toBe('—')
   })
 
   it('formats model labels with effort suffixes', () => {
