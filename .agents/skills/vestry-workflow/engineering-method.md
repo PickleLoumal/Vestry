@@ -83,9 +83,9 @@ Start diagnosis with a bounded hypothesis table. Typical ownership layers are:
 ```text
 UI state
   -> reducer / hydration
-  -> WebSocket or SSE projection
+  -> SessionActor WebSocket projection
   -> runtime event
-  -> LangGraph / Responses node
+  -> VestryLoop step / ModelToolLoop
   -> tool handler
   -> service / repository
   -> persistence or provider
@@ -125,8 +125,9 @@ same user-visible failure.
 
 ### Immutable JSON is one owning contract
 
-When an internal snapshot crosses Runtime, LangGraph, checkpoint, permission,
-or event seams, distinguish its two representations explicitly:
+When an internal snapshot crosses `TurnExecutionContext`, durable-frontier,
+permission, persistence, or event seams, distinguish its two representations
+explicitly:
 
 - canonical in-process snapshots may use immutable `Mapping`/tuple containers;
 - runtime events, persistence payloads, and wire data must validate and
@@ -138,11 +139,11 @@ each failing metadata field separately. Find the module that owns JSON
 normalize/freeze/thaw semantics and make its interface accept both canonical
 immutable snapshots and ordinary JSON input.
 
-Keep one dependency-neutral implementation and re-export it only when an old
-import path must remain compatible. Runtime modules must not depend on a
-LangGraph module merely to thaw generic JSON. A shallow `dict(snapshot)` is not
-a thaw: nested tuple and `mappingproxy` values survive. Normalize or thaw the
-whole object before interpreting nested fields.
+Keep one dependency-neutral implementation in `vestry.runtime.json_types`.
+Runtime modules must not depend on an orchestration module merely to thaw
+generic JSON. A shallow `dict(snapshot)` is not a thaw: nested tuple and
+`mappingproxy` values survive. Normalize or thaw the whole object before
+interpreting nested fields.
 
 During the separate review pass, search both explicit event construction and
 silent filtering. `isinstance(item, dict)` can discard a valid immutable

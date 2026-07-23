@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Vestry** is an AI-powered personal finance intelligence system. Its core premise is a **Dual-Core Architecture** that separates deterministic financial calculations (PostgreSQL ledger) from probabilistic LLM reasoning (multi-agent pipeline) to prevent AI hallucinations on numbers.
+**Vestry** is an AI-powered personal finance intelligence system. Its core premise is a **Dual-Core Architecture** that separates deterministic financial calculations (PostgreSQL ledger) from probabilistic LLM reasoning (the framework-free Vestry Loop) to prevent AI hallucinations on numbers.
 
 ## Commands
 
@@ -57,18 +57,19 @@ alembic upgrade head  # Apply all pending migrations
 
 ### Dual-Core Design
 - **Core A (Deterministic)**: PostgreSQL 16 ledger at port 5434. All financial numbers live here. Double-entry bookkeeping via SQLAlchemy async + Alembic migrations in `alembic/`.
-- **Core B (Probabilistic)**: LangGraph-orchestrated multi-agent pipeline that reasons *about* ledger data but never invents numbers.
+- **Core B (Probabilistic)**: framework-free Vestry Loop that coordinates multi-model reasoning *about* ledger data but never invents numbers.
 
 ### Backend Layers (Clean Architecture)
 
 ```
 vestry/
 ├── domain/          # Entities + interfaces (no external deps)
-├── application/     # Business logic, pipeline orchestration
+├── application/     # Business logic and use-case services
 ├── infrastructure/  # LLM clients, RAG, market data, DB adapters
 ├── ledger/          # PostgreSQL subsystem (models, repositories, db.py)
 ├── agents/          # 4-agent family: Scout, Quant, Guardian, Strategist
-├── orchestrator/    # LangGraph routing + agent DAG
+├── runtime/         # Vestry Loop, turn coordination, sessions, events, providers, retrieval
+├── orchestrator/    # Tool contracts, registry, policy, scheduling, runtime prompts
 ├── presentation/    # FastAPI app, routers, Pydantic schemas
 ├── prompts/         # Agent system prompts (runtime vs. registry split)
 └── config.py        # Pydantic-settings env config
@@ -79,25 +80,35 @@ packages/
 
 **Dependency rule**: Domain ← Application ← Infrastructure ← Presentation. Never import upward.
 
-### Typed attribution pipeline (LangGraph)
+### Vestry Loop and typed attribution
 
-`bootstrap → planning → retrieval → tool execution → synthesis → verification → finalize`
+`SessionActor → TurnCoordinator → VestryLoop → optional retrieval → ModelToolLoop → AnswerVerifier → finalize`
 
-1. **Tools** publish run-scoped `EvidenceObservation` records with revisioned
-   sources and exact `Decimal` quantity identities.
-2. **Synthesis** may call Scout, Quant, ledger, market, and proposal tools. It
-   buffers the final model text while reasoning, commentary, and tool lifecycle
-   events continue streaming.
-3. **Compilation** resolves current-turn value/citation aliases into one typed
-   `AnswerDocument + AttributionGraphSnapshot`, including atomic claims, answer
-   spans, evidence edges, and formula provenance.
-4. **Guardian** deterministically validates identity, source revision, spans,
-   quantities, formulas, and coverage. Invalid attribution fails closed; it does
-   not guess provenance from similar values.
-5. **Finalize** emits one complete `AnswerDocumentEvent`, followed by
-   `RunCompletedEvent`. `RunOutput` persists the same document/attribution pair;
-   there is no markdown, fact-row, or answer-delta mirror.
-6. **Semantic checking** runs only in the asynchronous shadow evaluator. It
+Canonical ownership invariants and the pinned Codex → grok-build → Hermes
+reference hierarchy live in `docs/architecture/vestry-loop.md`.
+
+1. **Turn ownership**: `SessionActor` serializes one active turn per session,
+   persists structural events before fan-out, and durably batches high-frequency
+   reasoning; `TurnCoordinator` owns admission, tenant scopes, permission
+   continuation, and post-turn work.
+2. **Execution**: `VestryLoop` owns one cancellable turn task. Agentic turns use
+   `ContextRetrievalService` and the dynamic `ModelToolLoop`; the closed-set
+   direct route skips retrieval, history, skill catalog, and tool schemas.
+3. **Context**: provider input is assembled from committed events on the active
+   branch. Current-session interactions are not injected again through semantic
+   retrieval, and historical function calls are kept only with matching outputs.
+4. **Tools** publish run-scoped `EvidenceObservation` records with revisioned
+   sources and exact `Decimal` quantity identities. The durable intent frontier
+   and tool-execution ledger decide execute/replay/uncertain so completed side
+   effects are not repeated.
+5. **Compilation and verification** resolve current-turn value/citation aliases
+   into one typed `AnswerDocument + AttributionGraphSnapshot`. `AnswerVerifier`
+   deterministically validates identities, source revisions, spans, quantities,
+   formulas, and coverage; integrity failures fail closed.
+6. **Publication**: one run-owned `RunEventEmitter` assigns the run ID, gap-free
+   sequence, and terminal event. Finalize emits one `AnswerDocumentEvent` and one
+   terminal event; producers never restamp envelopes.
+7. **Semantic checking** runs only in the asynchronous shadow evaluator. It
    measures claim support, contradiction, citation necessity, coverage, and
    retrieval quality without mutating the live answer graph or delaying delivery.
 

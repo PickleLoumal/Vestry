@@ -928,11 +928,18 @@ shadcn `Command` / `cmdk` for these attribute menus.
 
 ### Direct icon placement
 
-- Icons and brand marks are direct children of the actionable row or pill.
-- Do not place routine type, date, account, or category icons inside an extra
-  pale rounded square, bordered tile, or decorative container.
-- A wrapper is justified only when it owns a real interaction or hit target;
-  layout convenience alone is not sufficient.
+- **All icons and brand marks** are direct children of their owning row, pill,
+  button, link, or surface. This is a global rule, not a picker-only rule; it
+  covers semantic, status, navigation, empty-state, decorative, and brand
+  icons.
+- Never add an intermediate `span`/`div` solely to give an icon a pale fill,
+  border, radius, fixed tile, alignment box, or other decorative chrome.
+- When the icon is actionable, the actual `button` or `a` owns its hit target,
+  hover, focus, and accessibility state, and the icon remains a direct child of
+  that control. Do not nest another icon container inside it.
+- A wrapper is allowed only when it owns necessary non-redundant behavior the
+  icon itself cannot provide. Layout convenience alone is insufficient, and
+  the wrapper must not create visible tile chrome by default.
 - Keep icon size independent from row height. A `40-44px` row normally contains
   a `14-16px` icon without displaying a matching icon container.
 - Use Hugeicons for ordinary UI symbols. Card-network marks are the explicit
@@ -1367,6 +1374,12 @@ four independent layers. Do not shrink everything together.
 - When an account is selected, render the canonical `AccountCardPill` language:
   network logo, account name, and masked last four. Do not fall back to a plain
   account-name string when card identity is available.
+- The transaction footer Account selector keeps the formal `26px` shell. Derive
+  its account mark from both `VestryAccountPill` `size="inline"` icon-size and
+  painted-height tokens, applying one shared proportional scale to both values.
+  Keep the mark, name, and last four as direct flex children on the trigger's
+  shared vertical centerline; do not add a nested alignment wrapper or separate
+  width/height scaling constants.
 - Apply the same lightweight shell language to the top `Transactions`
   breadcrumb pill when requested. This does not imply changing the amount
   currency pill.
@@ -2297,7 +2310,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Moving across gutters does not create hover dead zones.
 - [ ] Focus remains keyboard-visible without a heavy black frame.
 - [ ] Small visible icons retain adequate hit areas.
-- [ ] Routine picker icons and card-network marks are not nested inside decorative icon tiles.
+- [ ] Every icon and brand mark is free of redundant outer containers; an actionable icon is a direct child of its real button/link, with no nested decorative tile.
 - [ ] Expand arrows, category markers, and ellipsis actions do not gain unwanted outer hover containers.
 - [ ] Adjacent selected rows merge without seams or repeated radii.
 - [ ] Partial parent selection renders a neutral minus and `aria-checked="mixed"`.

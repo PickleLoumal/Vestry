@@ -1,6 +1,6 @@
 # Vestry Chat Runtime
 
-Use this module for Chat, WebSocket/SSE transport, session actors, Responses
+Use this module for Chat, WebSocket transport, session actors, Vestry/model-tool
 loops, permissions, progress events, context compaction, and long-running
 financial analysis.
 
@@ -99,20 +99,21 @@ shimmer.
 
 ## Event Contract And Transport Parity
 
-For every changed event verify both active transports and restoration:
+For every changed event verify live WebSocket delivery and restoration:
 
 ```text
-LangGraph / Responses loop
+VestryLoop / ModelToolLoop
   -> runtime event contract
   -> durable event store
-  -> WebSocket and/or SSE projection
+  -> SessionActor WebSocket projection
   -> client projector/reducer
   -> transcript store
   -> history hydration
   -> renderer
 ```
 
-- Identify whether the current app uses the WebSocket/session path or SSE.
+- The current Chat app uses `/agents/ws` through the resident `SessionActor`;
+  do not design against the removed Chat SSE routes.
 - Live projection and history hydration must converge to the same state.
 - Event payloads contain JSON values at the wire/persistence seam.
 - Stable IDs, not labels or array positions, merge repeated lifecycle updates.
@@ -122,16 +123,15 @@ LangGraph / Responses loop
 
 ## Frozen JSON Checkpoints And Events
 
-Durable checkpoints and LangGraph state use deeply immutable JSON snapshots;
-runtime events, persistence rows, and transports use JSON-compatible
-objects/arrays. These are two representations of the same data, not two
-different contracts.
+`TurnContextSnapshot`, durable intent frontiers, and permission checkpoints use
+deeply immutable JSON snapshots; runtime events, persistence rows, and
+transports use JSON-compatible objects/arrays. These are two representations
+of the same data, not two different contracts.
 
 Use one canonical, dependency-neutral JSON snapshot module for recursive
-normalize, freeze, and thaw behavior. Runtime contracts and LangGraph state
-must share that implementation. A legacy LangGraph import may re-export the
-canonical functions for compatibility, but it must not maintain a second
-implementation.
+normalize, freeze, and thaw behavior. Runtime contracts, turn snapshots, and
+durable frontiers must share `vestry.runtime.json_types`; do not maintain a
+second implementation or a compatibility re-export from a deleted runtime.
 
 At every checkpoint or permission-resume seam:
 
@@ -144,7 +144,7 @@ At every checkpoint or permission-resume seam:
 
 Never use `dict(frozen_snapshot)` as a recursive conversion. It copies only the
 outer object and leaves nested tuple/`mappingproxy` values frozen. This can
-either fail visibly when constructing `RunStartedEvent`, `PhaseEvent`,
+either fail visibly when constructing `RunStartedEvent`, `WorkActivityEvent`,
 `ToolCallEvent`, or `RunError`, or silently drop data when a recovery filter
 checks only for `dict`.
 
@@ -234,7 +234,7 @@ For a runtime change, cover the smallest relevant set:
 - event JSON serialization;
 - frozen checkpoint metadata restores mentions, provider options, grants, and
   trigger evidence without tuple/`mappingproxy` leakage;
-- WS/SSE projection when both are supported;
+- WebSocket live projection and reconnect replay;
 - live transcript versus history hydration parity;
 - preview-to-final replacement;
 - terminalization on verifier/provider failure.
