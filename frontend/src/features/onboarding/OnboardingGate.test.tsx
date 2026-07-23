@@ -100,13 +100,16 @@ describe('OnboardingGate', () => {
     expect(await screen.findByTestId('location')).toHaveTextContent('/onboarding')
   })
 
-  it('shows the animated Vestry mark while preparing the workspace', () => {
+  it('shimmers the complete Vestry mark while preparing the workspace', () => {
     vi.mocked(onboardingApi.getState).mockReturnValue(new Promise(() => {}))
 
     renderGate('/chat')
 
     expect(screen.getByRole('status', { name: 'Preparing your workspace' })).toBeVisible()
-    expect(screen.getByRole('img', { name: 'Vestry is preparing your workspace' })).toBeVisible()
+    expect(screen.getByRole('img', { name: 'Vestry is preparing your workspace' })).toHaveAttribute(
+      'data-motion',
+      'logo-shimmer'
+    )
   })
 
   it('starts onboarding once for a user who has not begun', async () => {

@@ -1,4 +1,4 @@
-import { VestryThinkingLogo } from '@/components/brand/VestryThinkingLogo'
+import { VestryLogoShimmer } from '@/components/brand/VestryLogoShimmer'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -103,7 +103,7 @@ export function OnboardingGate() {
         className="flex min-h-screen items-center justify-center bg-[#f3f3f4]"
         aria-label="Preparing your workspace"
       >
-        <VestryThinkingLogo
+        <VestryLogoShimmer
           className="size-16 text-zinc-300"
           ariaLabel="Vestry is preparing your workspace"
         />
