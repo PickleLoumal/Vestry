@@ -66,10 +66,11 @@ def _coerce_category_color(raw: str | None) -> str | None:
         return None
     if not value.startswith("#"):
         value = f"#{value}"
-    if len(value) != 7 or any(ch not in "0123456789abcdefABCDEF#" for ch in value):
+    body = value[1:]
+    if len(body) != 6 or any(ch not in "0123456789abcdefABCDEF" for ch in body):
         msg = "color must be a #RRGGBB hex value"
         raise ValueError(msg)
-    return value.upper()
+    return f"#{body.upper()}"
 
 
 class LedgerCategoryRepository(LedgerRepositoryBase):
