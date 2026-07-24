@@ -57,10 +57,10 @@ body {
 
 .vestry-nav-logo {
   display: block;
-  width: 36px;
-  height: 43px;
+  width: 40px;
+  height: 48px;
   flex: none;
-  margin-left: -8px;
+  margin-left: -4px;
   object-fit: contain;
 }
 
@@ -250,6 +250,51 @@ body {
   line-height: 1.5;
   letter-spacing: -0.006em;
   text-wrap: balance;
+}
+
+.vestry-docs-body .vestry-docs-heading-link {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-decoration: none;
+}
+
+.vestry-docs-heading-copy {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #a1a1aa;
+  vertical-align: -1px;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.vestry-docs-heading-copy-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.vestry-docs-heading:hover .vestry-docs-heading-copy,
+.vestry-docs-heading-copy:focus-visible {
+  opacity: 1;
+}
+
+.vestry-docs-heading-copy:hover {
+  color: #52525b;
+}
+
+.vestry-docs-heading-copy:focus-visible {
+  outline: 1px solid #a1a1aa;
+  outline-offset: 1px;
 }
 
 .vestry-docs-body :is(p, li, figcaption, blockquote) {
@@ -613,6 +658,63 @@ body {
   gap: 0;
 }
 
+.vestry-sidebar-subtree {
+  width: 100%;
+}
+
+.vestry-sidebar-subtree-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 4px 8px;
+  color: #52525b;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  text-decoration: none;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.vestry-sidebar-subtree-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vestry-sidebar-subtree-trigger > svg[data-icon] {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.vestry-sidebar-subtree-trigger:hover {
+  background: rgba(228, 228, 231, 0.3);
+  color: #18181b;
+}
+
+.vestry-sidebar-subtree-trigger[data-active="true"] {
+  background: rgba(228, 228, 231, 0.5);
+  color: #18181b;
+}
+
+.vestry-sidebar-subtree-trigger:focus-visible {
+  outline: 1px solid #a1a1aa;
+  outline-offset: 1px;
+}
+
+.vestry-sidebar-subtree-content {
+  display: flex;
+  flex-direction: column;
+  padding-left: 12px;
+  overflow: hidden;
+}
+
 .vestry-sidebar-page {
   display: flex;
   min-height: 32px;
@@ -764,7 +866,7 @@ body {
 
 @media (min-width: 1280px) {
   #nd-docs-layout {
-    --fd-toc-width: 250px;
+    --fd-toc-width: 280px;
   }
 
   #nd-docs-layout.vestry-docs-layout {
@@ -772,7 +874,7 @@ body {
       "sidebar left header toc right"
       "sidebar left toc-popover toc right"
       "sidebar left main toc right" 1fr /
-      var(--fd-sidebar-col) minmax(0, 1fr) minmax(0, 650px) 326px
+      var(--fd-sidebar-col) minmax(0, 1fr) minmax(0, 650px) 356px
       /* biome-ignore lint/complexity/noImportantStyles: The centered five-column docs shell must override Fumadocs' three-column default. */
       minmax(0, 1fr) !important;
   }
@@ -784,7 +886,7 @@ body {
 
   #nd-toc {
     display: flex;
-    width: 250px;
+    width: 280px;
     margin-left: clamp(76px, 6vw, 112px);
     padding: 112px 0 16px;
     transform: translateX(clamp(0px, calc(27vw - 345.6px), 250px));

@@ -3,6 +3,12 @@
 import { usePathname } from "fumadocs-core/framework";
 import Link from "fumadocs-core/link";
 import type * as PageTree from "fumadocs-core/page-tree";
+import {
+  SidebarFolder,
+  SidebarFolderContent,
+  SidebarFolderLink,
+  SidebarFolderTrigger,
+} from "fumadocs-ui/components/sidebar/base";
 import type { ReactNode } from "react";
 
 function isActivePath(pathname: string, url: string) {
@@ -57,6 +63,43 @@ function DocsSidebarFolder({
   item: PageTree.Folder;
   children: ReactNode;
 }) {
+  const pathname = usePathname();
+  const folderActive =
+    item.index !== undefined &&
+    (isActivePath(pathname, item.index.url) ||
+      pathname.startsWith(`${item.index.url.replace(/\/+$/, "")}/`));
+
+  if (item.collapsible === true) {
+    return (
+      <SidebarFolder
+        active={folderActive}
+        collapsible
+        defaultOpen={item.defaultOpen}
+        className="vestry-sidebar-subtree"
+      >
+        {item.index ? (
+          <SidebarFolderLink
+            href={item.index.url}
+            external={item.index.external}
+            active={isActivePath(pathname, item.index.url)}
+            className="vestry-sidebar-subtree-trigger"
+          >
+            {item.icon}
+            <span>{getVisibleName(item.name)}</span>
+          </SidebarFolderLink>
+        ) : (
+          <SidebarFolderTrigger className="vestry-sidebar-subtree-trigger">
+            {item.icon}
+            <span>{getVisibleName(item.name)}</span>
+          </SidebarFolderTrigger>
+        )}
+        <SidebarFolderContent className="vestry-sidebar-subtree-content">
+          {children}
+        </SidebarFolderContent>
+      </SidebarFolder>
+    );
+  }
+
   return (
     <section className="vestry-sidebar-section">
       <div className="vestry-sidebar-section-title">
