@@ -574,17 +574,7 @@ def _format_evidence_catalog(snapshot: AttributionRunSnapshot) -> str:
     aliases = {handle.evidence_id: handle.alias for handle in snapshot.handles}
     if not aliases:
         return ""
-    lines = [
-        "## AVAILABLE ATTRIBUTION EVIDENCE",
-        (
-            "Use [value:<alias>] for every exact value and [cite:<aliases>] for "
-            "additional qualitative claim support. Keep value markers even when "
-            "citing the sentence; the compiler adds one terminal citation. "
-            "Aliases are reusable: every later occurrence of the same value must "
-            "repeat its [value:<alias>] marker. Never type a rendered or rounded "
-            "copy as plain text."
-        ),
-    ]
+    lines = ["## AVAILABLE ATTRIBUTION EVIDENCE"]
     for item in snapshot.evidence:
         alias = aliases.get(item.evidence_id)
         if alias is None:

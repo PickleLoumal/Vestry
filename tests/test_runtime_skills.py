@@ -83,8 +83,8 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "user-visible conclusions" in section
     assert "Always-loaded internal protocols" in section
     assert "`fact-citation`" in section
-    assert "## Claim Attribution Skill" in section
-    assert "[value:e_a1b2c3d4e5f60718293a]" in section
+    assert "## Evidence authoring contract" in section
+    assert "[value:<alias>]" in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
     # No recommendations passed -> no "Recommended for this turn" block.
     assert "Recommended for this turn" not in section
@@ -105,17 +105,34 @@ def test_skill_runtime_section_injects_recommended_ids() -> None:
     assert "fact-citation" not in recommended_block
 
 
-def test_unified_prompt_receives_complete_always_loaded_attribution_protocol() -> None:
+def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() -> None:
     from vestry.orchestrator.prompts.system import (
         UNIFIED_AGENT_SYSTEM_PROMPT,
         build_unified_system_prompt,
     )
 
-    # The static base keeps the terse authoring reminder. The complete protocol
-    # is server-owned runtime context, not an optional model/tool turn.
+    # The static base delegates authoring to one compact server-owned protocol
+    # instead of repeating its syntax or backend implementation details.
     assert "Load the **fact-citation**" not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "[value:<current-turn-evidence-alias>]" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Do not restart or rewrite the answer" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Apply the always-loaded Evidence authoring contract" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "do not restart or rewrite the answer merely to self-audit" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "render that alias directly; do not call another calculator merely to wrap it"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "When you must combine existing Evidence inputs into a new exact result"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "including sums, differences, ratios, averages, rounding, conversions, "
+        "forecasts, and scenario outputs"
+        not in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
     assert "Never present an unverified financial conclusion" not in (
         UNIFIED_AGENT_SYSTEM_PROMPT
     )
@@ -124,9 +141,14 @@ def test_unified_prompt_receives_complete_always_loaded_attribution_protocol() -
     runtime_section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
     prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
     assert "`fact-citation` (already loaded)" in prompt
-    assert "## Claim Attribution Skill" in prompt
-    assert "ToolResultSnapshot" in prompt
-    assert "Post-hoc verification audits the typed answer and graph" in prompt
+    assert "## Evidence authoring contract" in prompt
+    assert "**Exact values use value handles.**" in prompt
+    assert "**Qualitative claims use citation handles.**" in prompt
+    assert "**Never hand-write an unbound exact value.**" in prompt
+    assert "**Derived exact values use backend calculation results.**" in prompt
+    assert "ToolResultSnapshot" not in prompt
+    assert "AttributionGraphSnapshot" not in prompt
+    assert "Post-hoc verification" not in prompt
 
 
 def test_skill_runtime_section_ignores_empty_recommendations() -> None:
@@ -214,28 +236,18 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert result.get("error") is not True
     assert result.get("summary") == "Learning fact citation skill"
     assert "protocol_markdown" in result
-    assert "[value:e_a1b2c3d4e5f60718293a]" in result["protocol_markdown"]
-    assert (
-        "[cite:e_a1b2c3d4e5f60718293a,e_b1c2d3e4f5061728394a]"
-        in result["protocol_markdown"]
-    )
-    assert "globally unique evidence IDs" in result["protocol_markdown"]
+    assert "[value:<alias>]" in result["protocol_markdown"]
+    assert "[cite:<alias>[,<alias>...]]" in result["protocol_markdown"]
     assert result.get("skill_id") == "fact-citation"
     protocol = result["protocol_markdown"]
-    normalized_protocol = " ".join(protocol.split())
-    assert SkillRegistry.default().get("fact-citation").version == "3"
-    assert "AnswerDocument" in protocol
-    assert "AttributionGraphSnapshot" in protocol
-    assert "ToolResultSnapshot" in protocol
-    assert "generation-time snapshot" in normalized_protocol
-    assert "generated confidence" in normalized_protocol
-    assert "verified confidence" in normalized_protocol
-    assert "does not repair a missing `[value:...]`" in normalized_protocol
-    assert "new current-turn alias" in normalized_protocol
-    assert (
-        "Do not infer an exact zero or count from an empty result"
-        in normalized_protocol
-    )
+    assert SkillRegistry.default().get("fact-citation").version == "4"
+    assert "**Exact values use value handles.**" in protocol
+    assert "**Qualitative claims use citation handles.**" in protocol
+    assert "**Never hand-write an unbound exact value.**" in protocol
+    assert "**Derived exact values use backend calculation results.**" in protocol
+    assert "ToolResultSnapshot" not in protocol
+    assert "AttributionGraphSnapshot" not in protocol
+    assert "Post-hoc verification" not in protocol
 
 
 @pytest.mark.asyncio
