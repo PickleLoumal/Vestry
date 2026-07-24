@@ -390,13 +390,27 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
 
     metadata = value.metadata
     metadata_map = metadata if isinstance(metadata, Mapping) else {}
+    raw_scope_payload = metadata_map.get("scope_payload")
+    scope_payload = (
+        raw_scope_payload if isinstance(raw_scope_payload, Mapping) else {}
+    )
     temporal_scope = (
         value.temporal_scope
         or metadata_map.get("temporal_scope")
         or metadata_map.get("period")
         or metadata_map.get("period_end_date")
+        or _temporal_scope_from_query_scope(scope_payload)
     )
-    entity_scope = value.entity_scope or metadata_map.get("entity_scope")
+    entity_scope = (
+        value.entity_scope
+        or metadata_map.get("entity_scope")
+        or scope_payload.get("entity_scope")
+        or (
+            f"ledger:{scope_payload['ledger_id']}"
+            if scope_payload.get("ledger_id") not in (None, "")
+            else None
+        )
+    )
     aggregation = value.aggregation or metadata_map.get("aggregation")
     scenario_id = value.scenario_id or metadata_map.get("scenario_id")
 
@@ -414,6 +428,18 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
         aggregation=str(aggregation) if aggregation not in (None, "") else None,
         scenario_id=str(scenario_id) if scenario_id not in (None, "") else None,
     )
+
+
+def _temporal_scope_from_query_scope(scope: Mapping[str, Any]) -> str | None:
+    start = scope.get("start_date") or scope.get("horizon_start")
+    end = scope.get("end_date") or scope.get("horizon_end")
+    if start not in (None, "") and end not in (None, ""):
+        return f"{start}/{end}"
+    for key in ("as_of", "period", "month", "date"):
+        value = scope.get(key)
+        if value not in (None, ""):
+            return str(value)
+    return str(end or start) if (end or start) not in (None, "") else None
 
 
 def _to_decimal(value: Any) -> Decimal:

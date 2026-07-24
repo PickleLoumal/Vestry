@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vestry.attribution.scope import canonical_scope_payload
+from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
 from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
@@ -52,11 +52,30 @@ def attach_tool_evidence(
         raw_query_scope = enriched.get("query_scope")
         if isinstance(raw_query_scope, dict) and tool_name != "quant_eval_formula":
             scope_payload = canonical_scope_payload(raw_query_scope)
-            scope_fingerprint = str(
-                raw_query_scope.get("scope_fingerprint")
-                or enriched.get("scope_fingerprint")
-                or ""
+            query_fingerprint = str(
+                raw_query_scope.get("scope_fingerprint") or ""
             ).strip()
+            result_fingerprint = str(enriched.get("scope_fingerprint") or "").strip()
+            declared_fingerprints = tuple(
+                value
+                for value in (query_fingerprint, result_fingerprint)
+                if value
+            )
+            for declared in declared_fingerprints:
+                expected = scope_fingerprint(
+                    scope_payload,
+                    digest_length=len(declared),
+                )
+                if declared != expected:
+                    raise ValueError(
+                        f"Tool '{tool_name}' query scope fingerprint does not "
+                        "match its canonical scope"
+                    )
+            canonical_fingerprint = (
+                query_fingerprint
+                or result_fingerprint
+                or scope_fingerprint(scope_payload)
+            )
             scoped_observations: list[EvidenceObservation] = []
             for observation in observations:
                 scoped_observations.append(
@@ -68,7 +87,7 @@ def attach_tool_evidence(
                                     observation.metadata or {}
                                 ).get("scope_kind", "financial_query"),
                                 "scope_payload": scope_payload,
-                                "scope_fingerprint": scope_fingerprint,
+                                "scope_fingerprint": canonical_fingerprint,
                                 "ledger_id": scope_payload.get("ledger_id"),
                             }
                         }
@@ -77,28 +96,35 @@ def attach_tool_evidence(
             observations = scoped_observations
         verifiable_observations: list[EvidenceObservation] = []
         for observation in observations:
-            if observation.numeric_value is None or observation.derivation is not None:
-                verifiable_observations.append(observation)
-                continue
+            locators = (
+                tuple(
+                    item.locator
+                    for item in observation.derivation.inputs
+                    if item.locator is not None
+                )
+                if observation.derivation is not None
+                else (observation.locator,)
+            )
             try:
-                resolve_source_locator(payload, observation.locator)
+                for locator in locators:
+                    resolve_source_locator(enriched, locator)
             except (IndexError, KeyError, TypeError):
                 logger.warning(
                     "tool_evidence_unverifiable_observation_dropped",
                     tool_name=tool_name,
                     label=observation.label,
-                    locator=observation.locator,
+                    locator=locator,
                 )
                 continue
             verifiable_observations.append(observation)
         if verifiable_observations:
             source_revision = source_revision_for_tool_result(
                 tool_name=tool_name,
-                payload=payload,
+                payload=enriched,
             )
             source_content_hash = tool_result_payload_hash(
                 tool_name=tool_name,
-                payload=payload,
+                payload=enriched,
             )
             extracted_drafts = observations_to_evidence(
                 verifiable_observations,

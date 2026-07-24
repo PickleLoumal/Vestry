@@ -21,13 +21,17 @@ from vestry.attribution.run import (
 from vestry.attribution.scope import (
     canonical_scope_payload,
     formula_scope_payload,
+    scope_fingerprint,
     scope_payload_with_fingerprint,
 )
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     observation_to_evidence,
     source_revision_for_tool_result,
+    tool_result_payload_hash,
 )
+from vestry.orchestrator.tool_contract import ToolEvidenceSpec
+from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.evidence import _attach_evidence
 
@@ -960,7 +964,7 @@ def test_ledger_reads_keep_ledger_as_the_direct_evidence_source() -> None:
     )
 
 
-def test_unresolvable_numeric_observation_is_not_exposed_to_citations() -> None:
+def test_unresolvable_observations_are_not_exposed_to_citations() -> None:
     from vestry.orchestrator.tools import evidence as evidence_registry
 
     config = evidence_registry.ToolEvidenceConfig(
@@ -974,7 +978,14 @@ def test_unresolvable_numeric_observation_is_not_exposed_to_citations() -> None:
                     numeric_value=Decimal("42.0"),
                     unit="percent",
                     locator="metrics.missing_ratio",
-                )
+                ),
+                EvidenceObservation(
+                    source="ledger",
+                    kind="context",
+                    label="Missing status",
+                    display_value="Unavailable",
+                    locator="health.missing_status",
+                ),
             ],
         ),
     )
@@ -992,6 +1003,137 @@ def test_unresolvable_numeric_observation_is_not_exposed_to_citations() -> None:
             evidence_registry.TOOL_EVIDENCE_CONFIGS["__missing_proof__"] = previous
 
     assert "evidence" not in output
+
+
+def test_attachment_validates_scope_without_changing_source_hash() -> None:
+    query_scope = {
+        "ledger_id": "ledger-1",
+        "entity_scope": "ledger:ledger-1",
+        "start_date": "2026-07-01",
+        "end_date": "2026-07-24",
+        "timezone": "Asia/Hong_Kong",
+    }
+    spec = ToolEvidenceSpec(
+        extractors=(
+            lambda _payload: [
+                EvidenceObservation(
+                    source="quant",
+                    kind="metric",
+                    label="Matched transactions",
+                    display_value="3",
+                    numeric_value=Decimal("3"),
+                    unit="count",
+                    locator="metrics.matched_count",
+                    measure="transaction_count",
+                )
+            ],
+        ),
+        source_override="quant",
+    )
+
+    payload = {
+        "query_scope": query_scope,
+        "metrics": {"matched_count": 3},
+    }
+    source_hash = tool_result_payload_hash(
+        tool_name="quant_scoped_read",
+        payload=payload,
+    )
+    output = attach_tool_evidence("quant_scoped_read", payload, spec)
+
+    expected_fingerprint = scope_fingerprint(query_scope)
+    assert output["query_scope"] == query_scope
+    assert "scope_fingerprint" not in output
+    assert (
+        tool_result_payload_hash(tool_name="quant_scoped_read", payload=output)
+        == source_hash
+    )
+    draft = EvidenceDraft.model_validate_json(
+        json.dumps(output["evidence"][0], ensure_ascii=False)
+    )
+    assert draft.metadata["scope_payload"] == query_scope
+    assert draft.metadata["scope_fingerprint"] == expected_fingerprint
+    assert draft.quantity is not None
+    assert draft.quantity.entity_scope == "ledger:ledger-1"
+    assert draft.quantity.temporal_scope == "2026-07-01/2026-07-24"
+
+
+def test_attachment_keeps_replayable_derivation_without_materialized_output() -> None:
+    spec = ToolEvidenceSpec(
+        extractors=(
+            lambda _payload: [
+                EvidenceObservation(
+                    source="calc",
+                    kind="derived",
+                    label="Expense share",
+                    display_value="25.0%",
+                    numeric_value=Decimal("25.0"),
+                    unit="percent",
+                    locator="metrics.expense_share",
+                    derivation={
+                        "expression": "round(x0 / x1 * 100, 1)",
+                        "evaluator_version": "decimal-expression-v1",
+                        "inputs": (
+                            {"locator": "metrics.expense"},
+                            {"locator": "metrics.total_expense"},
+                        ),
+                    },
+                )
+            ],
+        ),
+    )
+
+    output = attach_tool_evidence(
+        "quant_scoped_read",
+        {
+            "metrics": {
+                "expense": "25.00",
+                "total_expense": "100.00",
+            }
+        },
+        spec,
+    )
+
+    draft = EvidenceDraft.model_validate_json(
+        json.dumps(output["evidence"][0], ensure_ascii=False)
+    )
+    assert draft.kind == "calculation"
+    assert draft.locator == "metrics.expense_share"
+    assert draft.derivation is not None
+
+
+def test_attachment_rejects_a_mismatched_scope_fingerprint() -> None:
+    spec = ToolEvidenceSpec(
+        extractors=(
+            lambda _payload: [
+                EvidenceObservation(
+                    source="quant",
+                    kind="metric",
+                    label="Balance",
+                    display_value="HKD 1.00",
+                    numeric_value=Decimal("1.00"),
+                    unit="currency",
+                    currency="HKD",
+                    locator="balance",
+                )
+            ],
+        ),
+    )
+
+    with pytest.raises(ValueError, match="query scope fingerprint"):
+        attach_tool_evidence(
+            "quant_scoped_read",
+            {
+                "query_scope": {
+                    "ledger_id": "ledger-1",
+                    "entity_scope": "ledger:ledger-1",
+                    "as_of": "2026-07-24",
+                    "scope_fingerprint": "0" * 64,
+                },
+                "balance": "1.00",
+            },
+            spec,
+        )
 
 
 def test_recent_spending_promotes_matched_transaction_count_to_evidence() -> None:
