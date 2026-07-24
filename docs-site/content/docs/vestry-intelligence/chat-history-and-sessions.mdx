@@ -1,0 +1,183 @@
+---
+title: Chat history and sessions
+description: Understand how Vestry scopes a conversation, restores completed work, and manages active, branched, archived, and deleted sessions.
+---
+
+A session is the durable container for one continuing line of work with Vestry. It keeps related requests, completed answers, tool activity, permission decisions, proposals, and Evidence together so that you can leave the chat and return to the same work later.
+
+A session is not a ledger, a folder of source documents, or a permanent memory profile. It is the conversational record of how a piece of work developed.
+
+## The core concepts
+
+Several related concepts appear as one conversation in the interface, but they have different jobs.
+
+| Concept | Meaning |
+| --- | --- |
+| Session | The durable conversation that contains related work over time. It has its own identity, title, activity state, and history. |
+| Turn | One request from you and Vestry's work to resolve it. A turn can include reasoning, tool calls, questions, permission pauses, proposals, verification, and a final answer. |
+| Run | The execution lifecycle of a turn. It starts when Vestry begins the request and ends when the work completes, fails, or is stopped. |
+| Interaction | A saved history record. A normal completed chat interaction contains the request and canonical answer; non-answer records can also preserve events such as permission decisions or failures. |
+| Active branch | The sequence of interactions Vestry currently treats as the conversation. Editing an earlier request or regenerating an answer creates a new branch from that point. |
+
+These terms should not be collapsed into “messages.” One visible turn can involve several model steps and tools, while one stored interaction can carry structured data that is not visible as an ordinary text bubble.
+
+## What belongs to a session
+
+For a completed chat turn, Vestry can retain:
+
+- your request and its relationship to earlier interactions;
+- the canonical final answer, rather than only the temporary text shown while it was streaming;
+- the structured Evidence and attribution graph behind that answer;
+- tool activity and saved tool-result proofs used for later verification;
+- proposal groups and their approval state;
+- tool-permission requests and decisions;
+- reasoning and progress information available to the transcript;
+- feedback attached to the interaction;
+- the latest saved post-hoc verification result.
+
+This lets a restored session recover more than plain Markdown. Proposal state, Evidence controls, verification results, and permission history can be reconstructed with the answer they belong to.
+
+The transcript shown while a turn is running is provisional. The completed answer is compiled and verified before it becomes the canonical saved answer. See [Evidence](/docs/vestry-intelligence/evidence) for the distinction between a streaming preview, the final answer, its sources, and its saved proofs.
+
+## What does not belong to a session
+
+A session does not own the financial records created through it. An approved transaction, budget, goal, subscription, installment, or other product record belongs to the feature that stores that record.
+
+This distinction has practical consequences:
+
+- reopening a session does not recalculate the current ledger;
+- deleting a session does not reverse approved financial changes;
+- an old answer can accurately represent its saved Evidence while no longer describing today's balance;
+- the dedicated product page, not the chat transcript, determines current structured state.
+
+A session is also separate from [Memory](/docs/vestry-intelligence/memory) and [Dream](/docs/vestry-intelligence/dream). Chat history preserves a conversation. Memory preserves selected durable context. Dream describes the longer-lived profile Vestry should use across work. Starting a new session does not erase Memory or Dream, and keeping one session does not automatically promote everything said there into either system.
+
+## How follow-up context works
+
+Continue in the same session when the new request depends on the analysis already in progress. Vestry can use the active conversation chain to understand references such as “use the second scenario,” “change the date,” or “approve only the first item.”
+
+Start a new session when:
+
+- you are beginning a different decision or investigation;
+- the earlier assumptions should not shape the new work;
+- you want a clean approval and Evidence trail;
+- the existing conversation has become difficult to scope;
+- the work belongs to a different person, entity, period, or financial objective.
+
+Long sessions have two different histories:
+
+1. **Visible history** is the transcript you can reopen.
+2. **Model-facing context** is the bounded working material Vestry sends into the current turn.
+
+When the working context becomes large, Vestry can replace older model-facing material with a compacted checkpoint that retains recent user requests and a summary of earlier work. This does not create a new session or, by itself, delete the visible transcript. It does mean that critical instructions should live in the appropriate durable record, or be stated again when precision matters, rather than remaining only as an easily missed sentence deep in a long chat.
+
+Current balances and other changing financial facts should be read from the ledger again. They should not be carried forward from a conversational summary as if they were still current.
+
+## Leaving a turn while it is running
+
+Switching to another session does not stop the active run. Vestry can continue the server-owned work and mark the session as running in the sidebar.
+
+The session can later require attention because:
+
+- the run completed;
+- the run failed;
+- a tool needs permission or an answer from you.
+
+These events drive the unread and attention state. Opening the restored transcript advances the read position through the latest attention event that the client has actually rendered.
+
+Stopping a run is different from leaving the session. **Stop** asks Vestry to cancel the active execution. If the request has not begun producing work, the composer can restore the submitted prompt so that you can revise it.
+
+## Reopening a session
+
+Select a session in the **Chats** section of the sidebar. Vestry restores the active conversation chain in chronological order.
+
+For current sessions, the same durable runtime events used for live updates are replayed to rebuild the transcript. Older sessions that predate that event history are restored from their saved interactions. Both paths are intended to converge on the same user-facing result: the request, canonical answer, Evidence, proposal state, permissions, and completion state that belong to the active chain.
+
+Reopening does not rerun the analysis. It restores the saved work. Ask a new question or rerun the relevant analysis when you need current ledger data, a new web source, or a different assumption.
+
+## Editing and regenerating
+
+Editing an earlier request and regenerating an answer both branch the session.
+
+### Edit an earlier request
+
+Editing replaces the selected request and starts a new run from the point immediately before that interaction. Later answers from the previous path are no longer part of the active conversation chain.
+
+Use edit when the request itself was wrong or incomplete, for example:
+
+- the account or date range was incorrect;
+- an assumption needs to change;
+- you want the analysis to start from a different instruction.
+
+### Regenerate an answer
+
+Regenerate reuses the original request and starts a new run from the same earlier point. It does not silently change the question.
+
+Use regenerate when the request is still correct but you want Vestry to perform the answer again. If the underlying financial or external data may have changed, inspect the new answer's Evidence rather than treating it as a cosmetic rewrite of the old response.
+
+Only the active branch is restored as the current transcript. Branching prevents a superseded answer from remaining in the model's active chain beside its replacement.
+
+## Organize chat history
+
+Vestry generates a title from the early conversation. If title generation is unavailable, it falls back to a title derived from the first request. A title can also be renamed manually.
+
+Choose titles that identify the decision, entity, and period:
+
+- `July spending review`
+- `Visa statement reconciliation — Aug`
+- `Japan trip budget scenarios`
+- `CSV import — HSBC 2026 Q2`
+
+The chat-list controls can:
+
+- group sessions by date, tag, or not at all;
+- limit the date range to Today, the last 7 days, or the last 30 days;
+- filter by Automation, Transaction, Budget, Goal, Subscription, or Installment;
+- pin important active sessions above the ordinary groups;
+- collapse a date or tag group and reveal more sessions when needed.
+
+A session can carry several proposal tags, so it can appear under more than one tag group. Automation-created sessions retain their automation identity; if the originating automation is later deleted, the session can remain in history with its source marked as deleted.
+
+The session row can also show:
+
+- an unread indicator;
+- a running indicator;
+- **Needs approve** when a proposal or permission still requires attention;
+- automation and proposal-type metadata.
+
+Rename, pin, archive, and delete actions are unavailable while that session is running. Wait for it to settle or stop the active run first.
+
+## Archive a session
+
+Archiving removes a session from the active chat list without deleting its conversational history.
+
+1. open the session menu;
+2. select **Archive**;
+3. open **Settings → Archived chats** when you need it again.
+
+Archiving also removes the session from the pinned group. Restoring returns it to active history as unpinned, with its saved transcript and results intact.
+
+Use archive for completed work that is still useful as a record but no longer needs to occupy the active sidebar. See [Archived chats](/docs/vestry-intelligence/archived-chats) for restore and permanent deletion.
+
+## Permanently delete a session
+
+Deletion removes the owner-scoped conversational material for that session. This includes its stored interactions and metadata, replay events, session-scoped tool-result proofs, post-hoc verification results, and unfinished continuation state.
+
+Deletion cannot be undone from Vestry. It does not undo records or effects that were already accepted elsewhere in the product.
+
+Before deleting:
+
+1. confirm any approved ledger or product records on their dedicated pages;
+2. preserve any explanation or Evidence trail you still require;
+3. archive instead if you may need the conversation again;
+4. read the permanent-deletion confirmation carefully.
+
+Do not delete a chat as a method of reversing financial data. Reverse or edit the resulting record from the feature that owns it.
+
+## Sources belong to Evidence
+
+Sources and chat history are not one concept.
+
+A source supports a claim or value in an answer. A session preserves the conversation in which that answer was produced. The source URL, captured excerpt, typed Evidence, calculation inputs, scope, and verification result therefore belong to the [Evidence](/docs/vestry-intelligence/evidence) model.
+
+Chat history keeps that Evidence attached to the correct saved answer. It does not need a separate “Sources” documentation concept.

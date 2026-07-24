@@ -93,22 +93,23 @@ Use one session for one coherent decision. A June spending review and a mortgage
 
 Archived conversations can be restored from **Archived chats**. Deleting a conversation removes the conversational record according to the confirmation shown; it does not reverse ledger records that were already applied.
 
-## Tools and access
+## Controlled actions
 
 Vestry Intelligence uses tools to read structured data, calculate results, search available sources, and prepare supported actions.
 
-Tool access is explicit. When a capability requires permission, the conversation shows what Vestry wants to run before it continues. Grant only the scope required for the task.
+Read-only analysis normally continues without an approval step. When a capability would directly change product state—such as updating Memory, Dream, or an automation—the conversation can show a permission card before the tool runs. Review the exact change and allow only the capability you intended to use.
 
-Read access and financial approval are different:
+Supported financial changes use a different control:
 
-- tool permission authorizes a capability to run;
-- a proposal records a possible financial change;
-- proposal approval applies the selected item or group;
-- the dedicated product page shows the resulting ledger state.
+- Vestry prepares an editable proposal and leaves the ledger unchanged;
+- the proposal card is the confirmation for that financial action;
+- approve one item when only part of a group is correct;
+- use **Approve all** only after reviewing every item in a small, coherent group;
+- reject the proposal when the change should not be applied.
 
-Allowing a proposal-capable tool does not itself post a transaction or change a budget. Typing “yes” in chat also does not replace the proposal control.
+Proposal tools do not add a separate permission card before preparing the proposal. Typing “yes,” “approve,” or “go ahead” in chat also does not apply it. Use the explicit proposal action so Vestry can record the exact version and items you accepted.
 
-See [Permissions and approvals](/docs/vestry-intelligence/permissions-and-approvals) for access scopes, proposal groups, item editing, approval conflicts, and final-state checks.
+After approval, confirm the result on the owning product page. If a proposal reports a conflict or is no longer actionable, review the latest state before trying again. See [Troubleshooting](/docs/reference/troubleshooting#a-proposal-will-not-approve) for recovery steps.
 
 ## Evidence
 
@@ -203,9 +204,8 @@ Your ledger is the source of record. A conversational answer can summarize or pr
 
 ## Explore Vestry Intelligence
 
-- [Review permissions and proposals](/docs/vestry-intelligence/permissions-and-approvals)
 - [Understand Evidence and verification](/docs/vestry-intelligence/evidence)
-- [Inspect sources and session history](/docs/vestry-intelligence/sources-and-history)
+- [Understand chat history and sessions](/docs/vestry-intelligence/chat-history-and-sessions)
 - [Maintain Dream](/docs/vestry-intelligence/dream)
 - [Manage skills](/docs/vestry-intelligence/skills)
 - [Manage memory](/docs/vestry-intelligence/memory)

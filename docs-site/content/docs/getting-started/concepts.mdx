@@ -1,133 +1,239 @@
 ---
 title: Concepts
-description: Understand how the ledger, Vestry Intelligence, tools, skills, memory, sources, permissions, and accounting rules work together.
+description: Understand the financial model behind Vestry and how its records, plans, intelligence, evidence, and controlled actions work together.
 ---
 
-Vestry combines a deterministic financial system of record with an intelligence layer that can interpret that record and work through controlled capabilities.
+Vestry combines a structured financial system of record with an intelligence layer that can interpret that record and work through controlled capabilities.
 
-## The ledger is the source of record
+The concepts on this page describe what Vestry stores, what changes financial state, and how the product turns those records into plans, analysis, and repeatable work.
 
-The ledger stores structured financial state:
+## Basic financial concepts
 
-- accounts and balances;
+### Financial workspace and ledger
+
+Your financial workspace is the boundary for your financial records, settings, and Vestry Intelligence context. The ledger inside it is the source of record for financial state.
+
+The ledger owns:
+
+- accounts and their opening snapshots;
 - transactions and transfers;
 - categories and tags;
 - budgets and goals;
 - subscriptions and installments;
-- posted adjustments and accepted changes.
+- posted adjustments and accepted financial changes.
 
-Ledger operations are deterministic: the same posted records produce the same accounting result. Correct an amount, account, category, date, or transaction direction in the structured ledger surface that owns it.
+Every financial record and derived result belongs to one ledger. Records from different ledgers are not combined as though they shared the same financial context.
 
-## Vestry Intelligence interprets and acts
+Ledger operations are deterministic: the same posted records produce the same accounting result. If an amount, account, date, category, or transaction direction is wrong, correct the structured record that owns it.
 
-Vestry Intelligence interprets requests and context, selects tools, performs analysis, asks for missing information, and publishes an answer. It can use:
+### Accounts
 
-- ledger-reading tools;
-- calculators and domain tools;
-- enabled skills;
-- curated memory and Dream context;
-- automation execution memory;
-- uploaded files;
-- current web sources when permitted.
+An account is a persistent financial position: a place where value is held or owed. Its stable identity keeps its history connected when its name or settings change.
 
-AI output is probabilistic. Two runs can phrase or organize a result differently. Important numbers should be grounded in tools or cited sources rather than invented from prose.
+Every account has a type and one native currency:
 
-## Tools connect reasoning to capabilities
+- an **asset** represents value you own;
+- a **liability** represents value you owe;
+- a **credit card** uses liability semantics together with billing-cycle, statement, and repayment behavior.
 
-Tools are the controlled bridge between reasoning and product capabilities. A tool can read structured data, calculate a result, search, prepare a proposal, or return evidence and a display contract.
+An account can also have an opening balance that is true **as of** a specific date. Later transactions move the account from that starting position.
 
-Tools have explicit schemas and availability. An unavailable or failed tool should be surfaced rather than silently replaced with fabricated data.
+The account type determines the financial meaning of its balance. A manually negative number is not a substitute for choosing the correct type.
 
-## Skills define the method
+### Transactions
 
-Skills are protocols that tell Vestry how to approach specialized work. A skill is not a data source and does not automatically grant tool access. It shapes the method, constraints, and allowed capabilities.
+A posted transaction is the basic economic event that changes ledger state.
 
-## Memory provides durable context
-
-Memory stores curated user context and preferences. Dream provides a longer editable profile. Automation execution memory provides continuity within one recurring job.
-
-These layers do not override current ledger data. A stored statement such as “my cash is about 50,000” is context; the current account balance is the financial fact used for calculations.
-
-## Sources and verification support claims
-
-When Vestry uses external information, sources show where claims came from. Before publication, the answer goes through deterministic structural and attribution checks.
-
-Verification helps connect evidence to claims. It does not make an old source current, and it does not approve a financial change.
-
-## Permissions and proposals are separate
-
-Controlled work has two gates:
-
-1. **Tool permission** allows a capability to run.
-2. **Proposal approval** applies the prepared financial result.
-
-Allowing a tool to calculate or prepare work does not post that result to the ledger. The proposal must still be reviewed and approved through its explicit action.
-
-## Accounts have financial meaning
-
-An asset represents value you own. A liability represents value you owe. A credit card adds statement and repayment behavior to liability semantics.
-
-Choose the correct account type instead of relying on a manually negative number to imply financial meaning.
-
-## Opening balances need dates
-
-An opening balance is true **as of** a date. Transactions before or after that date change what the current balance should be.
-
-Use the same reference date when establishing a starting net-worth snapshot across accounts.
-
-## Transactions have economic types
-
-- **Income** increases value through earnings or another economic inflow.
-- **Expense** represents consumption or cost.
+- **Income** records earnings or another economic inflow.
+- **Expense** records consumption or cost.
 - **Transfer** moves value between your own accounts.
 
-A card payment is generally a transfer from an asset account that reduces a liability. Counting it as a new expense after the original card purchase double counts spending.
+A transfer changes account positions without creating new income or expense. A credit-card payment is normally a transfer from an asset account that reduces a liability; treating it as another expense would count the original purchase twice.
 
-## Categories and tags have different roles
+Transactions keep their own amount, currency, date, account relationship, economic type, and classification. Editing those fields changes the event itself and therefore changes the views derived from it.
 
-Categories form an income or expense hierarchy. Use the leaf identity and full path. Tags add a second dimension such as business, project, or analytical grouping.
+### Categories and tags
 
-Do not encode several unrelated dimensions into a long category name when one belongs in a tag.
+Categories describe the financial purpose of income and expense. They form a hierarchy and retain stable identities, so a leaf category is understood through both its ID and its full path.
 
-## Native and reporting currencies differ
+Tags add another analytical dimension, such as a business, project, client, or trip. They do not replace the income and expense hierarchy.
 
-An account stores values in its native currency. Reporting currency consolidates multiple accounts for overview and analysis.
+Use categories for financial classification and tags for a separate cross-cutting grouping. This keeps one long category name from carrying several unrelated meanings.
 
-For a cross-currency transfer, record the actual amount sent and received, include explicit fees where supported, and do not assume nominal equality.
+## Planning and commitments
 
-## Dates follow the profile timezone
+### Budgets and goals
 
-The profile timezone determines local day and period boundaries. It also affects schedule presentation.
+A budget allocates intended spending across a period. It is a plan measured against posted activity; saving a budget does not create transactions.
 
-Transaction date represents the economic event. Statement dates, due dates, and automation run times retain their own separate meaning.
+A goal describes a desired future state, such as reaching a savings balance or financial metric. Its progress is derived from the accounts and records connected to it.
 
-## Recurring records are schedules
+Budgets and goals organize financial intent. They do not replace the ledger records used to measure actual results.
 
-A subscription or installment defines future behavior. **Auto post** creates eligible due entries when the posting workflow runs.
+### Subscriptions and installments
 
-Before auto-posting, check whether the period was already recorded manually. After posting, inspect the created transaction.
+Subscriptions and installments are schedules:
 
-## Reconciliation corrects a known endpoint
+- a **subscription** describes a continuing recurring charge;
+- an **installment** describes a finite payment plan and its contractual amounts.
 
-Reconciliation posts the difference between the current ledger balance and a real target balance. Before reconciling, check missing or duplicate transactions, transfer direction, opening balance date, pending activity, and currency.
+A schedule can project what is expected and can be configured to post eligible entries. It is not itself a posted transaction.
 
-Reconciliation is not a substitute for classifying activity correctly.
+### Payment obligations
 
-## History preserves identity
+A payment obligation is the read-only projection of one amount that is due or overdue. Its source remains the subscription, installment, or finalized credit-card statement that produced it.
 
-Renaming an account or category preserves its identity and dependencies. Creating a replacement can fragment history.
+An obligation carries its source, due date, account, amount, and currency, but it has no transaction identity until the payment or charge is posted. This prevents future commitments from being counted as completed financial activity.
 
-Memory edits preserve a supersede chain. Proposal versions protect against approving stale data. Import history and posted ledger records have separate lifecycles.
+## Understanding financial results
 
-## Derived views follow source records
+### Position and movement
 
-Overview, trends, budget pace, goals, and analysis are derived. When a summary is wrong, trace it back in this order:
+A position is true at a point in time. A movement happens over a period.
 
-1. account identity and balance;
-2. transaction type, direction, date, and currency;
-3. category and tag;
-4. budget or goal definition;
-5. recurring schedule;
-6. profile timezone and reporting currency.
+An account balance is a position. Income, spending, cash flow, and transfers are movements. An opening balance establishes a dated starting position; it is not ordinary income.
 
-Use a dedicated product page for the final check. Vestry Intelligence explains what happened; the structured record confirms the resulting state.
+Reconciliation aligns the ledger with a known real-world endpoint by posting the difference between the current calculated balance and a trusted target balance. It corrects the position, but it does not reclassify missing, duplicated, or incorrectly directed activity.
+
+### Financial analysis scope
+
+Every financial result belongs to one analysis scope. The scope includes:
+
+- the ledger being analyzed;
+- the calendar window;
+- the profile timezone;
+- the reporting currency;
+- the category view;
+- filters and exclusion rules.
+
+Results produced under different scopes must not be combined as though they were directly comparable. When a total looks unexpected, first confirm that its period, timezone, currency, grouping, and filters match the question you intended to ask.
+
+### Dates and currencies
+
+The profile timezone determines local day and reporting-period boundaries. A transaction date identifies the economic event, while statement dates, due dates, and automation run times retain their own meanings.
+
+An account stores amounts in its native currency. Reporting currency converts and consolidates positions for overview and analysis; it does not change the underlying account records.
+
+For a cross-currency transfer, the amount sent and the amount received are separate facts. Vestry uses both sides and any explicit fee to describe the settlement accurately.
+
+### Category views and filters
+
+Filtering and grouping answer different questions.
+
+A category filter selects which transactions are included. A category view controls how the selected transactions are grouped:
+
+- **root** rolls activity into top-level categories;
+- **leaf** groups it by the selected ledger category identity;
+- **full path** preserves the complete hierarchy path.
+
+Changing the view changes how the same records are summarized. It does not reclassify the transactions themselves.
+
+### Availability
+
+A derived metric is either available with a value and calculation inputs, or unavailable with a reason.
+
+Missing context is not a numeric zero. If Vestry cannot calculate a result because a required account, period, currency, source, or other input is absent, it should report that limitation instead of presenting a fabricated total.
+
+### Views and derived metrics
+
+Overview, trends, net worth, budget pace, goal progress, forecasts, and Vestry Intelligence analyses are views over source records. They help you understand the ledger but do not create an independent financial truth.
+
+Changing a filter or view changes the projection. Changing an account or transaction changes the underlying state and therefore every dependent projection.
+
+## Vestry Intelligence
+
+### Conversations and runs
+
+A conversation is a persistent workspace for messages, sources, proposals, and results. A run is one execution of a request inside that conversation.
+
+Vestry Intelligence interprets the request, gathers the permitted context, selects capabilities, asks for missing information, and publishes an answer. Different runs can phrase an answer differently, but exact financial values should remain grounded in ledger tools or other inspectable Evidence.
+
+### Capabilities and skills
+
+Capabilities connect Vestry Intelligence to controlled product functions. They can read structured records, calculate results, search permitted sources, or prepare a change.
+
+Skills define the method used for specialized work. A skill can shape the workflow, constraints, and expected output, but it is not a data source and does not grant access to a capability by itself.
+
+### Context layers
+
+Vestry uses several forms of context with different lifecycles:
+
+- **conversation context** carries the active discussion;
+- **Memory** stores curated facts and preferences;
+- **Dream** maintains an editable, consolidated long-term profile;
+- **automation execution memory** preserves continuity for one recurring job;
+- files and permitted web sources provide task-specific information.
+
+These context layers can guide interpretation, but they do not override current ledger state. A remembered estimate is context; the current account record is the financial fact used for a ledger calculation.
+
+### Evidence and verification
+
+Evidence connects an answer to the information that supports it:
+
+```text
+Source → Evidence → Claim or value → Verification
+```
+
+Citations support statements. Exact values retain the source record, scope, unit, and calculation inputs needed to inspect them. Derived values preserve their formula and Evidence inputs rather than becoming unsupported numbers.
+
+Before publication, Vestry performs deterministic structural and attribution checks. Post-hoc verification can later replay saved generation-time proofs. It verifies what supported the answer when it was generated; it does not silently replace that evidence with today’s changed ledger or web content.
+
+Verification improves traceability and detects unsupported claims. It does not make an old source current, guarantee that every source is complete, or approve a financial change.
+
+## Automations
+
+An automation is a saved, repeatable form of Vestry Intelligence work. It combines:
+
+- an instruction;
+- a trigger or schedule;
+- enabled capabilities and skills;
+- an access boundary;
+- automation-specific execution memory;
+- run history and outcomes.
+
+An automation run uses the same underlying financial records and Evidence principles as an interactive conversation. Its execution memory belongs to that automation and does not become general Memory or Dream automatically.
+
+Schedules determine when work should run. They do not widen its access, approve a proposal, or convert a projected result into a posted transaction.
+
+## Changing financial state
+
+### Direct actions and permissions
+
+Some capabilities directly change product state, such as editing Memory, Dream, or an automation. Vestry can request permission before running one of these actions.
+
+Permission authorizes the named capability for the presented operation. It is not a general instruction to make unrelated changes.
+
+### Financial proposals
+
+Supported financial changes are prepared as editable proposals. A proposal describes the intended mutation while leaving the ledger unchanged.
+
+Review the affected records, values, and scope in the proposal interface. Approving the selected item or group authorizes that financial change. Typing approval text in chat does not replace the proposal action.
+
+### Posted results
+
+Only an accepted mutation or completed posting changes the ledger’s source records. After it is applied, the resulting accounts, transactions, and other structured records become the state used by later views and analyses.
+
+This creates three distinct stages:
+
+- permission allows a controlled capability to run;
+- proposal approval accepts a specific financial change;
+- posting or mutation makes the accepted result part of product state.
+
+Not every action uses all three stages. The interface presents the control that applies to the specific operation.
+
+## How these concepts fit together
+
+The way to think about Vestry is:
+
+- the financial workspace defines the user and ledger boundary;
+- the ledger owns structured financial truth;
+- accounts represent persistent financial positions;
+- posted transactions move those positions;
+- categories and tags classify the activity;
+- budgets, goals, schedules, and obligations describe intent or expected future activity;
+- analysis scopes and views determine how existing records are read;
+- Vestry Intelligence uses capabilities, skills, context, and Evidence to interpret those records;
+- automations repeat bounded Vestry Intelligence work over time;
+- permissions and proposals control changes before accepted results become product state.
+
+The structured product page that owns a record remains the final place to inspect its state. Vestry Intelligence can explain, compare, and prepare changes, while the ledger records the financial result.

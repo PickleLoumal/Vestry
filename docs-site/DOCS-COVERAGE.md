@@ -7,7 +7,7 @@ This matrix is the acceptance checklist for the public product documentation. A 
 | Onboarding | Language, financial profile, accounts, cards, installments, subscriptions, categories, budget, review | `getting-started/onboarding.mdx` |
 | Overview | KPIs, net worth, cash flow, spending, budget pace, recent activity, Ask Vestry dock | `ledger/overview.mdx` |
 | Vestry Intelligence | Financial context, chat workflow, prompts, models, files, history, skills, Memory, Dream, and automations | `vestry-intelligence/overview.mdx` |
-| Chat safety | Tool permission, questions, proposal groups, item editing, approve/reject, conflicts | `vestry-intelligence/permissions-and-approvals.mdx` |
+| Controlled actions | Direct-change permissions, financial proposals, item editing, approve/reject, conflicts | `vestry-intelligence/overview.mdx`, owning Ledger pages, `vestry-intelligence/memory.mdx`, `vestry-intelligence/dream.mdx`, `automations/*.mdx`, `reference/troubleshooting.mdx` |
 | Chat evidence | Sources, verification, session history, rename, archive, delete, restore | `vestry-intelligence/sources-and-history.mdx` |
 | Accounts | Create assets, liabilities, credit cards; balances; currencies; opening balance | `ledger/accounts.mdx` |
 | Account details | Activity, edit, reconcile, credit-card settings, statements, repayment | `ledger/account-details.mdx` |

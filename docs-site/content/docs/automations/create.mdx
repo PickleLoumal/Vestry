@@ -37,7 +37,11 @@ Search the skill catalog and enable the domain protocols that materially improve
 
 ### Review access
 
-Inspect the final tool grants before saving. Confirm any required access prompts.
+Inspect the final tool grants before saving. These grants define which mutating capabilities an unattended run may use within the displayed resource scope. Read-only tools do not need a mutation grant.
+
+Creating the automation through Vestry Intelligence is itself a direct product change, so the conversation shows a permission card before it applies the configuration. This confirmation creates the automation; it is different from the grants that govern its later runs.
+
+Do not approve a grant merely because the tool is enabled. Confirm the tool, action, resource scope, and whether the recurring task genuinely needs to make changes.
 
 ### Create
 
@@ -97,6 +101,12 @@ Use **Run now**, then inspect:
 - whether it prepared any unwanted proposal.
 
 Edit and rerun until the result is predictable.
+
+## Understand permissions during a run
+
+An unattended run can use enabled read-only tools and the confirmed grant snapshot. A mutating action outside that snapshot is not silently allowed. It can require review or remain blocked until the automation configuration is corrected.
+
+Financial proposal tools still prepare proposals for review; a schedule does not turn proposal creation into automatic ledger approval.
 
 ## Common setup problems
 
