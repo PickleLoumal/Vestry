@@ -103,12 +103,20 @@ CSC_KEY_PASSWORD
 APPLE_API_KEY_P8
 APPLE_API_KEY_ID
 APPLE_API_ISSUER
+DESKTOP_SMOKE_EMAIL
+DESKTOP_SMOKE_PASSWORD
 ```
 
 The secret preflight rejects missing renderer settings, non-HTTPS endpoints,
 PostHog hosts outside the EU endpoint, Sentry DSNs outside the DE ingestion
 region, mismatched desktop/renderer Supabase or PostHog settings, feedback
 queues above 20 items or seven days, and non-ARM64 runners.
+
+The packaged updater must read releases without a repository credential.
+Publish the DMG, ZIP, and update manifest from a public release repository or
+public HTTPS feed; never embed a private GitHub token in the app. Release CI
+also requires a reviewed `desktop/build/icon.png` so the default Electron icon
+cannot accidentally ship.
 
 The workflow builds and uploads renderer maps while assembling resources, then
 runs `npm run dist:sentry` in `desktop/`. That command performs the final

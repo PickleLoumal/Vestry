@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="vestry-bg" x1="160" y1="84" x2="852" y2="946" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FBFBFC"/>
+      <stop offset="1" stop-color="#ECECEF"/>
+    </linearGradient>
+    <radialGradient id="vestry-pearl" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(386 270) rotate(56) scale(620 670)">
+      <stop stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="0.58" stop-color="#F4F4F6" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#D4D4D8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="vestry-light-facet" x1="96" y1="80" x2="282" y2="344" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E4E4E7"/>
+      <stop offset="0.48" stop-color="#D4D4D8"/>
+      <stop offset="1" stop-color="#BDBDC4"/>
+    </linearGradient>
+    <linearGradient id="vestry-dark-facet" x1="216" y1="88" x2="230" y2="260" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8A8A93"/>
+      <stop offset="0.52" stop-color="#71717A"/>
+      <stop offset="1" stop-color="#54545C"/>
+    </linearGradient>
+    <filter id="vestry-floor-blur" x="-30%" y="-120%" width="160%" height="340%">
+      <feGaussianBlur stdDeviation="25"/>
+    </filter>
+    <filter id="vestry-mark-shadow" x="-35%" y="-35%" width="170%" height="190%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="30" stdDeviation="34" flood-color="#18181B" flood-opacity="0.16"/>
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#FFFFFF" flood-opacity="0.72"/>
+    </filter>
+  </defs>
+  <g transform="translate(227 161) scale(2.42) translate(-68 -68)" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke fill">
+      <g fill="url(#vestry-dark-facet)" stroke="url(#vestry-dark-facet)" transform="translate(230.6 164.5) scale(0.93) translate(-230.6 -164.5)" >
+        <path d="M199.157 140.944C200.601 136.743 206.429 126.226 208.67 121.71L219.023 100.54C220.035 98.4515 224.727 87.916 226.153 87.093C228.556 87.45 238.952 91.2698 241.744 92.2335L277.2 104.5C280.742 105.711 289.205 108.886 292.38 109.691C291.342 112.883 287.245 119.614 285.44 123.101L269.315 154.413L242.012 207.87C237.438 217.135 232.796 226.367 228.089 235.565C226.911 237.819 216.883 257.318 216.388 257.57C215.589 255.995 215.784 254.173 215.525 252.483C215.688 249.363 215.467 243.971 215.459 240.639L215.351 212.307L215.352 183.207C215.371 176.578 215.55 168.82 215.129 162.282C215.056 161.638 214.985 160.75 214.856 160.138C212.226 156.976 200.392 143.595 199.157 140.944Z"/>
+      </g>
+  </g>
+</svg>
