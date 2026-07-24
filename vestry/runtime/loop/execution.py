@@ -21,7 +21,10 @@ from vestry.attribution.contracts import (
     EvidenceHandle,
 )
 from vestry.attribution.run import AttributionRun
-from vestry.attribution.source_snapshot import ToolResultSnapshot
+from vestry.attribution.source_snapshot import (
+    ToolResultSnapshot,
+    persist_tool_result_snapshot_with_retry,
+)
 from vestry.attribution.tool_evidence import (
     observations_to_evidence,
     source_revision_for_tool_result,
@@ -1354,19 +1357,13 @@ class AgentTurnExecutor:
         async def _persist_source_snapshot(snapshot: ToolResultSnapshot) -> None:
             if self._memory_service is None:
                 return
-            try:
-                await self._memory_service.save_tool_result_snapshot(snapshot)
-            except Exception as exc:
-                # Verification proof is out-of-band. A storage outage must not
-                # turn a successful read-only analysis into a failed answer;
-                # post-hoc verification will report the source as unverifiable.
-                logger.warning(
-                    "tool_result_snapshot_persistence_failed",
-                    run_id=snapshot.run_id,
-                    call_id=snapshot.call_id,
-                    tool_name=snapshot.tool_name,
-                    error=str(exc),
-                )
+            # Proof durability is separate from answer correctness. Every write
+            # attempt is strictly time-bounded; exhausted retries become
+            # ``missing`` instead of holding the tool frontier indefinitely.
+            await persist_tool_result_snapshot_with_retry(
+                snapshot,
+                save_snapshot=self._memory_service.save_tool_result_snapshot,
+            )
 
         runtime_handlers = build_runtime_tool_handlers(
             custom_tool_handlers=tool_registry.custom_tool_handlers,

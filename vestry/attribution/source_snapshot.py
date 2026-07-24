@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Literal
@@ -17,9 +18,14 @@ from vestry.attribution.tool_evidence import (
     canonical_tool_result_payload,
     tool_result_payload_hash,
 )
+from vestry.logging import get_logger
 
 TOOL_RESULT_CANONICALIZATION_VERSION = "tool-result-json-v1"
 TOOL_EVIDENCE_EXTRACTOR_VERSION = "tool-evidence-v1"
+TOOL_RESULT_PROOF_RETRY_DELAYS = (0.05, 0.2)
+TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS = 0.5
+
+logger = get_logger(__name__)
 
 
 def _canonical_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -184,9 +190,97 @@ class ToolResultProofRef(AttributionModel):
         return cls(run_id=snapshot.run_id, call_id=snapshot.call_id)
 
 
+class ToolResultProofPersistenceResult(AttributionModel):
+    """Final durability state after bounded, idempotent snapshot writes."""
+
+    status: Literal["available", "missing"]
+    attempts: int = Field(ge=1)
+    last_error_type: str | None = None
+
+
+async def persist_tool_result_snapshot_with_retry(
+    snapshot: ToolResultSnapshot,
+    *,
+    save_snapshot: Callable[
+        [ToolResultSnapshot],
+        Awaitable[ToolResultSnapshot],
+    ],
+    retry_delays: tuple[float, ...] = TOOL_RESULT_PROOF_RETRY_DELAYS,
+    attempt_timeout_seconds: float = TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> ToolResultProofPersistenceResult:
+    """Persist a proof with bounded retries and a strict per-attempt timeout.
+
+    Persistence is idempotent by snapshot identity. Transient storage failures
+    move through ``pending`` and retry after two short delays. Contract or
+    identity failures are deterministic and become ``missing`` immediately.
+    """
+
+    if attempt_timeout_seconds <= 0:
+        raise ValueError("proof persistence attempt timeout must be positive")
+    max_attempts = len(retry_delays) + 1
+    for attempt in range(1, max_attempts + 1):
+        try:
+            async with asyncio.timeout(attempt_timeout_seconds):
+                await save_snapshot(snapshot)
+        except Exception as exc:
+            retryable = not isinstance(exc, (TypeError, ValueError))
+            if not retryable or attempt == max_attempts:
+                logger.warning(
+                    "tool_result_snapshot_persistence_state",
+                    proof_status="missing",
+                    run_id=snapshot.run_id,
+                    call_id=snapshot.call_id,
+                    tool_name=snapshot.tool_name,
+                    attempt=attempt,
+                    max_attempts=max_attempts,
+                    error_type=type(exc).__name__,
+                    error=str(exc),
+                )
+                return ToolResultProofPersistenceResult(
+                    status="missing",
+                    attempts=attempt,
+                    last_error_type=type(exc).__name__,
+                )
+            delay = retry_delays[attempt - 1]
+            logger.warning(
+                "tool_result_snapshot_persistence_state",
+                proof_status="pending",
+                run_id=snapshot.run_id,
+                call_id=snapshot.call_id,
+                tool_name=snapshot.tool_name,
+                attempt=attempt,
+                max_attempts=max_attempts,
+                retry_in_seconds=delay,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+            await sleep(delay)
+        else:
+            if attempt > 1:
+                logger.info(
+                    "tool_result_snapshot_persistence_state",
+                    proof_status="available",
+                    run_id=snapshot.run_id,
+                    call_id=snapshot.call_id,
+                    tool_name=snapshot.tool_name,
+                    attempt=attempt,
+                    max_attempts=max_attempts,
+                )
+            return ToolResultProofPersistenceResult(
+                status="available",
+                attempts=attempt,
+            )
+    raise AssertionError("bounded proof persistence loop did not terminate")
+
+
 __all__ = [
     "TOOL_EVIDENCE_EXTRACTOR_VERSION",
     "TOOL_RESULT_CANONICALIZATION_VERSION",
+    "TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS",
+    "TOOL_RESULT_PROOF_RETRY_DELAYS",
+    "ToolResultProofPersistenceResult",
     "ToolResultProofRef",
     "ToolResultSnapshot",
+    "persist_tool_result_snapshot_with_retry",
 ]

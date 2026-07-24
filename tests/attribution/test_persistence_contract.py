@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 
 import pytest
@@ -7,6 +8,10 @@ from pydantic import ValidationError
 
 from vestry.application.services.session_history import _interaction_to_history_row
 from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.source_snapshot import (
+    ToolResultSnapshot,
+    persist_tool_result_snapshot_with_retry,
+)
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
 from vestry.runtime.retrieval.provenance import (
@@ -134,3 +139,105 @@ def test_retrieval_uses_canonical_document_plain_text() -> None:
     assert retrieved.content == "Cash flow remains stable."
     assert retrieved.provenance.locator is not None
     assert retrieved.provenance.locator.path == "document.plain_text"
+
+
+def _tool_result_snapshot() -> ToolResultSnapshot:
+    return ToolResultSnapshot.capture(
+        interaction_id="run-proof",
+        user_id="user-proof",
+        session_id="session-proof",
+        run_id="run-proof",
+        call_id="call-proof",
+        tool_name="quant_get_balance",
+        arguments={"as_of": "2026-07-24"},
+        payload={"balance": {"amount": "100.00", "currency": "HKD"}},
+        ledger_id="ledger-proof",
+    )
+
+
+@pytest.mark.asyncio
+async def test_tool_result_proof_retries_transient_failures_to_available() -> None:
+    snapshot = _tool_result_snapshot()
+    attempts = 0
+    delays: list[float] = []
+
+    async def save(value: ToolResultSnapshot) -> ToolResultSnapshot:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise RuntimeError("temporary storage outage")
+        return value
+
+    async def no_wait(delay: float) -> None:
+        delays.append(delay)
+
+    result = await persist_tool_result_snapshot_with_retry(
+        snapshot,
+        save_snapshot=save,
+        retry_delays=(0.01, 0.02),
+        sleep=no_wait,
+    )
+
+    assert result.status == "available"
+    assert result.attempts == attempts == 3
+    assert result.last_error_type is None
+    assert delays == [0.01, 0.02]
+
+
+@pytest.mark.asyncio
+async def test_tool_result_proof_stops_after_bounded_retry_exhaustion() -> None:
+    snapshot = _tool_result_snapshot()
+    attempts = 0
+    delays: list[float] = []
+
+    async def save(_value: ToolResultSnapshot) -> ToolResultSnapshot:
+        nonlocal attempts
+        attempts += 1
+        raise RuntimeError("storage remains unavailable")
+
+    async def no_wait(delay: float) -> None:
+        delays.append(delay)
+
+    result = await persist_tool_result_snapshot_with_retry(
+        snapshot,
+        save_snapshot=save,
+        retry_delays=(0.01, 0.02),
+        sleep=no_wait,
+    )
+
+    assert result.status == "missing"
+    assert result.attempts == attempts == 3
+    assert result.last_error_type == "RuntimeError"
+    assert delays == [0.01, 0.02]
+
+
+@pytest.mark.asyncio
+async def test_tool_result_proof_times_out_hung_attempts() -> None:
+    snapshot = _tool_result_snapshot()
+    attempts = 0
+    cancellations = 0
+
+    async def save(_value: ToolResultSnapshot) -> ToolResultSnapshot:
+        nonlocal attempts, cancellations
+        attempts += 1
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancellations += 1
+        return snapshot
+
+    async def no_wait(_delay: float) -> None:
+        return None
+
+    result = await persist_tool_result_snapshot_with_retry(
+        snapshot,
+        save_snapshot=save,
+        retry_delays=(0.0,),
+        attempt_timeout_seconds=0.01,
+        sleep=no_wait,
+    )
+
+    assert result.status == "missing"
+    assert result.attempts == attempts == 2
+    assert result.last_error_type == "TimeoutError"
+    assert cancellations == 2

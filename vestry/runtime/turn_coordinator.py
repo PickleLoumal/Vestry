@@ -13,7 +13,10 @@ from typing import TYPE_CHECKING, Any
 from vestry.application.services.session_titles import SessionTitleService
 from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.attribution.run import AttributionRun
-from vestry.attribution.source_snapshot import ToolResultSnapshot
+from vestry.attribution.source_snapshot import (
+    ToolResultSnapshot,
+    persist_tool_result_snapshot_with_retry,
+)
 from vestry.automation.session_identity import automation_attempt_title
 from vestry.infrastructure.rag import Interaction, MemoryService
 from vestry.logging import get_logger
@@ -1862,16 +1865,10 @@ class TurnCoordinator:
     ) -> None:
         if self._memory_service is None:
             return
-        try:
-            await self._memory_service.save_tool_result_snapshot(snapshot)
-        except Exception as exc:
-            logger.warning(
-                "tool_result_snapshot_persistence_failed",
-                run_id=snapshot.run_id,
-                call_id=snapshot.call_id,
-                tool_name=snapshot.tool_name,
-                error=str(exc),
-            )
+        await persist_tool_result_snapshot_with_retry(
+            snapshot,
+            save_snapshot=self._memory_service.save_tool_result_snapshot,
+        )
 
     async def _execute_resumed_tool_call(
         self,
