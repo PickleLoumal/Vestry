@@ -1,0 +1,181 @@
+---
+title: Accounts
+description: Understand account identity, balance meaning, opening snapshots, currencies, and the settings that shape Vestry's financial views.
+---
+
+An account represents one persistent place where value is held or owed. It is more than a label: its type, native currency, opening snapshot, and activity determine how Vestry reads balances and includes them in financial views.
+
+Open **Accounts** from the Core ledger section.
+
+## The account model
+
+Every account has:
+
+- a stable identity that keeps its history connected when the name changes;
+- an account type that defines the financial meaning of its balance;
+- one native currency;
+- an optional opening balance with an **as-of** date;
+- a setting that controls whether it participates in net worth;
+- transactions, transfers, and adjustments that move the balance;
+- optional notes and display details;
+- additional statement and repayment settings when it is a credit card.
+
+The account is the owner of its history. Do not create a replacement account simply to rename an existing one.
+
+## Choose the right account type
+
+| Type | Use it for | How to read it |
+| --- | --- | --- |
+| Asset | Cash, current and savings accounts, brokerage cash, and other value you own | A positive balance is value held; a negative balance usually indicates an overdraft or data issue |
+| Liability | Loans and other obligations without credit-card statement behavior | The amount owed reduces net worth |
+| Credit card | Revolving credit with a limit, billing cycle, statements, and repayment workflow | A debt position is an amount owed; an overpayment can create a credit balance |
+
+Choose the type that describes the real account. Do not create a negative asset merely to imitate a loan, and do not use a generic liability when you need credit-card statements and repayment controls.
+
+Account type is structural. Once an account has an opening balance, transactions, statements, reconciliation history, or dependent records, Vestry may prevent changing its type or currency so that existing history is not reinterpreted.
+
+## Understand the balance
+
+At a high level, the current account position is built from:
+
+1. the opening balance, if one was supplied;
+2. eligible account activity after the opening snapshot;
+3. any later reconciliation or account adjustment.
+
+Transfers move value between accounts without creating income or spending. Expenses and income describe economic activity. Reconciliation moves an account to a known target when the recorded history and an external source no longer agree.
+
+For a credit card, the displayed current position may also reflect remaining installment commitments. It is therefore not always the same concept as a closed statement balance or the amount currently due for payment.
+
+Continue to [Balances and reconciliation](/docs/ledger/accounts/balances-and-reconciliation) for balance terminology and correction workflows.
+
+## Set an opening balance
+
+An opening balance is a dated starting snapshot, not an undated transaction.
+
+### Choose the source
+
+Use a reliable bank, card, brokerage, or lender record. Record the balance in the account's native currency.
+
+### Choose one as-of date
+
+The as-of date means the opening balance already represents the end-of-day position for that date. Activity dated after the snapshot builds the current balance.
+
+Do not enter transactions from on or before the opening date when they are already included in the source balance. Doing both duplicates their effect.
+
+### Use a consistent baseline
+
+When setting up several accounts for an opening net-worth position, use the same reference date where practical. If the dates differ, comparisons may mix positions from different days.
+
+### Enter liabilities as the form requests
+
+For liabilities and credit cards, enter the amount owed as a positive magnitude when the form asks for the opening amount. The account type determines how Vestry represents its effect; do not manually add a negative sign unless the interface explicitly requests one.
+
+If you do not know a defensible opening balance, use zero and add known activity, or obtain a source statement before continuing.
+
+## Create an account
+
+### Add the identity
+
+Select **Add account**, choose the account type, and enter a recognizable name.
+
+Names should distinguish the real financial relationship, for example:
+
+- `HSBC Everyday`;
+- `Interactive Brokers USD`;
+- `Home mortgage`;
+- `Visa · 4821`.
+
+Use only the last four card digits for display. Do not store full account numbers, card numbers, credentials, PINs, or security answers in the account name or notes.
+
+### Select the native currency
+
+Choose the currency in which the institution maintains the account. This is the currency used for its opening balance and native account activity.
+
+Do not choose the reporting currency merely to make consolidated totals look simpler.
+
+### Add the opening snapshot
+
+Enter the source balance and its as-of date. Before saving, check:
+
+- account type;
+- currency;
+- amount;
+- date;
+- whether the amount already includes same-day activity.
+
+### Decide whether to include it in net worth
+
+Turn on **Include in net worth** when the account represents part of your personal financial position.
+
+Turn it off when the account is intentionally excluded from personal net-worth reporting. This setting changes derived views; it does not delete the account or its history.
+
+### Save and verify
+
+Open the saved account and compare its displayed position with the source record using the same date and activity assumptions.
+
+## Native and reporting currencies
+
+An account keeps its own native currency. Vestry may also show a reporting-currency value for consolidated views such as total assets, liabilities, and net worth.
+
+These values answer different questions:
+
+- **Native balance** — what the account holds or owes in its own currency;
+- **Reporting value** — what that position contributes to a consolidated view after currency conversion.
+
+A reporting value can change when the applicable exchange rate changes even if no native-currency transaction was added.
+
+For a transfer between accounts with different currencies, record both:
+
+- the amount removed from the source account;
+- the actual amount received by the destination account.
+
+Do not force the two sides to use the same nominal number. See [Transactions](/docs/ledger/transactions#add-a-transfer).
+
+## Find and inspect an account
+
+The Accounts workspace presents the account roster and overview information. Select an account to inspect:
+
+- native and reporting balance;
+- recent activity;
+- inflow, outflow, and movement;
+- transactions;
+- reconciliation history;
+- account settings;
+- card statements, exposure, and repayment controls when applicable.
+
+See [Account details](/docs/ledger/accounts/account-details) for the page workflow.
+
+## Edit account settings
+
+Changing the name, notes, card display details, credit limit, cycle preferences, or funding preference updates configuration without creating a new account identity.
+
+Type, currency, and opening balance are structural. Vestry restricts structural changes after financial history or dependencies exist. If the original setup is wrong:
+
+1. stop and identify which field is wrong;
+2. inspect whether transactions or dependent records already exist;
+3. correct the underlying records where possible;
+4. use reconciliation only for a known balance difference;
+5. avoid deleting and recreating history to bypass a restriction.
+
+## Delete an account
+
+An account can be deleted only when it has no financial history or active dependencies. An account with transactions, postings, statements, reconciliation history, subscriptions, installments, goals, or funding relationships must retain its identity.
+
+If a historical account is no longer used, stop posting new activity to it and keep the record for historical continuity. Vestry does not currently provide a separate archive state for ordinary accounts.
+
+## Credit-card accounts
+
+Credit cards add several concepts that do not apply to a generic liability:
+
+- credit limit and utilization;
+- statement and payment-due days;
+- open-cycle forecasts;
+- finalized statement obligations;
+- minimum-payment rules;
+- a preferred funding account;
+- installment exposure;
+- payment and carry-forward behavior.
+
+A repayment preference in Vestry is planning metadata. It does not authorize Vestry to instruct a bank or move money automatically.
+
+Continue to [Credit-card accounts](/docs/ledger/accounts/credit-cards) for card configuration, then read [Credit-card statements](/docs/ledger/accounts/credit-card-statements) before interpreting an amount due or recording a repayment.

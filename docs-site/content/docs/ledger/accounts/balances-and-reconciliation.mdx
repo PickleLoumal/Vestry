@@ -1,0 +1,172 @@
+---
+title: Balances and reconciliation
+description: Understand opening, current, native, and reporting balances, then reconcile a known difference without rewriting history.
+---
+
+An account balance is a dated financial position. To interpret it correctly, identify which balance is being shown, its currency, and which activity is included.
+
+## Balance terminology
+
+| Term | Meaning |
+| --- | --- |
+| Opening balance | The account position already true at the end of its as-of date |
+| Current balance | Opening position plus eligible later activity and adjustments |
+| Native balance | The current position in the account's own currency |
+| Reporting value | The position converted into the profile reporting currency for consolidation |
+| Net movement | Inflow minus outflow over a selected period; not the same as the full current balance |
+| Reconciled balance | A target position established from a known source by posting the difference |
+
+For credit cards, also distinguish current exposure, statement balance, remaining due, and credit balance. See [Credit-card statements](/docs/ledger/accounts/credit-card-statements).
+
+## How activity changes an account
+
+| Activity | Asset account | Liability or credit-card account |
+| --- | --- | --- |
+| Income received | Usually increases value held | Uncommon; verify the account and economic meaning |
+| Expense or charge | Usually decreases value held | Usually increases the amount owed |
+| Transfer out | Decreases the source | Can increase debt if used incorrectly; verify direction |
+| Transfer in | Increases the destination | Usually reduces the amount owed |
+| Reconciliation | Moves the account to a known target | Moves the account to a known target |
+
+The interface accepts positive transaction amounts. Transaction type and account direction determine how the position moves.
+
+## Opening balance versus transaction
+
+Use an opening balance to establish where the account started. Use transactions to explain what happened after that point.
+
+Do not use an opening balance for:
+
+- current-period income;
+- a card payment;
+- a transfer between owned accounts;
+- a later correction whose date and reason should remain visible.
+
+Do not add historical transactions that are already included in the opening snapshot. If you need complete transaction history, import or enter that history and choose an opening approach that does not duplicate it.
+
+## Native balance versus reporting value
+
+The native balance changes through activity in the account currency. The reporting value can also change because Vestry converts it for consolidated reporting.
+
+When investigating a difference:
+
+1. compare the external source with the native balance first;
+2. confirm that both use the same date and pending-activity policy;
+3. inspect the reporting value only after the native position is correct;
+4. do not reconcile a native account merely to match a converted reporting value.
+
+## What reconciliation does
+
+Reconciliation posts the difference between Vestry's current position and a trusted target balance.
+
+For example, if the recorded asset balance is `9,800` and the bank confirms `10,000`, reconciliation posts a `200` correction. The result is visible in reconciliation history and preserves the earlier records.
+
+Reconciliation does not:
+
+- repair a wrong transaction category;
+- convert an expense into a transfer;
+- remove a duplicate transaction;
+- change the opening snapshot;
+- prove that the external balance is correct;
+- erase the history that caused the difference.
+
+Correct an identifiable source error directly. Reconcile only the remaining unexplained or intentionally accepted difference.
+
+## Prepare a source balance
+
+Before opening the reconciliation action, record:
+
+- institution or source;
+- balance amount;
+- currency;
+- exact effective date;
+- whether pending transactions are included;
+- whether interest, fees, refunds, or card payments have posted;
+- any known timing difference.
+
+Use the same inclusion rule on both sides. Comparing a posted Vestry position with an external balance that includes pending activity creates an artificial difference.
+
+## Reconcile an account
+
+### Inspect the current position
+
+Refresh the account and note the current native balance. Review recent activity for duplicates, missing transfers, and incorrect direction.
+
+### Open the balance action
+
+From the account actions, choose **Reconcile balance** or the available balance-adjustment action.
+
+### Enter the target
+
+Enter the target using the meaning shown by the interface:
+
+- value held for an asset;
+- amount owed or credit position for a liability or card.
+
+Confirm the currency and effective date. Add a note that identifies the source and reason.
+
+### Review the difference
+
+Check that the correction direction makes sense:
+
+- a higher asset target should increase the asset position;
+- a lower asset target should decrease it;
+- a larger card amount owed should increase debt;
+- a smaller card amount owed should reduce debt.
+
+### Confirm and verify
+
+Submit the reconciliation, refresh the page, and confirm:
+
+- displayed position equals the target;
+- reconciliation history contains the adjustment;
+- period income and spending were not incorrectly created;
+- the effective date is correct.
+
+## Stale-balance protection
+
+Vestry checks that the account still has the balance from which the correction was calculated. If another transaction changes the account while the reconciliation dialog is open, Vestry can reject the request.
+
+When this happens:
+
+1. refresh the account;
+2. inspect the new activity;
+3. obtain or confirm the target;
+4. calculate and submit a new reconciliation.
+
+Do not retry an adjustment based on an older balance.
+
+## Reconcile a credit card
+
+A credit-card current position may include remaining installment commitments. Before reconciling, determine whether your external target represents:
+
+- posted card activity;
+- current amount owed;
+- a finalized statement;
+- remaining statement due;
+- total exposure including installments;
+- an overpayment or credit balance.
+
+Use the definition requested by the Vestry balance action. Do not use a closed statement balance as a substitute for current exposure when later charges, payments, or installments exist.
+
+Before reconciling a card, check:
+
+- missing card payments;
+- payments recorded as expenses instead of transfers;
+- duplicate imported charges;
+- refunds or merchant credits;
+- open versus finalized statement activity;
+- installment commitments.
+
+## Diagnose balance differences
+
+| Symptom | Check first |
+| --- | --- |
+| Balance jumps at setup | Opening amount, as-of date, and duplicated historical activity |
+| Transfer changes income or spending | Transaction may be recorded as income/expense instead of one transfer |
+| Reporting value differs from institution | Compare native currency first, then exchange-rate context |
+| Balance changes after reconciliation | Later-dated or newly posted activity |
+| Liability moves in the wrong direction | Account type, transaction type, and transfer direction |
+| Card payment does not reduce debt | Funding and destination accounts, payment date, and statement association |
+| Reconciliation is rejected | Refresh; the starting balance may be stale |
+
+Keep the source note concise but specific. A future review should be able to identify why the adjustment exists without storing sensitive credentials or full account numbers.

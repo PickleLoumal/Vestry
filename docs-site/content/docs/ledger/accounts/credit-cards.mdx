@@ -1,0 +1,114 @@
+---
+title: Credit-card accounts
+description: Configure card identity, limits, cycle settings, exposure, repayment preferences, and funding defaults.
+---
+
+A credit-card account combines a liability position with a billing-cycle and repayment workflow. The card's current position, open-cycle forecast, finalized statement, and remaining amount due are related but not interchangeable.
+
+## The concepts to keep separate
+
+| Concept | What it answers |
+| --- | --- |
+| Current exposure | How much of the card position is currently owed, including supported installment commitments |
+| Credit balance | How much the card is overpaid or in your favor |
+| Credit limit | The configured borrowing limit |
+| Utilization | Current card exposure relative to the configured limit |
+| Open-cycle forecast | An estimate of what the next statement may contain if the cycle closed using current activity |
+| Statement balance | The amount fixed for a finalized billing cycle |
+| Remaining due | Finalized statement balance less attributed payments or credits |
+| Minimum due | The configured minimum payment for the finalized statement |
+
+An open-cycle forecast is not an amount currently due and cannot be overdue. A statement balance does not automatically equal the card's current exposure because later charges, payments, credits, or installments can exist.
+
+## Configure a card
+
+In addition to account name, native currency, opening balance, and net-worth participation, a card can store:
+
+- network and last four digits;
+- issuer;
+- credit limit;
+- statement day;
+- payment-due day;
+- grace-period information;
+- minimum-payment rule;
+- repayment preference;
+- preferred funding account;
+- APR and planned monthly payment where available;
+- a previous confirmed statement during setup.
+
+Use only display-safe card information. Never store the full card number, security code, PIN, password, or banking credentials.
+
+## Statement day and due day
+
+The statement day determines the expected billing-cycle boundary. The payment-due day determines the due-date calendar rule for a finalized cycle.
+
+These are cycle settings, not transaction dates. Changing them does not retroactively move historical transactions between dates.
+
+For months without the configured day, Vestry uses the valid calendar boundary for that month.
+
+## Repayment preference is not bank autopay
+
+Vestry can store a repayment preference such as:
+
+- off;
+- minimum due;
+- statement balance;
+- full balance.
+
+This preference helps Vestry present or preselect a repayment target. It does not:
+
+- connect to the card issuer;
+- schedule a bank transfer;
+- authorize Vestry to move money;
+- prove that external autopay is enabled;
+- mark a statement as paid.
+
+You must still review and confirm any payment recorded in Vestry, and separately manage real bank or issuer instructions.
+
+## Continue to statements and repayment
+
+Statement formation, minimum-payment behavior, payment attribution, manual close, carry-forward, reminders, and the complete repayment workflow have their own lifecycle and should not be read as ordinary account settings.
+
+Continue to [Credit-card statements](/docs/ledger/accounts/credit-card-statements) before adding a previous issuer statement, interpreting an amount due, or recording a card payment.
+
+## Credits and overpayments
+
+A refund, merchant credit, or payment above the amount owed can create a credit balance. This is value in your favor, not a negative amount due.
+
+Before correcting a credit balance, determine whether it comes from:
+
+- a genuine overpayment;
+- a merchant refund;
+- a duplicated payment;
+- an incorrect payment amount;
+- statement attribution timing.
+
+Do not force a legitimate credit balance to zero merely because the card is normally a liability.
+
+## Installments and card exposure
+
+Remaining installment commitments can occupy card capacity before every installment appears as ordinary posted activity. Vestry can incorporate this commitment into the displayed current exposure and utilization.
+
+This means:
+
+- current exposure can exceed the activity visible in the current statement;
+- the finalized statement can be smaller than total card exposure;
+- paying one statement does not eliminate future installment commitments;
+- reconciliation must use the balance definition requested by the interface.
+
+## Diagnose card problems
+
+| Symptom | Check first |
+| --- | --- |
+| Forecast is shown as overdue | Confirm that the value comes from a finalized statement, not the open cycle |
+| Card payment increases spending | It may have been recorded as an expense instead of a transfer |
+| Statement still has a remaining due | Check partial payments, late payments, and payment attribution |
+| Current exposure exceeds statement balance | Review later activity and remaining installment commitments |
+| Utilization is missing | Add or verify the credit limit |
+| Due date looks wrong | Check statement day, due day, close date, and short-month handling |
+| Payment is rejected | Check remaining obligation, funding account, currency amounts, and precision |
+| Card shows a positive position | It may be a real credit balance or overpayment |
+
+For statement-specific problems, use the expanded [Credit-card statements troubleshooting guide](/docs/ledger/accounts/credit-card-statements#troubleshoot-a-statement).
+
+For a known balance discrepancy, continue to [Balances and reconciliation](/docs/ledger/accounts/balances-and-reconciliation#reconcile-a-credit-card).

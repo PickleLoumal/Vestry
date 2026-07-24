@@ -89,6 +89,23 @@ The confirmation sheet is an immutable snapshot of the decision. Check:
 
 Select back to correct the draft. Confirm only when the snapshot matches the actual contract.
 
+## Prepare an installment with Vestry Intelligence
+
+Vestry Intelligence can prepare an installment proposal from the contract and statement context you provide. It should preserve the same validation and auditable settlement details as the dedicated form.
+
+Before approval, review:
+
+- principal or statement amount;
+- total repayment and finance fees;
+- per-period amount, frequency, and tenor;
+- settle date, first due date, and first payment date;
+- liability or card account and category;
+- statement evidence or source transaction;
+- setup-only versus setup-plus-first-payment;
+- auto-post and exclusion behavior.
+
+Reject or edit a proposal whose totals do not close or whose statement evidence is incomplete. After approval, open **Installments** and verify the immutable confirmation snapshot, periods paid, next due date, and any transaction created for the first period.
+
 ## Run auto-post
 
 Use **Run auto-post** to post eligible due periods for active plans with auto-post enabled. If nothing is due, no transaction should be created.

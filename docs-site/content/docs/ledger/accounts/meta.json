@@ -1,0 +1,12 @@
+{
+  "title": "Accounts",
+  "defaultOpen": true,
+  "collapsible": true,
+  "pages": [
+    "index",
+    "account-details",
+    "balances-and-reconciliation",
+    "credit-cards",
+    "credit-card-statements"
+  ]
+}

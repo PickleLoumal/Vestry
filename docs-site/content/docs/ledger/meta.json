@@ -3,7 +3,6 @@
   "pages": [
     "overview",
     "accounts",
-    "account-details",
     "transactions",
     "categories",
     "budgeting",

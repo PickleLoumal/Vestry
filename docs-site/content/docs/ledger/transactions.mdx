@@ -1,142 +1,255 @@
 ---
 title: Transactions
-description: Record, filter, inspect, edit, and delete income, expenses, transfers, and cross-currency activity.
+description: Record, classify, inspect, correct, and understand the activity that moves your accounts.
 ---
 
-Transactions explain how account balances move. Open **Transactions** from Core ledger.
+Transactions are the activity record behind your account balances, income, expenses, budgets, and financial analysis. Open **Transactions** from Core ledger.
 
 ## Read the transaction workspace
 
-The page shows period-level totals for **Expense**, **Income**, and **Balance**, followed by transaction activity. The active timezone is displayed because date boundaries determine which period includes a transaction.
+The top of the page summarizes **Expense**, **Income**, and **Balance** for the selected period. The activity below shows the transactions included in those totals.
+
+The displayed timezone determines the date boundaries of the period. A transaction near midnight may belong to a different day or month after the profile timezone changes.
 
 Use:
 
-- period presets or a custom date range;
-- category filters;
-- ledger-tag filters;
-- filter operators **is any of** and **is not**;
-- transaction detail for inspection and editing.
+- a preset period or custom date range;
+- category and ledger-tag filters;
+- **is any of** to include selected values;
+- **is not** to exclude selected values;
+- a transaction row to open its detail.
 
-## Add an expense
+Category filters include the selected category's descendants, so filtering a parent category also includes activity assigned to its children.
 
-### Select Add transaction
+## Understand transaction types
 
-Choose **Expense** as the transaction type.
+Choose the type that describes the economic event, not only the direction of an account balance.
 
-### Choose the account
+### Expense
 
-Select the account that paid or incurred the expense. Using a card means the amount owed may increase; using an asset account means its balance decreases.
+Use **Expense** when money was spent or a liability was incurred. Paying from an asset account reduces that account. Recording a purchase on a credit card increases the amount owed.
 
-### Enter the amount
+### Income
 
-Enter a positive amount in the relevant currency. Transaction type and account semantics determine direction.
+Use **Income** when the transaction is economically income, such as salary, interest, or business revenue. The receiving account increases.
 
-### Classify the expense
+Do not record an internal transfer as income. A refund, reimbursement, opening-balance correction, or repayment may require different treatment even when money enters an account.
 
-Select the most specific category leaf and, when useful, a ledger/business tag. Categories describe economic purpose; tags provide an additional analytical dimension.
+### Transfer
 
-### Set the date and description
+Use **Transfer** when value moves between two accounts you track. A transfer decreases the source account and increases the destination account without increasing income or expense.
 
-Use a date shortcut or custom date. Enter a description that makes the transaction identifiable later.
+Credit-card repayments, Goal funding, and other managed transfers may have their own workflow. Use that workflow when Vestry links the movement to a statement, Goal, or another managed record.
 
-### Review suggestions and save
+## Add a transaction
 
-Vestry may suggest a title, account, category, or tag. Accept only suggestions that match the real transaction; dismiss the rest. Save and confirm the item appears in the expected period.
+Select **Add transaction**, then choose **Expense**, **Income**, or **Transfer**.
 
-## Add income
+### Enter an expense or income
 
-Follow the same flow and choose **Income**. Select the account receiving the money and an income category. Do not classify:
+Choose the account that paid or received the money. Enter a positive amount, transaction date, and a description that will still identify the event later.
 
-- transfers from another owned account as income;
-- credit-card refunds as new salary or business income without checking their economic meaning;
-- opening-balance corrections as current-period income.
+Select the most specific available category. The category must match the transaction type: an expense uses an expense category and income uses an income category.
 
-## Add a transfer
+Add a ledger tag when it provides a useful analytical distinction. Categories describe economic purpose; tags add a separate reporting dimension.
 
-### Choose Transfer
+### Use a precise description
 
-The form changes from one account to **From** and **To** accounts.
+A useful description preserves the merchant, counterparty, purpose, or occasion. Avoid descriptions that contain only a generic word such as “payment.”
 
-### Select direction
+The description also gives Vestry better evidence for future account, category, tag, and title suggestions.
 
-Choose the source and destination. Use the swap action if they are reversed.
+## Use Quick suggestions
 
-### Enter the sent amount
+For an expense or income with an amount and description, Vestry may show **Quick suggestions** for:
 
-Enter the value removed from the source account.
+- transaction title;
+- account;
+- category;
+- ledger tag.
 
-### Enter the received amount when currencies differ
+Suggestions are candidates, not automatic classification. Select a suggestion to apply it to the form. A suggestion that appears after you have already chosen a field does not replace your choice.
 
-For a cross-currency transfer, enter the actual amount credited to the destination. The difference captures the real conversion outcome instead of assuming a 1:1 rate.
+### How matching works
 
-### Set date and description
+Vestry first compares the transaction with similar activity in your ledger. It considers:
 
-Use the date the transfer belongs to in your ledger and name both sides clearly.
+- normalized description and merchant terms;
+- meaningful word overlap, including short Chinese text patterns;
+- amount similarity;
+- how recent the matching activity is;
+- prior account, category, and tag usage;
+- whether one candidate is clearly stronger than the alternatives.
 
-### Save and verify both accounts
+When the historical result is already clear, Vestry uses it directly. When the result is less certain, a constrained model may reorder the candidates. The model can select only accounts, category leaves, and ledger tags that already exist in the supplied ledger choices. It cannot invent an account or category ID.
 
-Confirm the source decreased and destination increased. Income and expense totals should not be inflated by the internal movement.
+If the model is unavailable, returns an invalid choice, or cannot improve the result, Vestry keeps the history-based result. When there is not enough evidence, the form leaves the field for you to choose instead of forcing a guess.
+
+Transfers do not use Quick suggestions because both account direction and settlement amounts must be chosen explicitly.
+
+### Review a suggestion
+
+Before applying a suggestion, check that it matches the current transaction rather than only a similar past event. The same merchant may represent a different purpose, account, or business tag on another occasion.
+
+Dismiss a title suggestion when the original description is clearer. Saving the transaction records only the fields currently shown in the form.
+
+## Record a transfer
+
+Choose **Transfer**. The form changes to source and destination accounts.
+
+### Select the direction
+
+**From** is the account that loses value. **To** is the account that receives value. The two accounts must be different.
+
+Use the swap action if the direction is reversed. Recheck the direction when one side is a credit card or another liability account.
+
+### Same-currency transfers
+
+Enter the amount sent. The received amount must equal the sent amount when both accounts use the same currency.
+
+Record a transfer or foreign-exchange fee separately when the form provides that field. Do not reduce the received amount to represent a same-currency fee.
+
+### Cross-currency transfers
+
+Enter:
+
+- the amount removed from the source account;
+- the actual amount credited to the destination account.
+
+The received amount must use the destination account's currency. Vestry derives the executed exchange rate from the two amounts and can compare it with the reference rate for the transaction date.
+
+Use the amount that actually arrived rather than a market estimate. If the final received amount is not yet known, wait for the settlement record before saving a definitive transfer.
+
+### Verify the result
+
+After saving, confirm that:
+
+- the source account decreased by the sent amount and any separately recorded fee;
+- the destination account increased by the received amount;
+- the movement did not inflate income or expense;
+- the transaction appears in the intended date period.
+
+## What Vestry validates
+
+Vestry validates a transaction again when it is saved. The form being complete does not bypass ledger validation.
+
+The transaction must have:
+
+- a supported type;
+- a positive amount that respects the currency's decimal precision;
+- a valid date and description;
+- an account belonging to the active ledger;
+- a category belonging to the active ledger and matching the transaction type;
+- different source and destination accounts for a transfer;
+- settlement fields that match the account currencies.
+
+For cross-currency activity, Vestry also validates the original amount, settled amount, currencies, executed rate, and fee currency as one consistent settlement.
+
+System-managed accounts cannot be used as ordinary transaction accounts. In particular, a virtual Goal savings account must be funded or released through the Goal workflow so its provenance and progress remain correct.
+
+When validation fails, correct the field identified by the message rather than creating a second transaction.
+
+## Prepare transactions with Vestry Intelligence
+
+Ask Vestry Intelligence to prepare a transaction when the information is conversational, includes several entries, or needs classification before posting.
+
+If the request does not identify an account or category, Vestry Intelligence can use the same ledger-history matching principles to find likely choices. A match remains a proposed field and does not remove the need to review the transaction.
+
+Before approval, inspect:
+
+- transaction type and account direction;
+- amount and currency;
+- sent and received amounts for a cross-currency transfer;
+- transaction date;
+- category path and ledger tag;
+- description and any assumptions.
+
+For a cross-currency transfer, Vestry Intelligence should ask for the actual received amount when it is missing. It should not silently replace that amount with an estimated market conversion.
+
+If a tool permission is requested, it authorizes Vestry Intelligence to prepare the controlled action. The proposal approval is the separate action that posts the transaction to the ledger.
+
+Edit an incorrect proposal before approving it. Saving the edit updates the proposal, not the ledger. Approve an individual item when a group contains mixed-quality entries. Use **Approve all** only after reviewing every row in a small, coherent group.
+
+After approval, open **Transactions** and confirm the new record, affected account balances, period totals, and transfer treatment. If a proposal card appears out of sync, refresh its state instead of approving the same transaction again.
 
 ## Filter transactions
 
-### By period
+### Filter by period
 
-Choose a preset period or custom range. Custom dates are inclusive according to the product's displayed range and profile timezone.
+Choose a preset period or custom range. Custom start and end dates are inclusive according to the displayed range and profile timezone.
 
-### By category or tag
+### Filter by category or tag
 
-Add category and tag filters. Choose:
+Add one or more category or ledger-tag filters.
 
-- **is any of** to include transactions matching at least one selected value;
-- **is not** to exclude the selected values.
+- **is any of** includes a transaction when it matches at least one selected value;
+- **is not** excludes transactions matching the selected values.
 
-Remove filter chips to return to the unfiltered period.
+Remove the filter chips to return to the full selected period. If a transaction appears to be missing, check both the date range and exclusion filters.
 
 ## Inspect a transaction
 
-Select a transaction to open its detail sidebar. Review:
+Select a transaction to open its detail. Depending on the transaction, inspect:
 
-- transaction type and direction;
-- account or transfer accounts;
-- amount and currency;
-- category path;
-- ledger tag;
-- date and description;
-- related installment progress when present.
+- type and account direction;
+- original and settled amounts;
+- currency and exchange information;
+- source and destination accounts;
+- category path and ledger tag;
+- transaction date and description;
+- related subscription, installment, statement, Goal, or reconciliation context.
+
+For a transfer, inspect both sides before deciding that one account balance is wrong.
 
 ## Edit a transaction
 
-Use edit for a real transaction whose recorded fields are wrong.
+Edit an ordinary transaction when the real event exists but its recorded fields are wrong.
 
-1. open the item;
-2. choose edit;
-3. correct type or accounts before classification;
-4. update amount, category, tag, date, or description;
-5. save;
-6. verify account balance, period totals, budget, and related progress.
+Open the transaction, choose edit, correct the fields, and save. Recheck:
 
-Changing a transaction type or transfer direction can affect two accounts and analytics. Re-check both.
+- every affected account;
+- income and expense totals;
+- budget usage;
+- category and tag reporting;
+- related foreign-exchange values.
+
+Changing the type, account, transfer direction, amount, or currency causes Vestry to rebuild the accounting effect of the transaction. An edit replaces the prior accounting version rather than layering another independent transaction on top of it.
+
+## Transactions managed by another feature
+
+Some transactions are generated or governed by another financial record. Vestry prevents direct editing or deletion when doing so would break that record's lifecycle.
+
+| Transaction source | Where to make the change |
+| --- | --- |
+| Credit-card repayment | Open the credit-card account or statement workflow |
+| Goal contribution or release | Open the associated Goal |
+| Installment charge or fee | Open the installment plan |
+| Transaction used as installment contract evidence | Correct or close the associated installment first |
+| Subscription-generated charge | Open the subscription |
+| Balance reconciliation | Open the account and use Reconcile balance |
+
+This restriction continues to protect installment source evidence even after the plan is completed or cancelled.
 
 ## Delete a transaction
 
-Delete only when the record should not exist, such as a duplicate import. Confirm the deletion, then verify:
+Delete an independently entered transaction only when the record should not exist. If the event is real but its account, amount, category, tag, date, or description is wrong, edit it instead.
 
-- the account balance;
-- income and expense totals;
-- budget usage;
-- subscription or installment relationships if applicable.
+After deletion, verify the affected account balance, period totals, budget usage, and any related analysis.
 
-If the transaction is real but classified incorrectly, edit it instead.
+A managed transaction cannot be deleted directly from Transactions. Use the feature that owns it so Vestry can update the financial record and its generated activity together.
 
-## Common errors
+## Common problems
 
-| Symptom | Corrective action |
+| Symptom | What to check |
 | --- | --- |
-| Transfer appears as income and expense | Replace the pair with one transfer |
-| Amount is on the wrong account | Edit the account or transfer direction |
-| Cross-currency destination is wrong | Enter both sent and received amounts |
-| Transaction is missing from the page | Check date range, timezone, category/tag exclusions |
-| Category totals are split unexpectedly | Check leaf category identity and hierarchy |
-| Balance is still wrong after edits | Trace opening balance and all intervening activity, then reconcile |
+| Transfer appears as income and expense | Replace separate income and expense entries with one transfer |
+| Amount is on the wrong account | Check the transaction type, account, and transfer direction |
+| Same-currency transfer amounts differ | Use equal sent and received amounts and record fees separately |
+| Cross-currency destination balance is wrong | Enter the actual amount credited in the destination currency |
+| Currency amount is rejected | Use the decimal precision supported by that currency |
+| Category is rejected | Choose a category from the active ledger that matches income or expense |
+| Transaction is missing from the page | Check the period, timezone, category filter, and tag filter |
+| Edit or delete is unavailable | Open the subscription, installment, Goal, statement, or reconciliation that owns the transaction |
+| Balance remains wrong after correction | Trace the opening balance and intervening activity, then reconcile the account |
 
-Use descriptions for future review. A clear description helps both you and Vestry distinguish a real duplicate from two similar charges. Preserve merchant, counterparty, purpose, or statement reference where available.
+Clear descriptions and correct account direction are the strongest foundation for reliable transaction history. Review uncertain suggestions before saving and use the owning feature for managed financial activity.
