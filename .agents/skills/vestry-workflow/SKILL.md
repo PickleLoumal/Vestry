@@ -45,6 +45,13 @@ Use this skill to keep Vestry work reviewable and recoverable. It complements im
   benchmarking, prompt caching, background enrichment, network timeouts,
   loading stalls, or duplicated requests, read
   [performance-resilience.md](performance-resilience.md).
+- **Model provider adapters**: For adding or changing an LLM provider,
+  OpenAI-compatible local/private deployments, Chat Completions bridges,
+  reasoning fields, native or recovered tool calls, provider continuation,
+  sampling profiles, TLS, model-picker integration, or provider live probes,
+  read [provider-adapters.md](provider-adapters.md). It records the complete
+  provider-parity contract plus the Qwen3.6 and DeepSeek V4 production
+  baselines established on July 25, 2026.
 - **Session precedence**: When two remembered decisions appear to conflict,
   read [session-precedence.md](session-precedence.md). It records the normalized
   July 21-22, 2026 decision order and explicitly marks superseded conclusions.

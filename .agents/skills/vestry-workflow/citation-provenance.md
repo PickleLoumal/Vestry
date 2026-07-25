@@ -134,6 +134,39 @@ not each piece in isolation.
 - Avoid adding regex exceptions for every observed sentence. Fix tokenization
   or the marker grammar at its owner.
 
+## Deterministic Quantity Binding At The Existing Compiler Seam
+
+Provider marker compliance is not the evidence integrity boundary. When a
+provider copies an exact tool-backed quantity without `[value:…]`, repair it
+inside the existing `AnswerAttributor` path against the current canonical
+`AttributionRunSnapshot`; do not create a second evidence path.
+
+- Keep one chain: canonical tool evidence -> current-run handle ->
+  `AnswerAttributor` -> Guardian -> the existing claim assessment/confidence
+  contract.
+- Do not add a parallel evidence ledger, recovery graph, shadow publication
+  path, or duplicated alias/value catalog at the tool frontier. In particular,
+  a bounded catalog that claims to be complete after truncation is invalid.
+- A first binding requires an exact canonical decimal identity, explicit
+  matching unit/currency, and one uniquely resolvable candidate. Evidence with
+  entity/category/account scope additionally requires that scope in the same
+  answer line or table row.
+- Preserve established-value reuse: when an earlier `[value:alias]` has already
+  bound a quantity, a later exact or supported rounded copy may reuse it when
+  no conflicting known scope is stated.
+- If the later text explicitly names another known entity/category/account
+  scope, do not reuse the earlier binding even when the visible number matches.
+  Numeric equality never overrides a scope conflict.
+- Leave valid model-authored markers unchanged. Never manufacture a new
+  `EvidenceItem`, source snapshot, formula, or confidence policy merely to
+  repair provider authoring.
+- Ambiguous, mismatched, unitless, or untyped quantities remain visible and
+  unbound. Publish them through the existing claim-local
+  `unsupported`/`unverifiable` confidence state and reason codes; do not hide
+  the value or fail the whole answer for an authoring omission.
+- Continue to fail closed for source snapshot, graph closure, evidence hash,
+  formula identity, or other true integrity corruption.
+
 ## Formula And Quantity Semantics
 
 Validate dimensional identity before publishing derived evidence.
@@ -217,6 +250,14 @@ rendering before cache is suspected.
 - [ ] User evidence points to an immutable snapshot or is marked unverifiable.
 - [ ] Chinese punctuation and trailing citations compile into one valid claim.
 - [ ] Headings and tables render numeric bindings.
+- [ ] Bare tool quantities are repaired only through the existing compiler and
+      current canonical snapshot.
+- [ ] First bindings require exact value/unit/scope identity; repeated bindings
+      reject explicit scope conflicts without breaking safe citation reuse.
+- [ ] No duplicate alias/value frontier catalog or parallel evidence path was
+      introduced.
+- [ ] Ambiguous authoring uses the existing claim confidence contract instead
+      of whole-answer blocking.
 - [ ] A localized failure preserves the rest of the answer.
 - [ ] Critic/verifier failure terminalizes rather than stalls.
 - [ ] Live and hydrated citations/hovercards are identical.

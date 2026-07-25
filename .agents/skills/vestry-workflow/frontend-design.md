@@ -102,6 +102,31 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Keep selection controls and row actions in dedicated outer gutters when they are not data columns.
 - Let the hover surface include those gutters so the row remains one continuous target.
 
+### Documentation site
+
+- The desktop documentation sidebar is user-resizable from its right edge.
+  Keep `248px` as the default, clamp the width to `216–360px`, and preserve the
+  chosen width in local storage.
+- Resize the Fumadocs shell through its shared sidebar-width CSS variable so
+  the sidebar and content grid move together. Do not set an isolated width on
+  `#nd-sidebar`.
+- The resize separator has a quiet 12px hit region with no permanent dividing
+  line. Reveal the 1px neutral guide only on hover, keyboard focus, or drag.
+- Support pointer drag, Left/Right arrows, Home/End, and double-click reset.
+  Keep the control hidden on mobile, where the existing drawer/header behavior
+  remains unchanged.
+- Keep the Hugeicons search glyph in the sidebar header's right slot. The real
+  40px button owns hover, focus, and the accessible label; the icon has no
+  additional border, fill, radius, or decorative outer container.
+- The Fumadocs search popup uses the Vestry light-dialog shell: `18px` outer
+  radius, no outer border, white background, and the shared soft dialog shadow.
+  Keep the search header, results, and footer inside that single surface.
+- Search results reuse the documentation sidebar's navigation language:
+  `13px` normal text, `10px` row radius, neutral zinc hover/active wash, and no
+  section dividers or hierarchy rails. Keep breadcrumbs as quiet `11px`
+  context, emphasize matched text with weight instead of an underline, and
+  render ESC as a borderless quiet button.
+
 ### Shared workspace shell
 
 - Ledger workspace headers use one `45px` desktop chrome. Reuse the shared
@@ -429,8 +454,8 @@ Two catalogs, one picker component:
 
 | Catalog | Models | Surfaces |
 | --- | --- | --- |
-| `CHAT_MODEL_PROVIDERS` | GLM 5.2, GLM 5.1 only | ChatInput, Automations |
-| `SETTINGS_MODEL_PROVIDERS` | GLM 5.2, GLM 5.1, **GLM 4.7 Flash**, **GLM 4.7 FlashX** | AI Models settings slots |
+| `CHAT_MODEL_PROVIDERS` | GLM 5.2, GLM 5.1, **DeepSeek V4 Flash**, **DeepSeek V4 Pro** | ChatInput, Automations |
+| `SETTINGS_MODEL_PROVIDERS` | Chat catalog plus **GLM 4.7 Flash**, **GLM 4.7 FlashX** | AI Models settings slots |
 
 - Chat turn model is owned by **ChatInput only**. AI Models settings must **not**
   expose a `Default chat model` / `chat_default` slot. Remove it from the
@@ -441,6 +466,9 @@ Two catalogs, one picker component:
   options; several slots still default to `glm-4.7-flash`.
 - Pass `providers={SETTINGS_MODEL_PROVIDERS}` on AI Models; leave the default
   (`CHAT_MODEL_PROVIDERS`) on Chat and Automations.
+- DeepSeek is Vestry-funded during beta, like GLM. Use only the platform
+  credential and stable provider billing account; do not expose or consult a
+  DeepSeek field on the user API keys page.
 
 ### Effective effort modes by model
 
@@ -448,6 +476,7 @@ Two catalogs, one picker component:
 | --- | --- |
 | GLM 5.2 | Off / High / Max. Normalize compatibility aliases: Minimal→Off, Low/Medium→High, XHigh→Max. |
 | GLM 5.1 | Off / High only (thinking on/off; no `reasoning_effort` on the wire) |
+| DeepSeek V4 Flash / Pro | Off / High / Max. Thinking defaults are always made explicit in the canonical mode id. |
 | GLM 4.7 Flash / FlashX | **No Effort NavRow**. Mode id is the provider model string |
 
 - Switching Model clamps Effort to what the target supports (`coerceEffortForProvider`).
@@ -1897,8 +1926,8 @@ configuration screen.
 - Lead with one short benefit sentence such as `Help us improve Vestry by
   sharing anonymous usage and crash diagnostics.`
 - Write option descriptions in user language: what is shared, why it helps,
-  and what is excluded. Do not expose implementation labels such as `PostHog`,
-  `Sentry`, `allowlisted events`, `scrubbed stacks`, or `session recording` in
+  and what is excluded. Do not expose vendor names or implementation labels
+  such as `allowlisted events`, `scrubbed stacks`, or `session recording` in
   the default UI.
 - State meaningful exclusions directly: financial data, conversations, screen
   contents, and local files are not included.
@@ -1992,9 +2021,9 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Keep AI model selection on a separate `/settings/ai-models` page — never mix model pickers into the API-key page.
 - AI models page is catalog-driven: group by product surface, one row per
   **settings** ModelSlot, right-side control is `ChatModelEffortPicker` with
-  `SETTINGS_MODEL_PROVIDERS` (GLM 5.2 / 5.1 / 4.7 Flash / 4.7 FlashX — same
-  cascade as ChatInput, not shadcn `Select`), optional enable switch when the
-  slot supports it, single footer Save.
+  `SETTINGS_MODEL_PROVIDERS` (GLM 5.2 / 5.1 / 4.7 Flash / 4.7 FlashX plus
+  DeepSeek V4 Flash / Pro — same cascade as ChatInput, not shadcn `Select`),
+  optional enable switch when the slot supports it, single footer Save.
 - Do **not** show Default chat model / `chat_default` on AI Models. Chat turn
   model lives only in ChatInput. Backend may keep the enum as a legacy id that
   load/save ignore.
@@ -2376,8 +2405,9 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Business-tag filtering uses the shared Chat selection-menu primitives rather than copied Select styling.
 - [ ] `VestrySelectionMenuContent` resets Popover padding with `p-0` before its own `px/pt/pb`; Model · Effort uses symmetric `pt-1 pb-1`.
 - [ ] Model · Effort is one connected `ChatModelEffortPicker` cascade; it does not auto-open a submenu or dismiss on option select.
-- [ ] Chat/Automations catalogs are GLM 5.1/5.2 only; AI Models settings also offer GLM 4.7 Flash/FlashX and never show Default chat model.
+- [ ] Chat/Automations catalogs offer GLM 5.1/5.2 and DeepSeek V4 Flash/Pro; AI Models settings also offer GLM 4.7 Flash/FlashX and never show Default chat model.
 - [ ] GLM 4.7 hides the Effort row; GLM 5.2 uses canonical Off / High / Max ids (`glm-5.2-effort-none`, `glm-5.2-effort-high`, `glm-5.2-effort-max`).
+- [ ] DeepSeek V4 uses canonical Off / High / Max ids, suppresses unsupported `tool_choice` while thinking, and preserves tool-turn `reasoning_content` for continuation.
 - [ ] Settings header subtitles are full-width; Privacy copy does not name EU/Germany hosting.
 - [ ] AI usage PeriodSelector filters chart **and** request table; pager is Previous / Page X of Y / Next with Vestry selection for page size.
 - [ ] Period variants are named by time-window semantics; every period clock tooltip shows the saved region/city plus current UTC offset.

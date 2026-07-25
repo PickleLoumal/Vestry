@@ -56,6 +56,18 @@ arithmetic before publishing calculation evidence. A rejected formula is local
 to that derived claim; it does not invalidate other evidence or results in the
 same Attributed tool run.
 
+## Deterministic quantity binding
+
+Deterministic quantity binding is the finalization step that converts a
+provider-written visible quantity into a current-run evidence value marker.
+Binding requires canonical quantity identity, an explicit matching unit, and
+one unique evidence candidate. Evidence carrying an entity, category, or
+account scope additionally requires that exact scope for its first binding.
+Later copies may reuse an established binding unless they name a conflicting
+known scope. Ambiguous, mismatched, or untyped values remain visible but
+unbound with an explicit claim-local verification flag. Only evidence-graph
+integrity failures fail closed.
+
 ## Payment obligation
 
 A Payment obligation is the canonical read-only projection of one amount that

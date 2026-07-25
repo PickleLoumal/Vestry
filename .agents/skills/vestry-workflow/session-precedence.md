@@ -1,7 +1,7 @@
 # Session-Derived Decision Precedence
 
 This is a compact provenance ledger for reusable decisions consolidated from
-the restored July 21-22, 2026 Vestry sessions. It is not a task transcript.
+the restored July 21-25, 2026 Vestry sessions. It is not a task transcript.
 When two rules conflict, the later decision below is authoritative unless the
 current user says otherwise.
 
@@ -9,7 +9,8 @@ current user says otherwise.
 
 1. [July 21, 2026](#july-21-2026)
 2. [July 22, 2026](#july-22-2026)
-3. [Superseded conclusions at a glance](#superseded-conclusions-at-a-glance)
+3. [July 25, 2026](#july-25-2026)
+4. [Superseded conclusions at a glance](#superseded-conclusions-at-a-glance)
 
 ## July 21, 2026
 
@@ -150,6 +151,40 @@ current user says otherwise.
   grant permission. The current-turn explicit-authorization rule in
   `SKILL.md` remains authoritative.
 
+## July 25, 2026
+
+### 12:30-13:10 — Qwen quantity attribution and single evidence path
+
+- Fix missing numeric markers at the existing attribution compiler boundary,
+  not by adding another tool, evidence ledger, recovery graph, publication
+  path, or model-only prompt obligation.
+- `AttributionRunSnapshot` remains the sole canonical evidence source.
+  Deterministic repair may convert a provider-written bare quantity into an
+  existing current-run handle only when decimal identity, unit, and scope make
+  the match safe.
+- Preserve the recently added repeated-number citation behavior. A later copy
+  may reuse an established value binding when no conflicting scope is named;
+  an explicit different entity/category/account scope prevents reuse even when
+  the number is identical.
+- Do not duplicate tool evidence into a bounded
+  `<evidence-authoring-closure>` alias/value catalog. Truncating such a catalog
+  while calling the tool frontier complete creates both redundancy and false
+  completeness.
+- Reuse the existing claim assessment and confidence publication standard:
+  ambiguous authoring remains visible with lower confidence and reason codes.
+  Whole-answer blocking is reserved for genuine evidence/source/graph
+  integrity corruption.
+- Treat correctness, professional answer quality, and user experience as one
+  contract. Do not replace useful financial values with ellipses merely because
+  a provider omitted or malformed a marker when deterministic local repair is
+  possible.
+- Use proportional regression coverage: one production-seam Qwen-style
+  quantity test plus materially distinct scope/reuse coverage. Do not add
+  redundant helper-by-helper TDD.
+- Review existing behavior and recent commits before changing it. Optimize a
+  valid recent fix compatibly instead of reverting it while addressing a new
+  case.
+
 ## Superseded Conclusions At A Glance
 
 - GLM 5-7s is a hard lower bound -> superseded by controlled TTFT evidence.
@@ -165,3 +200,11 @@ current user says otherwise.
   is prefix computation reuse.
 - Docker ledger data represents Electron -> superseded; trace Electron's own
   sidecar and embedded database.
+- Provider-authored `[value:…]` syntax is the only way to obtain a valid
+  quantity binding -> superseded by deterministic repair at the existing
+  compiler seam when canonical identity is unique.
+- Systemic missing-marker coverage should block the whole answer -> superseded
+  by the existing claim-local confidence publication contract unless canonical
+  evidence integrity itself is corrupted.
+- A duplicated bounded alias/value closure is needed to make Qwen cite numbers
+  reliably -> superseded by the single canonical snapshot/compiler path.
