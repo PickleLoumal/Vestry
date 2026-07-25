@@ -19,8 +19,22 @@ EXTRA_PY_DEPS=(scipy numpy-financial mortgage riskfolio-lib cashflower chromadb 
 
 PBS_TAG="${PBS_TAG:-20250409}"
 PBS_PYTHON="${PBS_PYTHON:-3.12.10}"
-ARCH="$(uname -m)"   # arm64 on Apple Silicon
-PBS_TRIPLE="${ARCH}-apple-darwin"
+UNAME_S="$(uname -s)"
+UNAME_M="$(uname -m)"
+if [ "$UNAME_S" != "Darwin" ]; then
+  echo "unsupported host OS for python-build-standalone macOS assets: ${UNAME_S}" >&2
+  exit 1
+fi
+
+case "$UNAME_M" in
+  arm64) PBS_ARCH="aarch64" ;;
+  x86_64) PBS_ARCH="x86_64" ;;
+  *)
+    echo "unsupported macOS architecture for python-build-standalone: ${UNAME_M}" >&2
+    exit 1
+    ;;
+esac
+PBS_TRIPLE="${PBS_ARCH}-apple-darwin"
 PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_TAG}/cpython-${PBS_PYTHON}+${PBS_TAG}-${PBS_TRIPLE}-install_only.tar.gz"
 
 SKIP_PYTHON=false
