@@ -4,12 +4,16 @@ from datetime import date, datetime, timezone
 from uuid import uuid4
 
 import pytest
+import sentry_sdk
 
+from vestry.infrastructure import ai_usage as ai_usage_module
 from vestry.infrastructure.ai_pricing import (
     estimate_ai_cost_usd_ticks,
     estimate_voyage_embedding_cost_usd_ticks,
+    safe_ai_telemetry_dimensions,
 )
 from vestry.infrastructure.ai_usage import (
+    NormalizedAiUsage,
     format_usage_model_label,
     normalize_ai_usage,
     normalize_usage_page,
@@ -74,6 +78,118 @@ def test_normalize_ai_usage_reads_xai_responses_cache_details() -> None:
     assert usage.cached_input_tokens == 45
     assert usage.output_tokens == 20
     assert usage.reasoning_tokens == 8
+
+
+def test_normalize_ai_usage_and_cost_read_deepseek_v4_cache_details() -> None:
+    usage = normalize_ai_usage(
+        {
+            "prompt_tokens": 100,
+            "prompt_cache_hit_tokens": 80,
+            "completion_tokens": 30,
+        }
+    )
+
+    assert usage.cached_input_tokens == 80
+    assert (
+        estimate_ai_cost_usd_ticks(
+            provider="deepseek",
+            model="deepseek-v4-flash",
+            input_tokens=usage.input_tokens,
+            cached_input_tokens=usage.cached_input_tokens,
+            output_tokens=usage.output_tokens,
+            reasoning_tokens=usage.reasoning_tokens,
+        )
+        == 114_240
+    )
+
+
+def test_ai_telemetry_dimensions_only_expose_known_rate_card_models() -> None:
+    assert safe_ai_telemetry_dimensions(
+        provider="GLM",
+        model=" GLM-5.2 ",
+    ) == ("glm", "glm-5.2")
+    assert safe_ai_telemetry_dimensions(
+        provider="xai",
+        model="private override sk-secret",
+    ) == ("other", "other")
+
+
+def test_ai_usage_metrics_require_consent_and_emit_only_bounded_dimensions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    counts: list[tuple[str, float, dict]] = []
+    distributions: list[tuple[str, float, str | None, dict]] = []
+    monkeypatch.setattr(
+        sentry_sdk.metrics,
+        "count",
+        lambda name, value, attributes=None: counts.append(
+            (name, value, attributes or {})
+        ),
+    )
+    monkeypatch.setattr(
+        sentry_sdk.metrics,
+        "distribution",
+        lambda name, value, unit=None, attributes=None: distributions.append(
+            (name, value, unit, attributes or {})
+        ),
+    )
+    monkeypatch.setattr(
+        ai_usage_module,
+        "product_analytics_enabled",
+        lambda: False,
+    )
+    kwargs = {
+        "provider": "xai",
+        "model": "private override sk-secret",
+        "scenario": "chat",
+        "reasoning_effort": "high",
+        "usage_kind": "inference",
+        "input_type": None,
+        "usage": NormalizedAiUsage(input_tokens=12, output_tokens=3),
+        "total_tokens": 15,
+        "duration_ms": 250,
+        "cost_usd_ticks": 100_000,
+        "cost_source": "estimated",
+    }
+
+    ai_usage_module._capture_ai_usage_metrics(**kwargs)
+
+    assert counts == []
+    assert distributions == []
+
+    monkeypatch.setattr(
+        ai_usage_module,
+        "product_analytics_enabled",
+        lambda: True,
+    )
+    ai_usage_module._capture_ai_usage_metrics(**kwargs)
+
+    assert counts == [
+        (
+            "vestry.ai.request",
+            1,
+            {
+                "provider": "other",
+                "model": "other",
+                "scenario": "chat",
+                "reasoning_effort": "high",
+                "usage_kind": "inference",
+                "input_type": "unspecified",
+                "cost_source": "estimated",
+            },
+        )
+    ]
+    assert len(distributions) == 7
+    serialized = repr((counts, distributions))
+    for forbidden in (
+        "private override",
+        "sk-secret",
+        "user_id",
+        "session_id",
+        "run_id",
+        "provider_request_id",
+    ):
+        assert forbidden not in serialized
 
 
 def test_range_start_is_inclusive() -> None:
@@ -195,6 +311,31 @@ def test_credit_receipt_payload_is_stable_and_scope_is_explicit() -> None:
     assert first.payload_hash == second.payload_hash
     assert first.billing_scope == "user"
     assert first.credit_microcredits == 12_000
+
+
+def test_deepseek_credit_receipt_is_platform_funded() -> None:
+    receipt = CreditCostReceiptDraft.create(
+        provider="deepseek",
+        provider_account_id="deepseek-platform-default",
+        provider_request_id="deepseek:req-1",
+        provider_occurred_at=datetime(2026, 7, 25, tzinfo=timezone.utc),
+        attempt_id=str(uuid4()),
+        model="deepseek-v4-pro",
+        usage_kind="inference",
+        input_type=None,
+        total_tokens=1_000,
+        cost_usd_ticks=870_000,
+        provider_pricing_version="deepseek-v4-usd-2026-07-25",
+        user_id="user-1",
+        scenario="chat",
+        run_id="run-1",
+        session_id="session-1",
+        ai_usage_event_id=str(uuid4()),
+    )
+
+    assert receipt.provider == "deepseek"
+    assert receipt.billing_scope == "user"
+    assert receipt.credit_microcredits == 34_800
 
 
 @pytest.mark.asyncio
@@ -374,6 +515,7 @@ def test_ai_usage_response_accepts_native_database_uuid() -> None:
                 "shadow_cost_usd_ticks": 2_088_000,
                 "glm_credit_microcredits": 83_520,
                 "voyage_credit_microcredits": 0,
+                "deepseek_credit_microcredits": 0,
             },
             "daily": [],
             "recent": [
@@ -417,3 +559,4 @@ def test_ai_usage_response_accepts_native_database_uuid() -> None:
     assert response.model_dump(mode="json")["recent"][0]["id"] == str(event_id)
     assert response.recent[0].cost_source == "estimated"
     assert response.recent[0].cost_usd_ticks == 2_088_000
+    assert response.totals.deepseek_credit_microcredits == 0

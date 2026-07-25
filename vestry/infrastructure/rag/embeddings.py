@@ -136,6 +136,11 @@ class VoyageEmbeddingFunction:
                 input_type=input_type,
                 api_key=credential.api_key,
             )
+            if len(embeddings) != len(texts):
+                raise ValueError(
+                    "Voyage returned an unexpected embedding count: "
+                    f"expected {len(texts)}, got {len(embeddings)}"
+                )
             cost_usd_ticks = estimate_voyage_embedding_cost_usd_ticks(
                 model=self._model,
                 total_tokens=total_tokens,

@@ -37,6 +37,7 @@ class AiUsageTotals(_UsageModel):
     shadow_cost_usd_ticks: int = Field(default=0, ge=0)
     glm_credit_microcredits: int = Field(default=0, ge=0)
     voyage_credit_microcredits: int = Field(default=0, ge=0)
+    deepseek_credit_microcredits: int = Field(default=0, ge=0)
 
 
 class AiUsageDailyPoint(AiUsageTotals):

@@ -165,3 +165,49 @@ async def test_voyage_does_not_return_vectors_when_receipt_persistence_fails(
     assert uncertain_calls[0]["provider_request_id"] == (
         "vestry-attempt:voyage-attempt-1"
     )
+
+
+@pytest.mark.asyncio
+async def test_voyage_rejects_incomplete_embedding_batches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    uncertain_calls: list[dict[str, Any]] = []
+    receipt_calls: list[dict[str, Any]] = []
+
+    class FakeClient:
+        def __init__(self, *, api_key: str) -> None:
+            pass
+
+        def embed(
+            self,
+            texts: list[str],
+            *,
+            model: str,
+            input_type: str,
+        ) -> SimpleNamespace:
+            _ = (texts, model, input_type)
+            return SimpleNamespace(embeddings=[[0.1]], total_tokens=2)
+
+    async def record(**kwargs: Any) -> None:
+        receipt_calls.append(kwargs)
+
+    _install_accounting_mocks(
+        monkeypatch,
+        uncertain_calls=uncertain_calls,
+    )
+    monkeypatch.setattr(voyageai, "Client", FakeClient)
+    monkeypatch.setattr(embeddings_module, "record_ai_usage", record)
+
+    embedder = VoyageEmbeddingFunction(model="voyage-finance-2")
+    with pytest.raises(
+        ValueError,
+        match="unexpected embedding count: expected 2, got 1",
+    ):
+        await embedder.embed(
+            ["alpha", "beta"],
+            input_type="document",
+            user_id="user-1",
+        )
+
+    assert receipt_calls == []
+    assert uncertain_calls[0]["error_code"] == "ValueError"

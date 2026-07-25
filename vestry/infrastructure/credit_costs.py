@@ -29,7 +29,7 @@ VESTRY_CREDIT_USD_TICKS = 25_000_000
 CREDIT_PRICING_VERSION = "vestry-credit-usd-0.0025-v1"
 RECONCILIATION_TOLERANCE_USD_TICKS = 1_000_000  # USD 0.0001
 
-CreditProvider = Literal["glm", "voyage"]
+CreditProvider = Literal["deepseek", "glm", "voyage"]
 CreditUsageKind = Literal["inference", "embedding"]
 CreditInputType = Literal["query", "document"]
 BillingScope = Literal["user", "platform"]
@@ -192,7 +192,7 @@ async def start_provider_usage_attempt(
     """Persist a billable attempt before any provider network request is made."""
 
     provider_id = provider.strip().lower()
-    if provider_id not in {"glm", "voyage"}:
+    if provider_id not in {"deepseek", "glm", "voyage"}:
         raise ValueError(f"unsupported Credit provider: {provider!r}")
     account_id = provider_account_id.strip()
     if not account_id:
@@ -366,7 +366,7 @@ class CreditCostReceiptDraft:
         ai_usage_event_id: str,
     ) -> CreditCostReceiptDraft:
         provider_id = provider.strip().lower()
-        if provider_id not in {"glm", "voyage"}:
+        if provider_id not in {"deepseek", "glm", "voyage"}:
             raise ValueError(f"unsupported Credit provider: {provider!r}")
         account_id = provider_account_id.strip()
         if not account_id:
@@ -748,7 +748,7 @@ class ProviderBillingStatementDraft:
         metadata: Mapping[str, Any] | None = None,
     ) -> ProviderBillingStatementDraft:
         provider_id = provider.strip().lower()
-        if provider_id not in {"glm", "voyage"}:
+        if provider_id not in {"deepseek", "glm", "voyage"}:
             raise ValueError(f"unsupported billing provider: {provider!r}")
         account_id = provider_account_id.strip()
         if not account_id:

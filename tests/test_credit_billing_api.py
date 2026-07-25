@@ -13,6 +13,26 @@ from vestry.presentation.routers.admin_credit_billing import (
 )
 
 
+def test_deepseek_uses_platform_billing_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        admin_credit_billing.settings,
+        "deepseek_provider_account_id",
+        "deepseek-platform-account",
+    )
+    monkeypatch.setattr(
+        admin_credit_billing.settings,
+        "deepseek_provider_billing_timezone",
+        "Asia/Shanghai",
+    )
+
+    assert admin_credit_billing._provider_defaults("deepseek") == (
+        "deepseek-platform-account",
+        "Asia/Shanghai",
+    )
+
+
 @pytest.mark.asyncio
 async def test_statement_import_normalizes_decimal_usd_without_float(
     monkeypatch: pytest.MonkeyPatch,

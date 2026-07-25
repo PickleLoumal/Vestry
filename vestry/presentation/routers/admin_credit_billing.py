@@ -32,7 +32,7 @@ router = APIRouter(
     dependencies=[Depends(verify_admin_principal)],
 )
 
-Provider = Literal["glm", "voyage"]
+Provider = Literal["deepseek", "glm", "voyage"]
 UsageKind = Literal["inference", "embedding"]
 InputType = Literal["query", "document"]
 
@@ -184,6 +184,11 @@ class ProviderReconciliationResponse(_BillingModel):
 
 
 def _provider_defaults(provider: Provider) -> tuple[str, str]:
+    if provider == "deepseek":
+        return (
+            settings.deepseek_provider_account_id,
+            settings.deepseek_provider_billing_timezone,
+        )
     if provider == "glm":
         return (
             settings.glm_provider_account_id,

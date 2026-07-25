@@ -13,8 +13,10 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 
 from vestry.infrastructure.ai_pricing import (
+    USD_TICKS_PER_DOLLAR,
     estimate_ai_cost_usd_ticks,
     provider_pricing_version,
+    safe_ai_telemetry_dimensions,
 )
 from vestry.infrastructure.credit_costs import (
     CreditCostReceipt,
@@ -25,6 +27,7 @@ from vestry.infrastructure.credit_costs import (
     finalize_provider_usage_attempt,
     persist_credit_cost_receipt,
 )
+from vestry.infrastructure.telemetry_consent import product_analytics_enabled
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import ledger_database_role_scope, session_scope
 from vestry.ledger.tenancy import get_ledger_owner_user_id, ledger_owner_scope
@@ -186,6 +189,7 @@ def normalize_ai_usage(raw: object) -> NormalizedAiUsage:
     cached_input_tokens = _positive_int(
         usage.get("cached_input_tokens")
         or usage.get("cached_tokens")
+        or usage.get("prompt_cache_hit_tokens")
         or usage.get("cached_prompt_text_tokens")
         or usage.get("cachedContentTokenCount")
         or input_details.get("cached_tokens")
@@ -218,6 +222,82 @@ def normalized_usage_dict(raw: object) -> dict[str, int]:
         "output_tokens": usage.output_tokens,
         "reasoning_tokens": usage.reasoning_tokens,
     }
+
+
+def _capture_ai_usage_metrics(
+    *,
+    provider: str,
+    model: str,
+    scenario: str,
+    reasoning_effort: str | None,
+    usage_kind: CreditUsageKind,
+    input_type: CreditInputType | None,
+    usage: NormalizedAiUsage,
+    total_tokens: int,
+    duration_ms: int | None,
+    cost_usd_ticks: int | None,
+    cost_source: str | None,
+) -> None:
+    """Emit privacy-safe aggregates after the durable usage fact commits."""
+
+    if not product_analytics_enabled():
+        return
+    safe_provider, safe_model = safe_ai_telemetry_dimensions(
+        provider=provider,
+        model=model,
+    )
+    try:
+        import sentry_sdk
+
+        attributes = {
+            "provider": safe_provider,
+            "model": safe_model,
+            "scenario": scenario,
+            "reasoning_effort": reasoning_effort or "unspecified",
+            "usage_kind": usage_kind,
+            "input_type": input_type or "unspecified",
+            "cost_source": cost_source or "unavailable",
+        }
+        sentry_sdk.metrics.count(
+            "vestry.ai.request",
+            1,
+            attributes=attributes,
+        )
+        for name, value in (
+            ("vestry.ai.request.input_tokens", usage.input_tokens),
+            ("vestry.ai.request.cached_input_tokens", usage.cached_input_tokens),
+            ("vestry.ai.request.output_tokens", usage.output_tokens),
+            ("vestry.ai.request.reasoning_tokens", usage.reasoning_tokens),
+            ("vestry.ai.request.total_tokens", total_tokens),
+        ):
+            sentry_sdk.metrics.distribution(
+                name,
+                value,
+                unit="none",
+                attributes=attributes,
+            )
+        if duration_ms is not None:
+            sentry_sdk.metrics.distribution(
+                "vestry.ai.request.duration",
+                max(0, duration_ms),
+                unit="millisecond",
+                attributes=attributes,
+            )
+        if cost_usd_ticks is not None:
+            sentry_sdk.metrics.distribution(
+                "vestry.ai.request.cost",
+                max(0, cost_usd_ticks) / USD_TICKS_PER_DOLLAR,
+                unit="dollar",
+                attributes=attributes,
+            )
+    except Exception:
+        # Telemetry must never affect durable usage accounting or provider responses.
+        logger.debug(
+            "ai_usage_metric_capture_failed",
+            provider=safe_provider,
+            model=safe_model,
+            scenario=scenario,
+        )
 
 
 def _resolve_total_tokens(
@@ -360,9 +440,9 @@ async def record_ai_usage(
 ) -> CreditCostReceipt | None:
     """Persist one successful provider request and, when strict, its Credit receipt.
 
-    Ordinary analytics remain best-effort. GLM/Voyage beta calls opt into strict
-    receipts: their observation row and immutable Credit fact commit atomically,
-    and any accounting failure propagates to the caller.
+    Ordinary analytics remain best-effort. GLM, Voyage, and DeepSeek calls opt
+    into strict receipts: their observation row and immutable Credit fact commit
+    atomically, and any accounting failure propagates to the caller.
     """
 
     request_metadata = metadata or {}
@@ -454,7 +534,10 @@ async def record_ai_usage(
         if provider_attempt.provider_pricing_version != pricing_version:
             raise ValueError("provider attempt does not match pricing version")
 
+    usage_was_inserted = False
+
     async def persist() -> CreditCostReceipt | None:
+        nonlocal usage_was_inserted
         usage_event_id = str(uuid4())
         with (
             ledger_owner_scope(user_id),
@@ -550,6 +633,7 @@ async def record_ai_usage(
                     .one()
                 )
                 persisted_usage_event_id = str(usage_row["id"])
+                usage_was_inserted = persisted_usage_event_id == usage_event_id
                 persisted_occurred_at = usage_row["provider_occurred_at"]
                 if not isinstance(persisted_occurred_at, datetime):
                     raise RuntimeError(
@@ -590,18 +674,35 @@ async def record_ai_usage(
                 return receipt
 
     if strict_credit_receipt:
-        return await persist()
-    try:
-        return await persist()
-    except Exception as exc:
-        logger.warning(
-            "ai_usage_record_failed",
-            provider=provider,
-            model=model,
+        receipt = await persist()
+    else:
+        try:
+            receipt = await persist()
+        except Exception as exc:
+            logger.warning(
+                "ai_usage_record_failed",
+                provider=provider,
+                model=model,
+                scenario=scenario,
+                error=str(exc),
+            )
+            return None
+
+    if usage_was_inserted:
+        _capture_ai_usage_metrics(
+            provider=provider_id,
+            model=model_id,
             scenario=scenario,
-            error=str(exc),
+            reasoning_effort=effort,
+            usage_kind=usage_kind,
+            input_type=input_type,
+            usage=normalized,
+            total_tokens=total_tokens,
+            duration_ms=duration_ms,
+            cost_usd_ticks=resolved_cost_ticks,
+            cost_source=cost_source,
         )
-        return None
+    return receipt
 
 
 def range_start(
@@ -701,7 +802,10 @@ async def load_ai_usage_summary(
                                 AS glm_credit_microcredits,
                             COALESCE(SUM(receipt.credit_microcredits)
                                 FILTER (WHERE receipt.provider = 'voyage'), 0)::bigint
-                                AS voyage_credit_microcredits
+                                AS voyage_credit_microcredits,
+                            COALESCE(SUM(receipt.credit_microcredits)
+                                FILTER (WHERE receipt.provider = 'deepseek'), 0)::bigint
+                                AS deepseek_credit_microcredits
                         FROM ai_usage_events AS usage
                         LEFT JOIN credit_cost_receipts AS receipt
                           ON receipt.ai_usage_event_id = usage.id
@@ -738,7 +842,10 @@ async def load_ai_usage_summary(
                                 AS glm_credit_microcredits,
                             COALESCE(SUM(receipt.credit_microcredits)
                                 FILTER (WHERE receipt.provider = 'voyage'), 0)::bigint
-                                AS voyage_credit_microcredits
+                                AS voyage_credit_microcredits,
+                            COALESCE(SUM(receipt.credit_microcredits)
+                                FILTER (WHERE receipt.provider = 'deepseek'), 0)::bigint
+                                AS deepseek_credit_microcredits
                         FROM ai_usage_events AS usage
                         LEFT JOIN credit_cost_receipts AS receipt
                           ON receipt.ai_usage_event_id = usage.id
@@ -824,6 +931,7 @@ async def load_ai_usage_summary(
             "shadow_cost_usd_ticks",
             "glm_credit_microcredits",
             "voyage_credit_microcredits",
+            "deepseek_credit_microcredits",
             "credit_microcredits",
         }
     )
