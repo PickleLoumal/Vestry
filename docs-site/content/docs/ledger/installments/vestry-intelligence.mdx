@@ -1,0 +1,173 @@
+---
+title: Installments with Vestry Intelligence
+description: Inspect repayment commitments, calculate upcoming obligations, and prepare evidence-backed installment proposals.
+---
+
+Vestry Intelligence can read installment contracts, analyze their cash-flow effect, and prepare a new installment proposal. It does not rewrite immutable contract terms or post a payment merely because it discussed one.
+
+## Ask for an installment review
+
+Use Vestry Intelligence to:
+
+- list active and completed plans;
+- compare contractual totals, regular payments, and remaining commitments;
+- identify due and overdue periods;
+- calculate monthly-equivalent installment cash flow;
+- group commitments by account, category, currency, or due horizon;
+- separate principal from finance fees;
+- explain card exposure that includes remaining installment commitments;
+- prepare a manual installment or statement conversion proposal.
+
+A useful request is:
+
+> Review my active installments for the next 90 days. Show each due period, principal and fee treatment, remaining contractual amount, and totals by currency. Explain any assumptions and do not change the ledger.
+
+## Read authoritative installment data
+
+For an installment review, Vestry reads the ledger record rather than relying on an earlier chat summary.
+
+The record can include:
+
+- stable installment identity;
+- name and status;
+- total, principal, regular amount, and fees;
+- currency, frequency, and tenor;
+- periods paid;
+- first and next due dates;
+- settlement account;
+- category and tags;
+- source transaction;
+- auto-post eligibility;
+- analytical exclusion policy.
+
+Exact amounts and derived totals should remain connected to Evidence.
+
+## Inspect upcoming obligations
+
+For a selected horizon, Vestry can project canonical installment periods from the same schedule used by the ledger.
+
+Each obligation retains:
+
+- installment identity;
+- payment number;
+- due date and due state;
+- exact scheduled amount, including the final-period remainder;
+- currency;
+- account;
+- category and tags;
+- remaining-payment count.
+
+Totals are grouped by source type and currency before any optional reporting-currency comparison. Vestry should not silently add unrelated currencies.
+
+## Distinguish facts from analysis
+
+Stored facts include contract money, currency, schedule, progress, account, category, and status.
+
+Derived values include:
+
+- monthly equivalent;
+- remaining contractual amount;
+- due-horizon totals;
+- finance-fee share;
+- reporting-currency conversion;
+- affordability or liquidity impact.
+
+Recommendations such as refinance, accelerate repayment, preserve liquidity, or prioritize a high-fee plan are analysis. They are not stored contract facts.
+
+## Prepare a manual installment
+
+A manual installment proposal requires:
+
+- name;
+- total repayment;
+- regular per-period payment;
+- currency;
+- weekly, monthly, or yearly frequency;
+- 3, 6, 12, or 24 periods;
+- first due date;
+- liability or credit-card account;
+- expense leaf category;
+- tags.
+
+Also provide principal and fee information when the contract includes financing cost.
+
+If an original source transaction is linked, future principal is excluded from budget and income/expense analysis to prevent double counting. Without a linked source transaction, scheduled payments remain included so the spending is not omitted entirely.
+
+## Prepare a statement conversion
+
+Tell Vestry that the request converts an existing statement balance and provide:
+
+- statement principal;
+- total repayment;
+- finance fee;
+- regular amount;
+- frequency and tenor;
+- settlement date;
+- first due date;
+- first payment date when period one should post immediately;
+- card or liability account;
+- optional statement period and note;
+- exact source transaction when one exists.
+
+Statement conversion requires `statement_amount`. A date range or note cannot stand in for the principal.
+
+Vestry uses the settlement action rather than treating the request as a generic plan creation. This preserves the confirmation snapshot, adjustment, source context, and first-payment decision.
+
+## Review the proposal
+
+Before approval, verify:
+
+- manual plan or statement conversion;
+- principal, fees, total, and regular amount;
+- final-period rounding;
+- frequency and tenor;
+- first due date;
+- settlement and first-payment dates;
+- account currency and identity;
+- expense category and tags;
+- statement amount or source transaction;
+- source-linked analytical policy;
+- Run auto-post eligibility.
+
+Do not approve when amounts fail to close, evidence identifies the wrong transaction, or the plan uses an unrelated account.
+
+Approval creates the reviewed contract. A chat reply such as “yes” is not the proposal approval action.
+
+## Understand current change boundaries
+
+After creation, Vestry Intelligence cannot use a general update to rewrite:
+
+- contractual amounts;
+- principal or fees;
+- tenor;
+- cadence;
+- schedule anchor;
+- account;
+- category;
+- historical progress.
+
+The product currently allows ordinary edits only to name, notes, and Run auto-post eligibility. It does not expose a general manual close or deletion action for an installment contract.
+
+## Use Installments with Automations
+
+An Automation can repeat an installment analysis, for example:
+
+- report obligations due in the next 30 days;
+- monitor total installment cash flow;
+- flag overdue active plans;
+- compare finance-fee burden;
+- prepare a periodic liquidity review.
+
+An Automation does not become the installment scheduler and cannot approve its own financial proposal. Use the deterministic installment posting action for due periods; use Automations for recurring analysis and monitoring.
+
+## Boundaries
+
+Vestry cannot determine from the ledger alone that:
+
+- the provider accepted an early payoff;
+- an external balance was forgiven;
+- a statement conversion was cancelled;
+- a refinancing offer is current;
+- a provider has already collected an unrecorded payment.
+
+Verify external contract changes before changing the ledger. Continue to [Troubleshoot installments](/docs/ledger/installments/troubleshooting) when progress or exposure does not match the provider.

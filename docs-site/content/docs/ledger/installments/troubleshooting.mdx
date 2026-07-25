@@ -1,0 +1,166 @@
+---
+title: Troubleshoot installments
+description: Diagnose contract validation, statement evidence, schedule, amount, currency, posting, and proposal issues.
+---
+
+Start with the installment contract and confirmation snapshot. Do not change an unrelated transaction merely to make the displayed progress look correct.
+
+## No eligible account appears
+
+The dedicated settlement flow requires an account that:
+
+- belongs to the active ledger;
+- is a liability or credit-card account;
+- uses the installment currency.
+
+Create or correct the account before settling the contract. Do not select an unrelated account merely because it appears in the same reporting currency.
+
+## Statement evidence is required
+
+Provide either:
+
+- statement amount;
+- exact source transaction ID.
+
+If you add statement dates or a note, also provide statement amount. Dates and descriptions do not prove the converted principal.
+
+## Source transaction is rejected
+
+Check that it:
+
+- exists in the active ledger;
+- belongs to the selected installment account;
+- is an expense;
+- uses the contract currency;
+- matches the principal within currency precision.
+
+Do not copy an ID from another account or use a repayment transaction as the source purchase.
+
+## Total repayment does not close
+
+Verify:
+
+```text
+total repayment = original principal + total finance fee
+```
+
+Check whether the provider's quoted payment already includes fees. Do not add the same finance fee both to total repayment and again as an extra per-period charge.
+
+## Regular payment is rejected
+
+The regular payment must equal the currency-rounded contractual total divided by the tenor within one currency quantum.
+
+The final period absorbs the rounding remainder. Do not force every period to the same value when that would make their sum differ from the contract.
+
+## Fee allocation looks wrong
+
+Confirm whether the provider expresses cost as:
+
+- one total finance fee;
+- one fee per period;
+- no finance fee.
+
+When total fee cannot be divided exactly at currency precision, the final period fee differs by the remainder. This is expected.
+
+## First payment would post unexpectedly
+
+Compare:
+
+- settle date;
+- first due date;
+- first payment date.
+
+When settle date is on or after first due date, settlement records period one immediately and requires first payment date. Move settle date only when it is factually wrong; do not change dates solely to avoid posting.
+
+## Next due date looks wrong
+
+Next due date is derived from:
+
+- immutable first due date;
+- weekly, monthly, or yearly cadence;
+- periods already paid.
+
+Month-end anchors remain at month end. A shorter intermediate month does not permanently shift later dates.
+
+## Due in 7 days looks incomplete
+
+The KPI counts dates from today through seven days ahead. Overdue periods are not included in that KPI, although an overdue plan can appear under the **Due ≤ 7d** filter because that filter includes active dates at or before the seven-day boundary.
+
+Review the plan's next due date and status before treating the two surfaces as identical counts.
+
+## Workspace totals look wrong
+
+Check:
+
+- plan status;
+- contract currency;
+- reporting currency;
+- market-rate availability;
+- regular amount and remaining total.
+
+A `+` means only part of the set was converted. **FX pending** means none of the required foreign amounts could be converted. Vestry does not use a one-to-one fallback.
+
+## Run auto-post creates no payment
+
+Confirm that the plan:
+
+- is Active;
+- has **Include in Run auto-post** enabled;
+- has a next due date on or before the current ledger-local date;
+- still has unpaid periods;
+- has a valid settlement account.
+
+Enablement does not itself start a background run. Use **Run auto-post** from the Installments page.
+
+## Run auto-post catches up several periods
+
+This is expected when several canonical periods are overdue.
+
+The action processes each due period through the run date, in order. Review every returned payment and the resulting progress rather than assuming one click always posts one period.
+
+## A generated payment amount looks different
+
+Check whether it is:
+
+- the final period carrying the contract remainder;
+- principal only;
+- the separate finance-fee transaction;
+- a settled amount in another account currency.
+
+Compare contract amount, principal allocation, fee allocation, original currency, settled currency, and payment number before correcting anything.
+
+## An ordinary transaction did not advance progress
+
+Installment progress advances through the installment payment workflow.
+
+An unrelated expense with the same amount or date does not become a canonical installment period. Use **Run auto-post** for eligible due periods instead of duplicating them manually.
+
+## A plan cannot be deleted or closed
+
+This is expected for an established installment contract. The current product preserves the contract, confirmation snapshot, adjustments, generated payments, and source evidence.
+
+The plan becomes **Completed** after the final posted period. For an early payoff or terminated contract, verify the provider event and use an issuer-supported financial workflow when available rather than rewriting the original contract.
+
+## A source transaction cannot be edited or deleted
+
+The transaction may be retained as installment contract evidence.
+
+Changing or deleting it would make the saved contract disagree with its source. Inspect the installment and confirmation snapshot first. Completion does not automatically remove this evidence protection.
+
+## Vestry Intelligence prepared the wrong plan
+
+Do not approve the proposal.
+
+Ask Vestry to distinguish manual creation from statement conversion and identify:
+
+- exact principal;
+- total and fees;
+- regular amount;
+- cadence and tenor;
+- first due date;
+- settlement date;
+- account;
+- category;
+- statement amount or source transaction.
+
+Weak source matching or incomplete statement context should remain unresolved rather than being guessed.

@@ -1,0 +1,166 @@
+---
+title: Create and manage installments
+description: Convert an existing statement or transaction into an immutable repayment contract and verify the settlement result.
+---
+
+Select **Settle installment** from the Installments page.
+
+The dedicated flow is designed for a purchase or statement balance that already exists as an economic event. It establishes the repayment contract without counting the same principal again as new spending.
+
+## Prepare the contract
+
+Have the following information ready:
+
+- total contractual repayment;
+- original principal or statement amount;
+- contractual currency;
+- weekly, monthly, or yearly frequency;
+- 3, 6, 12, or 24 periods;
+- regular per-period payment;
+- total finance fee or fee per period, if applicable;
+- settlement date and first due date;
+- same-currency liability or credit-card account;
+- exact source transaction or statement evidence.
+
+If the original purchase is not represented in your ledger, record or identify it before converting the balance. The installment flow assumes that later principal payments should not create the economic expense a second time.
+
+## Enter the basic information
+
+Add a stable, descriptive name such as the merchant, item, or statement period.
+
+Choose the contract currency and enter:
+
+- **Total repayment** — all contractual cash to be paid, including finance fees;
+- **Original amount** — principal before fees, when known.
+
+The selected account must be a liability or credit-card account in the same currency.
+
+## Define the payment plan
+
+Choose:
+
+- **Weekly**, **Monthly**, or **Yearly**;
+- regular per-period amount;
+- a tenor of **3**, **6**, **12**, or **24** periods.
+
+The regular amount must agree with total repayment divided across the selected tenor within the currency's precision. The final period can differ only by the minor-unit rounding remainder.
+
+Do not change the regular amount merely to make the form pass. Recheck the provider contract, total, principal, and fee treatment.
+
+## Enter finance fees
+
+Choose one fee mode:
+
+- **No fee**;
+- **Total fee**;
+- **Fee per period**.
+
+Vestry derives the complementary values and previews:
+
+- base fee per period;
+- total fee;
+- final-period fee;
+- rounding remainder absorbed by the final period.
+
+When principal is provided:
+
+```text
+total repayment = original principal + total finance fee
+```
+
+Finance fees are recorded separately from principal so later analysis can distinguish the cost of financing from repayment of the original obligation.
+
+## Connect statement evidence
+
+Provide one of:
+
+- a statement amount;
+- an exact source transaction ID.
+
+When using statement context, **Statement amount** is required. Statement start date, end date, and note can add scope, but they cannot replace the amount.
+
+An exact source transaction must:
+
+- belong to the same ledger;
+- belong to the selected installment account;
+- be an expense;
+- use the installment currency;
+- match the principal within currency precision when principal is known.
+
+This link protects the source transaction from being casually edited or deleted while the installment contract depends on it.
+
+## Set settlement and first payment dates
+
+Enter:
+
+- **Settle date** — when the balance becomes an installment contract in Vestry;
+- **First due date** — the immutable anchor for the schedule;
+- **First payment date** — required when the first period should be posted during settlement.
+
+When settle date is before first due date, settlement creates the contract without posting a period.
+
+When settle date is on or after first due date, settlement records the first period and requires its real payment date. Vestry then advances next due date to period two.
+
+## Select classification and posting behavior
+
+Choose an expense leaf category or leave the plan uncategorized. The category is carried into generated principal entries.
+
+Add reference notes if they help explain the contract.
+
+Enable **Include due periods when Run auto-post is used** only when the saved schedule and amount are reliable enough for deterministic posting.
+
+## Preview the confirmation sheet
+
+Select **Preview confirmation**. Previewing does not create the contract.
+
+Review:
+
+- setup only or setup plus first payment;
+- total, principal, regular amount, and fees;
+- complete payment timeline;
+- periods paid after settlement;
+- next due date;
+- account and category;
+- frequency and tenor;
+- settlement, first-due, and first-payment dates;
+- statement evidence or source transaction;
+- posting and analytics policy.
+
+Select **Back** to correct the draft. Confirm only when the snapshot matches the real provider contract.
+
+## Understand what confirmation creates
+
+Confirmation saves:
+
+- the immutable installment contract;
+- its canonical schedule;
+- an immutable confirmation snapshot;
+- a balance-establishing adjustment linked to the installment;
+- the first principal and fee transactions when the first period is recorded immediately.
+
+The adjustment establishes the obligation without treating it as new income or expense. Future principal payments reduce that obligation. Finance fees remain expenses.
+
+## Edit a plan
+
+Open a plan to change:
+
+- name;
+- reference notes;
+- participation in **Run auto-post**.
+
+You cannot ordinarily edit contractual money, tenor, cadence, first due date, account, category, source evidence, or prior progress. This prevents later edits from changing the meaning of already posted payments or the confirmation snapshot.
+
+## Complete a plan
+
+The final successfully posted period changes the plan to **Completed** automatically.
+
+Completion does not delete:
+
+- the contract;
+- confirmation snapshot;
+- adjustment;
+- principal payments;
+- finance-fee transactions;
+- source evidence.
+
+Continue to [Schedules, payments, and fees](/docs/ledger/installments/schedules-payments-and-fees) for posting and calculation details.

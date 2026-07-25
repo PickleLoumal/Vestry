@@ -1,0 +1,87 @@
+---
+title: Transactions with Vestry Intelligence
+description: Analyze recent spending and prepare reviewable transaction proposals without bypassing ledger controls.
+---
+
+Vestry Intelligence can analyze supported transaction evidence and prepare one or more transactions for review. It does not bypass permissions, proposal approval, or ledger validation.
+
+## Ask for recent spending analysis
+
+Vestry Intelligence can inspect recent expense activity using supported filters such as:
+
+- a recent or current-week period;
+- account;
+- category identifier or category name;
+- a natural-language match query.
+
+The resulting Evidence can include the matching count, per-currency totals, individual amounts, period boundaries, timezone, and the query used.
+
+This tool is designed for bounded recent spending questions. It is not a universal search over every historical income, expense, and transfer detail. Broader trends and aggregate financial questions can use Vestry's other financial-analysis capabilities.
+
+For a verifiable answer, ask a bounded question such as:
+
+> Review dining expenses this week. Show the total, the matching transactions, and any unusually large item.
+
+## Prepare a transaction
+
+Ask Vestry Intelligence to prepare a transaction when:
+
+- the information is conversational;
+- several entries need to be drafted together;
+- likely accounts or categories need to be found from ledger history;
+- you want to inspect every field before posting.
+
+Include the type, amount, currency, date, description, account, and category when known. For a transfer, include both accounts and the actual received amount when the currencies differ.
+
+If account or category information is missing, Vestry Intelligence can use the same constrained matching foundation as Quick suggestions. The result remains a proposed field for you to review.
+
+## Review the proposal
+
+Before approval, inspect:
+
+- transaction type and account direction;
+- amount and currency;
+- date and description;
+- account and category path;
+- ledger tag;
+- sent and actual received amounts for a cross-currency transfer;
+- assumptions or unresolved fields.
+
+For a cross-currency transfer, Vestry Intelligence should request the actual received amount when it is missing. It should not silently replace settlement with a market estimate.
+
+Read [Currency with Vestry Intelligence](/docs/ledger/currency/vestry-intelligence) for currency-aware analysis and proposal boundaries.
+
+## Permission and approval are separate
+
+A tool permission authorizes Vestry Intelligence to run the controlled capability. Proposal approval is the later action that posts the financial change.
+
+Edit an incorrect proposal before approval. Editing changes the proposal, not the ledger.
+
+For a proposal group:
+
+- approve an individual item when the group contains mixed-quality entries;
+- use **Approve all** only after reviewing every pending item;
+- reject an item that should not be posted.
+
+**Approve all** submits the pending items in sequence. If a later item fails, an earlier item may already have posted. Inspect Transactions to identify what succeeded before retrying or recreating the remaining proposal.
+
+Retrying the same supported proposal item uses its stable identity to avoid posting that item twice. This does not replace your review for a separate, semantically duplicated manual entry.
+
+## Verify after approval
+
+After approval, open **Transactions** and confirm:
+
+- the new rows;
+- affected account balances;
+- period income and expense;
+- transfer treatment;
+- category and budget impact;
+- any related subscription, installment, Goal, or statement state.
+
+If a proposal card appears stale or reports a conflict, refresh its server state before taking another action. Do not create a replacement transaction until you know whether the original approval posted.
+
+## Evidence boundaries
+
+Transaction analysis can be backed by structured Evidence that records the supporting values, source scope, time period, and calculation inputs. Evidence makes a claim inspectable; it does not turn a proposal into an approved ledger change.
+
+Read [Evidence](/docs/vestry-intelligence/evidence) for claim binding, calculated values, and post-hoc verification.

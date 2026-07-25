@@ -1,0 +1,13 @@
+{
+  "title": "Subscriptions",
+  "defaultOpen": true,
+  "collapsible": true,
+  "pages": [
+    "index",
+    "create-and-manage",
+    "billing-and-auto-post",
+    "charges-and-cost-analysis",
+    "vestry-intelligence",
+    "troubleshooting"
+  ]
+}

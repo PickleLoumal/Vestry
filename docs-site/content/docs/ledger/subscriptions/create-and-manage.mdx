@@ -1,0 +1,102 @@
+---
+title: Create and manage subscriptions
+description: Record a recurring service, maintain its billing definition, and preserve its transaction history.
+---
+
+Select **New subscription** from the Subscriptions page.
+
+## Enter the service identity
+
+Add the name shown in Vestry. You can also add the service website or an App Store URL.
+
+When Vestry recognizes the service, it can use the name or source link to resolve a suitable brand mark. An App Store link can provide the app name and artwork. The link is descriptive metadata; it does not connect Vestry to the provider account or give Vestry authority to cancel the external service.
+
+Use one stable subscription record for the same service. Renaming an existing record preserves its identity and history more reliably than deleting it and creating another.
+
+## Set the recurring amount
+
+Enter:
+
+- the amount charged for one billing period;
+- the currency in which the provider bills;
+- weekly, monthly, quarterly, or yearly frequency.
+
+The amount is the expected periodic charge, not a monthly equivalent. A yearly subscription should store the yearly charge and use yearly frequency.
+
+## Set the billing anchor
+
+The billing anchor establishes the phase of the recurring schedule.
+
+For example, a monthly subscription anchored on the 12th is expected on the 12th of each month. If a month does not contain the anchor day, Vestry uses the last valid day of that month. A yearly anchor preserves its month and day where possible.
+
+The anchor is not an editable next-charge field. Vestry derives the next unpaid occurrence from:
+
+- the anchor;
+- frequency;
+- when the subscription definition became effective;
+- occurrences already represented by ledger charges;
+- the current ledger-local date.
+
+Do not move the anchor merely to hide an overdue occurrence. First determine whether the service billed, whether the charge is missing, or whether the recorded schedule is wrong.
+
+## Select the charged account
+
+Choose the account that normally receives the provider charge. The account must belong to the active ledger.
+
+The subscription billing currency and account currency can differ. When auto-post creates a cross-currency charge, Vestry settles it into the account currency using the applicable occurrence-date FX rate while preserving the original billing amount and currency.
+
+## Assign category and tags
+
+Choose an expense category and the tags that should accompany future auto-posted charges.
+
+The resulting transaction inherits this classification. Category and tags therefore affect downstream spending analysis and can affect budget reporting. Update the subscription definition before the next occurrence if its classification has changed.
+
+## Choose posting behavior
+
+Enable **Auto-post** when due occurrences should become ledger transactions during an automatic or manually triggered posting pass.
+
+Leave it disabled when you only want Vestry to track the schedule and you intend to record charges through another supported workflow.
+
+Auto-post is independent from the **Active** state:
+
+- an active subscription can be manual or auto-posted;
+- a paused subscription does not produce new active due occurrences;
+- enabling auto-post does not retroactively prove that earlier provider charges occurred.
+
+## Save and verify
+
+After saving, confirm:
+
+- service identity;
+- periodic amount and billing currency;
+- frequency and anchor;
+- next charge;
+- charged account;
+- category and tags;
+- active and auto-post states.
+
+## Edit a subscription
+
+Open the subscription and select **Edit**. You can change its identity, source link, amount, currency, frequency, billing anchor, account, category, tags, and posting behavior.
+
+Changing the name or source link can refresh the displayed brand identity. Changing amount, cadence, anchor, or account affects future schedule interpretation and future auto-posted charges. Historical ledger transactions remain unchanged.
+
+## Pause or resume
+
+Pause a subscription when you want to retain its definition and history but stop treating it as an active recurring commitment.
+
+Resume it when the service becomes active again. Before resuming, verify that its amount, account, and billing anchor still describe the provider's current terms.
+
+Pausing a Vestry subscription does not pause or cancel billing with the external provider.
+
+## Delete a subscription
+
+Delete only when the recurring definition should no longer exist in Vestry.
+
+Deletion removes the subscription plan but does not remove its historical transactions or journal entries. It also does not cancel the provider service. Prefer pause when the service may resume or when you want the definition to remain visible.
+
+## Continue
+
+- [Understand billing schedules and auto-post](/docs/ledger/subscriptions/billing-and-auto-post)
+- [Review charges and cost analysis](/docs/ledger/subscriptions/charges-and-cost-analysis)
+- [Prepare changes with Vestry Intelligence](/docs/ledger/subscriptions/vestry-intelligence)

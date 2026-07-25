@@ -1,0 +1,13 @@
+{
+  "title": "Installments",
+  "defaultOpen": true,
+  "collapsible": true,
+  "pages": [
+    "index",
+    "create-and-manage",
+    "schedules-payments-and-fees",
+    "statements-and-card-exposure",
+    "vestry-intelligence",
+    "troubleshooting"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "title": "Transactions",
+  "defaultOpen": true,
+  "collapsible": true,
+  "pages": [
+    "index",
+    "create-and-classify",
+    "transfers-and-settlement",
+    "matching-and-suggestions",
+    "correct-and-protect",
+    "vestry-intelligence",
+    "troubleshooting"
+  ]
+}

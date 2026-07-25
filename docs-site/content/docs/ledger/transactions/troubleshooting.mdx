@@ -1,0 +1,104 @@
+---
+title: Troubleshoot transactions
+description: Diagnose missing activity, incorrect totals, transfer problems, and protected records.
+---
+
+Start with the transaction's type, accounts, date, and ownership. These explain most differences between a row, an account balance, and a period summary.
+
+## Transaction is missing
+
+Check:
+
+- the selected period;
+- profile timezone and date boundaries;
+- category and tag filters;
+- **is not** exclusion filters;
+- later pages in a long custom range;
+- the account where the event was recorded.
+
+A managed row can remain in account history while being excluded from the Transactions income and expense summary.
+
+## Totals do not match the visible row
+
+The top summary uses reporting-currency values and contains income and expense activity included for the selected period. It does not represent total account balances.
+
+Check whether:
+
+- the row is a transfer or managed payment;
+- the original currency differs from the reporting currency;
+- a category or tag filter is active;
+- the selected date range differs from the period you expected;
+- the activity is intentionally excluded to prevent double counting.
+
+## Transfer appears as income and expense
+
+Two separate entries were probably used for one internal movement. Replace them with one Transfer after confirming that neither entry belongs to another managed workflow.
+
+## Transfer direction is wrong
+
+**From** must be the account that loses value and **To** the account that receives it. Inspect both account balances after correcting the transfer.
+
+When a liability account is involved, do not infer direction from whether the displayed balance is positive or negative. Follow the real movement of value.
+
+## Same-currency amounts differ
+
+The received amount must equal the sent amount. Do not hide a fee by reducing one side of the transfer.
+
+## Cross-currency balance is wrong
+
+Confirm:
+
+- the source amount and currency;
+- the actual amount credited to the destination;
+- the destination currency;
+- the settlement date;
+- whether a reference estimate was saved before final settlement.
+
+Read [Foreign purchases and transfers](/docs/ledger/currency/foreign-currency-activity).
+
+## Category is rejected
+
+Choose a category from the active ledger that matches Expense or Income. Prefer the most specific eligible leaf category.
+
+If names are similar, use the full category path to distinguish them.
+
+## Amount is rejected
+
+Use a positive amount and the decimal precision supported by the currency. Do not use a negative number to reverse accounting direction.
+
+## Edit or delete is refused
+
+The transaction may be managed by a credit-card statement, Goal, installment, subscription, or reconciliation. Open the owning feature and make the change there.
+
+Do not create an opposite entry to bypass ownership protection.
+
+## A proposal failed during Approve all
+
+Inspect Transactions before retrying. Earlier items in the group may have posted before a later item failed.
+
+Then:
+
+- refresh the proposal state;
+- identify the items that remain pending or failed;
+- correct the failed item;
+- approve only the remaining valid items.
+
+## A transaction may be duplicated
+
+The manual form does not provide a universal duplicate warning. Compare account, type, amount, currency, date, and description.
+
+Quick suggestions indicate likely classification, not uniqueness. Retry idempotency protects a repeated supported write request, not two separately created records that describe the same event.
+
+Delete the duplicate only after deciding which record has the correct category, tag, account, and related-feature ownership.
+
+## Balance remains wrong
+
+Trace:
+
+- the opening balance and its as-of date;
+- all intervening transactions and transfers;
+- managed payments;
+- reconciliation entries;
+- pending or missing provider activity.
+
+Correct a known record first. If the history is otherwise correct and you have a precise source balance, use [Balances and reconciliation](/docs/ledger/accounts/balances-and-reconciliation).

@@ -1,0 +1,176 @@
+---
+title: Subscriptions with Vestry Intelligence
+description: Audit recurring commitments, inspect upcoming charges, and prepare controlled subscription changes for approval.
+---
+
+Vestry Intelligence can read the authoritative subscription ledger, analyze recurring commitments, and prepare subscription-definition changes. It does not cancel provider services or bypass proposal approval.
+
+## Ask for an audit
+
+Use Vestry Intelligence when you want to:
+
+- list active or paused subscriptions;
+- total current monthly or annualized commitments;
+- identify upcoming or overdue subscription occurrences;
+- find conservative possible duplicates;
+- review a service's account, category, tags, or schedule;
+- compare expected cost with matched ledger charges;
+- prioritize possible cuts or downgrades;
+- prepare subscription changes for review.
+
+A useful request is:
+
+> Audit my active subscriptions. Show monthly and annualized commitments by currency, identify possible duplicates and upcoming charges, and separate ledger facts from recommendations. Do not change anything.
+
+Recommendations such as essential, optional, overlapping, or safe to cut are Vestry's analysis. They are not stored subscription facts.
+
+## Read authoritative subscription data
+
+For a ledger audit, Vestry reads the subscription summary rather than relying on remembered conversation text. The result can include:
+
+- subscription identity and source link;
+- amount, currency, and frequency;
+- billing anchor and next due occurrence;
+- charged account identity;
+- category and tags;
+- auto-post and active states;
+- paid occurrence dates;
+- conservative possible-duplicate groups.
+
+Current recurring amounts are returned with Evidence aliases so exact values can remain connected to their source records.
+
+The stored amount describes the current Vestry subscription definition. It is not evidence of an external provider's current annual offer, promotion, cancellation policy, or alternative tier.
+
+## Inspect upcoming obligations
+
+When the question concerns cash timing, Vestry can read canonical upcoming payments for a selected horizon.
+
+This read projects subscription occurrences from the same billing schedule used by the ledger and distinguishes:
+
+- posted occurrences;
+- upcoming due occurrences;
+- overdue occurrences.
+
+It preserves subscription and occurrence identity, amount, currency, account, category, and tags. Totals remain attributable by source type and currency instead of combining unrelated obligations into an unexplained number.
+
+## Review possible duplicates
+
+Duplicate detection is intentionally conservative. Vestry compares active subscriptions only when currency, cadence, and amount are sufficiently close, then looks for the same source domain or a highly similar normalized name.
+
+Treat the result as candidates to inspect. Vestry does not know from those fields alone whether two memberships serve different people, accounts, regions, or product tiers.
+
+Before proposing deletion, confirm which record should remain and whether both describe real provider charges.
+
+## Compare current cost
+
+Vestry can normalize stored commitments with a transparent formula and compare them by month or year. It can also use matched ledger charges to discuss historical payments and price drift when those transactions are available.
+
+Keep three evidence types separate:
+
+- **stored commitment** — current amount and cadence in the subscription definition;
+- **derived commitment** — monthly or yearly value calculated from stored inputs;
+- **paid history** — ledger transactions matched to the subscription.
+
+An exact external renewal price or annual-plan discount requires its own current source. Vestry should not turn the stored monthly price into a claimed provider quote.
+
+## Prepare a new subscription
+
+For a new subscription, Vestry requires explicit values for:
+
+- name;
+- periodic amount;
+- billing currency;
+- weekly, monthly, quarterly, or yearly frequency;
+- billing anchor date;
+- charged account;
+- expense category;
+- tags;
+- auto-post state;
+- active state.
+
+Vestry asks for missing fields instead of silently inventing them. The proposal shows the resulting values for review before anything is saved.
+
+## Change an existing subscription
+
+Supported actions are:
+
+- create;
+- update;
+- pause;
+- resume;
+- delete.
+
+Before update, pause, resume, or delete, Vestry searches subscriptions by name or source URL.
+
+- one unique strong match can be resolved automatically;
+- multiple or weak matches require you to choose;
+- no edit match does not silently become a create action;
+- pause is preferred when deletion was not explicitly requested.
+
+Update cannot hide a lifecycle change inside the general patch. Active-state changes use the dedicated pause or resume action.
+
+## Prepare changes in a batch
+
+Vestry can prepare up to ten subscription changes in one proposal group.
+
+Use a batch when one decision affects several records, such as pausing redundant services or correcting categories after a review. Each item still has its own action, target, and before-and-after details.
+
+Do not batch unrelated changes merely to reduce the number of reviews. A proposal should represent one understandable financial decision.
+
+## Review the proposal
+
+The proposal card is the approval surface. For an existing record, it can show:
+
+- canonical subscription identity;
+- current definition;
+- changed fields before and after;
+- human-readable account and category names;
+- pause or resume state transition;
+- deletion guardrail.
+
+For deletion, approval removes only the subscription definition. Historical transactions and journal entries remain.
+
+No create, update, pause, resume, or delete occurs until the proposal is approved. A chat message saying “yes” is not a substitute for the proposal approval action.
+
+## Understand what approval changes
+
+Approval changes the subscription definition. It does not:
+
+- post a due charge;
+- approve future charges one by one;
+- rewrite historical transactions;
+- cancel or change the external provider account;
+- prove that a scheduled provider charge occurred.
+
+Auto-post remains a separate deterministic ledger process governed by the saved definition and paid-occurrence state.
+
+## Use Subscriptions with Automations
+
+An Automation can repeat a subscription review, for example:
+
+- report upcoming charges each week;
+- audit recurring commitments each month;
+- flag possible duplicates;
+- watch matched charges for material price drift;
+- prepare a review of subscriptions that may be paused.
+
+The Automation must have the required capabilities and access. Its run remains inspectable through the linked Chat and Evidence.
+
+An Automation does not replace the subscription schedule. It also cannot approve its own financial proposal. If a run prepares a subscription change, the proposal remains pending until you review it.
+
+Use the subscription's **Auto-post** setting for deterministic due-charge creation. Use an **Automation** for repeatable analysis, monitoring, or proposal preparation.
+
+## Boundaries
+
+Vestry cannot infer from the ledger alone that an external service has been cancelled, renewed, upgraded, or made cheaper.
+
+Before acting on a recommendation:
+
+- verify provider status;
+- inspect the latest real charge;
+- confirm the person or account using the service;
+- obtain current external pricing Evidence when comparing plans;
+- choose pause when continued use is uncertain;
+- approve only the proposal whose scope you understand.
+
+Return to [Charges and cost analysis](/docs/ledger/subscriptions/charges-and-cost-analysis) for calculation and matching details.
