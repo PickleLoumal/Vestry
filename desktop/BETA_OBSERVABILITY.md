@@ -105,9 +105,16 @@ CSC_KEY_PASSWORD
 APPLE_API_KEY_P8
 APPLE_API_KEY_ID
 APPLE_API_ISSUER
+RELEASES_GITHUB_TOKEN
 DESKTOP_SMOKE_EMAIL
 DESKTOP_SMOKE_PASSWORD
 ```
+
+`RELEASES_GITHUB_TOKEN` must be a fine-grained GitHub token limited to the
+public `PickleLoumal/Vestry-Releases` repository with `Contents: Read and
+write`. It must not grant access to the private source repository. The source
+repository's automatic `GITHUB_TOKEN` cannot publish into a different
+repository.
 
 The secret preflight rejects missing renderer settings, non-HTTPS endpoints,
 Sentry DSNs outside the DE ingestion region, mismatched desktop/renderer

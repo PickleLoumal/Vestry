@@ -130,7 +130,7 @@ and rollback procedure.
 
 ## Updates & license
 
-- `electron-updater` checks the `PickleLoumal/Vestry` GitHub Releases beta
+- `electron-updater` checks the public `PickleLoumal/Vestry-Releases` GitHub Releases beta
   channel when `updates.enabled=true`. Beta manifests support staged rollout;
   downloaded updates install on quit, with an explicit restart prompt when
   ready.

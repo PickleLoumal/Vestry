@@ -8,18 +8,29 @@ checks—rather than rewrites—every version source and the packaged
 `CFBundleShortVersionString`, and refuses to publish mismatched artifacts.
 Never move or reuse a release tag.
 
+The private `PickleLoumal/Vestry` repository remains the source of truth for
+code, commits, pull requests, Linear issue attribution, and immutable source
+tags. Signed artifacts and updater manifests are published only to the public
+`PickleLoumal/Vestry-Releases` repository using the repository secret
+`RELEASES_GITHUB_TOKEN`. That fine-grained token must be restricted to the
+public release repository with `Contents: Read and write`.
+
 ## Beta release
 
-1. Create a SemVer tag through the Linear release workflow.
-2. Run `Desktop Release` against that tag with channel `beta`. For the first
-   rollout, set the staged percentage to 10.
+1. Run the Linear release workflow. It creates or validates the immutable
+   private-source SemVer tag, then waits for the signed desktop release.
+2. The reusable `Desktop Release` workflow publishes against that tag with
+   channel `beta`. For the first rollout, set the staged percentage to 10.
 3. CI must pass desktop type checks/tests, desktop renderer contract checks,
    dependency audits, Python package checks, release-contract tests, signing,
    notarization, update-manifest checksum validation, and packaged-sidecar
    startup, authenticated session exchange, and a basic ledger read.
 4. CI publishes the DMG, ZIP, and `beta-mac.yml` together as a GitHub
-   prerelease. Do not upload or edit one of these files independently.
-5. Observe startup, migration backup, update download, crash-free sessions,
+   prerelease in the public `PickleLoumal/Vestry-Releases` repository. Do not
+   upload or edit one of these files independently.
+5. Only after the public release succeeds does CI create or update the
+   completed Linear release and attach the public download link.
+6. Observe startup, migration backup, update download, crash-free sessions,
    and support reports for at least 24 hours before increasing the rollout to
    50%, then 100%.
 
@@ -45,8 +56,10 @@ Before widening a beta rollout:
 
 Stable builds use the same repository with updater channel `latest`, GitHub
 release type `release`, and desktop app configuration channel `stable`.
-Promote a tested commit with a new SemVer tag, then run `Desktop Release` with
-channel `stable`; do not relabel a beta artifact as stable.
+Promote a tested commit by running the Linear release workflow with channel
+`stable`; it creates the new SemVer tag, waits for the signed public release,
+and only then completes the Linear release. Do not relabel a beta artifact as
+stable.
 
 ## Rollback and hotfix
 

@@ -16,12 +16,26 @@ on:
         required: true
         default: 100
         type: number
+  workflow_call:
+    inputs:
+      channel:
+        description: Update channel to publish
+        required: true
+        type: string
+      rollout_percentage:
+        description: Percentage of installations offered this update
+        required: true
+        type: number
+      release_tag:
+        description: Immutable source tag to package
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: desktop-release-${{ github.ref }}
+  group: desktop-release-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -31,6 +45,8 @@ jobs:
     timeout-minutes: 90
     env:
       RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
+      RELEASE_REPOSITORY: PickleLoumal/Vestry-Releases
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
     steps:
       - name: Check out repository
@@ -41,7 +57,7 @@ jobs:
       - name: Validate distributable release prerequisites
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           test -f desktop/build/icon.png || {
@@ -51,12 +67,18 @@ jobs:
           dimensions="$(sips -g pixelWidth -g pixelHeight desktop/build/icon.png 2>/dev/null)"
           grep -q 'pixelWidth: 1024' <<<"$dimensions"
           grep -q 'pixelHeight: 1024' <<<"$dimensions"
-          visibility="$(gh api repos/PickleLoumal/Vestry --jq '.visibility')"
-          test "$visibility" = "public" || {
-            echo "The packaged app cannot update from a private GitHub release without shipping a repository credential." >&2
-            echo "Publish updates from a public repository/feed, or disable updates before releasing." >&2
+          test -n "$GH_TOKEN" || {
+            echo "RELEASES_GITHUB_TOKEN is required to publish cross-repository releases." >&2
             exit 1
           }
+          visibility="$(gh api "repos/${RELEASE_REPOSITORY}" --jq '.visibility')"
+          test "$visibility" = "public" || {
+            echo "${RELEASE_REPOSITORY} must remain public so packaged apps can update without a repository credential." >&2
+            exit 1
+          }
+          default_branch="$(gh api "repos/${RELEASE_REPOSITORY}" --jq '.default_branch')"
+          test -n "$default_branch"
+          echo "RELEASE_DEFAULT_BRANCH=$default_branch" >> "$GITHUB_ENV"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -73,11 +95,20 @@ jobs:
           ROLLOUT_INPUT: ${{ inputs.rollout_percentage || 100 }}
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF_TYPE}" != "tag" || ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
             echo "Desktop releases must run against a SemVer tag such as v1.2.3" >&2
             exit 1
           fi
-          version="${GITHUB_REF_NAME#v}"
+          tagged_commit="$(git rev-list -n 1 "$RELEASE_TAG" 2>/dev/null || true)"
+          test -n "$tagged_commit" || {
+            echo "Release tag $RELEASE_TAG was not found in the private source repository." >&2
+            exit 1
+          }
+          test "$tagged_commit" = "$GITHUB_SHA" || {
+            echo "Release tag $RELEASE_TAG points to $tagged_commit, not workflow commit $GITHUB_SHA." >&2
+            exit 1
+          }
+          version="${RELEASE_TAG#v}"
           node desktop/scripts/sync-release-version.mjs --check "$version"
           [[ "$RELEASE_CHANNEL" == "beta" || "$RELEASE_CHANNEL" == "stable" ]] || {
             echo "Release channel must be beta or stable" >&2
@@ -112,6 +143,7 @@ jobs:
           RENDERER_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = "arm64" || {
@@ -123,7 +155,7 @@ jobs:
             "$SENTRY_RENDERER" "$SENTRY_DESKTOP" "$CERTIFICATE" \
             "$CERTIFICATE_PASSWORD" "$APPLE_KEY" "$APPLE_KEY_ID" "$APPLE_ISSUER" \
             "$SUPABASE_URL_VALUE" "$SUPABASE_PUBLISHABLE_KEY_VALUE" \
-            "$RENDERER_DSN" "$SMOKE_EMAIL" "$SMOKE_PASSWORD"; do
+            "$RENDERER_DSN" "$SMOKE_EMAIL" "$SMOKE_PASSWORD" "$RELEASES_TOKEN"; do
             test -n "$value" || { echo "A required desktop release secret is missing" >&2; exit 1; }
           done
 
@@ -439,25 +471,36 @@ jobs:
       - name: Publish GitHub release and updater feed
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
+          tag="$RELEASE_TAG"
           manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
           assets=(
             "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
             "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
             "desktop/release/${manifest}"
           )
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${assets[@]}" --clobber
+          if gh release view "$tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber --repo "$RELEASE_REPOSITORY"
             if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
-              gh release edit "$tag" --prerelease=false --latest --title "Vestry ${tag}"
+              gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
+                --prerelease=false --latest --title "Vestry ${tag}"
             else
-              gh release edit "$tag" --prerelease --title "Vestry ${tag} beta"
+              gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
+                --prerelease --title "Vestry ${tag} beta"
             fi
           else
-            release_args=(--target "$GITHUB_SHA" --generate-notes)
+            notes_file="${RUNNER_TEMP}/vestry-release-notes.md"
+            printf '%s\n' \
+              "Signed and notarized Vestry ${tag} for the ${RELEASE_CHANNEL} update channel." \
+              "" \
+              "Build provenance: ${GITHUB_SHA}" > "$notes_file"
+            release_args=(
+              --repo "$RELEASE_REPOSITORY"
+              --target "$RELEASE_DEFAULT_BRANCH"
+              --notes-file "$notes_file"
+            )
             if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
               release_args+=(--latest --title "Vestry ${tag}")
             else

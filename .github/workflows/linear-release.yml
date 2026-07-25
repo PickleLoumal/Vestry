@@ -18,13 +18,15 @@ on:
         type: number
 
 permissions:
-  actions: write
   contents: write
 
 jobs:
-  linear-release:
-    name: Create Linear release
+  prepare-release:
+    name: Prepare immutable release
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release_version.outputs.version }}
+      tag: ${{ steps.release_version.outputs.tag }}
 
     steps:
       - name: Check out repository
@@ -76,23 +78,34 @@ jobs:
           git tag "$tag" "$GITHUB_SHA"
           git push origin "$tag"
 
-      - name: Create Linear continuous release
+  desktop-release:
+    name: Publish signed desktop release
+    needs: prepare-release
+    uses: ./.github/workflows/desktop-beta.yml
+    with:
+      channel: ${{ inputs.channel || 'beta' }}
+      rollout_percentage: ${{ inputs.rollout_percentage || 10 }}
+      release_tag: ${{ needs.prepare-release.outputs.tag }}
+    secrets: inherit
+
+  linear-release:
+    name: Complete Linear release
+    needs:
+      - prepare-release
+      - desktop-release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out release commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync completed release to Linear
         uses: linear/linear-release-action@v0
         with:
           access_key: ${{ secrets.LINEAR_ACCESS_KEY }}
-          name: Release ${{ steps.release_version.outputs.version }}
-          version: ${{ steps.release_version.outputs.version }}
-
-      - name: Dispatch signed desktop release
-        if: steps.release_version.outputs.tag_created == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
-          ROLLOUT_PERCENTAGE: ${{ inputs.rollout_percentage || 10 }}
-        run: |
-          set -euo pipefail
-          gh workflow run desktop-beta.yml \
-            --ref "${{ steps.release_version.outputs.tag }}" \
-            -f "channel=${RELEASE_CHANNEL}" \
-            -f "rollout_percentage=${ROLLOUT_PERCENTAGE}"
+          name: Release ${{ needs.prepare-release.outputs.version }}
+          version: ${{ needs.prepare-release.outputs.version }}
+          links: |
+            GitHub Release=https://github.com/PickleLoumal/Vestry-Releases/releases/tag/${{ needs.prepare-release.outputs.tag }}

@@ -68,6 +68,6 @@ dmg:
 publish:
   provider: github
   owner: PickleLoumal
-  repo: Vestry
+  repo: Vestry-Releases
   channel: beta
   releaseType: prerelease
