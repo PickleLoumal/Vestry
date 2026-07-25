@@ -1307,7 +1307,31 @@ class ModelToolLoop:
         if not isinstance(reference_id, str) or not reference_id.strip():
             return {
                 "error": True,
+                "error_code": "tool_result_reference_missing",
                 "summary": "Tool result fetch failed: missing reference_id.",
+            }
+        reference_id = reference_id.strip()
+        if reference_id.startswith("e_"):
+            return {
+                "error": True,
+                "error_code": "evidence_alias_is_not_tool_result_reference",
+                "summary": (
+                    "Tool result fetch rejected an evidence alias. Evidence aliases "
+                    "(e_...) bind answer facts and cannot be fetched. Use only a tr_... "
+                    "id from a prior tool_result_reference payload; for transaction "
+                    "pages, call ledger_transactions_query with pagination.next_cursor."
+                ),
+                "reference_id": reference_id,
+            }
+        if not reference_id.startswith("tr_"):
+            return {
+                "error": True,
+                "error_code": "invalid_tool_result_reference_kind",
+                "summary": (
+                    "Tool result fetch requires a tr_... reference id from a prior "
+                    "tool_result_reference payload."
+                ),
+                "reference_id": reference_id,
             }
         view = arguments.get("view", "preview")
         if view not in {"preview", "full", "path"}:

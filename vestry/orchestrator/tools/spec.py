@@ -332,6 +332,11 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "search descriptions (including people or merchants), filter exact ledger "
             "fields, sort rows, and paginate across categories. Do not pre-filter by "
             "category when the user asks about a person or free-text description. "
+            "When pagination.has_more is true, call this same tool again with the exact "
+            "pagination.next_cursor and unchanged filters; tool_result_fetch does not "
+            "accept evidence aliases and is not a transaction pagination mechanism. "
+            "For cross-currency queries, keep sort_by='transaction_date'; amount "
+            "sorting or filtering requires exactly one currencies_any value. "
             "This tool returns source transactions and match counts only; use "
             "quant_get_expenses for category/time aggregation and quant_eval_formula "
             "for arithmetic over returned rows."
@@ -639,8 +644,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         name="quant_get_expenses",
         description=(
             "Expense aggregation from the ledger: totals, category (or time-bucket) "
-            "breakdown, optional period-over-period comparison, and optional transaction "
-            "samples. Use group_by day/week/month for spend trends; category for ranking. "
+            "breakdown, and optional period-over-period comparison. Use group_by "
+            "day/week/month for spend trends; category for ranking. "
             "Do not use this for merchant/item-specific transaction questions like "
             "'麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; "
             "use ledger_transactions_query with text_query instead."
@@ -950,10 +955,12 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_account_snapshot",
         description=(
-            "Single-account snapshot: current balance, account type/currency, and recent "
-            "transactions for one ledger account. Use this whenever the user asks about a "
-            "specific @mentioned account's balance/assets/holdings. If exactly one account "
-            "was @mentioned, omit account_id and the runtime will use that account."
+            "Single-account balance and metadata snapshot: current balance, account "
+            "type/currency, and last activity date. Use this when the user asks about a "
+            "specific @mentioned account's balance/assets/holdings. For that account's "
+            "transaction history, call ledger_transactions_query with account_ids_any. "
+            "If exactly one account was @mentioned, omit account_id and the runtime will "
+            "use that account."
         ),
         parameters={
             "type": "object",
@@ -2084,11 +2091,19 @@ def _ledger_read_tool_def(
     def _result_summary(context: dict[str, Any]) -> str:
         output = context.get("output")
         if isinstance(output, dict):
-            count = (
-                output.get("matched_count")
-                if output.get("matched_count") is not None
-                else output.get("count") or output.get("total")
-            )
+            matched_count = output.get("matched_count")
+            returned_count = output.get("returned_count")
+            if isinstance(matched_count, int) and isinstance(returned_count, int):
+                if output.get("has_more") is True:
+                    return (
+                        f"{_tool_display_name(name)} returned {returned_count} "
+                        f"of {matched_count} matching rows"
+                    )
+                return (
+                    f"{_tool_display_name(name)} returned {returned_count} "
+                    "matching rows"
+                )
+            count = output.get("count") or output.get("total")
             if isinstance(count, int):
                 return f"{_tool_display_name(name)} returned {count} rows"
         return f"{_tool_display_name(name)} completed"
@@ -2449,7 +2464,12 @@ def _tool_result_fetch_def() -> ToolDef:
             "properties": {
                 "reference_id": {
                     "type": "string",
-                    "description": "Reference id from a prior tool_result_reference payload.",
+                    "pattern": "^tr_[A-Za-z0-9_-]+$",
+                    "description": (
+                        "Reference id from a prior tool_result_reference payload. "
+                        "It always starts with tr_. Never pass an evidence alias that "
+                        "starts with e_; paginate a source tool with its cursor instead."
+                    ),
                 },
                 "view": {
                     "type": "string",

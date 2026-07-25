@@ -3664,3 +3664,16 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
 
 
 @pytest.mark.asyncio
+async def test_tool_result_fetch_rejects_evidence_alias_with_cursor_guidance() -> None:
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    output = await ModelToolLoop(
+        client=_FakeResponsesClient(streams=[]),
+    )._execute_tool_result_fetch(
+        {"reference_id": "e_dd9cfb66152972a84f2f", "view": "full"},
+        metadata={"session_id": "sess-1"},
+    )
+
+    assert output["error_code"] == "evidence_alias_is_not_tool_result_reference"
+    assert "ledger_transactions_query" in output["summary"]
+    assert "pagination.next_cursor" in output["summary"]

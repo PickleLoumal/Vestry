@@ -356,6 +356,18 @@ def test_ledger_read_tools_register_as_read_only() -> None:
         assert tool_def is not None
         assert tool_def.semantics.is_read_only(None) is True
         assert tool_def.display.collapse_kind == "read"
+    transaction_tool = registry.get_tool_def("ledger_transactions_query")
+    assert transaction_tool is not None
+    assert transaction_tool.display.result_summary is not None
+    assert transaction_tool.display.result_summary(
+        {
+            "output": {
+                "matched_count": 930,
+                "returned_count": 100,
+                "has_more": True,
+            }
+        }
+    ) == "Ledger Transactions Query returned 100 of 930 matching rows"
 
 
 @pytest.mark.asyncio
@@ -390,6 +402,63 @@ async def test_upcoming_tool_passes_source_filter_to_canonical_query(
             "horizon_days": 30,
             "include_overdue": False,
             "source_types": ["subscription", "installment"],
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_transaction_query_replaces_unsafe_cross_currency_amount_sort(
+    monkeypatch,
+) -> None:
+    captured_kwargs: list[dict[str, object]] = []
+
+    class _CapturingReadService:
+        async def query_transactions(self, **kwargs):
+            captured_kwargs.append(kwargs)
+            scope = _transaction_query_scope()
+            return {
+                "availability": "available",
+                "summary_text": "Transaction detail query completed.",
+                "query_scope": scope,
+                "scope_fingerprint": scope["scope_fingerprint"],
+                "source_revision": "a" * 64,
+                "match_frontier": {
+                    "algorithm": "ledger-transaction-frontier-v1",
+                    "source_revision": "a" * 64,
+                    "record_keys": [],
+                },
+                "items": [],
+                "matched_count": 0,
+                "returned_count": 0,
+                "next_cursor": None,
+                "has_more": False,
+            }
+
+    monkeypatch.setattr(
+        ledger_read_handlers,
+        "LedgerReadService",
+        _CapturingReadService,
+    )
+
+    output = await ledger_read_handlers.build_ledger_read_handlers()[
+        "ledger_transactions_query"
+    ](
+        {
+            "as_of": "2026-06-10",
+            "start_date": "2026-04-01",
+            "sort_by": "amount",
+            "sort_direction": "desc",
+            "limit": 100,
+        }
+    )
+
+    assert captured_kwargs[0]["sort_by"] == "transaction_date"
+    assert output["query_adjustments"] == [
+        {
+            "code": "cross_currency_amount_sort_replaced",
+            "requested_sort_by": "amount",
+            "effective_sort_by": "transaction_date",
+            "reason": "Amounts in different currencies are not directly comparable.",
         }
     ]
 
