@@ -88,8 +88,10 @@ Copy `app-config.example.json` to the ignored `config/app-config.json` and set
 matching public endpoints. Sentry auth tokens, Supabase secret keys, retry
 secrets, and Slack webhooks must remain CI/function secrets.
 
-The `.github/workflows/desktop-beta.yml` workflow is the release path. Configure
-these GitHub Actions secrets before running it:
+The `.github/workflows/desktop-beta.yml` `Linear Release` workflow owns the
+complete release path: immutable tag, signed desktop artifacts, public GitHub
+release, and Linear completion. Configure these GitHub Actions secrets before
+running it:
 
 ```text
 DESKTOP_APP_CONFIG_JSON

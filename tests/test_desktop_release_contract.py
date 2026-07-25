@@ -147,17 +147,20 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "runs-on: macos-15" in workflow
 
 
-def test_linear_release_uses_the_single_version_source_and_dispatches_desktop() -> None:
-    workflow = (ROOT / ".github/workflows/linear-release.yml").read_text(
+def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
         encoding="utf-8"
     )
 
     assert "version=\"$(tr -d '[:space:]' < VERSION)\"" in workflow
     assert 'sync-release-version.mjs --check "$version"' in workflow
     assert "bump VERSION before releasing" in workflow
-    assert "actions: write" in workflow
-    assert "gh workflow run desktop-beta.yml" in workflow
-    assert '--ref "${{ steps.release_version.outputs.tag }}"' in workflow
+    assert "workflow_call" not in workflow
+    assert "needs: prepare-release" in workflow
+    assert "RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}" in workflow
+    assert "uses: linear/linear-release-action@v0" in workflow
+    assert "package-macos" in workflow
+    assert "Complete Linear release" in workflow
     assert "release_level" not in workflow
 
 
