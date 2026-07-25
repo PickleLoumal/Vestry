@@ -154,14 +154,6 @@ function formatShadowCost(costUsdTicks: number): string {
   return formatUsageCost(costUsdTicks, 'actual')
 }
 
-function usageTypeLabel(request: UsageRecentRow): string {
-  if (request.usage_kind === 'embedding') {
-    return request.input_type === 'query' ? 'Query embedding' : 'Document embedding'
-  }
-  if (request.usage_kind === 'inference') return 'Inference'
-  return 'Unreceipted'
-}
-
 function usageCostTitle(request: UsageRecentRow): string {
   if (request.cost_usd_ticks == null) return 'No usage cost charged'
   if (request.cost_source === 'actual') return 'Exact provider-reported cost'
@@ -589,7 +581,6 @@ export function AiUsagePage() {
                             <th className="w-40 px-4 py-2.5 font-normal">Date</th>
                             <th className="w-48 px-4 py-2.5 font-normal">Feature</th>
                             <th className="px-4 py-2.5 font-normal">Model</th>
-                            <th className="w-36 px-4 py-2.5 font-normal">Type</th>
                             <th className="w-28 px-4 py-2.5 text-right font-normal">Tokens</th>
                             <th className="w-28 px-4 py-2.5 text-right font-normal">Credits</th>
                             <th className="w-28 px-4 py-2.5 text-right font-normal">Cost</th>
@@ -611,12 +602,6 @@ export function AiUsagePage() {
                                   title={`${request.provider} · ${modelLabel}`}
                                 >
                                   {modelLabel}
-                                </td>
-                                <td
-                                  className="truncate px-4 py-2.5 font-normal text-zinc-500"
-                                  title={usageTypeLabel(request)}
-                                >
-                                  {usageTypeLabel(request)}
                                 </td>
                                 <td
                                   className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"

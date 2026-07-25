@@ -155,7 +155,6 @@ describe('AiUsagePage', () => {
       'Date',
       'Feature',
       'Model',
-      'Type',
       'Tokens',
       'Credits',
       'Cost',
@@ -164,7 +163,6 @@ describe('AiUsagePage', () => {
     expect(tableView.getByText('Chat')).toBeInTheDocument()
     expect(tableView.getByText('Session titles')).toBeInTheDocument()
     expect(tableView.getAllByText('120').length).toBeGreaterThan(0)
-    expect(tableView.getAllByText('Inference')).toHaveLength(2)
     expect(tableView.getAllByText('0.084').length).toBeGreaterThan(0)
     expect(tableView.getAllByText('~$0.0002').length).toBeGreaterThan(0)
     // Default 30d includes both June + July fixture rows from the mock.
