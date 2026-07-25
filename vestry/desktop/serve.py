@@ -35,11 +35,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+# Only config-free vestry modules may be imported at module scope. Importing
+# anything that reaches ``vestry.config`` here (e.g. ``vestry.infrastructure``
+# re-exports the LLM clients) freezes Settings before ``_export_environment``
+# runs, so migrations silently target the default Docker DSN (port 5434)
+# instead of the embedded PostgreSQL.
 from vestry.desktop.embedded_pg import (
     EmbeddedPostgres,
     EmbeddedPostgresError,
 )
-from vestry.infrastructure.telemetry_consent import crash_reports_enabled
 
 DEFAULT_API_PORT = 8642
 DEFAULT_PG_PORT = 5842
@@ -149,6 +153,8 @@ def _scrub_sentry_event(
     event: dict[str, Any], _hint: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Reduce a Sentry event to a small, explicitly permitted crash schema."""
+    from vestry.infrastructure.telemetry_consent import crash_reports_enabled
+
     if not crash_reports_enabled():
         return None
     user = event.get("user")
@@ -260,6 +266,8 @@ def _init_sentry() -> None:
 
 
 def _capture_exception(exc: BaseException, *, stage: str) -> None:
+    from vestry.infrastructure.telemetry_consent import crash_reports_enabled
+
     if not crash_reports_enabled() or not os.environ.get("SENTRY_DSN", "").strip():
         return
     import sentry_sdk
@@ -479,6 +487,17 @@ def main(argv: list[str] | None = None) -> int:
             port=runtime.port,
             reused=str(runtime.reused_existing).lower(),
         )
+
+    if "vestry.config" in sys.modules:
+        # Settings materialized before the local DSNs were exported: migrations
+        # would silently target the wrong database. Fail loudly instead.
+        print(
+            "VESTRY_DESKTOP_FATAL stage=env "
+            "error=vestry.config imported before environment export; "
+            "a module-scope import in vestry.desktop.serve reaches Settings",
+            flush=True,
+        )
+        return 1
 
     _export_environment(home, ledger_dsn, rag_dsn)
 

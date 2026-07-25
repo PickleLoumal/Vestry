@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import inspect
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,10 +16,37 @@ from vestry.desktop.embedded_pg import PostgresRuntime, pick_port
 from vestry.desktop.spa import mount_spa
 
 
+def test_serve_import_does_not_materialize_settings() -> None:
+    """Importing the sidecar must not freeze Settings before env export.
+
+    ``vestry.config`` materializes at import time; if any module-scope import
+    in ``vestry.desktop.serve`` reaches it, migrations run against the default
+    Docker DSN (port 5434) instead of the embedded PostgreSQL DSN exported by
+    ``_export_environment`` (regression: release smoke test v0.1.63).
+    """
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; import vestry.desktop.serve; "
+            "sys.exit(1 if 'vestry.config' in sys.modules else 0)",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, (
+        "vestry.desktop.serve imported vestry.config at module scope\n"
+        f"{result.stderr}"
+    )
+
+
 def test_sentry_scrubber_removes_local_and_free_form_data(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(serve, "crash_reports_enabled", lambda: True)
+    monkeypatch.setattr(
+        "vestry.infrastructure.telemetry_consent.crash_reports_enabled",
+        lambda: True,
+    )
     event = {
         "message": "failed for Alice at /Users/alice/Documents/accounts.csv",
         "user": {"id": "installation-123", "email": "alice@example.com"},
