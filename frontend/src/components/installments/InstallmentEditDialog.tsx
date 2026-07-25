@@ -71,7 +71,7 @@ export function InstallmentEditDialog({
         <DialogHeader>
           <DialogTitle>Edit installment</DialogTitle>
           <DialogDescription>
-            Update the plan name, reference notes, and future auto-post setting.
+            Update the plan name, reference notes, and Run auto-post eligibility.
           </DialogDescription>
         </DialogHeader>
 
@@ -103,7 +103,7 @@ export function InstallmentEditDialog({
           </FieldGroup>
 
           <div className="flex items-center justify-between gap-4 rounded-lg border border-zinc-200/70 bg-zinc-50/60 p-4 text-sm">
-            <span id="installment-edit-auto-post">Auto post future charges</span>
+            <span id="installment-edit-auto-post">Include in Run auto-post</span>
             <Switch
               checked={form.autoPost}
               aria-labelledby="installment-edit-auto-post"

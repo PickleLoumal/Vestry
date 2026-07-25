@@ -6,6 +6,14 @@ import type { AccountResponse, CategoryResponse } from '@/shared/api/generated/m
 
 import { InstallmentSettleForm } from './InstallmentSettleForm'
 
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ currency: 'HKD' }),
+}))
+
 const ACCOUNTS: AccountResponse[] = [
   {
     id: 'acct-cash',
@@ -61,6 +69,7 @@ describe('InstallmentSettleForm', () => {
     expect(screen.getByRole('button', { name: '6' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '12' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '24' })).toBeInTheDocument()
+    expect(screen.getByText('Include due periods when Run auto-post is used')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText('Installment name'), 'March statement installment')
     await user.type(screen.getByLabelText('Total repayment'), '3000')
@@ -105,6 +114,32 @@ describe('InstallmentSettleForm', () => {
     await user.click(screen.getByRole('button', { name: 'Preview confirmation' }))
 
     expect(await screen.findByText(/must match the contractual total/i)).toBeInTheDocument()
+    expect(onPreview).not.toHaveBeenCalled()
+  })
+
+  it('requires a statement amount before accepting statement dates or notes', async () => {
+    const onPreview = vi.fn()
+    const user = userEvent.setup()
+
+    render(
+      <InstallmentSettleForm
+        open
+        accounts={ACCOUNTS}
+        categories={CATEGORIES}
+        onClose={vi.fn()}
+        onPreview={onPreview}
+      />
+    )
+
+    await user.type(screen.getByLabelText('Installment name'), 'March statement installment')
+    await user.type(screen.getByLabelText('Total repayment'), '3000')
+    await user.type(screen.getByLabelText('Per-period amount'), '1000')
+    await user.type(screen.getByLabelText('Source transaction ID'), 'transaction-1')
+    await user.type(screen.getByLabelText('Statement note'), 'March statement')
+    await user.click(screen.getByRole('button', { name: '3' }))
+    await user.click(screen.getByRole('button', { name: 'Preview confirmation' }))
+
+    expect(await screen.findByText(/enter the statement amount before adding/i)).toBeInTheDocument()
     expect(onPreview).not.toHaveBeenCalled()
   })
 

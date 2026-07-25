@@ -1,6 +1,10 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
+import {
+  type ConvertedMoneySummary,
+  summarizeConvertedMoney,
+} from '@/components/subscriptions/currency'
 import { MetricCard } from '@/components/ui/MetricCard'
-import type { InstallmentResponse } from '@/shared/api/generated/model'
+import type { InstallmentResponse, MarketQuote } from '@/shared/api/generated/model'
 import type { ReactNode } from 'react'
 import { currencyMinorUnits } from './installmentPolicy'
 import { collectDueWithin, normalizeMonthlyAmount, outstandingAmount } from './utils'
@@ -8,6 +12,7 @@ import { collectDueWithin, normalizeMonthlyAmount, outstandingAmount } from './u
 interface InstallmentStatRailProps {
   installments: InstallmentResponse[]
   baseCurrency: string
+  fxRates?: MarketQuote[]
 }
 
 interface KpiCardProps {
@@ -25,18 +30,57 @@ function KpiCard({ label, value }: KpiCardProps) {
   )
 }
 
-export function InstallmentStatRail({ installments, baseCurrency }: InstallmentStatRailProps) {
+function SummaryMoney({
+  summary,
+  currency,
+  fractionDigits,
+}: {
+  summary: ConvertedMoneySummary
+  currency: string
+  fractionDigits: number
+}) {
+  if (summary.totalCount > 0 && summary.convertedCount === 0) return <>FX pending</>
+
+  const isPartial = summary.convertedCount !== summary.totalCount
+  return (
+    <span className="inline-flex items-baseline gap-1">
+      <MoneyParts
+        amount={summary.amount}
+        currency={currency}
+        options={{
+          minimumFractionDigits: fractionDigits,
+          maximumFractionDigits: fractionDigits,
+        }}
+      />
+      {isPartial ? <span aria-label="Partial FX conversion">+</span> : null}
+    </span>
+  )
+}
+
+export function InstallmentStatRail({
+  installments,
+  baseCurrency,
+  fxRates,
+}: InstallmentStatRailProps) {
   const active = installments.filter((p) => (p.status ?? 'active') === 'active')
 
-  const monthlyEquivalent = active.reduce((sum, p) => sum + normalizeMonthlyAmount(p), 0)
-  const outstanding = active.reduce((sum, p) => sum + outstandingAmount(p), 0)
+  const monthlyEquivalent = summarizeConvertedMoney(
+    active,
+    baseCurrency,
+    fxRates,
+    normalizeMonthlyAmount,
+    (installment) => installment.currency
+  )
+  const outstanding = summarizeConvertedMoney(
+    active,
+    baseCurrency,
+    fxRates,
+    outstandingAmount,
+    (installment) => installment.currency
+  )
 
   const dueIn7 = collectDueWithin(active, 7)
   const fractionDigits = currencyMinorUnits(baseCurrency)
-  const moneyOptions = {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
-  }
 
   return (
     <section
@@ -46,12 +90,22 @@ export function InstallmentStatRail({ installments, baseCurrency }: InstallmentS
       <KpiCard
         label="Monthly equivalent"
         value={
-          <MoneyParts amount={monthlyEquivalent} currency={baseCurrency} options={moneyOptions} />
+          <SummaryMoney
+            summary={monthlyEquivalent}
+            currency={baseCurrency}
+            fractionDigits={fractionDigits}
+          />
         }
       />
       <KpiCard
         label="Outstanding"
-        value={<MoneyParts amount={outstanding} currency={baseCurrency} options={moneyOptions} />}
+        value={
+          <SummaryMoney
+            summary={outstanding}
+            currency={baseCurrency}
+            fractionDigits={fractionDigits}
+          />
+        }
       />
       <KpiCard label="Active plans" value={String(active.length)} />
       <KpiCard label="Due in 7 days" value={String(dueIn7.length)} />

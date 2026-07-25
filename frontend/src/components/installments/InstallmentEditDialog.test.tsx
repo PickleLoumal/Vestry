@@ -44,6 +44,7 @@ describe('InstallmentEditDialog', () => {
     expect(screen.queryByLabelText('Per-period amount')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Next due date')).not.toBeInTheDocument()
     expect(screen.queryByText('Exclude from budget analytics')).not.toBeInTheDocument()
+    expect(screen.getByText('Include in Run auto-post')).toBeInTheDocument()
 
     const name = screen.getByLabelText('Plan name')
     await user.clear(name)

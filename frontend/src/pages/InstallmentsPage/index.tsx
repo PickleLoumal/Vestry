@@ -45,12 +45,12 @@ import { Loader2, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
-type FilterMode = 'all' | 'active' | 'due-soon' | 'closed'
+type FilterMode = 'all' | 'active' | 'due-soon' | 'completed'
 
 const FILTERS: Array<{ value: FilterMode; label: string }> = [
   { value: 'active', label: 'Active' },
   { value: 'due-soon', label: 'Due ≤ 7d' },
-  { value: 'closed', label: 'Closed' },
+  { value: 'completed', label: 'Completed' },
   { value: 'all', label: 'All' },
 ]
 
@@ -66,7 +66,7 @@ function extractArray<T>(payload: unknown): T[] {
 }
 
 interface InstallmentGroup {
-  frequency: (typeof FREQUENCY_ORDER)[number] | 'closed'
+  frequency: (typeof FREQUENCY_ORDER)[number] | 'inactive'
   label: string
   items: InstallmentResponse[]
   isClosed: boolean
@@ -82,7 +82,7 @@ function groupInstallments(
   const filtered = plans.filter((plan) => {
     const status = plan.status ?? 'active'
     if (filter === 'active') return status === 'active'
-    if (filter === 'closed') return status !== 'active'
+    if (filter === 'completed') return status === 'completed'
     if (filter === 'due-soon') {
       if (status !== 'active' || !plan.next_due_date) return false
       const days = Math.round(
@@ -127,8 +127,12 @@ function groupInstallments(
 
   if (closed.length > 0 && filter !== 'active' && filter !== 'due-soon') {
     groups.push({
-      frequency: 'closed',
-      label: 'Closed',
+      frequency: 'inactive',
+      label: closed.every((plan) => plan.status === 'completed')
+        ? 'Completed'
+        : closed.every((plan) => plan.status === 'cancelled')
+          ? 'Cancelled'
+          : 'Completed and cancelled',
       items: [...closed].sort(sortByDue),
       isClosed: true,
     })
@@ -343,10 +347,7 @@ export function InstallmentsPage() {
           )}
 
           {!pageLoading && !isError && isEmpty ? (
-            <div
-              className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
-              role="status"
-            >
+            <output className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
               <HugeiconsIcon
                 icon={CreditCardIcon}
                 size={20}
@@ -376,7 +377,7 @@ export function InstallmentsPage() {
                 />
                 Settle installment
               </Button>
-            </div>
+            </output>
           ) : (
             <>
               {/* ───────────── KPI rail ───────────── */}
@@ -394,7 +395,11 @@ export function InstallmentsPage() {
                   ))}
                 </div>
               ) : (
-                <InstallmentStatRail installments={installments} baseCurrency={reportingCurrency} />
+                <InstallmentStatRail
+                  installments={installments}
+                  baseCurrency={reportingCurrency}
+                  fxRates={fxRates}
+                />
               )}
 
               <Separator className="bg-zinc-200/70" decorative />
@@ -436,15 +441,12 @@ export function InstallmentsPage() {
                     ))}
                   </div>
                 ) : groups.length === 0 ? (
-                  <div
-                    className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
-                    role="status"
-                  >
+                  <output className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
                     <EmptyFilterIllustration />
                     <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
                       No installments matching this filter
                     </p>
-                  </div>
+                  </output>
                 ) : (
                   <div className="flex flex-col gap-10">
                     {groups.map((group) => {

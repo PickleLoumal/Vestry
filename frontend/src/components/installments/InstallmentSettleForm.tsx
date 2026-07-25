@@ -242,7 +242,7 @@ export function InstallmentSettleForm({
   const effectiveAccountId = form.accountId || eligibleAccounts[0]?.id || ''
   const wouldRecordFirstPayment =
     Boolean(form.settleDate) && Boolean(form.firstDueDate) && form.settleDate >= form.firstDueDate
-  const hasConversionHint =
+  const hasStatementContext =
     Boolean(form.statementAmount.trim()) ||
     Boolean(form.statementPeriodStart) ||
     Boolean(form.statementPeriodEnd) ||
@@ -321,10 +321,8 @@ export function InstallmentSettleForm({
       return
     }
 
-    if (!hasConversionHint && !form.sourceTransactionId.trim()) {
-      setLocalError(
-        'Add a statement amount, statement date range, note, or source transaction reference.'
-      )
+    if (!statementAmount && !form.sourceTransactionId.trim()) {
+      setLocalError('Add the statement amount or an exact source transaction reference.')
       return
     }
 
@@ -362,8 +360,8 @@ export function InstallmentSettleForm({
       return
     }
 
-    if (hasConversionHint && statementAmount == null && !form.sourceTransactionId.trim()) {
-      setLocalError('Enter the statement amount so the original balance can be reconciled.')
+    if (hasStatementContext && statementAmount == null) {
+      setLocalError('Enter the statement amount before adding a statement period or note.')
       return
     }
 
@@ -384,14 +382,15 @@ export function InstallmentSettleForm({
       category_id:
         form.categoryId && form.categoryId !== NO_CATEGORY_VALUE ? form.categoryId : undefined,
       source_transaction_id: form.sourceTransactionId.trim() || undefined,
-      conversion_context: hasConversionHint
-        ? {
-            statement_amount: statementAmount,
-            statement_period_start: form.statementPeriodStart || undefined,
-            statement_period_end: form.statementPeriodEnd || undefined,
-            statement_note: form.statementNote.trim() || undefined,
-          }
-        : undefined,
+      conversion_context:
+        statementAmount != null
+          ? {
+              statement_amount: statementAmount,
+              statement_period_start: form.statementPeriodStart || undefined,
+              statement_period_end: form.statementPeriodEnd || undefined,
+              statement_note: form.statementNote.trim() || undefined,
+            }
+          : undefined,
       auto_post: form.autoPost,
       exclude_from_budget: true,
       exclude_from_ei: true,
@@ -667,8 +666,8 @@ export function InstallmentSettleForm({
             Statement conversion
           </FieldLegend>
           <FieldDescription className={workspaceFormHelperClassName}>
-            Add statement amount or date-range hints so the conversion is auditable even without a
-            single source transaction.
+            Enter the statement amount to use statement context. A date range or note can add
+            detail, but cannot replace the amount.
           </FieldDescription>
           <FieldGroup>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -865,7 +864,7 @@ export function InstallmentSettleForm({
                 onCheckedChange={(checked) => updateField('autoPost', checked)}
               />
               <FieldLabel htmlFor="settle-auto-post">
-                Auto-post future periods on their due dates
+                Include due periods when Run auto-post is used
               </FieldLabel>
             </Field>
           </FieldGroup>
