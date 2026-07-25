@@ -61,6 +61,62 @@ test('release version synchronization updates every derived version', async () =
   assert.throws(() => checkReleaseVersion('1.2.4', directory), /does not match/)
 })
 
+test('public app config is built from independent validated release values', async () => {
+  const { buildPublicAppConfig, writePublicAppConfig } = await loadScript(
+    'prepare-public-app-config.mjs'
+  )
+  const environment = {
+    RELEASE_CHANNEL: 'beta',
+    VITE_SUPABASE_URL: 'https://vestry.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+    VITE_SENTRY_DSN: 'https://renderer@o123.ingest.de.sentry.io/1',
+    SENTRY_DESKTOP_DSN: 'https://desktop@o123.ingest.de.sentry.io/2',
+    SENTRY_SIDECAR_DSN: 'https://sidecar@o123.ingest.de.sentry.io/3',
+  }
+
+  const config = buildPublicAppConfig(environment)
+
+  assert.equal(config.supabaseUrl, environment.VITE_SUPABASE_URL)
+  assert.equal(
+    config.supabasePublishableKey,
+    environment.VITE_SUPABASE_PUBLISHABLE_KEY
+  )
+  assert.deepEqual(config.sentry, {
+    enabled: true,
+    desktopDsn: environment.SENTRY_DESKTOP_DSN,
+    sidecarDsn: environment.SENTRY_SIDECAR_DSN,
+    environment: 'beta',
+  })
+  assert.deepEqual(config.updates, {
+    enabled: true,
+    checkIntervalHours: 4,
+    channel: 'beta',
+  })
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-app-config-'))
+  const output = path.join(directory, 'config', 'app-config.json')
+  writePublicAppConfig(output, environment)
+  assert.deepEqual(JSON.parse(fs.readFileSync(output, 'utf8')), config)
+  assert.equal(fs.statSync(output).mode & 0o777, 0o600)
+
+  assert.throws(
+    () =>
+      buildPublicAppConfig({
+        ...environment,
+        SENTRY_SIDECAR_DSN: 'https://sidecar@o456.ingest.de.sentry.io/3',
+      }),
+    /Sentry DSNs must share one DE ingestion host/
+  )
+  assert.throws(
+    () =>
+      buildPublicAppConfig({
+        ...environment,
+        VITE_SUPABASE_PUBLISHABLE_KEY: 'broken\nkey',
+      }),
+    /must not contain control characters/
+  )
+})
+
 test('update manifest validation pins version, checksum, and staged rollout', async () => {
   const { prepareUpdateManifest } = await loadScript('prepare-update-manifest.mjs')
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-update-'))

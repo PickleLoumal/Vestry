@@ -172,11 +172,12 @@ jobs:
       - name: Validate release secrets
         shell: bash
         env:
-          APP_CONFIG: ${{ secrets.DESKTOP_APP_CONFIG_JSON }}
           SENTRY_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG_VALUE: ${{ secrets.SENTRY_ORG }}
           SENTRY_RENDERER: ${{ secrets.SENTRY_RENDERER_PROJECT }}
           SENTRY_DESKTOP: ${{ secrets.SENTRY_DESKTOP_PROJECT }}
+          SENTRY_DESKTOP_DSN_VALUE: ${{ secrets.SENTRY_DESKTOP_DSN }}
+          SENTRY_SIDECAR_DSN_VALUE: ${{ secrets.SENTRY_SIDECAR_DSN }}
           CERTIFICATE: ${{ secrets.CSC_LINK }}
           CERTIFICATE_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
@@ -195,8 +196,9 @@ jobs:
             exit 1
           }
           for value in \
-            "$APP_CONFIG" "$SENTRY_TOKEN" "$SENTRY_ORG_VALUE" \
+            "$SENTRY_TOKEN" "$SENTRY_ORG_VALUE" \
             "$SENTRY_RENDERER" "$SENTRY_DESKTOP" "$CERTIFICATE" \
+            "$SENTRY_DESKTOP_DSN_VALUE" "$SENTRY_SIDECAR_DSN_VALUE" \
             "$CERTIFICATE_PASSWORD" "$APPLE_KEY" "$APPLE_KEY_ID" "$APPLE_ISSUER" \
             "$SUPABASE_URL_VALUE" "$SUPABASE_PUBLISHABLE_KEY_VALUE" \
             "$RENDERER_DSN" "$SMOKE_EMAIL" "$SMOKE_PASSWORD" "$RELEASES_TOKEN"; do
@@ -237,83 +239,14 @@ jobs:
       - name: Prepare public runtime configuration
         shell: bash
         env:
-          APP_CONFIG: ${{ secrets.DESKTOP_APP_CONFIG_JSON }}
-          RENDERER_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          RENDERER_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          RENDERER_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          SENTRY_DESKTOP_DSN: ${{ secrets.SENTRY_DESKTOP_DSN }}
+          SENTRY_SIDECAR_DSN: ${{ secrets.SENTRY_SIDECAR_DSN }}
         run: |
           set -euo pipefail
-          mkdir -p desktop/config
-          printf '%s' "$APP_CONFIG" > desktop/config/app-config.json
-          node <<'NODE'
-          const fs = require('node:fs')
-          const config = JSON.parse(fs.readFileSync('desktop/config/app-config.json', 'utf8'))
-          config.updates = {
-            ...(config.updates ?? {}),
-            channel: process.env.RELEASE_CHANNEL,
-          }
-          const requireHttpsUrl = (value, label) => {
-            let parsed
-            try { parsed = new URL(value) } catch { throw new Error(`${label} must be a valid URL`) }
-            if (parsed.protocol !== 'https:') throw new Error(`${label} must use HTTPS`)
-            if (parsed.hostname === 'example' || parsed.hostname.endsWith('.example')) {
-              throw new Error(`${label} must not use a placeholder domain`)
-            }
-            return parsed
-          }
-          const requireDeSentryDsn = (value, label) => {
-            const parsed = requireHttpsUrl(value, label)
-            if (!parsed.hostname.endsWith('.ingest.de.sentry.io')) {
-              throw new Error(`${label} must use Sentry's DE ingestion region`)
-            }
-            return parsed
-          }
-          requireHttpsUrl(config.supabaseUrl, 'Desktop Supabase URL')
-          const desktopSentry = requireDeSentryDsn(config.sentry?.desktopDsn, 'Desktop Sentry DSN')
-          const sidecarSentry = requireDeSentryDsn(config.sentry?.sidecarDsn, 'Sidecar Sentry DSN')
-          const rendererSentry = requireDeSentryDsn(process.env.RENDERER_SENTRY_DSN, 'Renderer Sentry DSN')
-          if (new Set([desktopSentry.hostname, sidecarSentry.hostname, rendererSentry.hostname]).size !== 1) {
-            throw new Error('Sentry DSNs must share one DE ingestion host')
-          }
-          if (config.supabaseUrl !== process.env.RENDERER_SUPABASE_URL) {
-            throw new Error('Desktop app config does not match renderer Supabase URL')
-          }
-          const desktopSupabaseKey = config.supabasePublishableKey ?? config.supabaseAnonKey
-          if (desktopSupabaseKey !== process.env.RENDERER_SUPABASE_KEY) {
-            throw new Error('Desktop app config does not match renderer Supabase key')
-          }
-          if (config.sentry?.enabled !== true) throw new Error('Desktop Sentry must be enabled')
-          if (config.feedback?.enabled !== true) throw new Error('Beta feedback must be enabled')
-          if (config.updates?.enabled !== true || config.updates.channel !== process.env.RELEASE_CHANNEL) {
-            throw new Error(`Desktop update channel must be ${process.env.RELEASE_CHANNEL}`)
-          }
-          if (
-            config.updates.checkIntervalHours !== undefined &&
-            (!Number.isFinite(config.updates.checkIntervalHours) ||
-              config.updates.checkIntervalHours < 1 ||
-              config.updates.checkIntervalHours > 24)
-          ) {
-            throw new Error('Desktop update interval must be between 1 and 24 hours')
-          }
-          if (!Number.isInteger(config.feedback.maxQueuedItems) || config.feedback.maxQueuedItems < 1 || config.feedback.maxQueuedItems > 20) {
-            throw new Error('Feedback queue size must be between 1 and 20')
-          }
-          if (!Number.isInteger(config.feedback.queueTtlDays) || config.feedback.queueTtlDays < 1 || config.feedback.queueTtlDays > 7) {
-            throw new Error('Feedback queue TTL must be between 1 and 7 days')
-          }
-          for (const field of ['supabaseRegion', 'supabaseRetention', 'sentryRetention']) {
-            if (typeof config.privacy?.[field] !== 'string' || !config.privacy[field].trim()) {
-              throw new Error(`Desktop privacy.${field} is required`)
-            }
-          }
-          requireHttpsUrl(config.privacy?.privacyNoticeUrl, 'Desktop Privacy Notice URL')
-          requireHttpsUrl(config.privacy?.privacyRequestUrl, 'Desktop privacy request URL')
-          fs.writeFileSync(
-            'desktop/config/app-config.json',
-            `${JSON.stringify(config, null, 2)}\n`,
-            { mode: 0o600 }
-          )
-          NODE
+          node desktop/scripts/prepare-public-app-config.mjs desktop/config/app-config.json
 
       - name: Define Sentry release
         shell: bash

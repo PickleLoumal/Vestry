@@ -15,6 +15,12 @@ tags. Signed artifacts and updater manifests are published only to the public
 `RELEASES_GITHUB_TOKEN`. That fine-grained token must be restricted to the
 public release repository with `Contents: Read and write`.
 
+Release CI constructs `app-config.json` from the independent public endpoint
+secrets `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
+`VITE_SENTRY_DSN`, `SENTRY_DESKTOP_DSN`, and `SENTRY_SIDECAR_DSN`. Do not add
+or restore an aggregate `DESKTOP_APP_CONFIG_JSON` secret: hand-edited JSON
+makes quoting and control-character corruption a release-time failure mode.
+
 ## Beta release
 
 1. Run the `Linear Release` workflow. Its first job creates or validates the

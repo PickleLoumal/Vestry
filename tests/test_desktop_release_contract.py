@@ -113,6 +113,9 @@ def test_desktop_sidecar_protocol_matches_across_processes() -> None:
 
 def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
+    config_builder = (
+        ROOT / "desktop/scripts/prepare-public-app-config.mjs"
+    ).read_text(encoding="utf-8")
     secret_preflight = workflow.split("- name: Validate release secrets", 1)[1].split(
         "- name: Install JavaScript dependencies", 1
     )[0]
@@ -131,9 +134,16 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
         "VITE_SENTRY_DSN",
     ):
         assert renderer_secret in secret_preflight
-    assert "Desktop app config does not match renderer Supabase URL" in workflow
-    assert ".ingest.de.sentry.io" in workflow
-    assert "Sentry DSNs must share one DE ingestion host" in workflow
+    for desktop_secret in ("SENTRY_DESKTOP_DSN", "SENTRY_SIDECAR_DSN"):
+        assert desktop_secret in secret_preflight
+    assert "DESKTOP_APP_CONFIG_JSON" not in workflow
+    assert (
+        "node desktop/scripts/prepare-public-app-config.mjs "
+        "desktop/config/app-config.json"
+    ) in workflow
+    assert ".ingest.de.sentry.io" in config_builder
+    assert "Sentry DSNs must share one DE ingestion host" in config_builder
+    assert "must not contain control characters" in config_builder
     assert "find desktop/release" in workflow
     assert "-name '*.map'" in workflow
     assert "contents: write" in workflow
