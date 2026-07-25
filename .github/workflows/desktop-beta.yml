@@ -409,63 +409,9 @@ jobs:
           SMOKE_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           set -euo pipefail
-          app_root="${RUNNER_TEMP}/Applications/Vestry.app/Contents"
-          smoke_home="${RUNNER_TEMP}/vestry-desktop-smoke"
-          smoke_log="${RUNNER_TEMP}/vestry-desktop-smoke.log"
-          smoke_port=38642
-          env \
-            PYTHONPATH="${app_root}/Resources/backend" \
-            VESTRY_PG_BIN="${app_root}/Resources/pg/bin" \
-            VESTRY_DESKTOP_BUILD_ID="${RELEASE_VERSION}" \
-            VESTRY_DESKTOP_STARTUP_TOKEN="release-smoke-token" \
-            CORS_ALLOWED_ORIGINS='["http://127.0.0.1:38642"]' \
-            "${app_root}/Resources/python/bin/python3" \
-            -m vestry.desktop.serve \
-            --home "$smoke_home" \
-            --port "$smoke_port" \
-            --static "${app_root}/Resources/frontend" \
-            >"$smoke_log" 2>&1 &
-          smoke_pid=$!
-          cleanup() {
-            kill "$smoke_pid" 2>/dev/null || true
-            wait "$smoke_pid" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-          ready=false
-          for _ in {1..120}; do
-            if curl --fail --silent "http://127.0.0.1:${smoke_port}/health" >/dev/null; then
-              ready=true
-              break
-            fi
-            if ! kill -0 "$smoke_pid" 2>/dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          if [[ "$ready" != "true" ]]; then
-            tail -n 200 "$smoke_log" >&2
-            exit 1
-          fi
-          auth_response="$(curl --fail --silent --show-error \
-            "${SMOKE_SUPABASE_URL}/auth/v1/token?grant_type=password" \
-            -H "apikey: ${SMOKE_SUPABASE_KEY}" \
-            -H "Content-Type: application/json" \
-            --data "$(jq -cn --arg email "$SMOKE_EMAIL" --arg password "$SMOKE_PASSWORD" \
-              '{email: $email, password: $password}')")"
-          access_token="$(node -e \
-            'const fs=require("node:fs"); const value=JSON.parse(fs.readFileSync(0,"utf8")); if(!value.access_token) process.exit(1); process.stdout.write(value.access_token)' \
-            <<<"$auth_response")"
-          cookie_jar="${RUNNER_TEMP}/vestry-desktop-smoke.cookies"
-          curl --fail --silent --show-error \
-            -c "$cookie_jar" \
-            -b "vestry_desktop_startup=release-smoke-token" \
-            -H "Authorization: Bearer ${access_token}" \
-            -H "Content-Type: application/json" \
-            -X POST "http://127.0.0.1:${smoke_port}/auth/session" >/dev/null
-          curl --fail --silent --show-error \
-            -b "$cookie_jar" \
-            -b "vestry_desktop_startup=release-smoke-token" \
-            "http://127.0.0.1:${smoke_port}/ledgers" >/dev/null
+          SMOKE_BUILD_ID="${RELEASE_VERSION}" \
+            bash desktop/scripts/smoke-packaged.sh \
+            --app "${RUNNER_TEMP}/Applications/Vestry.app"
 
       - name: Launch installed application
         shell: bash

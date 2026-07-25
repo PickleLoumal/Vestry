@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Smoke-test the packaged desktop runtime (sidecar + embedded PG + auth).
+#
+# The release workflow and local iteration run this same script so CI failures
+# are reproducible in ~1 minute without building/signing a DMG.
+#
+# Usage:
+#   # Against an installed .app (what release CI does):
+#   bash desktop/scripts/smoke-packaged.sh --app "/Applications/Vestry.app"
+#
+#   # Against the assembled resources tree (fast local loop, no DMG):
+#   bash desktop/scripts/smoke-packaged.sh --resources desktop/resources
+#
+# Required environment:
+#   SMOKE_EMAIL, SMOKE_PASSWORD          Supabase test-user credentials
+#   SMOKE_SUPABASE_URL, SMOKE_SUPABASE_KEY  Supabase project URL + publishable key
+# Optional:
+#   SMOKE_PORT (default 38642), SMOKE_BUILD_ID (default dev-smoke),
+#   SMOKE_KEEP_HOME=1 to preserve the temp data home for inspection.
+
+set -euo pipefail
+
+backend_root=""
+pg_bin=""
+python_bin=""
+static_dir=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --app)
+      app_root="$2/Contents"
+      backend_root="$app_root/Resources/backend"
+      pg_bin="$app_root/Resources/pg/bin"
+      python_bin="$app_root/Resources/python/bin/python3"
+      static_dir="$app_root/Resources/frontend"
+      shift 2
+      ;;
+    --resources)
+      resources="$2"
+      backend_root="$resources/backend"
+      pg_bin="$resources/pg/bin"
+      python_bin="$resources/python/bin/python3"
+      static_dir="$resources/frontend"
+      shift 2
+      ;;
+    *)
+      echo "unknown arg: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+[[ -n "$backend_root" ]] || { echo "pass --app <Vestry.app> or --resources <dir>" >&2; exit 2; }
+for path in "$backend_root/vestry" "$backend_root/alembic.ini" "$pg_bin/initdb" "$python_bin"; do
+  [[ -e "$path" ]] || { echo "missing packaged runtime piece: $path" >&2; exit 1; }
+done
+for var in SMOKE_EMAIL SMOKE_PASSWORD SMOKE_SUPABASE_URL SMOKE_SUPABASE_KEY; do
+  [[ -n "${!var:-}" ]] || { echo "required env var is empty: $var" >&2; exit 2; }
+done
+
+smoke_port="${SMOKE_PORT:-38642}"
+build_id="${SMOKE_BUILD_ID:-dev-smoke}"
+startup_token="release-smoke-token"
+work_dir="$(mktemp -d "${TMPDIR:-/tmp}/vestry-smoke.XXXXXX")"
+smoke_home="$work_dir/home"
+smoke_log="$work_dir/sidecar.log"
+cookie_jar="$work_dir/cookies"
+
+env \
+  PYTHONPATH="$backend_root" \
+  PYTHONUNBUFFERED=1 \
+  VESTRY_PG_BIN="$pg_bin" \
+  VESTRY_DESKTOP_BUILD_ID="$build_id" \
+  VESTRY_DESKTOP_STARTUP_TOKEN="$startup_token" \
+  SUPABASE_URL="$SMOKE_SUPABASE_URL" \
+  CORS_ALLOWED_ORIGINS="[\"http://127.0.0.1:${smoke_port}\"]" \
+  "$python_bin" -m vestry.desktop.serve \
+  --home "$smoke_home" \
+  --port "$smoke_port" \
+  --static "$static_dir" \
+  >"$smoke_log" 2>&1 &
+smoke_pid=$!
+
+cleanup() {
+  local status=$?
+  if [[ $status -ne 0 ]]; then
+    echo "--- sidecar log (last 200 lines) ---" >&2
+    tail -n 200 "$smoke_log" >&2 || true
+  fi
+  kill "$smoke_pid" 2>/dev/null || true
+  wait "$smoke_pid" 2>/dev/null || true
+  if [[ "${SMOKE_KEEP_HOME:-0}" = "1" ]]; then
+    echo "smoke home preserved at: $work_dir" >&2
+  else
+    rm -rf "$work_dir"
+  fi
+  exit $status
+}
+trap cleanup EXIT
+
+echo "==> waiting for /health on :${smoke_port}"
+ready=false
+for _ in {1..120}; do
+  if curl --fail --silent "http://127.0.0.1:${smoke_port}/health" >/dev/null; then
+    ready=true
+    break
+  fi
+  if ! kill -0 "$smoke_pid" 2>/dev/null; then
+    echo "sidecar exited before becoming healthy" >&2
+    break
+  fi
+  sleep 1
+done
+[[ "$ready" = "true" ]] || exit 1
+
+echo "==> supabase password grant"
+auth_response="$(curl --fail --silent --show-error \
+  "${SMOKE_SUPABASE_URL}/auth/v1/token?grant_type=password" \
+  -H "apikey: ${SMOKE_SUPABASE_KEY}" \
+  -H "Content-Type: application/json" \
+  --data "$(jq -cn --arg email "$SMOKE_EMAIL" --arg password "$SMOKE_PASSWORD" \
+    '{email: $email, password: $password}')")"
+access_token="$(jq -er '.access_token' <<<"$auth_response")"
+
+echo "==> POST /auth/session"
+curl --fail --silent --show-error \
+  -c "$cookie_jar" \
+  -b "vestry_desktop_startup=${startup_token}" \
+  -H "Authorization: Bearer ${access_token}" \
+  -H "Content-Type: application/json" \
+  -X POST "http://127.0.0.1:${smoke_port}/auth/session" >/dev/null
+
+echo "==> GET /ledgers"
+curl --fail --silent --show-error \
+  -b "$cookie_jar" \
+  -b "vestry_desktop_startup=${startup_token}" \
+  "http://127.0.0.1:${smoke_port}/ledgers" >/dev/null
+
+echo "==> smoke OK"
