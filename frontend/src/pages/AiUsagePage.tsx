@@ -613,7 +613,7 @@ export function AiUsagePage() {
                                   className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
                                   title={
                                     request.credit_receipt_id
-                                      ? `Vestry-funded Credit receipt ${request.credit_receipt_id}`
+                                      ? `Usage estimate receipt ${request.credit_receipt_id}`
                                       : 'No Credits charged'
                                   }
                                 >

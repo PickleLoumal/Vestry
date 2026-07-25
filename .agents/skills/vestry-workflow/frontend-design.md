@@ -466,9 +466,9 @@ Two catalogs, one picker component:
   options; several slots still default to `glm-4.7-flash`.
 - Pass `providers={SETTINGS_MODEL_PROVIDERS}` on AI Models; leave the default
   (`CHAT_MODEL_PROVIDERS`) on Chat and Automations.
-- DeepSeek is Vestry-funded during beta, like GLM. Use only the platform
-  credential and stable provider billing account; do not expose or consult a
-  DeepSeek field on the user API keys page.
+- GLM, DeepSeek, and Voyage are BYOK in the local-first desktop app. Expose
+  all three on the user API keys page and resolve their encrypted actor-scoped
+  credentials at request time; never package shared provider secrets.
 
 ### Effective effort modes by model
 

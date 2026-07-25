@@ -10,7 +10,7 @@ import voyageai
 from vestry.infrastructure.credit_costs import ProviderUsageAttempt
 from vestry.infrastructure.rag import embeddings as embeddings_module
 from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
-from vestry.runtime.provider_credentials import PlatformBilledCredential
+from vestry.runtime.provider_credentials import MeteredProviderCredential
 
 
 def _install_accounting_mocks(
@@ -20,11 +20,12 @@ def _install_accounting_mocks(
 ) -> None:
     monkeypatch.setattr(
         embeddings_module,
-        "resolve_platform_billed_credential",
-        lambda *_args, **_kwargs: PlatformBilledCredential(
+        "resolve_metered_provider_credential",
+        lambda *_args, **_kwargs: MeteredProviderCredential(
             provider="voyage",
             api_key="voyage-test-key",
             provider_account_id="voyage-platform-default",
+            credential_source="actor",
         ),
     )
 

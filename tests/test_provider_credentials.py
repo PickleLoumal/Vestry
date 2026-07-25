@@ -16,7 +16,7 @@ from vestry.runtime.provider_credentials import (
     encrypt_secret,
     normalize_user_managed_provider,
     provider_credentials_scope,
-    resolve_platform_billed_credential,
+    resolve_metered_provider_credential,
     resolve_provider_api_key,
 )
 
@@ -59,7 +59,7 @@ def test_bound_user_never_falls_back_to_deployment_key() -> None:
         assert resolve_provider_api_key("xai") == "user-a-key"
 
 
-def test_cached_deepseek_client_ignores_actor_key(
+def test_cached_deepseek_client_resolves_the_current_actor_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "deepseek_api_key", "platform-deepseek-key")
@@ -74,8 +74,9 @@ def test_cached_deepseek_client_ignores_actor_key(
         credential = client._credential()
 
     assert credential is not None
-    assert credential.api_key == "platform-deepseek-key"
+    assert credential.api_key == "user-a-key"
     assert credential.provider_account_id == "deepseek-platform-default"
+    assert credential.credential_source == "actor"
 
 
 def test_cached_qwen_client_resolves_the_current_actor_key() -> None:
@@ -87,20 +88,18 @@ def test_cached_qwen_client_resolves_the_current_actor_key() -> None:
         assert client._headers()["Authorization"] == "Bearer user-b-key"
 
 
-@pytest.mark.parametrize("provider", ["deepseek", "glm"])
-def test_platform_billed_providers_ignore_actor_byok_scope(provider: str) -> None:
+@pytest.mark.parametrize("provider", ["deepseek", "glm", "voyage"])
+def test_all_local_providers_accept_actor_byok_scope(provider: str) -> None:
     with provider_credentials_scope({provider: "legacy-user-key"}):
-        credential = resolve_platform_billed_credential(
+        credential = resolve_metered_provider_credential(
             provider,  # type: ignore[arg-type]
-            deployment_fallback="vestry-platform-key",
-            provider_account_id=f"{provider}-platform-default",
+            deployment_fallback="deployment-key",
+            provider_account_id=f"{provider}-usage",
         )
-
-    assert credential is not None
-    assert credential.api_key == "vestry-platform-key"
-    assert credential.provider_account_id == f"{provider}-platform-default"
-    with pytest.raises(ValueError, match="Vestry-funded"):
-        normalize_user_managed_provider(provider)
+        assert credential is not None
+        assert credential.api_key == "legacy-user-key"
+        assert credential.credential_source == "actor"
+        assert normalize_user_managed_provider(provider) == provider
 
 
 @pytest.mark.asyncio

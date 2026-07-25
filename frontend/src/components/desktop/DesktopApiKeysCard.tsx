@@ -4,10 +4,7 @@ import { Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 
-/**
- * Write-only BYOK management for providers that remain user-funded.
- * Vestry-funded GLM, DeepSeek, and Voyage credentials are intentionally not exposed.
- */
+/** Write-only BYOK management for locally executed AI providers. */
 
 const KEY_FIELDS = [
   {
@@ -17,6 +14,18 @@ const KEY_FIELDS = [
   {
     name: 'gemini',
     label: 'Google Gemini API key',
+  },
+  {
+    name: 'glm',
+    label: 'GLM API key',
+  },
+  {
+    name: 'deepseek',
+    label: 'DeepSeek API key',
+  },
+  {
+    name: 'voyage',
+    label: 'Voyage API key',
   },
   {
     name: 'qwen',

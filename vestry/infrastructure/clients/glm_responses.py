@@ -49,8 +49,8 @@ from vestry.infrastructure.credit_costs import (
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import (
-    PlatformBilledCredential,
-    resolve_platform_billed_credential,
+    MeteredProviderCredential,
+    resolve_metered_provider_credential,
 )
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
@@ -409,8 +409,8 @@ class GLMResponsesClient:
     def enabled(self) -> bool:
         return self._credential() is not None
 
-    def _credential(self) -> PlatformBilledCredential | None:
-        return resolve_platform_billed_credential(
+    def _credential(self) -> MeteredProviderCredential | None:
+        return resolve_metered_provider_credential(
             "glm",
             explicit=self._explicit_api_key,
             deployment_fallback=settings.glm_api_key,
@@ -421,7 +421,7 @@ class GLMResponsesClient:
         credential = self._credential()
         return credential.api_key if credential is not None else None
 
-    def _require_enabled(self) -> PlatformBilledCredential:
+    def _require_enabled(self) -> MeteredProviderCredential:
         credential = self._credential()
         if credential is None:
             raise RuntimeError(

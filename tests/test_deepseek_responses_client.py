@@ -1350,12 +1350,12 @@ async def test_deepseek_v4_non_stream_supports_json_and_non_thinking_controls(
 
 
 @pytest.mark.asyncio
-async def test_deepseek_ignores_actor_byok_and_uses_platform_billing_account(
+async def test_deepseek_uses_actor_byok_and_keeps_usage_account_identity(
     recorded_credit_usage: list[dict[str, Any]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers["Authorization"] == "Bearer platform-deepseek-key"
+        assert request.headers["Authorization"] == "Bearer user-deepseek-secret"
         return httpx.Response(
             200,
             json={

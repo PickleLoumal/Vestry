@@ -28,7 +28,7 @@ Data home: `~/Library/Application Support/Vestry` (packaged) or
   context needed for the user-requested operation to the selected provider.
   `VESTRY_RUNTIME_MODE=local_app` drives the existing backend/frontend
   local-app behavior.
-- **BYOK AI**: users paste their own xAI / Gemini / Z.ai / Voyage keys in
+- **BYOK AI**: users paste their own xAI / Gemini / Z.ai / DeepSeek / Voyage / Qwen keys in
   Profile → "AI provider keys". Keys are encrypted in the local database
   with an installation key stored in the permission-restricted app data
   directory; the renderer can never read them back.

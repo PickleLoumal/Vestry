@@ -205,10 +205,10 @@ Primary defect references:
 
 ## DeepSeek V4 Production Contract
 
-DeepSeek is a platform-funded Vestry provider, not BYOK. Actor-supplied
-DeepSeek credentials must never override the deployment credential. Keep the
-provider account ID stable for billing and never expose the platform key in
-logs, tests, exception text, or live-probe output.
+DeepSeek is BYOK in the local-first desktop app. Resolve the encrypted
+actor-scoped credential at request time, never package a shared provider key,
+and use a process-level key only for unbound development scripts. Never expose
+provider keys in logs, tests, exception text, or live-probe output.
 
 Use these primary references before changing the contract:
 
