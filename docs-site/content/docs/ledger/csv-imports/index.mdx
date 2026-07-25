@@ -1,0 +1,88 @@
+---
+title: CSV imports
+description: Understand the controlled workspace that turns a CSV export into reviewed Vestry transactions.
+---
+
+A CSV import is a durable review session between a source file and your ledger. Vestry does not treat every parsed row as a transaction immediately. It first reads the file, establishes what its columns mean, connects source labels to ledger entities, and stages normalized rows for review. Only included rows that satisfy the server-side status checklist can be imported.
+
+Open **Settings → CSV imports**.
+
+## The import model
+
+Each import keeps four kinds of information separate:
+
+| Layer | What it contains | Why it matters |
+| --- | --- | --- |
+| Source file | The uploaded CSV bytes and source rows | Preserves what Vestry received while the file is still retained |
+| File interpretation | Header, delimiter, encoding, column mapping, date and amount conventions | Defines how source values become structured fields |
+| Staged review | Normalized rows, issues, confidence, duplicate relationships, decisions, and suggestions | Lets you correct the batch without changing the ledger |
+| Posted result | The transactions successfully imported into the ledger | Becomes independent ledger history |
+
+Deleting source data or an import session is not ledger rollback. Transactions already posted remain ledger records.
+
+## The journey
+
+The workspace presents seven stages:
+
+1. **Upload** — select one CSV file.
+2. **Analyze** — Vestry reads its structure and compares its rows with ledger context.
+3. **Mapping** — confirm what the columns mean.
+4. **Accounts** — link, create, or merge source-account identities.
+5. **Categories** — confirm a file-derived tree or choose a category setup.
+6. **Review** — resolve every included row whose status checklist is incomplete.
+7. **Import** — post the approved rows and inspect the receipt.
+
+These stages are navigation, not seven persisted statuses. For example, both **Needs input** and **Ready** can still show the Mapping, Accounts, Categories, or Review stage depending on which confirmations remain.
+
+## Read import status
+
+The status beside an import summarizes the session as a whole:
+
+| Status shown | Meaning |
+| --- | --- |
+| Uploaded | Vestry received the file and can begin processing it |
+| Analyzing | The session is queued, reading the file, or comparing its rows with ledger context |
+| Needs input | One or more required mapping, entity, recurring-item, or row-review decisions remain |
+| Ready | Required confirmations and included-row checks are complete |
+| Importing | Vestry is posting the included rows that remain eligible |
+| Imported | The posting workflow completed for the included rows that remained pending |
+| Failed | Processing or posting could not continue |
+
+**Analyzing** intentionally combines several processing phases into one user-facing state. Mapping, Accounts, Categories, and Review still show where your attention is needed; they are not additional session statuses.
+
+Status does not replace the import receipt. After an Imported result, inspect the posted, excluded, duplicate, exception, and failed-row counts to understand the outcome of the batch.
+
+## Deterministic work and intelligence
+
+Vestry uses deterministic parsing and validation before optional AI assistance. It can infer common headers, normalize supported date and amount shapes, compare confirmed accounts and categories, detect duplicate signals, and run ledger prechecks without asking a model to write transactions.
+
+AI participation has two separate roles:
+
+- optional file-schema or uncertain-row analysis during initial analysis;
+- user-triggered **Intelligence Resolve** for selected reviews.
+
+Intelligence Resolve produces reviewable suggestions. It does not mutate staged rows or post ledger transactions merely because a run completed. Read [Intelligence Resolve](/docs/ledger/csv-imports/intelligence-resolve) for the exact boundary.
+
+## Limits and retention
+
+- One file can be up to **25 MB**.
+- An import can contain up to **100,000 rows**.
+- One Intelligence Resolve run can include up to **500 selected reviews**.
+- Raw file data expires after **seven days** and can be deleted earlier.
+
+When raw data expires or you select **Delete raw data**, Vestry removes the stored file blob and redacts retained source-row material. The durable session, normalized review state, audit outcome, and any posted transactions are separate.
+
+## What “ready” means
+
+An import is ready only after:
+
+- column mapping is confirmed;
+- accounts are confirmed;
+- categories are confirmed;
+- every included row completes its status checklist;
+- every recurring candidate has a user classification;
+- commit-time currency and ledger checks can still pass.
+
+**Ready** is not a promise that a stale external fact can never change. Vestry rechecks important ledger and cross-currency constraints when posting begins.
+
+Continue with [Prepare and upload a file](/docs/ledger/csv-imports/prepare-and-upload).

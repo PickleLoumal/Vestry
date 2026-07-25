@@ -1,0 +1,182 @@
+---
+title: Troubleshoot budget numbers
+description: Trace an unexpected budget total, allocation, forecast, AI recommendation, or proposal conflict to its owning data.
+---
+
+Budgeting combines an authored plan with posted ledger activity, category and tag classification, exclusions, time scope, and historical analysis. Diagnose the owning layer before changing the target.
+
+## The wrong plan appears
+
+Check:
+
+- selected month;
+- source label below the month selector;
+- whether a one-month override exists;
+- the effective month of the inherited template;
+- whether a later template superseded the one you expected.
+
+A monthly override takes precedence for its month. Otherwise, the latest applicable forward template is used.
+
+If a forward change was saved for the wrong month, correct its effective month deliberately. Do not repeatedly overwrite unrelated historical months while searching for the source.
+
+## Global spent is too high or too low
+
+Inspect the transactions in the same calendar month and reporting scope.
+
+Confirm:
+
+- transaction type is Expense;
+- date belongs to the expected user-local month;
+- amount and currency are correct;
+- transfer direction was not recorded as an expense;
+- duplicate transactions do not exist;
+- the transaction is not configured to stay out of budget reporting.
+
+Budget execution respects the transaction's **Exclude from Budget** state. Correct the transaction when the economic record is wrong.
+
+## A category amount is wrong
+
+Category budgets operate at the budgetable root expense-category level. Child spending rolls up automatically.
+
+Check:
+
+- the transaction's selected category;
+- the category's current parent;
+- whether the root is an expense category;
+- whether that root is budgetable;
+- whether an uncategorized expense needs classification.
+
+Renaming a category preserves its identity. Moving a category to another root changes which root receives its descendant spending. See [Categories](/docs/ledger/categories).
+
+## A business-tag amount is wrong
+
+Check the supported business tag stored on each expense or recurring record.
+
+One transaction may carry additional free-form tags, but the Budgeting business-tag view follows the recognized budget tag. Legacy aliases can be normalized to the canonical tag.
+
+Category and business-tag results are parallel. A category total is not expected to equal one particular tag total.
+
+## Category and tag allocations appear to exceed the plan
+
+The two allocation families are validated independently:
+
+- category allocation sum must be within the global total;
+- tag allocation sum must be within the global total.
+
+Do not add both families together. They describe two views over the same spending.
+
+If the interface blocks saving, find the family with the negative buffer and reduce its allocations or increase the global amount.
+
+## A zero-allocation row shows spending
+
+An allocation of zero does not exclude activity. It means no amount was explicitly assigned to that row.
+
+Eligible spending remains visible so that unplanned activity is not hidden. Allocate an amount only if the plan should govern that scope; otherwise review whether the transaction belongs there.
+
+## Daily allowance looks unexpectedly small
+
+Remaining daily allowance divides the remaining amount across remaining calendar days.
+
+It can fall sharply when:
+
+- spending is front-loaded;
+- a large fixed payment has posted;
+- little capacity remains;
+- the month is near its end.
+
+Do not compare a monthly fixed charge directly with one day's allowance. Use the overall pace, projected month-end amount, and fixed/variable context together.
+
+## The projection changed after editing data
+
+Forecasts depend on:
+
+- current posted spending;
+- fixed-tag allocation and spending;
+- remaining days;
+- recent complete-month trajectories;
+- the as-of date.
+
+Editing a transaction, category, business tag, exclusion, or effective plan can therefore change the projection without changing the projection algorithm.
+
+## Historical forecast or risk is unavailable
+
+The central historical projection needs at least three valid complete historical months. Historical run-out risk needs at least five. Vestry uses up to six complete months and weights recent months more heavily.
+
+If history is insufficient:
+
+- current utilization is still available;
+- calendar pace can still be calculated;
+- a current-rate projection may be shown;
+- unavailable risk must not be interpreted as zero risk.
+
+## An AI recommendation differs from live Budgeting statistics
+
+Vestry Intelligence separates:
+
+- the authoritative saved plan;
+- current-month budget execution;
+- complete-month historical diagnostics.
+
+Confirm that the analysis used the same target month and as-of date.
+
+Then inspect both user-visible exclusion controls:
+
+- **Exclude from Budget** affects live budget execution;
+- **Exclude from EI** affects whether a record participates in intelligence analysis.
+
+A record configured differently across these controls can appear in one analytical path but not the other. Also check whether the AI analysis used complete months while the Budgeting page is showing the current partial month.
+
+Do not make the current plan match a recommendation until the scope and exclusions are understood.
+
+## The AI will not create a proposal
+
+Common causes include:
+
+- no effective plan exists;
+- the target month is invalid;
+- the primary goal has not been selected;
+- the total-budget tier has not been selected;
+- a suspected fixed category still needs confirmation;
+- a sparse category still needs a decision;
+- historical diagnostics are unavailable;
+- a complete category or tag snapshot cannot be produced.
+
+Vestry Intelligence currently adjusts an existing plan. Create the first plan manually.
+
+## A proposal is stale
+
+A budget proposal is tied to the source revision and query scope that were analyzed.
+
+It becomes stale when the effective plan changes before approval. Vestry rejects the approval rather than overwriting newer work.
+
+Return to the conversation, read the current plan again, and prepare a new proposal. Do not retry the old scenario as though it were still based on current data.
+
+## The wrong months changed
+
+Review the approval scope:
+
+- **Only this month** creates a one-month override;
+- **From this month onward** creates a forward template.
+
+A forward template affects later months until another template supersedes it. Inspect the source labels for the target month and the following month to verify the result.
+
+## A historical comparison became misleading
+
+Changing a past budget after seeing actual spending rewrites the benchmark, not the transaction history.
+
+If the original target was valid at the time, preserve it. Use a later template for a new planning policy. Correct a historical plan only when the plan itself was entered incorrectly.
+
+## Trace the number before changing it
+
+Use this order:
+
+- identify the month and effective plan source;
+- verify global amount and allocation family;
+- inspect transactions;
+- check category root and business tag;
+- check exclusions;
+- distinguish the current partial month from complete-month diagnostics;
+- review projection availability;
+- review proposal revision and effective scope.
+
+If the underlying record is wrong, correct that record. If the evidence is correct but the target is unrealistic, change the budget through [Create and manage a budget](/docs/ledger/budgeting/create-and-manage) or [Vestry Intelligence](/docs/ledger/budgeting/vestry-intelligence).

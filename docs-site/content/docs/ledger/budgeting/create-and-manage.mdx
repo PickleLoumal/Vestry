@@ -1,0 +1,142 @@
+---
+title: Create and manage a budget
+description: Create the first monthly plan, allocate its total, and choose whether changes apply once or from a month forward.
+---
+
+Open **Settings → Budgeting**. Select the month you want to plan before entering or changing any amount.
+
+## Create the first budget
+
+When no effective plan exists, enter a positive **Global monthly budget** and select **Save budget**.
+
+The first save establishes the plan identity for that month. If category and business-tag rows are not yet available in the empty state, save the global amount first, then reopen the effective plan and add its allocations.
+
+The global amount:
+
+- uses the ledger reporting currency;
+- must be greater than zero;
+- is the ceiling for the category allocation view;
+- is also the ceiling for the business-tag allocation view;
+- is not automatically inferred from income or a savings target.
+
+Vestry Intelligence currently requires an existing effective plan before it can prepare a replacement proposal. Create this first plan manually.
+
+## Select the budget month
+
+Enter the month in `YYYY-MM` form. The page resolves the plan that applies to that calendar month and uses the current user-local date as the execution cut-off.
+
+Read the source label below the selector:
+
+- **This month override** means the month has its own plan.
+- **Template from…** means the month inherits a plan created for an earlier or equal month.
+- **No saved plan** means there is no effective plan to edit or analyze.
+
+Changing the displayed month does not copy or move a plan. It changes the month whose effective plan you are viewing.
+
+## Set the global monthly budget
+
+Enter the total spending limit that the plan should govern. Use an amount you can evaluate against income, recurring commitments, savings goals, and recent spending.
+
+The total should not be treated as a forecast automatically. It is an authored decision. A plan can be deliberately tighter than historical spending or intentionally include buffer for an unusual month.
+
+## Allocate the category view
+
+The category table contains budgetable root expense categories. Spending posted to a child category rolls up to its root.
+
+For each row:
+
+- enter zero or a positive allocation;
+- use the current **Spent**, **Remaining**, and **Utilization** values as context;
+- open the row details to inspect allocation share and daily pacing;
+- leave room as buffer when uncertainty should not belong to one category.
+
+The sum of category allocations cannot exceed the global amount. A category can remain at zero, but its eligible spending will still be visible and can make the row overspent.
+
+Moving or renaming a category does not turn it into a new financial event. However, changing its path can change which root allocation receives its spending. See [Categories](/docs/ledger/categories).
+
+## Allocate the business-tag view
+
+Business tags provide a second view over the same expenses. They are not additional spending and do not increase the global total.
+
+Enter zero or a positive allocation for each supported business tag. The sum of tag allocations is checked independently from the category allocation sum.
+
+For example, a Dining transaction can contribute to:
+
+- the Dining category allocation; and
+- the Daily Expenses business-tag allocation.
+
+It still contributes only once to global spent.
+
+## Understand buffer
+
+Buffer is the part of the global budget that has not been assigned within an allocation view.
+
+- **Category buffer** equals global budget minus category allocations.
+- **Tag buffer** equals global budget minus tag allocations.
+
+These values can differ. A large buffer is not automatically an error; it may be appropriate for volatile, sparse, or not-yet-classified spending. A negative buffer is invalid and prevents saving.
+
+## Validate the draft
+
+Before the save dialog opens, Vestry checks:
+
+- the global amount is a valid positive number;
+- every entered allocation is zero or greater;
+- category allocations do not exceed the global amount;
+- tag allocations do not exceed the global amount.
+
+Negative values cannot be used to offset another category. Reduce allocations or increase the global amount instead.
+
+## Choose how long the change applies
+
+After selecting **Save budget**, choose one scope.
+
+### Only this month
+
+Creates or replaces a one-month override. Use it for:
+
+- travel;
+- a temporary income interruption;
+- a large planned purchase;
+- a holiday period;
+- another month that should not become the new normal.
+
+The following month returns to the applicable template unless it has another override.
+
+### From this month onward
+
+Creates or replaces a template effective from the selected month. It becomes the default for later months until another forward template supersedes it.
+
+Saving a forward template also removes an override for the same effective month so the newly saved template is the plan Vestry resolves there.
+
+Check the selected month carefully. A forward change can alter comparisons for every later month.
+
+## Change an existing plan
+
+Select the month, edit the global total or allocations, and save with the intended scope.
+
+Changing a target:
+
+- does not edit transactions;
+- does not move spending between categories;
+- does not change business tags;
+- does not recalculate historical plans automatically.
+
+If a performance number is wrong because a transaction is wrong, correct the transaction instead of adjusting the budget to match it.
+
+## Preserve historical intent
+
+Before editing a past month, decide whether you are correcting an entry mistake or rewriting the target after seeing the result.
+
+For meaningful performance comparisons, preserve the plan that guided the month. Use a later forward template when expectations changed after the fact.
+
+## Verify the saved plan
+
+After saving:
+
+- confirm the source label;
+- verify the global amount;
+- inspect the category and tag buffers;
+- confirm the intended month;
+- move to the next month when testing a forward template;
+- review [Pace, forecasts, and risk](/docs/ledger/budgeting/pace-forecasts-and-risk) to understand the resulting execution view.

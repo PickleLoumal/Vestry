@@ -1,0 +1,12 @@
+{
+  "title": "Budgeting",
+  "defaultOpen": true,
+  "collapsible": true,
+  "pages": [
+    "index",
+    "create-and-manage",
+    "pace-forecasts-and-risk",
+    "vestry-intelligence",
+    "troubleshooting"
+  ]
+}

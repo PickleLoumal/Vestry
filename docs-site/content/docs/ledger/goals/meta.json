@@ -1,0 +1,13 @@
+{
+  "title": "Goals",
+  "defaultOpen": true,
+  "collapsible": true,
+  "pages": [
+    "index",
+    "savings-goals",
+    "quantified-goals",
+    "funding-and-archive",
+    "vestry-intelligence",
+    "troubleshooting"
+  ]
+}

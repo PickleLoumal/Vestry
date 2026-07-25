@@ -1,0 +1,152 @@
+---
+title: Pace, forecasts, and risk
+description: Read budget utilization, expected pace, month-end projections, daily allowance, and historical run-out risk.
+---
+
+The Budgeting workspace compares an effective monthly plan with eligible posted expense activity through an explicit as-of date. It separates the amount already spent from the model used to estimate what may happen next.
+
+## Read the headline
+
+The monthly pace panel shows:
+
+- **Actual percentage** — eligible spending divided by the global budget;
+- **Expected percentage** — the amount Vestry expects to have been used by the as-of date;
+- **Reserve** — how far actual spending is below expected pace;
+- **Deficit** — how far actual spending is above expected pace;
+- **Spent / budget** — the posted amount compared with the authored limit.
+
+Actual utilization and expected pace answer different questions. A month can be below 100% utilization and still be in deficit if spending is advancing faster than the time and historical pattern support.
+
+Vestry treats a small difference around expected pace as **On pace** rather than presenting insignificant movement as a warning.
+
+## How expected pace is calculated
+
+Expected pace is not always a simple fraction of days elapsed.
+
+Vestry separates:
+
+- planned fixed allowance;
+- fixed spending already posted;
+- the remaining variable budget;
+- variable spending already posted.
+
+The **Fixed Expenses** business-tag allocation provides the plan-side fixed allowance used by live pacing. Spending carrying that business tag provides the posted fixed amount.
+
+For variable spending, Vestry begins with calendar progress. When enough valid history exists, it blends in the shape of recent complete months. This accounts for spending that usually occurs earlier or later in a month without allowing a historically front-loaded pattern to make an unsustainable pace look safe.
+
+Recent months receive more weight than older months.
+
+## Read the pace strip
+
+The filled portion represents actual budget utilization. The marker represents expected utilization at the as-of date.
+
+- Filled progress close to the marker indicates an on-pace month.
+- Filled progress behind the marker indicates reserve.
+- Filled progress ahead of the marker indicates deficit.
+- Critical over-pace segments call attention to a high historical run-out risk.
+
+The marker is a pacing reference, not an instruction to spend the expected amount.
+
+## Projected month-end spending
+
+Vestry estimates the amount likely to be spent by the end of the month.
+
+When at least three valid historical months are available, the projection replays their remaining variable-spending trajectories from the current observed position. The central projection uses the weighted historical median.
+
+The likely range displays historical lower and upper outcomes around that central result. It is a distribution of plausible trajectories, not a guarantee.
+
+When historical data is insufficient, Vestry falls back to a current-rate projection. This extends the observed variable-spending rate across the remaining days while retaining remaining fixed allowance.
+
+## Estimated run-out date
+
+The run-out result can show:
+
+- **Lasts through month end**;
+- **Runs out around…**;
+- **Already over budget**;
+- **ETA pending** early in the month;
+- no ETA for a future, completed, or unbudgeted period.
+
+An estimated date means the projected trajectory reaches the global limit. It is not a scheduled transaction and does not block spending.
+
+## Historical run-out risk
+
+With enough valid complete-month history, Vestry estimates how often comparable remaining trajectories would exhaust the current plan.
+
+The result is grouped into:
+
+- **Low**;
+- **Watch**;
+- **High**;
+- **Critical**.
+
+Historical run-out risk requires more evidence than the central projection. A month can therefore have a projection while risk remains unavailable.
+
+Risk is conditional on the transactions, tags, classifications, exclusions, and plan available at the as-of date. It does not predict unexpected future events.
+
+## Remaining daily allowance
+
+The overall daily allowance divides the unspent global capacity across the remaining days.
+
+Each category and business-tag row can also show:
+
+- **Period / day** — its allocation divided across the full month;
+- **Remaining / day** — its remaining amount divided across the remaining days.
+
+These are pacing aids, not automatic caps. A fixed payment can legitimately exceed one day's allowance because it covers a monthly commitment rather than daily consumption.
+
+## Headroom
+
+Headroom compares remaining capacity with projected remaining spending.
+
+- A value above `1×` means remaining capacity is greater than the projected remaining spend.
+- A value below `1×` means the projection is not fully covered by the remaining budget.
+
+Headroom is most useful together with the projected month-end amount and run-out risk. It should not be read as a standalone affordability score.
+
+## Read category performance
+
+Each root expense category reports:
+
+- target allocation;
+- allocation share;
+- eligible descendant spending;
+- remaining amount;
+- utilization;
+- full-period daily amount;
+- remaining daily amount.
+
+A zero-allocation category can still show spending. This exposes unplanned activity instead of hiding it.
+
+If a child transaction appears under the wrong root, correct its category path or transaction category. See [Categories](/docs/ledger/categories).
+
+## Read business-tag performance
+
+Business-tag rows use the same metric set but group transactions by their supported budget tag.
+
+Because category and tag are parallel views, their row totals do not need to match one another allocation by allocation. The global spent amount is calculated once from eligible expenses.
+
+## Historical-data requirements
+
+Forecasts become more informative as complete history accumulates:
+
+- calendar pace works without historical trajectories;
+- historical projection requires at least three valid months;
+- historical run-out risk requires at least five valid months;
+- the historical window uses up to six complete months;
+- recent history receives greater weight.
+
+An unavailable historical result is not zero risk. It means the evidence threshold has not been met.
+
+## What the metrics do not do
+
+Budget statistics do not:
+
+- authorize financial changes;
+- create missing transactions;
+- decide whether a plan is personally sustainable;
+- treat a projection as a guaranteed bill;
+- infer that every repeated category is contractually fixed;
+- replace review of unusual or incorrectly classified transactions.
+
+For a plan-level recommendation that combines these execution metrics with complete-month distributions, income, cash flow, savings rate, and liquidity, continue to [Budgeting with Vestry Intelligence](/docs/ledger/budgeting/vestry-intelligence).

@@ -1,0 +1,142 @@
+---
+title: Quantified Goals
+description: Track a measurable financial outcome with a primary Quant metric, guardrails, and saved evaluation snapshots.
+---
+
+A Quantified Goal translates a financial intention into an explicit rule evaluated against Vestry's Quant/deepscan results.
+
+It does not hold money. Its current value comes from the ledger and Quant calculations, while its definition specifies what should be true.
+
+## The Goal definition
+
+Every usable Quantified Goal has one primary metric with:
+
+- a metric identifier;
+- a comparison operator;
+- a target value;
+- an optional user-facing label;
+- an optional unit.
+
+The supported comparison operators are:
+
+| Operator | Meaning |
+| --- | --- |
+| At least | The current value must be greater than or equal to the target |
+| At most | The current value must be less than or equal to the target |
+| Equal to | The current value must equal the target |
+
+Examples include:
+
+- emergency runway at least 6 months;
+- savings rate at least 20%;
+- average monthly expenses at most 25,000 HKD;
+- liquid assets at least 100,000 HKD;
+- liabilities at most a selected amount.
+
+Vestry Intelligence prepares Quantified Goals because the metric path, operator, target, and unit must agree with the Quant data that will evaluate them. The Goals page does not expose a manual Quantified Goal builder.
+
+## Primary metric and guardrails
+
+The primary metric is the outcome the Goal is principally trying to achieve.
+
+Guardrails are secondary conditions that must remain acceptable while pursuing that outcome. For example, a primary liquid-assets target can be paired with a minimum savings-rate guardrail, or an expense target can be paired with a minimum runway guardrail.
+
+Each enabled guardrail has its own metric, operator, target, and unit. A disabled guardrail is not included in evaluation.
+
+Use guardrails for genuine constraints. Adding several loosely related indicators makes the Goal harder to interpret without improving the decision.
+
+## Evaluate Goals
+
+Select **Evaluate goals** to run the current Quant/deepscan calculation and evaluate the stored Quantified Goals.
+
+For each Goal, Vestry:
+
+- resolves the primary metric from the Quant report;
+- compares the current value or supported metric state with the target;
+- evaluates every enabled guardrail;
+- calculates primary-metric progress;
+- derives a health value when progress is measurable;
+- assigns an evaluation state;
+- records blockers;
+- saves a new evaluation snapshot.
+
+Savings Goals are not processed by this evaluator. Their progress comes directly from the funding-account balance.
+
+## Understand Health
+
+Health represents progress toward the primary threshold, capped at 100%.
+
+It is not:
+
+- AI confidence;
+- evidence confidence;
+- the probability that the Goal will be completed;
+- a portfolio risk score.
+
+For an at-least target, health rises as the current value approaches the target. For an at-most target above its limit, health reflects how close the target is relative to the current value. Equal-to targets receive full health only at the target.
+
+Health is calculated from the primary metric. Guardrails affect the evaluation state separately.
+
+## Evaluation states
+
+| State | Meaning |
+| --- | --- |
+| On track | The primary metric passes and all evaluated guardrails pass |
+| At risk | The primary metric is close but not yet passing, or a guardrail is not passing |
+| Blocked | The primary metric is materially below its required threshold |
+| Unknown | The metric is missing or cannot be evaluated deterministically |
+
+An evaluation state describes the latest saved measurement. It does not change the Goal's lifecycle status.
+
+A Goal can therefore be:
+
+- Active and On track;
+- Active and Blocked;
+- Paused with an earlier saved snapshot;
+- Completed while still retaining historical evaluation information.
+
+## Blockers
+
+Evaluation can record a blocker when:
+
+- the primary metric is missing;
+- a requested metric is absent from the Quant report;
+- a metric state cannot be compared with the target;
+- the primary threshold is not met;
+- an enabled guardrail is missing, indeterminate, or not met.
+
+Blocked does not mean Vestry changed the ledger or prevented account activity. It means the evaluated financial condition is not currently satisfied.
+
+Unknown should not be interpreted as On track. First confirm that the metric exists and that the ledger contains enough information for Quant to calculate it.
+
+## Read current values and snapshots
+
+The Goals workspace can show current financial indicators from the live Quant report even before a Goal has a saved evaluation.
+
+The evaluation badge and Health field come from the latest saved Goal snapshot. Select **Evaluate goals** when you need those stored results refreshed after ledger data changes.
+
+A snapshot retains:
+
+- the evaluated primary value;
+- evaluated guardrails;
+- Health;
+- evaluation state;
+- blockers;
+- Quant metadata from the run;
+- evaluation time.
+
+The current interface presents the latest snapshot rather than a historical snapshot browser.
+
+## Lifecycle remains a user decision
+
+Meeting the primary threshold does not automatically mark a Quantified Goal Completed. Falling below it does not automatically pause the Goal.
+
+Use the lifecycle selector to record the decision you intend:
+
+- Draft while the target is still being prepared;
+- Active while pursuing it;
+- Paused when temporarily suspended;
+- Completed when you decide the outcome is complete;
+- Archived when the Goal is no longer part of the working portfolio.
+
+For help designing the metric and guardrails, continue to [Goals with Vestry Intelligence](/docs/ledger/goals/vestry-intelligence).

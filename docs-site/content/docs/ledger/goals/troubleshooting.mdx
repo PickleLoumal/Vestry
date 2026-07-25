@@ -1,0 +1,198 @@
+---
+title: Troubleshoot Goals
+description: Trace unexpected Goal progress, evaluation states, funding transfers, and archive blockers to their owning data.
+---
+
+Goals combine lifecycle state with either an account balance or a Quant evaluation. Start by identifying which Goal model owns the unexpected result.
+
+## Savings progress is wrong
+
+Open the Goal and inspect its funding account.
+
+For an existing-account Goal, the full live account balance is progress. Check:
+
+- opening balance and as-of date;
+- ordinary income and spending;
+- transfers into and out of the account;
+- transaction currency and settlement;
+- reconciliations or corrections.
+
+The Goal does not isolate only the portion you intended mentally. If the account is mixed-use, archive the binding deliberately and use a dedicated account for a future Goal.
+
+For a Goal account, inspect:
+
+- Goal contributions;
+- Goal releases;
+- cross-currency settled amounts;
+- FX fees;
+- current funding-source attribution.
+
+Do not correct a virtual Goal account with an ordinary transaction. Use the owning Goal workflow.
+
+## Funded appears but the Goal is still Active
+
+This is expected.
+
+Funded means the live Savings Goal balance reached the target amount. Active is the lifecycle state you selected.
+
+Vestry does not automatically complete, pause, or archive a Goal when its target is reached. Change the lifecycle only when it reflects your decision.
+
+## Progress has no percentage
+
+An open-ended Savings Goal has no target amount, so there is no denominator for percentage progress.
+
+The saved amount remains valid. Add a positive target if the Goal should have a finish line.
+
+## A contribution or release is unavailable
+
+Confirm:
+
+- the Savings Goal is not archived;
+- a real source or destination asset account exists;
+- the selected account is not the Goal funding account;
+- the amount is positive;
+- the amount follows the debited currency's decimal precision;
+- the debited balance covers both amount and fee;
+- cross-currency destination amount and rate are complete.
+
+System-managed Goal accounts do not appear as ordinary transfer counterparties. Open the Goal and use **Add funds** or **Release funds**.
+
+## The cross-currency result is unexpected
+
+Compare four distinct values:
+
+- source debit;
+- destination credit;
+- executed destination-per-source rate;
+- fee in the debited currency.
+
+The initial system quote is a dated estimate. If the bank's actual result differs, enter the actual destination amount or rate before confirmation.
+
+If the transfer has already posted with incorrect settlement facts, inspect the owning Goal transfer rather than changing the Goal target to hide the difference.
+
+## Funding sources do not match prior contributions
+
+The Goal detail shows each source's **outstanding** amount, not necessarily its lifetime contributed amount.
+
+Releases reduce outstanding attribution proportionally. The rows therefore explain the current Goal balance after releases, not the complete gross contribution history.
+
+The outstanding-source total should equal the virtual Goal account balance before archive.
+
+## Archive is blocked
+
+Common causes include:
+
+- Goal balance does not match outstanding provenance;
+- an original source account no longer exists;
+- no valid replacement asset account was selected;
+- a cross-currency return is missing a valid destination amount or rate;
+- the Goal is already archived.
+
+Choose a replacement account for each unavailable source. If balance and provenance differ, reconcile the Goal through its owning financial records before retrying.
+
+Do not force the status to Archived. Savings Goal archive must close the active binding and return virtual funds through the dedicated workflow.
+
+## An existing account did not transfer funds during archive
+
+This is expected.
+
+Archiving an existing-account Goal removes the Goal binding. It does not move the account balance or alter its transactions.
+
+Only a virtual Goal account returns its remaining funds during archive.
+
+## A Quantified Goal says Not evaluated
+
+The Goals workspace can display a current Quant value without a saved Goal evaluation.
+
+Select **Evaluate goals** to:
+
+- run the current Quant/deepscan calculation;
+- compare the stored thresholds;
+- save a new evaluation snapshot;
+- refresh Health and the evaluation badge.
+
+If evaluation fails, first confirm that the ledger contains enough account and transaction history for the requested metric.
+
+## Evaluation is Unknown
+
+Unknown means the primary metric is missing or cannot be compared deterministically.
+
+Check:
+
+- metric identifier;
+- expected unit;
+- available Quant/deepscan output;
+- required account and transaction data;
+- whether the selected metric produces a numeric value or a supported state.
+
+Unknown is not equivalent to On track.
+
+## Evaluation is At risk or Blocked
+
+Inspect the primary threshold and all enabled guardrails.
+
+- A primary metric that is not passing but is near its target can produce At risk.
+- A primary metric materially below its target can produce Blocked.
+- A passing primary metric with a failing or indeterminate guardrail produces At risk.
+
+Health describes primary-metric progress only. It can look strong while a guardrail still makes the overall state At risk.
+
+## A current value changed but the badge did not
+
+Current financial indicators can come from the latest live Quant report. The badge and Health come from the latest saved evaluation snapshot.
+
+Select **Evaluate goals** after material ledger changes when you want the saved Goal result refreshed.
+
+The current interface does not expose a historical snapshot browser.
+
+## A scoped Goal does not behave like a page filter
+
+The Goal definition can retain ledger, account, category, or tag scope information, but the current workspace evaluator reads canonical Quant/deepscan metrics.
+
+Do not assume a scope label automatically recalculates every metric for only that account, category, or tag. Use a metric that is actually present in the Quant report and verify its current value before approval.
+
+## A Vestry Intelligence proposal is not produced
+
+Vestry stops when a material decision is unresolved, including:
+
+- Savings versus Quantified model;
+- existing versus virtual account mode;
+- target or open-ended policy;
+- account selection;
+- contribution or release amount;
+- required settlement facts;
+- unsupported archive request.
+
+Answer the requested choice or revise the instruction. Vestry should not guess a source account, move money, or prepare a partial Goal.
+
+For an Automation, add every material choice to the confirmed instruction. Unattended runs cannot conduct interactive Goal intake.
+
+## A proposal was approved but nothing changed
+
+Confirm that you approved the ProposalCard itself. A chat response such as “yes” does not approve the financial change.
+
+Then verify:
+
+- proposal state;
+- Goal portfolio;
+- affected account balances;
+- transfer record when money was involved;
+- lifecycle status;
+- the latest Goal evaluation when applicable.
+
+If the proposal was rejected or became invalid, prepare a new proposal from current Goals and account data rather than repeating the old assumptions.
+
+## Trace the owning layer
+
+Use this order:
+
+- identify Savings or Quantified;
+- separate lifecycle, funding, and evaluation labels;
+- inspect the funding account or Quant metric;
+- inspect transfers and settlement;
+- inspect funding provenance for virtual Goals;
+- refresh the evaluation snapshot;
+- review the proposal state;
+- use the dedicated archive workflow for closure.
+
+Correct the underlying account, transfer, metric, or proposal. Do not change a target merely to make an incorrect current value appear acceptable.

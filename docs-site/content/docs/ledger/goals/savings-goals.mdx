@@ -1,0 +1,122 @@
+---
+title: Savings Goals
+description: Create a Goal whose progress comes from money held in a dedicated existing account or a Vestry Goal account.
+---
+
+A Savings Goal connects one financial purpose to one asset account. The account balance is the authoritative saved amount.
+
+Vestry does not create a second conceptual balance beside the ledger. If money is transferred into a Goal account, it leaves the source account and appears in the Goal account like any other real movement of value.
+
+## Choose where the money lives
+
+Select **New savings goal** from the Goals page, enter a name, then choose one funding mode.
+
+### Existing account
+
+Choose **Existing account** when one real asset account is already dedicated to the Goal.
+
+The account:
+
+- remains an ordinary account;
+- keeps its existing transactions and identity;
+- continues to accept normal income, spending, and transfers;
+- contributes its entire live balance to Goal progress;
+- determines the Goal currency.
+
+Do not bind a mixed-use spending account merely because part of its balance is intended for the Goal. Every balance change in the bound account changes progress.
+
+An account with an active Savings Goal binding cannot be bound to another active Savings Goal.
+
+### Goal account
+
+Choose **Goal account** when you want Vestry to maintain a separate system-managed account for the Goal.
+
+The account:
+
+- is created in the selected Goal currency;
+- starts at zero unless an initial contribution is included;
+- is included in net worth;
+- can receive or release value only through the Savings Goal workflow;
+- preserves the sources that currently fund it.
+
+Do not use the ordinary transaction form to move money into or out of a Goal account. Use **Add funds** or **Release funds** from the Goal.
+
+## Add an initial contribution
+
+A new Goal account can include an initial contribution.
+
+Choose a real source asset account and enter the amount to debit from it. The source must have enough available balance for the contribution and any FX fee.
+
+The contribution is posted as a real transfer in the same creation operation:
+
+- the source account decreases;
+- the Goal account increases;
+- the transfer is connected to the Goal;
+- the funding source is recorded for future releases and archive.
+
+Leaving the initial amount blank creates the Goal account at zero.
+
+An existing-account Goal does not accept an initial contribution during creation. Binding the account already makes its full live balance the current Goal amount.
+
+## Cross-currency creation
+
+When the source and Goal account use different currencies, distinguish:
+
+- the amount debited from the source account;
+- the amount credited to the Goal account;
+- the executed destination-per-source exchange rate;
+- an optional bank FX fee in the debited currency.
+
+Vestry can provide a dated system reference quote for review. Replace the estimated destination amount or rate with the bank's actual result when it is known. A reference quote is not the bank's final settlement.
+
+The fee amount and fee currency must be supplied together. The fee uses the currency of the account being debited.
+
+## Set the target
+
+The target amount is optional.
+
+With a target:
+
+- the Goals page calculates percentage progress;
+- progress is capped visually at 100%;
+- the **Funded** label appears when the live balance reaches or exceeds the target.
+
+Without a target, the Goal is open-ended. Vestry still shows the saved amount but does not calculate a percentage or Funded result.
+
+Reaching the target does not automatically mark the Goal Completed. Funding progress and lifecycle remain separate decisions.
+
+## Add a target date and priority
+
+The creation form also accepts an optional target date and one priority:
+
+- Critical;
+- Standard;
+- Aspirational.
+
+Priority helps order and interpret the portfolio. It does not reserve money, alter account balances, or automatically change how fast the Goal is funded.
+
+The target date is part of the Goal definition. Vestry does not automatically post scheduled contributions merely because a date exists.
+
+## Read progress
+
+The Savings Goal detail shows:
+
+- **Saved** — the live balance of the funding account;
+- **Target** — the configured amount, or Open-ended;
+- **Progress** — saved amount divided by target when a target exists;
+- **Funding account** — the account that owns the balance;
+- **Funding sources** — outstanding source attribution for a virtual Goal account.
+
+For an existing-account Goal, ordinary account activity can increase or reduce progress. Inspect that account when the amount is unexpected.
+
+For a Goal account, inspect Goal contributions, releases, and the outstanding funding-source list.
+
+## Funding sources are not duplicate balances
+
+For a virtual Goal account, funding-source rows explain where the account's remaining value came from.
+
+They do not add money to net worth. They are provenance records beneath the one Goal account balance.
+
+When funds are released, Vestry reduces the outstanding source attribution proportionally. When the Goal is archived, that remaining attribution determines how funds are returned.
+
+Continue to [Funding, releases, and archive](/docs/ledger/goals/funding-and-archive) for the complete money-movement lifecycle.
