@@ -31,6 +31,15 @@ def test_desktop_release_dependencies_are_exact_and_supported() -> None:
     assert package["dependencies"]["electron-updater"] == "6.8.9"
 
 
+def test_frontend_release_dependencies_use_the_patched_router_line() -> None:
+    package = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))
+
+    assert package["dependencies"]["react"] == "19.2.7"
+    assert package["dependencies"]["react-dom"] == "19.2.7"
+    assert package["dependencies"]["react-router"] == "8.3.0"
+    assert "react-router-dom" not in package["dependencies"]
+
+
 def test_main_sourcemaps_are_uploaded_after_the_final_build_before_packaging() -> None:
     package = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))
     command = package["scripts"]["dist:sentry"]
@@ -133,7 +142,22 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "npm run test:desktop-release --prefix frontend" in workflow
     assert "tests/test_ai_usage.py" in workflow
     assert "tests/test_telemetry_consent.py" in workflow
-    assert "npm audit --audit-level=high" in workflow
+    assert (
+        "npm audit --omit=dev --audit-level=high "
+        "--registry=https://registry.npmjs.org --prefix desktop"
+    ) in workflow
+    assert (
+        "npm audit --audit-level=critical "
+        "--registry=https://registry.npmjs.org --prefix desktop"
+    ) in workflow
+    assert (
+        "npm audit --omit=dev --audit-level=high "
+        "--registry=https://registry.npmjs.org --prefix frontend"
+    ) in workflow
+    assert (
+        "npm audit --audit-level=critical "
+        "--registry=https://registry.npmjs.org --prefix frontend"
+    ) in workflow
     assert "prepare-update-manifest.mjs" in workflow
     assert "Smoke-test packaged local runtime" in workflow
     assert "Install and launch signed DMG on the clean runner" in workflow
