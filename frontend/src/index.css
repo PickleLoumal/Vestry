@@ -652,6 +652,10 @@ input[type="number"] {
     .vestry-type-xs *,
     .vestry-type-small,
     .vestry-type-small *,
+    .vestry-type-normal,
+    .vestry-type-normal *,
+    .vestry-type-title,
+    .vestry-type-title *,
     .vestry-type-display,
     .vestry-type-display *,
     .vestry-type-money,
@@ -756,6 +760,18 @@ input[type="number"] {
   line-height: var(--vestry-type-money-line-height);
   letter-spacing: var(--vestry-type-money-tracking);
   font-variant-numeric: tabular-nums;
+}
+
+/* Budget proposals: keep money size/tracking, but regular weight (not KPI 300). */
+.budget-plan-hero-money,
+.vestry-compact-typography .budget-plan-hero-money {
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+.budget-plan-hero-money > span {
+  font-weight: inherit;
+  letter-spacing: inherit;
 }
 
 /* Chat answer prose uses a deliberately more open reading rhythm than app UI. */

@@ -47,13 +47,39 @@ describe('MoneyParts', () => {
     const flow = container.querySelector('number-flow-react')
     expect(flow).toBeTruthy()
     expect(flow?.className).toContain('[font-weight:inherit]')
+    expect(flow?.className).toContain('[letter-spacing:inherit]')
     expect(flow?.className).toContain('[&::part(fraction)]:text-[0.78em]')
     expect(flow?.className).not.toContain('[&::part(suffix)]')
 
+    const root = screen.getByLabelText('25,800.00 HKD')
+    // Root must not force inherit — that would override `vestry-type-money` on itself.
+    expect(root.className).not.toContain('[font-weight:inherit]')
+    expect(root.className).not.toContain('[letter-spacing:inherit]')
+
     const currency = container.querySelector('span.text-\\[0\\.78em\\]')
     expect(currency?.textContent).toBe('HKD')
-    expect(currency?.className).toContain('font-normal')
+    expect(currency?.className).toContain('tracking-normal')
+    expect(currency?.className).not.toContain('font-normal')
     expect(currency?.className).toContain('text-zinc-900')
-    expect(screen.getByLabelText('25,800.00 HKD')).toBeInTheDocument()
+  })
+
+  it('applies vestry-type-money on the MoneyParts root without inherit override', () => {
+    const { container } = render(
+      <MoneyParts amount={25000} currency="HKD" className="vestry-type-money" />
+    )
+
+    const root = screen.getByLabelText('25,000 HKD')
+    expect(root.className).toContain('vestry-type-money')
+    expect(root.className).toContain('whitespace-nowrap')
+    expect(root.className).toContain('tabular-nums')
+    expect(root.className).not.toContain('[font-weight:inherit]')
+    expect(root.className).not.toContain('[letter-spacing:inherit]')
+
+    const integer = root.querySelector(':scope > span')
+    expect(integer?.textContent).toBe('25,000')
+
+    const currency = container.querySelector('span.text-\\[0\\.78em\\]')
+    expect(currency?.className).toContain('tracking-normal')
+    expect(currency?.className).not.toContain('font-normal')
   })
 })

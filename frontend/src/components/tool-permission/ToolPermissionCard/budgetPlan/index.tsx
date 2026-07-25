@@ -128,6 +128,30 @@ export const formatBudgetPlanMonthLabel = (month: string): string => {
   return `${match[1]} ${monthName}`
 }
 
+/** Trailing `— 25,000 HKD` baked into scenario titles; drop when the hero amount already shows it. */
+const BUDGET_PLAN_TITLE_AMOUNT_SUFFIX =
+  /\s*[—–-]\s*([\d,]+(?:\.\d+)?)\s*([A-Za-z]{3})\s*$/u
+
+export const budgetPlanScenarioDisplayTitle = (
+  title: string,
+  totalAmount: number | null,
+  currency: string
+): string => {
+  const match = BUDGET_PLAN_TITLE_AMOUNT_SUFFIX.exec(title)
+  if (!match || totalAmount === null) return title
+
+  const suffixAmount = Number(match[1].replace(/,/g, ''))
+  const suffixCurrency = match[2].toUpperCase()
+  const normalizedCurrency = currency.trim().toUpperCase()
+  if (!Number.isFinite(suffixAmount) || Math.abs(suffixAmount - totalAmount) >= 0.005) {
+    return title
+  }
+  if (normalizedCurrency && suffixCurrency !== normalizedCurrency) return title
+
+  const stripped = title.slice(0, match.index).trim()
+  return stripped || title
+}
+
 const readNumber = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null
 
@@ -303,18 +327,20 @@ const BudgetPlanMoney = ({
   sign = '',
   lineThrough = false,
   unitClassName,
+  className,
 }: {
   amount: number
   currency: string
   sign?: string
   lineThrough?: boolean
   unitClassName?: string
+  className?: string
 }) => (
   <MoneyParts
     amount={amount}
     currency={currency}
     sign={sign}
-    className="inline-block text-right"
+    className={cn('inline-block text-right', className)}
     minorClassName={unitClassName}
     lineThrough={lineThrough}
   />
@@ -531,20 +557,16 @@ const BudgetPlanStatsHoverCard = ({
         onPointerEnter={clearCloseTimer}
         onPointerLeave={scheduleClose}
       >
-        <div className="flex flex-col px-3 py-2.5">
+        <div className="vestry-type-xs flex flex-col px-3 py-2.5">
           <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
-            <span className="min-w-0 truncate text-[11px] font-medium text-zinc-900">
-              {row.label}
-            </span>
-            <span className="shrink-0 text-[10px] text-zinc-400">History</span>
+            <span className="min-w-0 truncate font-medium text-zinc-900">{row.label}</span>
+            <span className="shrink-0 text-zinc-400">History</span>
           </div>
           <div className="flex flex-col py-1.5">
             {groups.map((group) => (
               <section key={group.title} className="py-1.5">
                 <div className="flex items-center gap-2 pb-1">
-                  <p className="shrink-0 text-[10px] font-medium tracking-normal text-zinc-400">
-                    {group.title}
-                  </p>
+                  <p className="shrink-0 font-medium tracking-normal text-zinc-400">{group.title}</p>
                   <div className="h-px min-w-0 flex-1 bg-zinc-100" />
                 </div>
                 <dl className="flex flex-col">
@@ -553,10 +575,8 @@ const BudgetPlanStatsHoverCard = ({
                       key={item.label}
                       className="flex items-baseline justify-between gap-3 py-0.5"
                     >
-                      <dt className="text-[11px] text-zinc-400">{item.label}</dt>
-                      <dd className="text-right text-[11px] tabular-nums text-zinc-700">
-                        {item.value}
-                      </dd>
+                      <dt className="text-zinc-400">{item.label}</dt>
+                      <dd className="text-right tabular-nums text-zinc-700">{item.value}</dd>
                     </div>
                   ))}
                 </dl>
@@ -704,7 +724,7 @@ const renderBudgetPlanAllocationTable = (
   setHighlightedKey?: (key: string | null) => void
 ) => {
   if (rows.length === 0) {
-    return <div className="py-2 text-[12px] text-zinc-400">{emptyLabel}</div>
+    return <div className="vestry-type-small py-2 text-zinc-400">{emptyLabel}</div>
   }
 
   const displayRows = [...rows].sort(
@@ -712,7 +732,7 @@ const renderBudgetPlanAllocationTable = (
   )
 
   return (
-    <table className="w-full table-fixed border-collapse text-[12px]">
+    <table className="vestry-type-small w-full table-fixed border-collapse">
       <colgroup>
         <col className="w-auto" />
         <col className="w-[6rem]" />
@@ -720,7 +740,7 @@ const renderBudgetPlanAllocationTable = (
         <col className="w-[6rem]" />
       </colgroup>
       <thead>
-        <tr className="border-b border-zinc-100 text-[11px] font-normal text-zinc-400">
+        <tr className="vestry-type-xs border-b border-zinc-100 font-normal text-zinc-400">
           <th scope="col" className="py-1.5 pr-3 text-left align-middle font-normal">
             Allocation
           </th>
@@ -758,7 +778,7 @@ const renderBudgetPlanAllocationTable = (
                 <BudgetPlanStatsHoverCard row={row} currency={currency} />
               </span>
             </td>
-            <td className="px-3 py-2 text-right align-middle text-[12px] font-normal tracking-tight tabular-nums text-zinc-500">
+            <td className="px-3 py-2 text-right align-middle font-normal tracking-tight tabular-nums text-zinc-500">
               <BudgetPlanBeforeCell row={row} currency={currency} />
             </td>
             <td
@@ -769,7 +789,7 @@ const renderBudgetPlanAllocationTable = (
             >
               <BudgetPlanDeltaMoney delta={row.delta} currency={currency} />
             </td>
-            <td className="px-3 py-2 text-right align-middle text-[12px] font-normal tracking-tight tabular-nums text-zinc-900">
+            <td className="px-3 py-2 text-right align-middle font-normal tracking-tight tabular-nums text-zinc-900">
               <BudgetPlanMoney amount={row.amount} currency={currency} />
             </td>
           </tr>
@@ -851,10 +871,10 @@ const CategoryAllocationBarRow = ({
     : CATEGORY_ALLOCATION_DECREASE_COLOR
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="vestry-type-small flex min-w-0 flex-col gap-1.5">
       <div className="flex min-w-0 items-baseline justify-between gap-3">
-        <span className="truncate text-[12px] leading-tight text-zinc-900">{bar.label}</span>
-        <span className="flex shrink-0 items-baseline gap-1.5 text-[12px] leading-tight tabular-nums">
+        <span className="truncate leading-tight text-zinc-900">{bar.label}</span>
+        <span className="flex shrink-0 items-baseline gap-1.5 leading-tight tabular-nums">
           <span className="text-zinc-900">
             <BudgetPlanMoney amount={bar.amount} currency={currency} />
           </span>
@@ -1077,9 +1097,9 @@ const BudgetPlanAllocationSection = ({
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[13px] font-medium text-zinc-900">{title}</span>
+        <span className="vestry-type-title text-zinc-900">{title}</span>
         <span
-          className="text-[11px] tabular-nums text-zinc-400 transition-opacity duration-150"
+          className="vestry-type-xs tabular-nums text-zinc-400 transition-opacity duration-150"
           title={highlightedRow ? `${highlightedRow.label} share` : undefined}
         >
           {highlightedShareLabel}
@@ -1180,14 +1200,15 @@ export const renderBudgetPlanScenarioCard = (
     totalAmount !== null &&
     previousTotalAmount !== null &&
     Math.abs(totalAmount - previousTotalAmount) >= 0.005
+  const displayTitle = budgetPlanScenarioDisplayTitle(title, totalAmount, currency)
 
   return (
     <div key={item.item_id} className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-xl font-semibold tracking-tight text-zinc-900">{title}</h3>
+          <h3 className="vestry-type-title truncate text-zinc-900">{displayTitle}</h3>
           {rationale ? (
-            <p className="mt-6 text-[12px] leading-relaxed text-zinc-500">{rationale}</p>
+            <p className="vestry-type-small mt-2 leading-relaxed text-zinc-500">{rationale}</p>
           ) : null}
         </div>
       </div>
@@ -1195,26 +1216,27 @@ export const renderBudgetPlanScenarioCard = (
       <div className="grid gap-y-6">
         <div className="flex flex-col gap-2.5">
           <div className="mt-[5px] mb-5">
-            <p className="text-[10px] font-medium tabular-nums text-zinc-400">
+            <p className="vestry-type-xs font-medium tabular-nums text-zinc-400">
               {month ? formatBudgetPlanMonthLabel(month) : 'Month'}
             </p>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               {totalAmountChanged ? (
-                <span className="text-base tabular-nums text-zinc-400">
-                  <BudgetPlanMoney amount={previousTotalAmount} currency={currency} lineThrough />
-                </span>
+                <BudgetPlanMoney
+                  amount={previousTotalAmount}
+                  currency={currency}
+                  lineThrough
+                  className="vestry-type-small text-zinc-400"
+                />
               ) : null}
-              <span className="text-2xl font-semibold leading-none tracking-tight tabular-nums text-zinc-900">
-                {totalAmount !== null ? (
-                  <BudgetPlanMoney
-                    amount={totalAmount}
-                    currency={currency}
-                    unitClassName="font-semibold"
-                  />
-                ) : (
-                  '—'
-                )}
-              </span>
+              {totalAmount !== null ? (
+                <BudgetPlanMoney
+                  amount={totalAmount}
+                  currency={currency}
+                  className="vestry-type-money budget-plan-hero-money text-zinc-900"
+                />
+              ) : (
+                <span className="vestry-type-money budget-plan-hero-money text-zinc-900">—</span>
+              )}
             </div>
           </div>
           <BudgetPlanAllocationSection
