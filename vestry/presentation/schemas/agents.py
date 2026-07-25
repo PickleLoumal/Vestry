@@ -93,9 +93,9 @@ class ChatStreamRequest(BaseModel):
         description="Session identifier for conversation memory. Auto-generated if not provided.",
     )
 
-    provider: Literal["xai", "gemini"] | None = Field(
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = Field(
         default=None,
-        description="LLM provider for Vestry Loop (xAI or Gemini).",
+        description="LLM provider for Vestry Loop.",
     )
 
     provider_model: str | None = Field(
@@ -174,9 +174,9 @@ class ChatBranchRegenerateRequest(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
 
-    provider: Literal["xai", "gemini"] | None = Field(
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = Field(
         default=None,
-        description="LLM provider for Vestry Loop (xAI or Gemini).",
+        description="LLM provider for Vestry Loop.",
     )
     provider_model: str | None = Field(
         default=None,
@@ -446,7 +446,7 @@ class ProviderSelectionRequest(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
 
-    provider: Literal["xai", "gemini"] | None = None
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = None
     provider_model: str | None = None
 
     @field_validator("provider_model", mode="before")
@@ -462,7 +462,7 @@ class ProviderSelectionResponse(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
-    provider: Literal["xai", "gemini"]
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"]
     provider_model: str
     status: Literal["ok"] = "ok"
 

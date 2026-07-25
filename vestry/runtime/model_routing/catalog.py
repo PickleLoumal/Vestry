@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
-ProviderId = Literal["xai", "gemini", "glm"]
+ProviderId = Literal["xai", "gemini", "glm", "deepseek", "qwen"]
 
 
 class ModelSlot(StrEnum):
@@ -81,6 +81,9 @@ MODEL_OPTIONS: tuple[ModelOption, ...] = (
     ModelOption("glm", "glm-5.1", "GLM 5.1"),
     ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
+    ModelOption("deepseek", "deepseek-v4-flash", "DeepSeek V4 Flash"),
+    ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
+    ModelOption("qwen", "Qwen3.6-27B", "Qwen 3.6 27B"),
 )
 
 _OPTION_BY_KEY: dict[str, ModelOption] = {
@@ -100,13 +103,17 @@ def _keys_for(*options: ModelOption) -> frozenset[str]:
     return frozenset(option.key for option in options)
 
 
-# Settings UI: Chat composer models (5.2 / 5.1) plus fast GLM 4.7 variants.
+# Settings UI: Chat/Automation models plus fast GLM 4.7 variants.
 _SETTINGS_MODEL_KEYS = _keys_for(
     ModelOption("glm", "glm-5.2", "GLM 5.2"),
     ModelOption("glm", "glm-5.1", "GLM 5.1"),
     ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
+    ModelOption("deepseek", "deepseek-v4-flash", "DeepSeek V4 Flash"),
+    ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
+    ModelOption("qwen", "Qwen3.6-27B", "Qwen 3.6 27B"),
 )
+
 
 def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
     """Build slot defaults. Env settings are applied in ``defaults_from_settings``."""

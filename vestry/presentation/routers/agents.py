@@ -149,12 +149,15 @@ def _resolve_provider_selection(
     provider: str | None,
     provider_model: str | None,
 ) -> ProviderSelectionResponse:
-    if provider == "gemini":
-        resolved_provider = "gemini"
-        default_model = settings.gemini_model
-    else:
-        resolved_provider = _DEFAULT_RUNTIME_PROVIDER
-        default_model = settings.xai_reasoning_model
+    resolved_provider = provider or _DEFAULT_RUNTIME_PROVIDER
+    default_models = {
+        "xai": settings.xai_reasoning_model,
+        "gemini": settings.gemini_model,
+        "glm": settings.glm_model,
+        "deepseek": settings.deepseek_model,
+        "qwen": settings.qwen_model,
+    }
+    default_model = default_models[resolved_provider]
 
     resolved_model = (
         provider_model.strip()
@@ -1408,9 +1411,7 @@ async def verify_interaction_snapshot(
             user_id=current_user.actor,
         )
     except PostHocInteractionNotFound as exc:
-        raise HTTPException(
-            status_code=404, detail="Interaction not found"
-        ) from exc
+        raise HTTPException(status_code=404, detail="Interaction not found") from exc
     except PostHocAnswerNotAttributed as exc:
         raise HTTPException(
             status_code=409,
@@ -1619,6 +1620,28 @@ async def put_model_preferences(
             if isinstance(entry.mode, str) and entry.mode.strip()
             else None
         )
+        if mode is not None:
+            from vestry.orchestrator.chat_model_modes import (
+                chat_model_mode_ids,
+                resolve_chat_model_mode,
+            )
+
+            if mode not in chat_model_mode_ids():
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Unknown model mode: {mode}",
+                )
+            profile = resolve_chat_model_mode(mode)
+            if (
+                profile.provider.value != entry.provider
+                or profile.provider_model != entry.model
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Mode {mode} does not belong to {entry.provider}:{entry.model}"
+                    ),
+                )
         overrides[slot] = SlotOverride(
             provider=entry.provider,
             model=entry.model,

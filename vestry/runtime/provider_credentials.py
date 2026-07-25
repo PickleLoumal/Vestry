@@ -25,11 +25,22 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.models import ProviderCredentialModel
 from vestry.ledger.tenancy import ledger_owner_scope
 
-ProviderName = Literal["xai", "gemini", "glm", "voyage"]
-SUPPORTED_PROVIDERS: tuple[ProviderName, ...] = ("xai", "gemini", "glm", "voyage")
-UserManagedProviderName = Literal["xai", "gemini"]
-USER_MANAGED_PROVIDERS: tuple[UserManagedProviderName, ...] = ("xai", "gemini")
-PlatformBilledProviderName = Literal["glm", "voyage"]
+ProviderName = Literal["xai", "gemini", "deepseek", "qwen", "glm", "voyage"]
+SUPPORTED_PROVIDERS: tuple[ProviderName, ...] = (
+    "xai",
+    "gemini",
+    "deepseek",
+    "qwen",
+    "glm",
+    "voyage",
+)
+UserManagedProviderName = Literal["xai", "gemini", "qwen"]
+USER_MANAGED_PROVIDERS: tuple[UserManagedProviderName, ...] = (
+    "xai",
+    "gemini",
+    "qwen",
+)
+PlatformBilledProviderName = Literal["deepseek", "glm", "voyage"]
 
 _UNBOUND = object()
 _credentials_var: ContextVar[Mapping[str, str] | object] = ContextVar(

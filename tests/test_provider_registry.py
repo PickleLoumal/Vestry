@@ -31,6 +31,8 @@ def _registry(
     xai: _Client | None = None,
     gemini: _Client | None = None,
     glm: _Client | None = None,
+    deepseek: _Client | None = None,
+    qwen: _Client | None = None,
 ) -> ProviderRegistry:
     return ProviderRegistry(
         defaults=ProviderDefaults(
@@ -38,10 +40,14 @@ def _registry(
             xai_model="grok-test",
             gemini_model="gemini-test",
             glm_model="glm-test",
+            deepseek_model="deepseek-test",
+            qwen_model="qwen-test",
         ),
         xai_factory=lambda: xai or _Client("xai"),
         gemini_factory=lambda: gemini or _Client("gemini"),
         glm_factory=lambda: glm or _Client("glm"),
+        deepseek_factory=lambda: deepseek or _Client("deepseek"),
+        qwen_factory=lambda: qwen or _Client("qwen"),
     )
 
 
@@ -50,14 +56,30 @@ async def test_registry_prewarms_only_enabled_provider_transports() -> None:
     xai = _Client("xai")
     gemini = _Client("gemini", enabled=False)
     glm = _Client("glm")
-    registry = _registry(xai=xai, gemini=gemini, glm=glm)
+    deepseek = _Client("deepseek")
+    qwen = _Client("qwen")
+    registry = _registry(
+        xai=xai,
+        gemini=gemini,
+        glm=glm,
+        deepseek=deepseek,
+        qwen=qwen,
+    )
 
     statuses = await registry.prewarm_transports()
 
-    assert statuses == {"xai": "warmed", "gemini": "disabled", "glm": "warmed"}
+    assert statuses == {
+        "xai": "warmed",
+        "gemini": "disabled",
+        "glm": "warmed",
+        "deepseek": "warmed",
+        "qwen": "warmed",
+    }
     assert xai.warmed is True
     assert gemini.warmed is False
     assert glm.warmed is True
+    assert deepseek.warmed is True
+    assert qwen.warmed is True
 
 
 @pytest.mark.parametrize(
@@ -66,6 +88,8 @@ async def test_registry_prewarms_only_enabled_provider_transports() -> None:
         (ProviderName.XAI, "grok-test", True),
         (ProviderName.GEMINI, "gemini-test", False),
         (ProviderName.GLM, "glm-test", True),
+        (ProviderName.DEEPSEEK, "deepseek-test", True),
+        (ProviderName.QWEN, "qwen-test", True),
     ),
 )
 def test_registry_resolves_each_native_provider_adapter(
@@ -77,11 +101,15 @@ def test_registry_resolves_each_native_provider_adapter(
         ProviderName.XAI: _Client("xai"),
         ProviderName.GEMINI: _Client("gemini"),
         ProviderName.GLM: _Client("glm"),
+        ProviderName.DEEPSEEK: _Client("deepseek"),
+        ProviderName.QWEN: _Client("qwen"),
     }
     registry = _registry(
         xai=clients[ProviderName.XAI],
         gemini=clients[ProviderName.GEMINI],
         glm=clients[ProviderName.GLM],
+        deepseek=clients[ProviderName.DEEPSEEK],
+        qwen=clients[ProviderName.QWEN],
     )
 
     resolved = registry.resolve(provider=provider)
@@ -97,7 +125,7 @@ def test_registry_rejects_unknown_and_disabled_providers() -> None:
     registry = _registry(xai=_Client("xai", enabled=False))
 
     with pytest.raises(ValueError, match="Unsupported provider"):
-        registry.resolve(provider="deepseek")
+        registry.resolve(provider="unsupported")
     with pytest.raises(RuntimeError, match="Provider 'xai' is disabled"):
         registry.resolve(provider=ProviderName.XAI)
 
@@ -111,12 +139,17 @@ def test_registry_uses_default_model_for_blank_override() -> None:
     assert resolved.model == "grok-test"
 
 
-@pytest.mark.parametrize("field", ("xai_model", "gemini_model", "glm_model"))
+@pytest.mark.parametrize(
+    "field",
+    ("xai_model", "gemini_model", "glm_model", "deepseek_model", "qwen_model"),
+)
 def test_provider_defaults_reject_blank_models(field: str) -> None:
     values = {
         "xai_model": "grok-test",
         "gemini_model": "gemini-test",
         "glm_model": "glm-test",
+        "deepseek_model": "deepseek-test",
+        "qwen_model": "qwen-test",
     }
     values[field] = " \n\t"
 
@@ -137,7 +170,7 @@ def test_registry_requires_or_uses_an_explicit_default_provider() -> None:
 
 
 def test_registry_rejects_an_unsupported_default_on_resolution() -> None:
-    registry = _registry(default_provider="deepseek")
+    registry = _registry(default_provider="unsupported")
 
-    with pytest.raises(ValueError, match="Unsupported provider 'deepseek'"):
+    with pytest.raises(ValueError, match="Unsupported provider 'unsupported'"):
         registry.resolve(provider=None)

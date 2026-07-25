@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import pytest
 
@@ -73,6 +74,59 @@ def test_resolve_honors_actor_override() -> None:
     assert binding.model == "glm-5.1"
     assert binding.enabled is True
     assert binding.source == "override"
+
+
+def test_resolve_accepts_deepseek_v4_actor_override() -> None:
+    prefs = UserModelPreferences(
+        overrides={
+            ModelSlot.SKILL_DISCOVERY: SlotOverride(
+                provider="deepseek",
+                model="deepseek-v4-flash",
+                enabled=True,
+                mode="deepseek-v4-flash-effort-high",
+            )
+        }
+    )
+
+    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    assert binding.provider == "deepseek"
+    assert binding.model == "deepseek-v4-flash"
+    assert binding.mode == "deepseek-v4-flash-effort-high"
+
+
+def test_open_llm_carries_deepseek_effort_into_the_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.runtime.model_routing import clients as clients_module
+
+    observed: dict[str, Any] = {}
+
+    class RecordingClient:
+        def __init__(self, **kwargs: Any) -> None:
+            observed.update(kwargs)
+
+    monkeypatch.setattr(clients_module, "AsyncLLMClient", RecordingClient)
+    prefs = UserModelPreferences(
+        overrides={
+            ModelSlot.SKILL_DISCOVERY: SlotOverride(
+                provider="deepseek",
+                model="deepseek-v4-pro",
+                enabled=True,
+                mode="deepseek-v4-pro-effort-max",
+            )
+        }
+    )
+
+    _client, binding = clients_module.open_llm(
+        ModelSlot.SKILL_DISCOVERY,
+        prefs=prefs,
+    )
+
+    assert binding.mode == "deepseek-v4-pro-effort-max"
+    assert observed["provider_options"] == {
+        "thinking": True,
+        "reasoning_effort": "max",
+    }
 
 
 def test_preferences_scope_binds_contextvar() -> None:

@@ -59,10 +59,56 @@ def test_provider_options_for_glm_effort_levels() -> None:
     assert provider_options_for_chat_model_mode("glm-5.1-thinking") == {
         "thinking": True
     }
-    assert provider_options_for_chat_model_mode("glm-4.7-flash") == {
-        "thinking": False
-    }
+    assert provider_options_for_chat_model_mode("glm-4.7-flash") == {"thinking": False}
     assert provider_options_for_chat_model_mode("reasoning") is None
+
+
+def test_resolve_deepseek_v4_modes_and_provider_options() -> None:
+    off = resolve_chat_model_mode("deepseek-v4-flash-effort-none")
+    assert off.provider is ProviderName.DEEPSEEK
+    assert off.provider_model == "deepseek-v4-flash"
+    assert off.thinking is False
+    assert provider_options_for_chat_model_mode(off.id) == {"thinking": False}
+
+    maximum = resolve_chat_model_mode("deepseek-v4-pro-effort-max")
+    assert maximum.provider is ProviderName.DEEPSEEK
+    assert maximum.provider_model == "deepseek-v4-pro"
+    assert maximum.thinking is True
+    assert provider_options_for_chat_model_mode(maximum.id) == {
+        "thinking": True,
+        "reasoning_effort": "max",
+    }
+
+
+def test_resolve_qwen_modes_and_official_sampling_options() -> None:
+    direct = resolve_chat_model_mode("qwen3.6-27b")
+    assert direct.provider is ProviderName.QWEN
+    assert direct.provider_model == "Qwen3.6-27B"
+    assert direct.thinking is False
+    assert provider_options_for_chat_model_mode(direct.id) == {
+        "thinking": False,
+        "preserve_thinking": True,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "top_k": 20,
+        "min_p": 0.0,
+        "presence_penalty": 1.5,
+        "repetition_penalty": 1.0,
+    }
+
+    thinking = resolve_chat_model_mode("qwen3.6-27b-thinking")
+    assert thinking.provider is ProviderName.QWEN
+    assert thinking.thinking is True
+    assert provider_options_for_chat_model_mode(thinking.id) == {
+        "thinking": True,
+        "preserve_thinking": True,
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0,
+        "presence_penalty": 0.0,
+        "repetition_penalty": 1.0,
+    }
 
 
 def test_expand_automation_options_from_mode() -> None:

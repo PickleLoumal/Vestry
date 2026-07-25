@@ -19,6 +19,8 @@ _GLM_REASONING_EFFORT_ALIASES = {
     "xhigh": "max",
     "max": "max",
 }
+_DEEPSEEK_REASONING_EFFORTS = ("none", "high", "max")
+_DEEPSEEK_REASONING_EFFORT_SET = frozenset(_DEEPSEEK_REASONING_EFFORTS)
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,7 +30,7 @@ class ChatModelMode:
     provider_model: str
     label: str
     thinking: bool
-    # GLM-5.2 only. Values are normalized to none/high/max at resolution time.
+    # Provider-specific effort, normalized to none/high/max at resolution time.
     reasoning_effort: str | None = None
 
 
@@ -47,6 +49,38 @@ def _glm_mode(
         label=label,
         thinking=thinking,
         reasoning_effort=reasoning_effort,
+    )
+
+
+def _deepseek_mode(
+    *,
+    mode_id: str,
+    provider_model: str,
+    label: str,
+    reasoning_effort: str,
+) -> ChatModelMode:
+    return ChatModelMode(
+        id=mode_id,
+        provider=ProviderName.DEEPSEEK,
+        provider_model=provider_model,
+        label=label,
+        thinking=reasoning_effort != "none",
+        reasoning_effort=reasoning_effort,
+    )
+
+
+def _qwen_mode(
+    *,
+    mode_id: str,
+    thinking: bool,
+) -> ChatModelMode:
+    return ChatModelMode(
+        id=mode_id,
+        provider=ProviderName.QWEN,
+        provider_model="Qwen3.6-27B",
+        label="Qwen 3.6 27B",
+        thinking=thinking,
+        reasoning_effort="high" if thinking else "none",
     )
 
 
@@ -117,6 +151,26 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
         label="GLM 4.7 FlashX",
         thinking=False,
     ),
+    *(
+        _deepseek_mode(
+            mode_id=f"deepseek-v4-flash-effort-{effort}",
+            provider_model="deepseek-v4-flash",
+            label="DeepSeek V4 Flash",
+            reasoning_effort=effort,
+        )
+        for effort in _DEEPSEEK_REASONING_EFFORTS
+    ),
+    _qwen_mode(mode_id="qwen3.6-27b", thinking=False),
+    _qwen_mode(mode_id="qwen3.6-27b-thinking", thinking=True),
+    *(
+        _deepseek_mode(
+            mode_id=f"deepseek-v4-pro-effort-{effort}",
+            provider_model="deepseek-v4-pro",
+            label="DeepSeek V4 Pro",
+            reasoning_effort=effort,
+        )
+        for effort in _DEEPSEEK_REASONING_EFFORTS
+    ),
 )
 
 
@@ -157,16 +211,38 @@ def coerce_chat_model_mode_id(value: object) -> str:
 def provider_options_for_chat_model_mode(
     mode_id: str | None,
 ) -> dict[str, Any] | None:
-    """Return GLM ``provider_options`` for a chat model mode id.
+    """Return provider-specific thinking options for a chat model mode id.
 
-    Non-GLM modes return ``None`` (callers omit provider_options).
+    Non-GLM/DeepSeek/Qwen modes return ``None`` (callers omit provider_options).
     GLM-5.1 never includes ``reasoning_effort`` (unsupported by the API).
     """
     mode = resolve_chat_model_mode(mode_id)
-    if mode.provider is not ProviderName.GLM:
+    if mode.provider not in {
+        ProviderName.GLM,
+        ProviderName.DEEPSEEK,
+        ProviderName.QWEN,
+    }:
         return None
+    if mode.provider is ProviderName.QWEN:
+        return {
+            "thinking": mode.thinking,
+            "preserve_thinking": True,
+            "temperature": 1.0 if mode.thinking else 0.7,
+            "top_p": 0.95 if mode.thinking else 0.8,
+            "top_k": 20,
+            "min_p": 0.0,
+            "presence_penalty": 0.0 if mode.thinking else 1.5,
+            "repetition_penalty": 1.0,
+        }
     if not mode.thinking:
         return {"thinking": False}
+    if mode.provider is ProviderName.DEEPSEEK:
+        effort = (
+            mode.reasoning_effort
+            if mode.reasoning_effort in _DEEPSEEK_REASONING_EFFORT_SET
+            else "high"
+        )
+        return {"thinking": True, "reasoning_effort": effort}
     if mode.provider_model.startswith("glm-5.2"):
         effort = (
             mode.reasoning_effort
@@ -209,9 +285,7 @@ def expand_automation_provider_options(
         if expanded.get("thinking") is False:
             expanded.pop("reasoning_effort", None)
             return expanded
-        effort = _normalize_glm_reasoning_effort(
-            expanded.get("reasoning_effort")
-        )
+        effort = _normalize_glm_reasoning_effort(expanded.get("reasoning_effort"))
         if effort == "none":
             expanded["thinking"] = False
             expanded.pop("reasoning_effort", None)

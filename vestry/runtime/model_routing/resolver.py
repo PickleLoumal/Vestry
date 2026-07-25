@@ -40,6 +40,8 @@ class ResolvedModelBinding:
     label: str
     source: str
     """``override`` | ``settings`` | ``catalog`` — for diagnostics only."""
+    mode: str | None = None
+    """Canonical model profile id when the actor selected an effort mode."""
 
 
 def get_bound_preferences() -> UserModelPreferences | None:
@@ -85,6 +87,7 @@ def resolve(
     )
 
     source = "settings"
+    mode: str | None = None
     provider: ProviderId = default_provider
     model = default_model
     enabled = default_enabled if definition.has_enable_flag else True
@@ -94,6 +97,7 @@ def resolve(
         provider = override.provider
         model = override.model
         source = "override"
+        mode = override.mode
         if definition.has_enable_flag and override.enabled is not None:
             enabled = override.enabled
 
@@ -103,6 +107,7 @@ def resolve(
         model = definition.default_model
         option = get_option(provider, model)
         source = "catalog"
+        mode = None
         if definition.has_enable_flag and override is None:
             enabled = definition.default_enabled
 
@@ -114,6 +119,7 @@ def resolve(
         enabled=enabled,
         label=label,
         source=source,
+        mode=mode,
     )
 
 
