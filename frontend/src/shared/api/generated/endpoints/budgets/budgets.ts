@@ -26,10 +26,11 @@ import type {
   BudgetComparisonResponse,
   BudgetDeleteResponse,
   BudgetListResponse,
-  BudgetPlanResponse,
+  BudgetPlanAvailable,
   BudgetPlanSaveRequest,
   BudgetResponse,
   BudgetUpsertRequest,
+  GetBudgetPlanBudgetsPlanGet200,
   GetBudgetPlanBudgetsPlanGetParams,
   HTTPValidationError,
   ListBudgetsBudgetsGetParams,
@@ -306,7 +307,7 @@ export const useUpsertBudgetBudgetsPut = <TError = HTTPValidationError, TContext
  * @summary Get Budget Plan
  */
 export type getBudgetPlanBudgetsPlanGetResponse200 = {
-  data: BudgetPlanResponse
+  data: GetBudgetPlanBudgetsPlanGet200
   status: 200
 }
 
@@ -473,7 +474,7 @@ export function useGetBudgetPlanBudgetsPlanGet<
  * @summary Save Budget Plan
  */
 export type saveBudgetPlanBudgetsPlanPutResponse200 = {
-  data: BudgetPlanResponse
+  data: BudgetPlanAvailable
   status: 200
 }
 

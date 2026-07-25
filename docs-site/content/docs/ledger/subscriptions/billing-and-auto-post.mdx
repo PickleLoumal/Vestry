@@ -1,0 +1,103 @@
+---
+title: Billing schedules and auto-post
+description: Understand due occurrences, matched payments, automatic posting, and the controls that prevent duplicate charges.
+---
+
+Every active subscription has a canonical billing schedule. Vestry uses that schedule to distinguish an expected occurrence from the transaction that records the real charge.
+
+## How the schedule is calculated
+
+The billing anchor and frequency define the recurring sequence:
+
+- weekly occurrences remain on the anchor weekday;
+- monthly occurrences remain on the anchor day where possible;
+- quarterly occurrences repeat every three months from the anchor phase;
+- yearly occurrences repeat in the anchor month and day.
+
+For month-end anchors, Vestry clamps the date to the last valid day of shorter months.
+
+When a subscription is first recorded with an old anchor, Vestry establishes an effective schedule start instead of automatically generating its entire historical sequence. This prevents a newly created definition from producing years of artificial overdue charges.
+
+## How a charge is related to the schedule
+
+Auto-posted transactions carry stable subscription and occurrence identities. Vestry can therefore recognize their exact schedule slot even after the transaction is viewed elsewhere.
+
+For compatible historical or manually entered transactions, the subscription repository can recognize a charge using:
+
+- the charged account;
+- subscription name or legacy subscription description;
+- expected billing currency and amount, including preserved original values for cross-currency activity;
+- the transaction date as its recorded paid date.
+
+The upcoming-payment read used by Vestry Intelligence can then map a recorded paid date to the nearest canonical slot. Weekly charges can map within three days; monthly, quarterly, and yearly charges can map within seven days.
+
+The calendar, next-charge calculation, and auto-post duplicate guard are stricter: they operate on exact paid occurrence dates. A manually entered charge posted away from the scheduled date can therefore be recognized in an upcoming-payment analysis without advancing the subscription's exact next occurrence.
+
+This distinction is important before running auto-post. A vaguely similar merchant, different amount, different account, unrelated transaction, or off-schedule manual date is not enough to suppress the canonical auto-post occurrence.
+
+## Understand next charge
+
+The displayed next charge is the earliest canonical occurrence that is not already represented by a paid occurrence.
+
+It can therefore be:
+
+- a future scheduled date;
+- an overdue unpaid occurrence;
+- a later date after the current occurrence has posted.
+
+Next charge advances because the ledger contains a matching charge, not because the date passed.
+
+## What auto-post does
+
+Auto-post processes subscriptions that are both active and configured for automatic posting. For every due unpaid occurrence through the run date, it prepares a real expense transaction with:
+
+- subscription and occurrence identity;
+- periodic amount and billing currency;
+- charged account;
+- category and tags;
+- subscription charge entry type;
+- an idempotent external reference.
+
+When the billing and account currencies differ, Vestry obtains the occurrence-date exchange rate, records the billing amount as the original value, and records the settled amount in the account currency.
+
+The occurrence-date conversion is different from the current market conversion used by subscription workspace totals. Read [Foreign purchases and transfers](/docs/ledger/currency/foreign-currency-activity) for original and settled money, and [Exchange rates and valuation](/docs/ledger/currency/exchange-rates-and-valuation) for rate timing.
+
+After a successful post, the occurrence becomes paid and the next charge is recalculated.
+
+## Automatic and manual runs
+
+Vestry's backend can run the posting pass periodically. **Run auto-post** triggers the same global process immediately for the current ledger-local date.
+
+The button on a subscription detail page is not scoped to that one subscription. It can post every eligible due subscription in the ledger.
+
+Each due occurrence is processed independently. One failed occurrence does not roll back other successful posts. Always review the result and the affected transactions rather than assuming the entire due set posted together.
+
+## Duplicate protection
+
+Auto-post uses one stable external reference for each subscription occurrence. Repeating a posting pass does not intentionally create another transaction for an exact occurrence already recognized as paid.
+
+A compatible manually entered charge on the scheduled occurrence date can also prevent a duplicate when it satisfies the conservative matching rules. Do not rely on merchant similarity or nearby-date projection alone. If you manually recorded a provider charge using a different date, wording, amount, currency, or account, inspect it before running auto-post.
+
+## Verify a posting run
+
+After a run:
+
+- read the reported number of posted charges;
+- inspect each affected transaction;
+- confirm the account and settled amount;
+- verify category and tags;
+- return to the calendar and confirm the occurrence is paid;
+- confirm next charge advanced as expected;
+- investigate any subscription that remains overdue.
+
+## When not to use auto-post
+
+Leave auto-post disabled when:
+
+- the provider amount is irregular;
+- the actual settled amount must be known before recording;
+- the service is charged through an unsupported or changing account;
+- another workflow already creates the authoritative transaction;
+- you want the schedule for planning but not automatic ledger mutation.
+
+Use [Troubleshoot subscriptions](/docs/ledger/subscriptions/troubleshooting) when an occurrence remains overdue, a charge was duplicated, or the next date looks wrong.

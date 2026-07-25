@@ -1,0 +1,133 @@
+---
+title: Funding, releases, and archive
+description: Move real money into and out of Savings Goals, confirm cross-currency settlement, and close a Goal safely.
+---
+
+Savings Goal money moves through dedicated Goal actions so that account balances, Goal progress, transaction records, and funding-source provenance remain consistent.
+
+## Add funds
+
+Open a Savings Goal and select **Add funds**.
+
+Choose a real source asset account and enter the amount to debit. Vestry checks:
+
+- the source is a real asset account;
+- the source and Goal funding account are different;
+- the amount is positive and follows the source currency's precision;
+- the source balance can cover the amount and any FX fee;
+- the Goal is not archived.
+
+Select **Review transfer** before confirming. The review shows the account being debited, the Goal account being credited, and cross-currency details when applicable.
+
+After confirmation:
+
+- one transfer is posted;
+- the source account decreases;
+- the Goal funding account increases;
+- Goal progress refreshes;
+- virtual Goal funding provenance is updated.
+
+Goal contributions are transfers, not income or expense. Vestry keeps these managed movements out of ordinary budget execution and intelligence spending analysis.
+
+## Release funds
+
+Select **Release funds** when money should leave the Savings Goal.
+
+Choose a real destination asset account and enter the amount to debit from the Goal funding account.
+
+Vestry checks:
+
+- the destination is a real asset account;
+- the destination differs from the Goal funding account;
+- the Goal balance can cover the release and any FX fee;
+- amount and currency precision are valid;
+- required cross-currency settlement facts are complete.
+
+After confirmation, the Goal account decreases and the destination account increases.
+
+For a virtual Goal account, Vestry also reduces the outstanding funding-source attribution proportionally. This preserves a coherent explanation of where the remaining balance came from without treating one released amount as though it belonged arbitrarily to one source.
+
+## Confirm cross-currency movement
+
+When the debited and credited accounts use different currencies, the review separates:
+
+- source amount in the debited currency;
+- destination amount in the credited currency;
+- executed destination-per-source rate;
+- optional bank FX fee in the debited currency.
+
+Vestry supplies a system reference quote and estimated destination amount. You can replace either with the bank's actual result. Editing the destination amount recalculates the displayed rate; editing the rate recalculates the destination amount.
+
+Do not copy an indicative market quote into the confirmation and call it a bank actual. The confirmed values become the settlement facts recorded with the transfer.
+
+## Understand funding sources
+
+A virtual Goal account records the source account behind each contribution.
+
+Each source has:
+
+- total contributed amount;
+- currently outstanding amount;
+- original source-account identity when still available.
+
+The Goal detail currently shows the outstanding amount. This is the portion of the current Goal balance attributed to that source after releases.
+
+The sum of outstanding source amounts must reconcile with the virtual Goal account balance before the Goal can be archived.
+
+## Archive an existing-account Goal
+
+For an existing-account Savings Goal, archive removes the active Goal binding.
+
+It does not:
+
+- transfer the account balance;
+- close or delete the real account;
+- rewrite its transactions;
+- remove the account from net worth.
+
+The account returns to being an ordinary unbound asset account, and the archived Goal retains its history.
+
+## Archive a virtual Goal account
+
+For a virtual Goal account, select **Archive**, then review the returns.
+
+Before archive, Vestry:
+
+- reads the current Goal account balance;
+- reads every outstanding funding source;
+- verifies that the balance equals the attributed outstanding amount;
+- selects each original source account when it is still available;
+- requests a replacement real asset account when an original source is unavailable;
+- prepares a separate return leg for each source;
+- prepares settlement details for cross-currency return legs.
+
+If the balance and provenance do not reconcile, archive is blocked until the Goal is corrected.
+
+If the Goal account is empty, no return transfer is required.
+
+## Review archive returns
+
+For each return leg, confirm:
+
+- source attribution;
+- destination account;
+- amount debited from the Goal account;
+- destination currency;
+- estimated or actual destination amount;
+- exchange rate when currencies differ.
+
+Archive returns do not add a separate FX fee to the Goal-account debit. The attributed balance must close exactly.
+
+The archive operation returns all outstanding funds, clears their outstanding provenance, closes the active binding, and sets the Savings Goal to Archived as one controlled workflow.
+
+An archived Savings Goal cannot be reactivated from the status selector.
+
+## Archive is different from completion
+
+Use **Completed** when you want to preserve an achieved Goal as part of the working portfolio.
+
+Use **Archive** when the Goal should be retired and, for a virtual Goal account, its remaining money should be returned.
+
+Reaching the target only produces the Funded result. It does not move funds, complete the Goal, or archive it.
+
+If a funding or archive action fails, continue to [Troubleshoot Goals](/docs/ledger/goals/troubleshooting).

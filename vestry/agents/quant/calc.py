@@ -24,18 +24,19 @@ Forbidden (raises ValueError):
 from __future__ import annotations
 
 import ast
-import math
+import operator
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 
 _ALLOWED_BINOPS = {
-    ast.Add: float.__add__,
-    ast.Sub: float.__sub__,
-    ast.Mult: float.__mul__,
-    ast.Div: float.__truediv__,
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
 }
 
 _ALLOWED_UNARYOPS = {
-    ast.UAdd: float.__pos__,
-    ast.USub: float.__neg__,
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
 }
 
 
@@ -43,16 +44,16 @@ class FormulaError(ValueError):
     """Raised when a formula is invalid or uses disallowed constructs."""
 
 
-def safe_eval(formula: str, context: dict[str, float]) -> float:
+def safe_eval(formula: str, context: dict[str, Decimal]) -> Decimal:
     """
     Safely evaluate an arithmetic formula with variable substitution.
 
     Args:
         formula: A string like "other_debt / net_worth * 100"
-        context: Variable name -> float value mapping
+        context: Variable name -> exact Decimal value mapping
 
     Returns:
-        The computed float result.
+        The exact Decimal result under decimal-expression-v1 semantics.
 
     Raises:
         FormulaError: If the formula uses disallowed constructs or
@@ -66,21 +67,88 @@ def safe_eval(formula: str, context: dict[str, float]) -> float:
     except SyntaxError as exc:
         raise FormulaError(f"Syntax error in formula: {exc}") from exc
 
-    result = _eval_node(tree.body, context)
+    try:
+        with localcontext() as decimal_context:
+            decimal_context.prec = 28
+            decimal_context.rounding = ROUND_HALF_EVEN
+            result = _eval_node(tree.body, context)
+    except (InvalidOperation, ZeroDivisionError) as exc:
+        raise FormulaError(f"Invalid decimal operation: {exc}") from exc
 
-    if not math.isfinite(result):
+    if not result.is_finite():
         raise FormulaError(f"Formula produced non-finite result: {result}")
 
     return result
 
 
-def _eval_node(node: ast.AST, ctx: dict[str, float]) -> float:
+def formula_variable_names(formula: str) -> tuple[str, ...]:
+    """Return referenced variable names in first-use order."""
+
+    try:
+        tree = ast.parse(formula.strip(), mode="eval")
+    except SyntaxError as exc:
+        raise FormulaError(f"Syntax error in formula: {exc}") from exc
+    names: dict[str, None] = {}
+
+    class _FirstUseVisitor(ast.NodeVisitor):
+        def visit_Name(self, node: ast.Name) -> None:
+            names.setdefault(node.id, None)
+
+    _FirstUseVisitor().visit(tree)
+    return tuple(names)
+
+
+def formula_numeric_literals(formula: str) -> tuple[Decimal, ...]:
+    """Return exact numeric literals used by an expression.
+
+    Quant formulas may retain the arithmetic identities 0 and 1 inline. Every
+    other semantic number must arrive as a named, attributable input.
+    """
+
+    try:
+        tree = ast.parse(formula.strip(), mode="eval")
+    except SyntaxError as exc:
+        raise FormulaError(f"Syntax error in formula: {exc}") from exc
+    return tuple(
+        Decimal(str(node.value))
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and type(node.value) in {int, float}
+    )
+
+
+def positional_formula(formula: str, names: tuple[str, ...]) -> str:
+    """Rewrite named variables to the Guardian's x0/x1 positional contract."""
+
+    try:
+        tree = ast.parse(formula.strip(), mode="eval")
+    except SyntaxError as exc:
+        raise FormulaError(f"Syntax error in formula: {exc}") from exc
+    positions = {name: index for index, name in enumerate(names)}
+
+    class _Rewriter(ast.NodeTransformer):
+        def visit_Name(self, node: ast.Name) -> ast.Name:
+            if node.id not in positions:
+                raise FormulaError(
+                    f"Formula variable {node.id!r} has no input position"
+                )
+            return ast.copy_location(
+                ast.Name(id=f"x{positions[node.id]}", ctx=ast.Load()),
+                node,
+            )
+
+    rewritten = _Rewriter().visit(tree)
+    ast.fix_missing_locations(rewritten)
+    return ast.unparse(rewritten.body)
+
+
+def _eval_node(node: ast.AST, ctx: dict[str, Decimal]) -> Decimal:
     """Recursively evaluate an AST node against the context."""
 
     # Numeric literal: 42, 3.14
     if isinstance(node, ast.Constant):
-        if isinstance(node.value, (int, float)):
-            return float(node.value)
+        if isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return Decimal(str(node.value))
         raise FormulaError(f"Non-numeric constant: {node.value!r}")
 
     # Variable reference: net_worth, other_debt
@@ -90,7 +158,10 @@ def _eval_node(node: ast.AST, ctx: dict[str, float]) -> float:
             raise FormulaError(
                 f"Undefined variable '{name}'. Available: {sorted(ctx.keys())}"
             )
-        return float(ctx[name])
+        value = ctx[name]
+        if not isinstance(value, Decimal) or not value.is_finite():
+            raise FormulaError(f"Variable {name!r} is not a finite Decimal")
+        return value
 
     # Binary operation: a + b, x / y
     if isinstance(node, ast.BinOp):

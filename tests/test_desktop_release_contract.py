@@ -6,6 +6,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_checked_in_release_version_is_unified() -> None:
+    package = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))
+    lock = json.loads((ROOT / "desktop/package-lock.json").read_text(encoding="utf-8"))
+    release_version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    uv_lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    python_version = (ROOT / "vestry/_version.py").read_text(encoding="utf-8")
+
+    assert release_version != "0.1.0"
+    assert package["version"] == release_version
+    assert lock["version"] == release_version
+    assert lock["packages"][""]["version"] == release_version
+    assert f'version = "{release_version}"' in pyproject
+    assert f'[[package]]\nname = "vestry"\nversion = "{release_version}"' in uv_lock
+    assert f'__version__ = "{release_version}"' in python_version
+
+
+def test_desktop_release_dependencies_are_exact_and_supported() -> None:
+    package = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))
+
+    assert package["devDependencies"]["electron"] == "43.2.0"
+    assert package["devDependencies"]["electron-builder"] == "26.15.3"
+    assert package["dependencies"]["electron-updater"] == "6.8.9"
+
+
 def test_main_sourcemaps_are_uploaded_after_the_final_build_before_packaging() -> None:
     package = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))
     command = package["scripts"]["dist:sentry"]
@@ -27,15 +52,65 @@ def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> 
     assert "--exclude '*.map'" in prepare
     assert "identity: null" not in builder
     assert "notarize: true" in builder
+    for fuse in (
+        "runAsNode: false",
+        "enableCookieEncryption: true",
+        "enableNodeOptionsEnvironmentVariable: false",
+        "enableNodeCliInspectArguments: false",
+        "enableEmbeddedAsarIntegrityValidation: true",
+        "onlyLoadAppFromAsar: true",
+        "grantFileProtocolExtraPrivileges: false",
+    ):
+        assert fuse in builder
 
 
-def test_beta_workflow_uses_sentry_aware_signed_packaging() -> None:
+def test_desktop_main_validates_ipc_senders_and_denies_permissions() -> None:
+    main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
+
+    assert "assertTrustedIpcSender" in main
+    assert "event.senderFrame" in main
+    assert "setPermissionRequestHandler" in main
+    assert "setPermissionCheckHandler" in main
+    assert "CORS_ALLOWED_ORIGINS" in main
+
+
+def test_telemetry_preferences_update_without_restarting_the_sidecar() -> None:
+    main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
+    handler = main.split(
+        "registerTrustedIpcHandler('telemetry:preferences:set'",
+        1,
+    )[1].split(
+        "registerTrustedIpcHandler('menu-bar:preferences:get'",
+        1,
+    )[0]
+
+    assert "writeTelemetryPreferences(nextPreferences)" in handler
+    assert "sidecar.restart" not in handler
+    assert "VESTRY_TELEMETRY_PREFERENCES_FILE" in main
+    assert "VESTRY_RUNTIME_MODE: 'local_app'" in main
+    assert "SENTRY_PRODUCT_ANALYTICS" not in main
+    assert "SENTRY_CRASH_REPORTS" not in main
+
+
+def test_desktop_sidecar_protocol_matches_across_processes() -> None:
+    sidecar = (ROOT / "desktop/src/sidecar.ts").read_text(encoding="utf-8")
+    health = (ROOT / "vestry/presentation/routers/health.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "DESKTOP_SIDECAR_PROTOCOL = 3" in sidecar
+    assert "DESKTOP_SIDECAR_PROTOCOL = 3" in health
+
+
+def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
     secret_preflight = workflow.split("- name: Validate release secrets", 1)[1].split(
         "- name: Install JavaScript dependencies", 1
     )[0]
 
-    assert "npm run dist:sentry" in workflow
+    assert "npm run build --prefix desktop" in workflow
+    assert "npm run sentry:sourcemaps --prefix desktop" in workflow
+    assert "npx electron-builder" in workflow
     assert "SENTRY_RENDERER_PROJECT" in workflow
     assert "SENTRY_DESKTOP_PROJECT" in workflow
     assert "CSC_LINK" in workflow
@@ -44,7 +119,6 @@ def test_beta_workflow_uses_sentry_aware_signed_packaging() -> None:
     for renderer_secret in (
         "VITE_SUPABASE_URL",
         "VITE_SUPABASE_PUBLISHABLE_KEY",
-        "VITE_POSTHOG_KEY",
         "VITE_SENTRY_DSN",
     ):
         assert renderer_secret in secret_preflight
@@ -53,6 +127,66 @@ def test_beta_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "Sentry DSNs must share one DE ingestion host" in workflow
     assert "find desktop/release" in workflow
     assert "-name '*.map'" in workflow
+    assert "contents: write" in workflow
+    assert "sync-release-version.mjs" in workflow
+    assert "npm run typecheck --prefix desktop" in workflow
+    assert "npm run test:desktop-release --prefix frontend" in workflow
+    assert "tests/test_ai_usage.py" in workflow
+    assert "tests/test_telemetry_consent.py" in workflow
+    assert "npm audit --audit-level=high" in workflow
+    assert "prepare-update-manifest.mjs" in workflow
+    assert "Smoke-test packaged local runtime" in workflow
+    assert "Install and launch signed DMG on the clean runner" in workflow
+    assert "DESKTOP_SMOKE_EMAIL" in secret_preflight
+    assert "DESKTOP_SMOKE_PASSWORD" in secret_preflight
+    assert '"http://127.0.0.1:${smoke_port}/ledgers"' in workflow
+    assert "gh release create" in workflow
+    assert "echo latest || echo beta" in workflow
+    assert 'manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]]' in workflow
+    assert "RELEASE_CHANNEL" in workflow
+    assert "runs-on: macos-15" in workflow
+
+
+def test_linear_release_uses_the_single_version_source_and_dispatches_desktop() -> None:
+    workflow = (ROOT / ".github/workflows/linear-release.yml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "version=\"$(tr -d '[:space:]' < VERSION)\"" in workflow
+    assert 'sync-release-version.mjs --check "$version"' in workflow
+    assert "bump VERSION before releasing" in workflow
+    assert "actions: write" in workflow
+    assert "gh workflow run desktop-beta.yml" in workflow
+    assert '--ref "${{ steps.release_version.outputs.tag }}"' in workflow
+    assert "release_level" not in workflow
+
+
+def test_release_feed_is_real_and_uses_an_explicit_beta_channel() -> None:
+    builder = (ROOT / "desktop/electron-builder.yml").read_text(encoding="utf-8")
+
+    assert "VESTRY_GITHUB_OWNER" not in builder
+    assert "VESTRY_GITHUB_REPO" not in builder
+    assert "owner: PickleLoumal" in builder
+    assert "repo: Vestry" in builder
+    assert "channel: beta" in builder
+    assert "releaseType: prerelease" in builder
+
+
+def test_release_lockfiles_use_only_the_official_npm_registry() -> None:
+    for relative_path in ("desktop/package-lock.json", "frontend/package-lock.json"):
+        lock = json.loads((ROOT / relative_path).read_text(encoding="utf-8"))
+        for package in lock.get("packages", {}).values():
+            resolved = package.get("resolved")
+            if resolved:
+                assert resolved.startswith("https://registry.npmjs.org/")
+
+
+def test_release_runbook_requires_update_and_rollback_drills() -> None:
+    runbook = (ROOT / "desktop/RELEASE_RUNBOOK.md").read_text(encoding="utf-8")
+
+    assert "N-1 to N update drill" in runbook
+    assert "Rollback and hotfix" in runbook
+    assert "pre-migration snapshot" in runbook
 
 
 def test_desktop_sentry_disables_unscrubbable_native_payloads() -> None:
@@ -79,3 +213,47 @@ def test_desktop_license_accepts_modern_supabase_publishable_keys() -> None:
     license_source = (ROOT / "desktop/src/license.ts").read_text(encoding="utf-8")
 
     assert "config.supabasePublishableKey ?? config.supabaseAnonKey" in license_source
+
+
+def test_desktop_creates_a_verified_backup_before_pending_migrations() -> None:
+    serve = (ROOT / "vestry/desktop/serve.py").read_text(encoding="utf-8")
+
+    backup_index = serve.index("backup_before_pending_migrations")
+    migration_index = serve.index("_run_migrations_with_rollback(", backup_index)
+    assert backup_index < migration_index
+    assert "VESTRY_DESKTOP_FATAL stage=backup" in serve
+    assert "restore_snapshot" in serve
+
+
+def test_desktop_privacy_copy_matches_provider_bound_data_flow() -> None:
+    page = (ROOT / "frontend/src/pages/PrivacyDiagnosticsPage.tsx").read_text(
+        encoding="utf-8"
+    )
+    consent = (
+        ROOT / "frontend/src/components/feedback/BetaFeedbackProvider.tsx"
+    ).read_text(encoding="utf-8")
+    inventory = (ROOT / "desktop/DATA_PROCESSING.md").read_text(encoding="utf-8")
+
+    assert "Financial data remains on this device" not in page
+    assert "Cloud-dependent features only" in page
+    assert "prompt and context needed for that request" in consent
+    assert "useState(getTelemetryPreferences)" in consent
+    assert "productAnalytics: true" not in consent
+    assert "crashReports: true" not in consent
+    assert "Optional analytics and crash reporting default to off" in inventory
+    assert "privacy-safe AI" in inventory
+    assert "prompt/response content" in inventory
+
+
+def test_desktop_runtime_uses_an_install_bound_startup_secret() -> None:
+    main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
+    serve = (ROOT / "vestry/desktop/serve.py").read_text(encoding="utf-8")
+    agents = (ROOT / "vestry/presentation/routers/agents.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "ensureDesktopStartupToken" in main
+    assert "VESTRY_DESKTOP_STARTUP_TOKEN" in main
+    assert "httpOnly: true" in main
+    assert "install_desktop_startup_guard" in serve
+    assert "_desktop_startup_token_valid" in agents

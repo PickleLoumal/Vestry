@@ -1,7 +1,7 @@
 # Vestry Project Memory
 
 ## Project Identity
-AI-powered personal finance system. Dual-Core: PostgreSQL ledger (deterministic) + multi-agent LLM pipeline (probabilistic). v0.11.0 alpha.
+AI-powered personal finance system. Dual-Core: PostgreSQL ledger (deterministic) + framework-free Vestry Loop (probabilistic). v0.11.0 alpha.
 
 ## Key Commands
 - Backend dev: `just dev` (port 8000)
@@ -15,7 +15,9 @@ AI-powered personal finance system. Dual-Core: PostgreSQL ledger (deterministic)
 ## Architecture
 - Clean Architecture: domain → application → infrastructure → presentation
 - 4 agents: Scout (research), Quant (ledger/math), Guardian (verification), Strategist (synthesis)
-- Orchestrator: LangGraph DAG in `vestry/orchestrator/`
+- AI runtime: framework-free `SessionActor → TurnCoordinator → VestryLoop`
+- Loop internals: run-owned `RunEventEmitter`, active-chain context assembly,
+  dynamic `ModelToolLoop`, deterministic `AnswerVerifier`, and durable tool dedupe
 - Ledger: PostgreSQL 16 on port 5434, async SQLAlchemy + Alembic
 - Frontend: React 19, Vite, TanStack Query, Tailwind 4, Feature-Sliced Design
 - GlobalNav + useMarketData: instantiated ONLY in App.tsx

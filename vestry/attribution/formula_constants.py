@@ -1,0 +1,160 @@
+"""Strict, replayable input contracts for attributed formula constants."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from vestry.attribution.contracts import CanonicalQuantity
+
+_ANALYSIS_HORIZON_KEYS = frozenset(
+    {"value", "dimension", "provenance", "start_date", "end_date", "day_count"}
+)
+_UNIT_CONVERSION_KEYS = frozenset(
+    {"value", "dimension", "provenance", "conversion"}
+)
+
+
+def _exact_decimal(value: Any, *, name: str) -> Decimal:
+    if isinstance(value, bool):
+        raise ValueError(f"Formula input {name!r} must be numeric")
+    try:
+        result = value if isinstance(value, Decimal) else Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f"Formula input {name!r} is not an exact decimal") from exc
+    if not result.is_finite():
+        raise ValueError(f"Formula input {name!r} must be finite")
+    return result
+
+
+def normalize_typed_formula_constant(
+    name: str,
+    raw: dict[str, Any],
+) -> tuple[dict[str, Any], CanonicalQuantity]:
+    """Validate and recompute a semantic constant from its provenance fields."""
+
+    provenance = str(raw.get("provenance") or "").strip().lower()
+    dimension = str(raw.get("dimension") or "").strip().lower()
+    supplied = _exact_decimal(raw.get("value"), name=name)
+
+    if provenance == "analysis_horizon":
+        unknown = set(raw) - _ANALYSIS_HORIZON_KEYS
+        if unknown:
+            raise ValueError(
+                f"Formula input {name!r} has unsupported horizon fields: "
+                f"{', '.join(sorted(unknown))}"
+            )
+        if dimension != "day":
+            raise ValueError(
+                f"Formula input {name!r} analysis_horizon dimension must be day"
+            )
+        try:
+            start = date.fromisoformat(str(raw.get("start_date") or ""))
+            end = date.fromisoformat(str(raw.get("end_date") or ""))
+        except ValueError as exc:
+            raise ValueError(
+                f"Formula input {name!r} requires ISO start_date and end_date"
+            ) from exc
+        if end < start:
+            raise ValueError(f"Formula input {name!r} horizon is inverted")
+        if "day_count" not in raw or not str(raw.get("day_count") or "").strip():
+            raise ValueError(
+                f"Formula input {name!r} requires an explicit day_count"
+            )
+        day_count = str(raw["day_count"]).strip().lower()
+        if day_count not in {"inclusive", "exclusive_start"}:
+            raise ValueError(
+                f"Formula input {name!r} day_count must be inclusive or exclusive_start"
+            )
+        recomputed = Decimal(
+            (end - start).days + (1 if day_count == "inclusive" else 0)
+        )
+        if supplied != recomputed:
+            raise ValueError(
+                f"Formula input {name!r} value differs from its analysis horizon"
+            )
+        normalized = {
+            "value": format(supplied, "f"),
+            "source": "constant",
+            "unit": "day",
+            "dimension": "day",
+            "provenance": "analysis_horizon",
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+            "day_count": day_count,
+        }
+        return normalized, CanonicalQuantity(
+            decimal_value=supplied,
+            dimension="duration",
+            canonical_unit="day",
+            temporal_scope=f"{start.isoformat()}/{end.isoformat()}",
+            measure="analysis_horizon",
+        )
+
+    if provenance == "unit_conversion":
+        unknown = set(raw) - _UNIT_CONVERSION_KEYS
+        if unknown:
+            raise ValueError(
+                f"Formula input {name!r} has unsupported conversion fields: "
+                f"{', '.join(sorted(unknown))}"
+            )
+        conversion = str(raw.get("conversion") or "").strip().lower()
+        if conversion == "ratio_to_percentage":
+            if dimension != "scalar":
+                raise ValueError(
+                    f"Formula input {name!r} ratio_to_percentage dimension "
+                    "must be scalar"
+                )
+            if supplied != Decimal("100"):
+                raise ValueError(
+                    f"Formula input {name!r} ratio_to_percentage value must be 100"
+                )
+            normalized = {
+                "value": "100",
+                "source": "constant",
+                "unit": "scalar",
+                "dimension": "scalar",
+                "provenance": "unit_conversion",
+                "conversion": "ratio_to_percentage",
+            }
+            return normalized, CanonicalQuantity(
+                decimal_value=Decimal("100"),
+                dimension="scalar",
+                canonical_unit="1",
+                measure="ratio_to_percentage",
+            )
+        if conversion == "months_per_year":
+            if dimension != "month":
+                raise ValueError(
+                    f"Formula input {name!r} months_per_year dimension must be month"
+                )
+            if supplied != Decimal("12"):
+                raise ValueError(
+                    f"Formula input {name!r} months_per_year value must be 12"
+                )
+            normalized = {
+                "value": "12",
+                "source": "constant",
+                "unit": "month",
+                "dimension": "month",
+                "provenance": "unit_conversion",
+                "conversion": "months_per_year",
+            }
+            return normalized, CanonicalQuantity(
+                decimal_value=Decimal("12"),
+                dimension="duration",
+                canonical_unit="month",
+                measure="calendar_conversion",
+            )
+        raise ValueError(
+            f"Formula input {name!r} has unsupported unit conversion {conversion!r}"
+        )
+
+    raise ValueError(
+        f"Formula input {name!r} requires evidence_alias or a supported "
+        "typed provenance"
+    )
+
+
+__all__ = ["normalize_typed_formula_constant"]

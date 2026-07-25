@@ -37,7 +37,7 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.queryByText('Exclude from EI')).not.toBeInTheDocument()
   })
 
-  it('renders as a standalone schedule card without the generic proposal shell', () => {
+  it('renders as a standalone schedule card without proposal actions attached', () => {
     render(
       <ToolPermissionCard
         proposalGroup={buildInstallmentProposalGroup()}
@@ -55,8 +55,27 @@ describe('ToolPermissionCard.installment', () => {
     expect(
       screen.queryByText('Review and approve the instalment schedule below.')
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+  })
+
+  it('renders installment approval through the shared composer decision bar', async () => {
+    const onApprove = vi.fn()
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildInstallmentProposalGroup()}
+        messageId={42}
+        canAct
+        decisionOnly
+        onApproveProposalGroup={onApprove}
+        onRejectProposalGroup={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('Vestry would like to create 1 installment plan.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(await screen.findByText('Approved')).toBeInTheDocument()
+    expect(onApprove).toHaveBeenCalledWith(42, 'grp_installment', 1)
   })
 
   it('promotes the total amount below the installment title', () => {

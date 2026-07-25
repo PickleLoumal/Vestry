@@ -1,0 +1,107 @@
+---
+title: Statements and card exposure
+description: Understand statement conversion, source evidence, balance adjustments, analytical treatment, and card utilization.
+---
+
+Converting a purchase or statement balance into installments changes how the obligation is repaid. It does not make the original spending happen a second time.
+
+## Keep three records distinct
+
+An installment conversion can involve:
+
+- **original activity** — the purchases or source expense that created the balance;
+- **installment contract** — the immutable repayment terms and schedule;
+- **payment transactions** — principal and finance-fee entries posted over time.
+
+Keeping these records separate prevents one card balance from being interpreted as several independent expenses.
+
+## Use a source transaction
+
+Link an exact source transaction when one transaction represents the principal being converted.
+
+Vestry verifies that it:
+
+- belongs to the active ledger;
+- belongs to the installment account;
+- is an expense;
+- uses the contract currency;
+- matches the principal within currency precision when principal is known.
+
+The source link is durable contract evidence. Direct editing or deletion can be blocked even after the plan completes because changing the source would break the historical meaning of the contract.
+
+## Use statement context
+
+Use statement context when the converted principal comes from a statement balance rather than one source transaction.
+
+Statement context can contain:
+
+- statement amount;
+- statement period start;
+- statement period end;
+- statement note.
+
+Statement amount is required. Date range and note only describe its scope.
+
+The statement amount must agree with the installment principal. A note such as “March statement” is not numerical evidence of the converted balance.
+
+## Understand the balance adjustment
+
+Settlement creates an installment adjustment between the selected card or liability account and an internal contra account.
+
+This establishes the obligation in the ledger while keeping the adjustment outside income, expense, and budget totals. Later principal payments reduce the obligation. The adjustment is managed by the installment lifecycle and is not an ordinary transaction to edit independently.
+
+## Avoid double counting
+
+For a statement conversion, Vestry applies this analytical policy:
+
+- original purchase activity remains the economic expense;
+- the balance-establishing adjustment is excluded;
+- future principal payments are excluded;
+- finance fees remain expenses.
+
+Before converting, confirm that the original purchase activity is represented in the ledger. Statement context proves the contractual principal, but it does not create every underlying merchant expense.
+
+For an unlinked installment prepared through Vestry Intelligence, scheduled payments can remain included in budget and income/expense reporting when no earlier source transaction represents the spending. Vestry derives this policy from whether source activity is already linked; it should not be treated as a casual user preference.
+
+## Understand card exposure
+
+Remaining installment commitments can continue to occupy credit capacity even before every scheduled payment appears as posted card activity.
+
+The following values answer different questions:
+
+| Value | What it describes |
+| --- | --- |
+| Statement balance | Amount finalized for one closed statement cycle |
+| Amount due | Required payment for the statement |
+| Current card position | Posted card activity in the current account state |
+| Remaining installment commitment | Contractual periods not yet recorded |
+| Current exposure | Card position plus supported remaining commitments |
+
+Paying one statement does not erase future installment commitments.
+
+Read [Credit-card accounts](/docs/ledger/accounts/credit-cards) for exposure and utilization, and [Credit-card statements](/docs/ledger/accounts/credit-card-statements) for statement lifecycle.
+
+## Understand reporting-currency totals
+
+The Installments workspace converts active commitments into the reporting currency for comparison. This current presentation conversion does not change:
+
+- contract currency;
+- source transaction currency;
+- statement amount;
+- account currency;
+- actual payment-date exchange rate.
+
+If a rate is unavailable, Vestry shows a partial total or **FX pending** instead of treating different currencies as equal.
+
+## Correct source activity carefully
+
+If the original source transaction is wrong, do not delete it from Transactions and recreate an unrelated row.
+
+First determine whether:
+
+- the amount, currency, or account is wrong;
+- the installment contract was created against the wrong source;
+- the provider contract itself was entered incorrectly;
+- a supported payoff or correction workflow is required.
+
+The current contract terms are immutable. Preserve the evidence chain and use the owning financial workflow for corrections.

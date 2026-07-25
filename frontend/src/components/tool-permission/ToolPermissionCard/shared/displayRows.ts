@@ -33,7 +33,7 @@ export const buildDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => 
         value:
           typeof payload.currency === 'string' && payload.currency.trim().length > 0
             ? payload.currency
-            : 'HKD',
+            : '',
       },
       { key: 'date', label: 'Date', kind: 'date', value: meta.dateDisplay },
       {

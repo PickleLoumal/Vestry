@@ -10,6 +10,8 @@ import type { ToolCatalogItemCapabilityKind } from './toolCatalogItemCapabilityK
 import type { ToolCatalogItemInteractionKind } from './toolCatalogItemInteractionKind'
 import type { ToolCatalogItemActivitySurface } from './toolCatalogItemActivitySurface'
 import type { ToolCatalogItemResultSurface } from './toolCatalogItemResultSurface'
+import type { ToolCatalogItemExposure } from './toolCatalogItemExposure'
+import type { ToolCatalogItemReadiness } from './toolCatalogItemReadiness'
 import type { ToolCatalogItemDisabledReason } from './toolCatalogItemDisabledReason'
 import type { ToolResultMetadata } from './toolResultMetadata'
 
@@ -33,8 +35,12 @@ export interface ToolCatalogItem {
   is_read_only: boolean
   is_destructive: boolean
   requires_user_interaction: boolean
-  should_defer: boolean
-  always_load: boolean
+  tool_ref: string
+  namespace: string
+  contract_version: string
+  schema_digest: string
+  exposure: ToolCatalogItemExposure
+  readiness: ToolCatalogItemReadiness
   is_executable: boolean
   disabled_reason?: ToolCatalogItemDisabledReason
   result_metadata: ToolResultMetadata

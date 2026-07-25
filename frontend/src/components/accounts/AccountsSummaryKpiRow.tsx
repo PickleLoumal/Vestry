@@ -16,21 +16,27 @@ function KpiCard({
   sub?: { text: string; tone?: 'neutral' | 'positive' | 'negative' }
 }) {
   return (
-    <MetricCard layout="kpi" label={label} meta={meta}>
-      <p className="min-w-0 truncate text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
-        {value}
-      </p>
-      {sub ? (
-        <p
-          className={cn(
-            'min-w-0 truncate text-[11px] tabular-nums text-muted-foreground',
-            sub.tone === 'positive' && 'text-emerald-600',
-            sub.tone === 'negative' && 'text-rose-600'
-          )}
-        >
-          {sub.text}
-        </p>
-      ) : null}
+    <MetricCard
+      layout="kpi"
+      label={label}
+      meta={meta}
+      labelClassName="vestry-type-title"
+      className="relative"
+    >
+      <p className="vestry-type-money min-w-0 truncate text-foreground">{value}</p>
+      <div className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
+        {sub ? (
+          <span
+            className={cn(
+              'min-w-0 truncate text-muted-foreground',
+              sub.tone === 'positive' && 'text-emerald-600',
+              sub.tone === 'negative' && 'text-rose-600'
+            )}
+          >
+            {sub.text}
+          </span>
+        ) : null}
+      </div>
     </MetricCard>
   )
 }
@@ -118,20 +124,20 @@ export function AccountsSummaryKpiRow({
       currency={reportingCurrency}
       sign={sign}
       options={currencyMoneyOptions(reportingCurrency)}
-      currencyClassName="text-[0.58em] text-zinc-400"
-      minorClassName="text-[0.72em] text-zinc-500"
+      animated
+      className="tabular-nums [&::part(decimal)]:opacity-50 [&::part(fraction)]:opacity-50"
+      minorClassName="opacity-50"
     />
   )
 
   const netValue = netWorth == null ? '—' : moneyValue(netWorth)
   const cashValue = liquidAssets == null ? '—' : moneyValue(liquidAssets)
-  const liabilitiesValue =
-    totalLiabilities == null ? '—' : moneyValue(Math.abs(totalLiabilities))
+  const liabilitiesValue = totalLiabilities == null ? '—' : moneyValue(Math.abs(totalLiabilities))
 
   return (
     <section
       aria-label="Accounts summary"
-      className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4"
     >
       <KpiCard label="Net worth" value={netValue} sub={momSubModel(momChange)} />
       <KpiCard

@@ -10,6 +10,9 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('@/shared/api', () => ({
   customFetch: apiMocks.customFetch,
 }))
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
 
 describe('ArchivedChatsPage', () => {
   beforeEach(() => {

@@ -190,32 +190,37 @@ class EntityExtractor:
                     )
 
                 # Savings rate
-                if metrics.savings_rate is not None:
+                savings_rate_percent = metrics.savings_rate_percent
+                if savings_rate_percent is not None:
                     entities.append(
                         _make(
-                            "savings_rate",
-                            f"{metrics.savings_rate:.1f}%",
-                            metrics.savings_rate,
+                            "savings_rate_percent",
+                            f"{savings_rate_percent:.1f}%",
+                            savings_rate_percent,
                             tags=["cash_flow"],
                         )
                     )
 
                 # Top expenses (first 5)
                 if metrics.top_expenses:
-                    for name, amount_str in metrics.top_expenses[:5]:
+                    for item in metrics.top_expenses[:5]:
                         entities.append(
                             MemoryEntity(
                                 id=str(uuid.uuid4()),
-                                entity_name=f"top_expense:{name}",
+                                entity_name=f"top_expense:{item.name}",
                                 entity_type="financial_metric",
-                                entity_value=amount_str,
-                                entity_value_numeric=None,
+                                entity_value=f"{item.currency} {item.amount:,.2f}",
+                                entity_value_numeric=item.amount,
                                 source_type="ledger",
                                 source_session_id=session_id,
                                 source_interaction_id=interaction_id,
                                 confidence=1.0,
                                 tags=["expense", "category"],
-                                metadata={},
+                                metadata={
+                                    "category_id": item.category_id,
+                                    "root_category_id": item.root_category_id,
+                                    "category_view": item.category_view,
+                                },
                                 first_seen_at=now,
                                 last_seen_at=now,
                             )

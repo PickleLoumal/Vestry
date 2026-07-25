@@ -9,6 +9,14 @@ import { AccountsSummaryKpiRow } from '@/components/accounts/AccountsSummaryKpiR
 
 import { AccountForm } from './index'
 
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ currency: 'HKD', ledger: null, isLoading: false, isError: false }),
+}))
+
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
 function renderCreateForm(onSubmit = vi.fn()) {
   render(<AccountForm account={null} accounts={[]} onSubmit={onSubmit} onCancel={vi.fn()} />)
   return onSubmit
@@ -16,7 +24,7 @@ function renderCreateForm(onSubmit = vi.fn()) {
 
 async function selectOption(label: string, option: string) {
   await userEvent.click(screen.getByLabelText(label))
-  await userEvent.click(screen.getByRole('option', { name: option }))
+  await userEvent.click(screen.getByRole('button', { name: option }))
 }
 
 describe('AccountForm currency precision', () => {
@@ -60,8 +68,7 @@ describe('AccountForm currency precision', () => {
     const account = {
       id: 'card-1',
       name: 'Kuwait card',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'KWD',
       current_balance: -10.123,
       include_net_worth: true,
@@ -90,7 +97,6 @@ describe('AccountsPage currency display', () => {
       id: 'cash-1',
       name: 'Operating account',
       type: 'asset',
-      subtype: 'checking',
       currency_code: 'HKD',
       current_balance: 12500,
       current_balance_reporting: 12500,
@@ -138,8 +144,7 @@ describe('AccountsPage currency display', () => {
     const account = {
       id: 'card-1',
       name: 'Kuwait card',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'KWD',
       current_balance: -250.125,
       current_balance_reporting: -250.125,
@@ -172,7 +177,6 @@ describe('AccountsPage currency display', () => {
       id: 'clf-1',
       name: 'CLF account',
       type: 'asset',
-      subtype: 'cash',
       currency_code: 'CLF',
       current_balance: 1.2345,
       current_balance_reporting: 10.123,

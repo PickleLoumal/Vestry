@@ -26,6 +26,7 @@ describe('AiProviderKeysPage', () => {
     expect(screen.getByRole('region', { name: 'Provider credentials' })).toBeInTheDocument()
     expect(screen.queryByText(/Bring your own keys/)).not.toBeInTheDocument()
     expect(screen.getByLabelText('xAI API key')).toBeInTheDocument()
+    expect(screen.queryByLabelText('DeepSeek API key')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })

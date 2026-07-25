@@ -1,0 +1,89 @@
+---
+title: Transfers and settlement
+description: Move value between tracked accounts without inflating income or expense.
+---
+
+A Transfer represents one movement between two accounts you track. Use it instead of recording separate income and expense entries.
+
+Choose **Transfer** in the transaction form.
+
+## Select the direction
+
+**From** is the account that loses value. **To** is the account that receives value. The accounts must be different.
+
+Use the swap action when the direction is reversed, then recheck both sides. Direction is especially important when one side is a credit card or another liability account.
+
+## Same-currency transfers
+
+When both accounts use the same currency, the received amount must equal the sent amount.
+
+Do not reduce the destination amount to hide a same-currency fee. Record any applicable fee through the supported fee or related transaction workflow so the transfer itself remains balanced.
+
+After saving, confirm:
+
+- the source account decreased by the sent amount;
+- the destination account increased by the same amount;
+- the transfer did not increase income or expense.
+
+## Cross-currency transfers
+
+When the accounts use different currencies, record:
+
+- the amount removed from the source account;
+- the actual amount credited to the destination account;
+- the settlement date.
+
+The source amount uses the source account's currency. The received amount uses the destination account's currency.
+
+The form can initially calculate a received amount from a current reference rate. Treat that value as a starting point only. Replace or confirm it against the amount that actually settled before saving a definitive transfer.
+
+If the final received amount is not yet known, wait for the bank, broker, or provider settlement record.
+
+## Executed and reference rates
+
+Vestry derives the executed rate from the two recorded amounts:
+
+```text
+executed rate = amount received ÷ amount sent
+```
+
+The executed rate describes what actually happened. A reference rate describes the applicable market conversion Vestry could obtain for comparison. Provider spread, timing, fees, rounding, and intermediary conversion paths can make them differ.
+
+The two account amounts remain the authoritative settlement facts.
+
+Read [Foreign purchases and transfers](/docs/ledger/currency/foreign-currency-activity) for executed rates, reference rates, fees, and settlement verification.
+
+## Transfer validation
+
+Vestry rejects a transfer when:
+
+- either account does not belong to the active ledger;
+- the source and destination are the same;
+- an amount is not positive;
+- an amount exceeds the currency's supported precision;
+- same-currency sent and received amounts differ;
+- cross-currency settlement fields do not form a consistent record.
+
+Correct the reported field rather than creating a second transaction.
+
+## Transfers managed elsewhere
+
+Use the owning feature when the movement represents:
+
+- a credit-card repayment;
+- a Goal contribution or release;
+- an installment payment or fee;
+- a subscription-generated charge;
+- an account reconciliation.
+
+Those workflows preserve the relationship between the transfer and the financial record that produced it.
+
+## Verify after saving
+
+Check both accounts, not only the row in Transactions. Confirm:
+
+- source and destination balances moved in the intended direction;
+- the actual received amount is correct;
+- any fee is represented separately when required;
+- income, expense, and budget totals were not inflated;
+- the transfer appears in the intended period.

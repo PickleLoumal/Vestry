@@ -6,7 +6,7 @@ Each agent specializes in a specific domain and contributes to a unified respons
 
 Pipeline Flow:
     ```
-    User Query → LangGraph runtime → retrieval/tools → synthesis/verification
+    User Query → Vestry Loop → retrieval/model-tools → verification/finalization
     ```
 
 Agents:
@@ -31,9 +31,30 @@ Design Principles:
     3. **Graceful Degradation**: Return partial results with explicit runtime events
 """
 
-from vestry.agents.guardian import GuardianAgent
-from vestry.agents.quant import QuantAgent
-from vestry.agents.scout import ScoutAgent
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from vestry.agents.guardian import GuardianAgent
+    from vestry.agents.quant import QuantAgent
+    from vestry.agents.scout import ScoutAgent
+
+
+def __getattr__(name: str) -> Any:
+    if name == "GuardianAgent":
+        from vestry.agents.guardian import GuardianAgent
+
+        return GuardianAgent
+    if name == "QuantAgent":
+        from vestry.agents.quant import QuantAgent
+
+        return QuantAgent
+    if name == "ScoutAgent":
+        from vestry.agents.scout import ScoutAgent
+
+        return ScoutAgent
+    raise AttributeError(name)
 
 __all__ = [
     "GuardianAgent",

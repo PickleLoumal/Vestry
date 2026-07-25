@@ -67,7 +67,11 @@ class UserModelPreferences:
                 continue
             provider = str(raw_value.get("provider") or "").strip().lower()
             model = str(raw_value.get("model") or "").strip()
-            if provider not in {"xai", "gemini", "glm"} or not model:
+            if (
+                provider
+                not in {"xai", "gemini", "glm", "deepseek", "qwen"}
+                or not model
+            ):
                 continue
             # Skip retired / non-settings slots (e.g. legacy chat_default).
             try:
@@ -88,6 +92,19 @@ class UserModelPreferences:
                 if isinstance(mode_raw, str) and mode_raw.strip()
                 else None
             )
+            if mode is not None:
+                from vestry.orchestrator.chat_model_modes import (
+                    resolve_chat_model_mode,
+                )
+
+                profile = resolve_chat_model_mode(mode)
+                if (
+                    profile.provider.value != provider
+                    or profile.provider_model != model
+                ):
+                    mode = None
+                else:
+                    mode = profile.id
             overrides[slot] = SlotOverride(
                 provider=provider,  # type: ignore[arg-type]
                 model=model,

@@ -28,6 +28,8 @@ import {
 import type { TransactionCategoryBreakdownItem } from '@/components/transactions/types'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import type { CashFlowItem } from '@/shared/api/generated/model/cashFlowItem'
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
@@ -36,6 +38,7 @@ import type { MonthlySnapshot } from '@/shared/api/generated/model/monthlySnapsh
 import type { ResilienceFloor } from '@/shared/api/generated/model/resilienceFloor'
 import NumberFlow, { type Format } from '@number-flow/react'
 import { type ReactNode, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 const TOP_CATEGORY_COUNT = 5
 
@@ -67,7 +70,7 @@ export interface OverviewWealthSpendPanelProps {
   startDate?: string
   endDate?: string
   isLoading: boolean
-  baseCurrency?: string
+  baseCurrency: string
   className?: string
 }
 
@@ -422,12 +425,12 @@ export function resolveDailyNetWorthEndpoint({
   monthlySnapshots,
   endDate,
   liveNetWorth,
-  today = formatLocalDate(new Date()),
+  today,
 }: {
   monthlySnapshots: MonthlySnapshot[] | null | undefined
   endDate?: string
   liveNetWorth?: number | null
-  today?: string
+  today: string
 }): number | null {
   if (endDate && endDate === today && liveNetWorth != null && Number.isFinite(liveNetWorth)) {
     return liveNetWorth
@@ -518,8 +521,8 @@ function CategoryBreakdown({
   const colors = createBudgetCompositionColorMap(segments)
 
   return (
-    <div className="mt-5 min-w-0">
-      <span className="text-[11px] font-medium text-foreground">Top categories</span>
+    <div className="vestry-type-small mt-5 min-w-0">
+      <span className="font-medium text-foreground">Top categories</span>
 
       {segments.length > 0 ? (
         <>
@@ -553,10 +556,8 @@ function CategoryBreakdown({
                     aria-hidden
                   />
                   <div className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
-                    <p className="min-w-0 truncate text-[11px] font-medium leading-tight text-foreground">
-                      {label}
-                    </p>
-                    <p className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                    <p className="min-w-0 truncate font-medium text-foreground">{label}</p>
+                    <p className="shrink-0 tabular-nums text-muted-foreground">
                       <MoneyParts
                         amount={row.amount}
                         currency={baseCurrency}
@@ -696,7 +697,7 @@ function NetWorthStatsTable({
           key={cell.label}
           className={cn(
             'flex min-w-0 items-baseline justify-between gap-4 border-b border-zinc-100 py-2.5',
-            index % 3 !== 0 && 'sm:border-l sm:border-zinc-100 sm:pl-4',
+            index % 3 !== 0 && 'sm:pl-4',
             index % 3 !== 2 && 'sm:pr-4'
           )}
         >
@@ -735,7 +736,7 @@ function WealthTrendHeader({
 
   return (
     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-      <div className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
+      <div className="vestry-type-money text-foreground">
         {stats ? (
           <MoneyParts
             amount={stats.current}
@@ -836,6 +837,9 @@ function WealthTrendCard({
   endDate?: string
   isLoading: boolean
 }) {
+  const navigate = useNavigate()
+  const timezone = useProfileTimezone()
+  const today = getLocalDateKey(new Date(), timezone)
   const [metric, setMetric] = useState<WealthTrendMetric>('net_worth')
   const hasRange = Boolean(startDate && endDate)
   const daySpan = hasRange ? daySpanInclusive(startDate!, endDate!) : null
@@ -858,6 +862,7 @@ function WealthTrendCard({
           monthlySnapshots,
           endDate,
           liveNetWorth,
+          today,
         }),
         expenseOverview1m,
         incomeOverview1m,
@@ -866,13 +871,7 @@ function WealthTrendCard({
         endDate,
       })
     }
-    return deriveDailyFlowSnapshots(
-      metric,
-      expenseOverview1m,
-      incomeOverview1m,
-      startDate,
-      endDate
-    )
+    return deriveDailyFlowSnapshots(metric, expenseOverview1m, incomeOverview1m, startDate, endDate)
   }, [
     useDaily,
     metric,
@@ -882,6 +881,7 @@ function WealthTrendCard({
     startDate,
     endDate,
     liveNetWorth,
+    today,
   ])
 
   const visibleSnapshots = useMemo(() => {
@@ -891,12 +891,20 @@ function WealthTrendCard({
     return filterSnapshotsByDateRange(fullSeries, startDate, endDate)
   }, [useDaily, dailySnapshots, fullSeries, startDate, endDate])
 
+  // Daily series deliberately fill missing dates with zero so the axis remains
+  // continuous. An all-zero visible series is still a true empty state for
+  // every metric, including net worth, rather than a chart of synthetic points.
+  const hasVisibleTrendData = visibleSnapshots.some(
+    (row) => Number.isFinite(row.net_worth) && Math.abs(row.net_worth) > 1e-9
+  )
+  const trendSnapshots = hasVisibleTrendData ? visibleSnapshots : []
+
   const chartIsDaily =
-    visibleSnapshots.length > 0 && ISO_DAY_PATTERN.test(visibleSnapshots[0]?.month ?? '')
+    trendSnapshots.length > 0 && ISO_DAY_PATTERN.test(trendSnapshots[0]?.month ?? '')
 
   const stats = isNetWorth
-    ? computeNetWorthPeriodStats(visibleSnapshots, fullSeries)
-    : computeFlowPeriodStats(visibleSnapshots, fullSeries)
+    ? computeNetWorthPeriodStats(trendSnapshots, fullSeries)
+    : computeFlowPeriodStats(trendSnapshots, fullSeries)
   const safetyFloorValue =
     isNetWorth &&
     typeof resilienceFloor?.value === 'number' &&
@@ -918,11 +926,12 @@ function WealthTrendCard({
   return (
     <MetricCard
       label={`${TREND_METRIC_LABELS[metric]} trend`}
+      labelClassName="vestry-type-small quant-overview-title"
       headerEnd={<WealthTrendMetricToggle metric={metric} onChange={setMetric} />}
-      headerClassName="px-5 pr-[30px]"
+      headerClassName="px-3"
       contentClassName="p-0"
     >
-      <section className="min-w-0 px-5 pb-5 pt-2 pr-[30px]">
+      <section className="min-w-0 px-3 pb-5 pt-2">
         <WealthTrendHeader
           stats={stats}
           baseCurrency={baseCurrency}
@@ -935,7 +944,7 @@ function WealthTrendCard({
             <Skeleton className="h-full w-full rounded-lg bg-zinc-100" />
           ) : (
             <NetWorthTrendChart
-              data={visibleSnapshots}
+              data={trendSnapshots}
               period="all"
               showPeriodSelector={false}
               baseCurrency={baseCurrency}
@@ -948,6 +957,7 @@ function WealthTrendCard({
               // Above-baseline spending reads as risk; income keeps the default polarity.
               upColor={metric === 'expense' ? NET_WORTH_DOWN_COLOR : NET_WORTH_UP_COLOR}
               downColor={metric === 'expense' ? NET_WORTH_UP_COLOR : NET_WORTH_DOWN_COLOR}
+              onAddTransaction={() => navigate('/transactions?new=1')}
             />
           )}
         </div>
@@ -982,12 +992,13 @@ function SpendingOverviewCard({
   return (
     <MetricCard
       label="Current cycle spending"
+      labelClassName="vestry-type-small quant-overview-title"
       className="flex h-full flex-col"
       headerClassName="px-5 pr-[30px]"
       contentClassName="flex min-h-0 flex-1 flex-col px-5 pb-5 pt-2"
     >
       <div className="w-fit">
-        <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
+        <p className="vestry-type-money text-foreground">
           {isLoading ? (
             '—'
           ) : (
@@ -1024,10 +1035,7 @@ function SpendingOverviewCard({
         </p>
       </div>
 
-      <CategoryBreakdown
-        categories={spend.categories}
-        baseCurrency={baseCurrency}
-      />
+      <CategoryBreakdown categories={spend.categories} baseCurrency={baseCurrency} />
     </MetricCard>
   )
 }
@@ -1042,7 +1050,7 @@ export function OverviewWealthTrendPanel({
   startDate,
   endDate,
   isLoading,
-  baseCurrency = 'HKD',
+  baseCurrency,
   className,
 }: OverviewWealthTrendPanelProps) {
   return (
@@ -1067,7 +1075,7 @@ export function OverviewSpendingPanel({
   startDate,
   endDate,
   isLoading,
-  baseCurrency = 'HKD',
+  baseCurrency,
   className,
 }: OverviewSpendingPanelProps) {
   const spend = useSpendOverview({ startDate, endDate })
@@ -1099,7 +1107,7 @@ export function OverviewWealthSpendPanel({
   startDate,
   endDate,
   isLoading,
-  baseCurrency = 'HKD',
+  baseCurrency,
   className,
 }: OverviewWealthSpendPanelProps) {
   return (

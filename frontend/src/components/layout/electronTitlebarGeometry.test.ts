@@ -11,7 +11,8 @@ describe('resolveElectronTitlebarGeometry', () => {
     ).toEqual({
       controlsVisible: true,
       toggleLeftPx: 84,
-      toolbarClearPx: 118,
+      navigationLeftPx: 128,
+      toolbarClearPx: 202,
     })
   })
 
@@ -24,7 +25,8 @@ describe('resolveElectronTitlebarGeometry', () => {
     ).toEqual({
       controlsVisible: false,
       toggleLeftPx: 8,
-      toolbarClearPx: 42,
+      navigationLeftPx: 52,
+      toolbarClearPx: 126,
     })
   })
 

@@ -1,9 +1,6 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
-import {
-  MonthlyPaceCard,
-  setMonthlyBudgetChatHref,
-} from '@/components/budgeting/MonthlyPaceCard'
+import { MonthlyPaceCard, setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -18,6 +15,9 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import {
   type BudgetPlanCategoryItem,
   type BudgetPlanSaveScope,
@@ -32,19 +32,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
-const DEFAULT_CURRENCY = 'HKD'
 const BUDGET_NUMERIC_PATTERN = /^-?(?:(?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.\d+)?$|^-?\.\d+$/
 
 type CategoryDrafts = Record<string, string>
 type TagDrafts = Record<string, string>
-
-function padNumber(value: number): string {
-  return String(value).padStart(2, '0')
-}
-
-function formatMonthValue(date: Date): string {
-  return `${date.getFullYear()}-${padNumber(date.getMonth() + 1)}`
-}
 
 function monthValueToDate(monthValue: string): Date {
   const [yearString, monthString] = monthValue.split('-')
@@ -100,12 +91,17 @@ function BudgetPlanSkeleton() {
 }
 
 export function BudgetingPage() {
+  const timezone = useProfileTimezone()
   const queryClient = useQueryClient()
-  const [selectedMonth, setSelectedMonth] = useState(() => formatMonthValue(new Date()))
-  const planQuery = useBudgetPlan(selectedMonth)
+  const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
+    useReportingCurrency()
+  const [selectedMonth, setSelectedMonth] = useState(() => getLocalMonthKey(new Date(), timezone))
+  const budgetAsOfDate = getLocalDateKey(new Date(), timezone)
+  const planQuery = useBudgetPlan(selectedMonth, { asOfDate: budgetAsOfDate })
   const savePlan = useSaveBudgetPlan()
-  const plan = planQuery.data ?? null
-  const currency = plan?.currency ?? DEFAULT_CURRENCY
+  const planResult = planQuery.data ?? null
+  const plan = planResult?.availability === 'available' ? planResult : null
+  const currency = reportingCurrency ?? ''
 
   const [totalDraft, setTotalDraft] = useState('')
   const [categoryDrafts, setCategoryDrafts] = useState<CategoryDrafts>({})
@@ -125,7 +121,14 @@ export function BudgetingPage() {
   )
 
   useEffect(() => {
-    if (!plan) return
+    if (!plan) {
+      if (planResult?.availability === 'unavailable') {
+        setTotalDraft('')
+        setCategoryDrafts({})
+        setTagDrafts({})
+      }
+      return
+    }
     setTotalDraft(formatDraftValue(plan.total_amount))
     const nextCategories: CategoryDrafts = {}
     for (const category of plan.categories) {
@@ -137,7 +140,7 @@ export function BudgetingPage() {
       nextTags[tag.tag] = formatDraftValue(tag.allocated_amount)
     }
     setTagDrafts(nextTags)
-  }, [plan?.total_amount, categoryKey, tagKey, plan])
+  }, [plan?.total_amount, categoryKey, tagKey, plan, planResult?.availability])
 
   const totalAmount = parseBudgetDraft(totalDraft) ?? 0
   const categoryRows = useMemo<BudgetScopeTableRow[]>(() => {
@@ -237,29 +240,29 @@ export function BudgetingPage() {
   }
 
   function requestSave() {
-    if (!plan) return
     if (!validateDrafts()) return
     setSaveDialogOpen(true)
   }
 
   async function commitSave(scope: BudgetPlanSaveScope) {
-    if (!plan) return
     try {
       await savePlan.mutateAsync({
         scope,
         month: selectedMonth,
         total_amount: totalAmount,
         currency,
-        allocations: plan.categories.map((category) => ({
+        allocations: (plan?.categories ?? []).map((category) => ({
           category_id: category.category_id,
           amount: parseBudgetDraft(categoryDrafts[category.category_id] ?? '') ?? 0,
         })),
-        tag_allocations: (plan.tags ?? []).map((tag) => ({
+        tag_allocations: (plan?.tags ?? []).map((tag) => ({
           tag: tag.tag,
           amount: parseBudgetDraft(tagDrafts[tag.tag] ?? '') ?? 0,
         })),
       })
-      await queryClient.invalidateQueries({ queryKey: getBudgetPlanQueryKey(selectedMonth) })
+      await queryClient.invalidateQueries({
+        queryKey: getBudgetPlanQueryKey(selectedMonth, budgetAsOfDate),
+      })
       await queryClient.invalidateQueries({ queryKey: ['/budgets/plan'] })
       setSaveDialogOpen(false)
       toast.success(scope === 'this_month' ? 'Monthly budget saved.' : 'Budget template saved.')
@@ -316,7 +319,7 @@ export function BudgetingPage() {
               </div>
             </div>
 
-            {planQuery.isLoading ? (
+            {planQuery.isLoading || reportingCurrencyLoading || !reportingCurrency ? (
               <BudgetPlanSkeleton />
             ) : planQuery.isError ? (
               <Alert variant="destructive">
@@ -362,7 +365,6 @@ export function BudgetingPage() {
                     )}
                   </div>
                 </section>
-
                 <section className="flex flex-col gap-4">
                   <div className="border-b border-zinc-100 pb-3">
                     <h2 className="text-lg font-semibold tracking-tight text-zinc-950">
@@ -388,59 +390,71 @@ export function BudgetingPage() {
                     )}
                   </div>
                 </section>
-
-                <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
-                  <DialogContent className="sm:rounded-[18px] rounded-[18px]">
-                    <DialogHeader>
-                      <DialogTitle>Save budget changes</DialogTitle>
-                      <DialogDescription>
-                        Save this as a one-month exception or make it the default template from{' '}
-                        {formatMonthLabel(selectedMonth)} onward.
-                      </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 sm:space-x-0">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setSaveDialogOpen(false)}
-                        disabled={savePlan.isPending}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => {
-                          void commitSave('this_month')
-                        }}
-                        disabled={savePlan.isPending}
-                      >
-                        Only this month
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          void commitSave('from_month')
-                        }}
-                        disabled={savePlan.isPending}
-                      >
-                        From this month onward
-                      </Button>
-                    </DialogFooter>
-                  </DialogContent>
-                </Dialog>
               </>
+            ) : planResult?.availability === 'unavailable' ? (
+              <Alert>
+                <AlertTitle>No budget plan for this month</AlertTitle>
+                <AlertDescription>
+                  Enter a global monthly budget, then save it for this month or as a template.
+                </AlertDescription>
+              </Alert>
             ) : null}
+
+            <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
+              <DialogContent className="sm:rounded-[18px] rounded-[18px]">
+                <DialogHeader>
+                  <DialogTitle>Save budget changes</DialogTitle>
+                  <DialogDescription>
+                    Save this as a one-month exception or make it the default template from{' '}
+                    {formatMonthLabel(selectedMonth)} onward.
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogFooter className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 sm:space-x-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setSaveDialogOpen(false)}
+                    disabled={savePlan.isPending}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      void commitSave('this_month')
+                    }}
+                    disabled={savePlan.isPending}
+                  >
+                    Only this month
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      void commitSave('from_month')
+                    }}
+                    disabled={savePlan.isPending}
+                  >
+                    From this month onward
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </div>
         </main>
       </div>
 
       <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-end gap-2">
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" size="sm">
             <Link to={setMonthlyBudgetChatHref()}>Set with AI</Link>
           </Button>
-          <Button type="button" onClick={requestSave} disabled={savePlan.isPending || !plan}>
+          <Button
+            type="button"
+            size="sm"
+            onClick={requestSave}
+            disabled={savePlan.isPending || !planResult}
+          >
             Save budget
           </Button>
         </div>

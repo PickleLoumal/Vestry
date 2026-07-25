@@ -1,0 +1,217 @@
+---
+title: Manage and troubleshoot
+description: Edit, pause, resume, run, reset, delete, and diagnose Automations without losing their audit trail.
+---
+
+Open **Automations** and select an item to reach its detail page.
+
+The detail page shows:
+
+- current status;
+- instructions;
+- Automation memory;
+- model and reasoning configuration;
+- trigger preview and next run;
+- previous Runs and linked Chats.
+
+## Run now
+
+Select **Run now** to queue a manual Run.
+
+Use it:
+
+- after creating an Automation;
+- after changing instructions, trigger, model, capabilities, skills, or access;
+- after resetting memory;
+- after correcting ledger data that affected an earlier result;
+- while a paused Automation is being diagnosed.
+
+A paused Automation can still run manually. A completed one-time Automation cannot.
+
+## Edit an automation
+
+Use **Edit details** for the full form, or update supported fields from the detail page.
+
+Review:
+
+- instructions;
+- trigger and profile timezone;
+- model and reasoning mode;
+- web search;
+- capabilities;
+- skills;
+- access grants.
+
+Changing enabled capabilities requires a fresh access review.
+
+An edit creates a new definition version. It applies to future Runs and cancels queued work that still carries an obsolete definition. An Attempt already running keeps its frozen snapshot.
+
+After a material edit, use **Run now** and inspect the result before relying on the next trigger.
+
+## Pause an automation
+
+Pause when:
+
+- you are correcting its instructions or access;
+- its source data is temporarily unreliable;
+- repeated failures need investigation;
+- you no longer want scheduled or event-triggered Runs;
+- an approval interruption requires review.
+
+Pausing stops future schedule and event matches and clears the next-run projection. It preserves the definition, memory, and history.
+
+Pause is not a cancellation control for an Attempt that is already running. Open its Chat to inspect or stop that work through the available Chat control.
+
+## Resume an automation
+
+Before resuming, check:
+
+- why it was paused;
+- the most recent failed or approval-blocked Chat;
+- instructions and trigger;
+- profile timezone;
+- model availability;
+- capabilities, skills, and grants;
+- whether the required ledger context still exists.
+
+Resuming:
+
+- makes the trigger active again;
+- resets the consecutive-failure counter;
+- establishes a new event cursor;
+- calculates the next schedule from the current time.
+
+Events observed during the pause are not replayed into the resumed Automation.
+
+## Reset memory
+
+Use **Reset memory** when persistent context is wrong or obsolete.
+
+The current memory is archived locally before Vestry creates a clean version. Run and Chat history remains available.
+
+See [Runs and memory](/docs/automations/runs-and-memory) for the full memory lifecycle.
+
+## Delete an automation
+
+Delete an Automation only when the standing job should no longer exist.
+
+Deletion removes its definition, trigger, grants, and Automation run records from the Automation workspace. Vestry archives its local Automation memory, and its standard Chat conversations remain in Chat history.
+
+Deletion does not reverse:
+
+- ledger records created elsewhere;
+- approved financial proposals;
+- changes already applied by previous Runs;
+- external actions already completed.
+
+Use the owning feature to inspect or reverse those changes when reversal is supported.
+
+## Diagnose a run that did not start
+
+Check:
+
+- the Automation is **Active**;
+- it has a next run when it includes a schedule;
+- the profile timezone is correct;
+- the cron expression or one-time date is valid;
+- Vestry was running when the schedule became due;
+- the event type and conditions match the ledger activity;
+- the event occurred after the current definition or resume cursor;
+- another Run is not already active for the same Automation.
+
+After downtime, Vestry creates one catch-up scheduled Run rather than replaying every missed interval.
+
+For an event trigger, open the trigger preview and confirm the field, comparison, aggregate window, and amount basis. Events are coalesced when they arrive within the configured window.
+
+## Diagnose a queued run
+
+A queued Run may be:
+
+- waiting for its trigger coalescing window;
+- waiting for an earlier Run of the same Automation to finish;
+- waiting for an automatic retry delay;
+- waiting for the resident scheduler to claim it.
+
+If the Automation definition changes before dispatch, Vestry cancels stale queued work instead of running old instructions or grants.
+
+## Diagnose a failed run
+
+Open the linked Chat and identify the earliest failing boundary:
+
+- unclear or invalid instructions;
+- missing ledger data;
+- unavailable model or provider;
+- web-source failure;
+- unavailable capability;
+- permission requirement;
+- tool or validation failure;
+- memory completion failure;
+- transient scheduler or worker interruption.
+
+Transient execution failures are retried automatically after increasing delays. When all retries are exhausted, the Run becomes failed.
+
+Do not repeatedly select **Run now** without understanding the failure; this creates additional Runs rather than repairing the original definition.
+
+## Diagnose an approval pause
+
+When a Run needs permission:
+
+- the Run shows **Needs approval**;
+- the Automation pauses;
+- the linked Attempt Chat remains available;
+- unfinished work is not written to Automation memory.
+
+Review the requested tool, action, arguments, and scope in Chat.
+
+A capability grant and a financial proposal approval are separate controls. Granting tool access does not approve the financial change produced by that tool.
+
+## Diagnose automatic pausing
+
+An Automation can pause automatically because:
+
+- a Run requires approval;
+- three consecutive scheduled occurrences ultimately failed;
+- a one-time occurrence ultimately failed.
+
+Inspect the status, pause reason, most recent Runs, and linked Chats before resuming.
+
+## Diagnose inconsistent results
+
+Check that the instructions define:
+
+- one stable outcome;
+- an exact time period;
+- the required source context;
+- missing-data behavior;
+- a fixed output structure;
+- explicit change boundaries.
+
+Review Automation memory for an obsolete assumption. Reset it only when the retained context is the problem; otherwise correct the instructions or source data.
+
+## Diagnose missing or stale external information
+
+Confirm web search is enabled only when required.
+
+When current public information matters, state:
+
+- which sources Vestry should prefer;
+- the relevant effective date;
+- how to handle conflicting sources;
+- what to do when the information is unavailable.
+
+Ledger-only reviews should normally keep web search disabled.
+
+## Diagnose unwanted changes
+
+Review:
+
+- enabled capabilities;
+- access grants;
+- instruction boundaries;
+- proposals generated by the Run;
+- the linked Chat;
+- the owning ledger record.
+
+Remove unnecessary action or proposal capabilities, make the instruction explicitly read-only, review access again, and test manually before resuming triggered execution.
+
+Scheduled and event-driven execution never removes the requirement to review controlled financial proposals.

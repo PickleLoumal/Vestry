@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { ToolPermissionCard } from '../ToolPermissionCard'
 import type { ToolPermissionState } from '../types'
 
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
 describe('ToolPermissionCard.permission', () => {
   it('renders authorization requests and forwards decisions', () => {
     const onDecision = vi.fn()
@@ -28,6 +32,32 @@ describe('ToolPermissionCard.permission', () => {
     expect(onDecision).toHaveBeenCalledWith('call_1', true)
   })
 
+  it('renders memory writes as a compact intermediate authorization', () => {
+    const onDecision = vi.fn()
+    const permission: ToolPermissionState = {
+      callId: 'call_memory_pending',
+      toolName: 'remember',
+      arguments: {
+        memory_type: 'financial_state',
+        title: 'Personal financial preference',
+        body: 'Keep this preference available for future guidance.',
+      },
+      decision: 'ask',
+      status: 'pending',
+      reason: 'Memory updates require your approval.',
+      matchedRule: 'memory-write-confirmation',
+    }
+
+    render(<ToolPermissionCard permission={permission} onDecision={onDecision} />)
+
+    expect(screen.getByText('Vestry Agent would like to update your memory.')).toBeInTheDocument()
+    expect(
+      screen.queryByText('Keep this preference available for future guidance.')
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }))
+    expect(onDecision).toHaveBeenCalledWith('call_memory_pending', true)
+  })
+
   it('renders memory update permissions by payload shape instead of a field table', () => {
     const memoryArguments = Object.fromEntries([
       ['memory_type', 'financial_state'],
@@ -48,22 +78,11 @@ describe('ToolPermissionCard.permission', () => {
       matchedRule: 'user-decision',
     }
 
-    render(<ToolPermissionCard permission={permission} onDecision={vi.fn()} />)
+    const { container } = render(
+      <ToolPermissionCard permission={permission} onDecision={vi.fn()} />
+    )
 
-    expect(screen.queryByText('Authorized')).not.toBeInTheDocument()
-    expect(screen.getByText('Memorised').parentElement).toHaveClass('inline-flex')
-    expect(screen.getAllByText('花呗逾期状态与用户态度')).toHaveLength(1)
-    expect(screen.getByText(/花呗账单自 2026-04-08 起逾期/)).toBeInTheDocument()
-    expect(screen.getByText('Why:')).toBeInTheDocument()
-    expect(screen.getByText('How to apply:')).toBeInTheDocument()
-    expect(screen.queryByText('Memory update')).not.toBeInTheDocument()
-    expect(screen.queryByText('Tool permission')).not.toBeInTheDocument()
-    expect(screen.queryByText('95% confidence')).not.toBeInTheDocument()
-    expect(screen.queryByText('User approved the action.')).not.toBeInTheDocument()
-    expect(screen.queryByText('Notes')).not.toBeInTheDocument()
-    expect(screen.queryByText('Field')).not.toBeInTheDocument()
-    expect(screen.queryByText('Value')).not.toBeInTheDocument()
-    expect(screen.queryByText('Body')).not.toBeInTheDocument()
+    expect(container).toBeEmptyDOMElement()
     expect(screen.queryByText('Title')).not.toBeInTheDocument()
     expect(screen.queryByText('Memory Type')).not.toBeInTheDocument()
     expect(screen.queryByText('Financial state')).not.toBeInTheDocument()
@@ -71,7 +90,8 @@ describe('ToolPermissionCard.permission', () => {
     expect(screen.queryByText('Policy match · user-decision')).not.toBeInTheDocument()
   })
 
-  it('renders trusted Automation confirmation context before creation', () => {
+  it('renders Automation changes as a compact authorization row', () => {
+    const onDecision = vi.fn(() => new Promise<void>(() => undefined))
     const permission: ToolPermissionState = {
       callId: 'call_automation',
       toolName: 'automation_manage',
@@ -102,15 +122,16 @@ describe('ToolPermissionCard.permission', () => {
       matchedRule: 'automation-mutation-confirmation',
     }
 
-    render(<ToolPermissionCard permission={permission} onDecision={vi.fn()} />)
+    render(<ToolPermissionCard permission={permission} onDecision={onDecision} />)
 
-    expect(screen.getByText('Create Automation')).toBeInTheDocument()
-    expect(screen.getByText('Cron 0 9 * * 1-5 · Asia/Hong_Kong')).toBeInTheDocument()
-    expect(screen.getByText(/2026-07-13T01:00:00\+00:00/)).toBeInTheDocument()
-    expect(screen.getByText('xai · grok-4.3-latest')).toBeInTheDocument()
-    expect(screen.getByText('Current user only (user-1)')).toBeInTheDocument()
-    expect(screen.getByText('ledger_read')).toBeInTheDocument()
-    expect(screen.getByText('ledger_read · invoke · current user')).toBeInTheDocument()
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.getByText('Vestry would like to create an automation.')).toBeInTheDocument()
+    expect(screen.getByText('Morning brief')).toHaveClass('text-zinc-400')
+    expect(screen.queryByText('Cron 0 9 * * 1-5 · Asia/Hong_Kong')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }))
+
+    expect(onDecision).toHaveBeenCalledWith('call_automation', true)
+    expect(screen.getByRole('button', { name: 'Authorize' })).toBeDisabled()
+    expect(screen.queryByText('Authorizing…')).not.toBeInTheDocument()
   })
 })

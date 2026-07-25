@@ -417,7 +417,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
             account=account,
         )
         current_effective = current
-        if account.subtype == "credit_card":
+        if account.type == "credit_card":
             exposures = await load_active_installment_exposures(
                 session=session,
                 ledger_id=account.ledger_id,
@@ -506,7 +506,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
             account=account,
         )
         after_effective = after
-        if account.subtype == "credit_card":
+        if account.type == "credit_card":
             exposures = await load_active_installment_exposures(
                 session=session,
                 ledger_id=account.ledger_id,

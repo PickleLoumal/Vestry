@@ -29,6 +29,99 @@ describe('ToolPermissionCard.subscription', () => {
     expect(screen.queryByText('Update subscription sub_netflix')).not.toBeInTheDocument()
   })
 
+  it('shows the executed next due date instead of the historical billing anchor', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-21T04:00:00Z'))
+    try {
+      const group = buildSubscriptionChangeProposalGroup()
+      const item = group.items[1]
+      group.status = 'approved'
+      item.status = 'approved'
+      const currentSubscription = {
+        ...(item.current_revision.details.current_subscription as Record<string, unknown>),
+      }
+      currentSubscription.billing_anchor_date = '2026-06-03'
+      item.current_revision.details = {
+        ...item.current_revision.details,
+        after: { amount: 200 },
+      }
+      item.current_revision.details.current_subscription = currentSubscription
+      const executionResult: Record<string, unknown> = {}
+      executionResult.next_due_date = '2026-08-03'
+      executionResult.billing_anchor_date = '2026-06-03'
+      item.execution_result = executionResult
+      group.items = [item]
+
+      render(
+        <ToolPermissionCard
+          proposalGroup={group}
+          messageId={42}
+          canAct={false}
+          onApproveProposalGroup={vi.fn()}
+          onRejectProposalGroup={vi.fn()}
+          onEditProposalGroupItem={vi.fn()}
+        />
+      )
+
+      expect(screen.getByText('In 13 days')).toBeInTheDocument()
+      expect(screen.queryByText('7 weeks ago')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('renders approved as a full-width status pill below the proposal card', () => {
+    const group = buildSubscriptionChangeProposalGroup()
+    group.status = 'approved'
+    group.items = group.items.map((item) => ({ ...item, status: 'approved' }))
+
+    render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct={false} />)
+
+    const statusPill = screen.getByRole('status', { name: 'Approved' })
+    expect(statusPill).toHaveAttribute('data-slot', 'proposal-approved-bar')
+    expect(statusPill).toHaveClass('w-full', 'rounded-full', 'bg-emerald-50')
+    expect(statusPill).not.toHaveClass('border')
+    const actionRegion = statusPill.closest('[data-slot="proposal-decision-pills"]')
+    expect(actionRegion).not.toBeNull()
+    expect(actionRegion?.previousElementSibling).not.toBeNull()
+    expect(actionRegion?.previousElementSibling).not.toContainElement(statusPill)
+  })
+
+  it('does not label a legacy billing anchor as the next due date', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-21T04:00:00Z'))
+    try {
+      const group = buildSubscriptionChangeProposalGroup()
+      const item = group.items[1]
+      const currentSubscription = {
+        ...(item.current_revision.details.current_subscription as Record<string, unknown>),
+      }
+      currentSubscription.billing_anchor_date = '2026-06-03'
+      item.current_revision.details = {
+        ...item.current_revision.details,
+        after: { amount: 200 },
+      }
+      item.current_revision.details.current_subscription = currentSubscription
+      group.items = [item]
+
+      render(
+        <ToolPermissionCard
+          proposalGroup={group}
+          messageId={42}
+          canAct
+          onApproveProposalGroup={vi.fn()}
+          onRejectProposalGroup={vi.fn()}
+          onEditProposalGroupItem={vi.fn()}
+        />
+      )
+
+      expect(screen.queryByText('Next due')).not.toBeInTheDocument()
+      expect(screen.queryByText('7 weeks ago')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('offers edit controls only for create and update subscription changes', () => {
     render(
       <ToolPermissionCard

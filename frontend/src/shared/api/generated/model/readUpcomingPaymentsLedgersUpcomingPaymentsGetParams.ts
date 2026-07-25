@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { ReadUpcomingPaymentsLedgersUpcomingPaymentsGetSourceTypesAnyOfItem } from './readUpcomingPaymentsLedgersUpcomingPaymentsGetSourceTypesAnyOfItem'
 
 export type ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams = {
   /**
@@ -13,4 +14,5 @@ export type ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams = {
    */
   horizon_days?: number
   include_overdue?: boolean
+  source_types?: ReadUpcomingPaymentsLedgersUpcomingPaymentsGetSourceTypesAnyOfItem[] | null
 }

@@ -37,15 +37,18 @@ function monthRange(period: string): { start: string; end: string; label: string
 
 export interface CategoryMatrixDrilldownProps {
   selected: SelectedMatrixCell | null
+  reportingCurrency: string
   onClose: () => void
 }
 
 function DrilldownBody({
   selected,
   range,
+  reportingCurrency,
 }: {
   selected: SelectedMatrixCell
   range: { start: string; end: string; label: string }
+  reportingCurrency: string
 }) {
   const navigate = useNavigate()
   const { data, isLoading, isError } = useTransactionsList({
@@ -59,7 +62,7 @@ function DrilldownBody({
   const transactions = data?.transactions ?? []
   const showPath = selected.categoryPath && selected.categoryPath !== selected.categoryName
   const total = transactions.reduce((acc, tx) => acc + (tx.amount_base ?? 0), 0)
-  const totalCurrency = transactions[0]?.reporting_currency ?? 'HKD'
+  const totalCurrency = reportingCurrency
   const hasTransactions = transactions.length > 0
 
   return (
@@ -151,7 +154,11 @@ function DrilldownList({
   )
 }
 
-export function CategoryMatrixDrilldown({ selected, onClose }: CategoryMatrixDrilldownProps) {
+export function CategoryMatrixDrilldown({
+  selected,
+  reportingCurrency,
+  onClose,
+}: CategoryMatrixDrilldownProps) {
   const range = selected ? monthRange(selected.period) : null
 
   return (
@@ -162,7 +169,9 @@ export function CategoryMatrixDrilldown({ selected, onClose }: CategoryMatrixDri
       }}
     >
       <SheetContent className="p-0">
-        {selected && range ? <DrilldownBody selected={selected} range={range} /> : null}
+        {selected && range ? (
+          <DrilldownBody selected={selected} range={range} reportingCurrency={reportingCurrency} />
+        ) : null}
       </SheetContent>
     </Sheet>
   )

@@ -8,11 +8,15 @@ from cryptography.exceptions import InvalidTag
 
 from vestry.config import settings
 from vestry.infrastructure.clients import xai_responses
+from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
+from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
 from vestry.runtime.provider_credentials import (
     decrypt_secret,
     encrypt_secret,
+    normalize_user_managed_provider,
     provider_credentials_scope,
+    resolve_platform_billed_credential,
     resolve_provider_api_key,
 )
 
@@ -55,6 +59,50 @@ def test_bound_user_never_falls_back_to_deployment_key() -> None:
         assert resolve_provider_api_key("xai") == "user-a-key"
 
 
+def test_cached_deepseek_client_ignores_actor_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "deepseek_api_key", "platform-deepseek-key")
+    monkeypatch.setattr(
+        settings,
+        "deepseek_provider_account_id",
+        "deepseek-platform-default",
+    )
+    client = DeepSeekResponsesClient()
+
+    with provider_credentials_scope({"deepseek": "user-a-key"}):
+        credential = client._credential()
+
+    assert credential is not None
+    assert credential.api_key == "platform-deepseek-key"
+    assert credential.provider_account_id == "deepseek-platform-default"
+
+
+def test_cached_qwen_client_resolves_the_current_actor_key() -> None:
+    client = QwenResponsesClient()
+
+    with provider_credentials_scope({"qwen": "user-a-key"}):
+        assert client._headers()["Authorization"] == "Bearer user-a-key"
+    with provider_credentials_scope({"qwen": "user-b-key"}):
+        assert client._headers()["Authorization"] == "Bearer user-b-key"
+
+
+@pytest.mark.parametrize("provider", ["deepseek", "glm"])
+def test_platform_billed_providers_ignore_actor_byok_scope(provider: str) -> None:
+    with provider_credentials_scope({provider: "legacy-user-key"}):
+        credential = resolve_platform_billed_credential(
+            provider,  # type: ignore[arg-type]
+            deployment_fallback="vestry-platform-key",
+            provider_account_id=f"{provider}-platform-default",
+        )
+
+    assert credential is not None
+    assert credential.api_key == "vestry-platform-key"
+    assert credential.provider_account_id == f"{provider}-platform-default"
+    with pytest.raises(ValueError, match="Vestry-funded"):
+        normalize_user_managed_provider(provider)
+
+
 @pytest.mark.asyncio
 async def test_cached_xai_client_uses_the_current_users_key(
     monkeypatch: pytest.MonkeyPatch,
@@ -70,7 +118,7 @@ async def test_cached_xai_client_uses_the_current_users_key(
 
     monkeypatch.setattr(xai_responses, "record_ai_usage", ignore_usage)
     client = XAIResponsesClient()
-    client._http = httpx.AsyncClient(  # noqa: SLF001 - verifies client boundary
+    client._http = httpx.AsyncClient(
         base_url="https://api.x.ai/v1",
         transport=httpx.MockTransport(handler),
     )

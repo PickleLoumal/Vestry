@@ -13,6 +13,22 @@ vi.mock('@/components/transactions/api', () => ({
 }))
 
 const BUDGET_PLAN: BudgetPlanResponse = {
+  availability: 'available',
+  unavailable_reason: null,
+  issues: [],
+  query_scope: {
+    ledger_id: 'ledger-test',
+    month: '2026-01',
+    as_of: '2026-01-02',
+    timezone: 'Asia/Hong_Kong',
+    reporting_currency: 'HKD',
+    category_grain: 'root_expense',
+    respect_budget_exclusion: true,
+  },
+  scope_fingerprint: 'scope-test',
+  source_revision: 'revision-test',
+  ledger_id: 'ledger-test',
+  timezone: 'Asia/Hong_Kong',
   month: '2026-01',
   source_type: 'override',
   effective_month: '2026-01',
@@ -64,12 +80,13 @@ const BUDGET_PLAN: BudgetPlanResponse = {
     historical_unavailable_reason: 'insufficient_history',
   },
   categories: [],
+  leaf_allocations: [],
   tags: [],
 }
 
 describe('buildExpenseKpiBlock', () => {
   it('uses the backend dynamic daily budget instead of static month pacing', () => {
-    const block = buildExpenseKpiBlock(null, BUDGET_PLAN)
+    const block = buildExpenseKpiBlock(null, BUDGET_PLAN, 'HKD')
 
     expect(block.expenseBudgetLine).toMatchObject({
       budget: 3000,
@@ -80,8 +97,15 @@ describe('buildExpenseKpiBlock', () => {
     })
   })
 
+  it('uses Settings currency when a stale budget response disagrees', () => {
+    const block = buildExpenseKpiBlock(null, BUDGET_PLAN, 'USD')
+
+    expect(block.currency).toBe('USD')
+    expect(block.expenseBudgetLine?.currency).toBe('USD')
+  })
+
   it('shows today spend against the backend daily budget in the toolbar', () => {
-    const block = buildExpenseKpiBlock(null, BUDGET_PLAN)
+    const block = buildExpenseKpiBlock(null, BUDGET_PLAN, 'HKD')
 
     render(<ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />)
 
@@ -118,7 +142,7 @@ describe('buildExpenseKpiBlock', () => {
         historical_risk_band: 'high',
       },
     }
-    const block = buildExpenseKpiBlock(null, deficitPlan)
+    const block = buildExpenseKpiBlock(null, deficitPlan, 'HKD')
 
     const { container } = render(
       <ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />
@@ -270,6 +294,7 @@ describe('aggregateSavingsGoalKpi', () => {
           } as never
         }
         isLoading={false}
+        reportingCurrency="HKD"
         savingsGoals={[hkdGoal, usdGoal]}
         startDate="2026-07-01"
         endDate="2026-07-16"
@@ -312,6 +337,14 @@ describe('aggregateSavingsGoalKpi', () => {
       savingsTotal: null,
       savingsTargetTotal: null,
       unavailableReason: 'reporting-conversion-required',
+    })
+  })
+
+  it('does not throw while the nullable reporting-currency setting is loading', () => {
+    expect(aggregateSavingsGoalKpi([], null)).toEqual({
+      savingsTotal: 0,
+      savingsTargetTotal: 0,
+      unavailableReason: null,
     })
   })
 })

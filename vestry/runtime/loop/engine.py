@@ -1,0 +1,587 @@
+"""Turn-owned Vestry execution loop.
+
+The loop is intentionally framework-free.  One run owns one provider snapshot,
+one event emitter, one retrieval snapshot, and one model/tool loop.  Services
+may publish progress through the emitter, but they cannot stamp or reorder the
+public event envelope.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Any, TypeVar
+
+from vestry.attribution.contracts import (
+    AnswerBlock,
+    BlockquoteBlock,
+    ListBlock,
+    ProposalRefBlock,
+)
+from vestry.attribution.evaluation import (
+    ShadowEvaluationInput,
+    ShadowEvaluationRunner,
+)
+from vestry.logging import get_logger
+from vestry.runtime.contracts import (
+    AnswerDocumentEvent,
+    ArtifactEvent,
+    ProviderAttemptSummary,
+    RetrievalEvent,
+    RunCompletedEvent,
+    RunError,
+    RunFailedEvent,
+    RunOutput,
+    RunStartedEvent,
+    RuntimeStreamEvent,
+    VerificationEvent,
+    WorkActivityEvent,
+)
+from vestry.runtime.json_types import thaw_json_object, thaw_json_value
+from vestry.runtime.loop.context import TurnContextSnapshot
+from vestry.runtime.loop.event_stream import RunEventEmitter
+from vestry.runtime.loop.models import (
+    AgentOutcome,
+    TurnExecutionContext,
+    TurnOutcome,
+    TurnRequest,
+    TurnRoute,
+    TurnStatus,
+    VestryLoopServices,
+)
+from vestry.runtime.loop.prefetch import TurnPrefetch
+from vestry.runtime.providers.base import ProviderRegistry
+from vestry.runtime.providers.contracts import ResolvedProvider
+from vestry.runtime.run_usage import run_usage_registry
+
+logger = get_logger(__name__)
+_ItemT = TypeVar("_ItemT")
+
+
+@dataclass(frozen=True, slots=True)
+class TurnStreamUpdate:
+    """A streamed event batch or the immutable terminal turn outcome."""
+
+    events: tuple[RuntimeStreamEvent, ...] = ()
+    result: TurnOutcome | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "events", tuple(self.events))
+
+
+@dataclass(slots=True)
+class TurnRun:
+    """Cancellable owner for one live loop task and its FIFO event stream."""
+
+    emitter: RunEventEmitter
+    _task: asyncio.Task[TurnOutcome]
+
+    async def events(self) -> AsyncIterator[RuntimeStreamEvent]:
+        async for event in self.emitter.stream():
+            yield event
+
+    async def result(self) -> TurnOutcome:
+        return await self._task
+
+    def cancel(self) -> None:
+        self._task.cancel()
+
+    @property
+    def done(self) -> bool:
+        return self._task.done()
+
+
+class VestryLoop:
+    """Execute one immutable turn through admission, retrieval, tools and proof.
+
+    The shape follows the session-task model used by Codex: a run is a
+    cancellable task, all producers share an immutable step context, and the
+    event emitter is the only public ordering authority.  The model/tool loop
+    remains dynamic; retrieval is skipped only for a fail-closed direct route.
+    """
+
+    def __init__(
+        self,
+        *,
+        services: VestryLoopServices,
+        provider_registry: ProviderRegistry | None = None,
+        shadow_evaluation_runner: ShadowEvaluationRunner | None = None,
+    ) -> None:
+        self._services = services
+        self._provider_registry = provider_registry or ProviderRegistry()
+        self._shadow_evaluation_runner = shadow_evaluation_runner
+        self._shadow_tasks: set[asyncio.Task[Any]] = set()
+        self._lifecycle_lock = asyncio.Lock()
+        self._closing = False
+        self._closed = False
+
+    def start(
+        self,
+        request: TurnRequest,
+        *,
+        start_sequence: int = 0,
+        emitter: RunEventEmitter | None = None,
+        emit_started: bool = True,
+    ) -> TurnRun:
+        owned_emitter = emitter or RunEventEmitter(
+            run_id=request.run_id,
+            start_sequence=start_sequence,
+        )
+        if owned_emitter.run_id != request.run_id:
+            raise ValueError("TurnRequest and RunEventEmitter run ids must match")
+        task = asyncio.create_task(
+            self.execute(
+                request,
+                emitter=owned_emitter,
+                emit_started=emit_started,
+            ),
+            name=f"vestry-turn-{request.run_id}",
+        )
+        return TurnRun(emitter=owned_emitter, _task=task)
+
+    async def invoke(
+        self,
+        request: TurnRequest,
+        *,
+        start_sequence: int = 0,
+    ) -> TurnOutcome:
+        return await self.start(
+            request,
+            start_sequence=start_sequence,
+        ).result()
+
+    async def stream(
+        self,
+        request: TurnRequest,
+        *,
+        start_sequence: int = 0,
+    ) -> AsyncIterator[TurnStreamUpdate]:
+        run = self.start(request, start_sequence=start_sequence)
+        try:
+            async for event in run.events():
+                yield TurnStreamUpdate(events=(event,))
+            yield TurnStreamUpdate(result=await run.result())
+        finally:
+            if not run.done:
+                run.cancel()
+                await asyncio.gather(run.result(), return_exceptions=True)
+
+    async def execute(
+        self,
+        request: TurnRequest,
+        *,
+        emitter: RunEventEmitter,
+        emit_started: bool,
+    ) -> TurnOutcome:
+        """Run the admitted request using an existing single-owner emitter.
+
+        A coordinator may emit admission/preparation events first and then pass
+        the same emitter here with ``emit_started=False``.  No event is copied
+        or restamped at that boundary.
+        """
+
+        if emitter.run_id != request.run_id:
+            raise ValueError("TurnRequest and RunEventEmitter run ids must match")
+
+        started_at = time.perf_counter()
+        provider: ResolvedProvider | None = None
+        prefetch: TurnPrefetch | None = None
+        stage = "provider_resolution"
+        try:
+            provider = self._provider_registry.resolve(
+                provider=request.provider,
+                provider_model=request.provider_model,
+            )
+            turn_snapshot = TurnContextSnapshot.from_turn_request(request)
+            if emit_started:
+                emitter.emit(
+                    RunStartedEvent,
+                    node="turn",
+                    input=request.query,
+                    thread_id=request.session_id,
+                    assistant_id=request.assistant_id,
+                    metadata=thaw_json_object(request.metadata),
+                )
+
+            stage = "admission"
+            activity_id = turn_snapshot.work_activity_item_id("matching_capabilities")
+            emitter.emit(
+                WorkActivityEvent,
+                node="admission",
+                item_id=activity_id,
+                activity_key="matching_capabilities",
+                status="started",
+            )
+            prefetch = TurnPrefetch.start(
+                request=request,
+                provider_registry=self._provider_registry,
+                activation_context=turn_snapshot.skill_activation_context(),
+            )
+            plan = await prefetch.collect()
+            emitter.emit(
+                WorkActivityEvent,
+                node="admission",
+                item_id=activity_id,
+                activity_key="matching_capabilities",
+                status="completed",
+                duration_ms=plan.classifier_latency_ms,
+                metadata={
+                    "match_count": len(plan.recommended_skill_ids),
+                    "route": plan.route.value,
+                    "classifier_used": plan.classifier_used,
+                },
+            )
+
+            context = TurnExecutionContext(
+                request=request,
+                provider=provider,
+                emitter=emitter,
+                route=plan.route,
+                recommended_skill_ids=plan.recommended_skill_ids,
+                tool_runtime_state=turn_snapshot.tool_runtime_state,
+            )
+
+            if plan.route is TurnRoute.AGENTIC:
+                stage = "retrieval"
+                retrieval_id = turn_snapshot.work_activity_item_id("reviewing_context")
+                retrieval_started = time.perf_counter()
+                emitter.emit(
+                    WorkActivityEvent,
+                    node="retrieval",
+                    item_id=retrieval_id,
+                    activity_key="reviewing_context",
+                    status="started",
+                )
+                retrieval = await self._services.retrieval(context)
+                for record in retrieval.records:
+                    emitter.emit(
+                        RetrievalEvent,
+                        node="retrieval",
+                        source=record.source,
+                        query=record.query,
+                        items=record.items,
+                        duration_ms=record.duration_ms,
+                    )
+                source_counts = {
+                    record.source: len(record.items)
+                    for record in retrieval.records
+                    if record.items
+                }
+                emitter.emit(
+                    WorkActivityEvent,
+                    node="retrieval",
+                    item_id=retrieval_id,
+                    activity_key="reviewing_context",
+                    status="completed",
+                    duration_ms=max(
+                        0,
+                        int((time.perf_counter() - retrieval_started) * 1000),
+                    ),
+                    metadata={
+                        "selected_item_count": retrieval.state.selected_item_count,
+                        "source_counts": source_counts,
+                    },
+                )
+                context = replace(context, retrieval=retrieval.state)
+
+            stage = "agent"
+            agent = await self._services.agent(context)
+            context = replace(
+                context,
+                tool_runtime_state=agent.tool_runtime_state,
+                rollout_response_items=agent.rollout_response_items,
+                final_response_identity=agent.final_response_identity,
+            )
+
+            stage = "verification"
+            verification = await self._services.verification(context, agent)
+            record = verification.record
+            emitter.emit(
+                VerificationEvent,
+                node="verification",
+                verifier=record.verifier,
+                status=record.status,
+                summary=record.summary,
+                graph_hash=record.graph_hash,
+                issues=record.issues,
+                checked_claim_count=record.checked_claim_count,
+                checked_mention_count=record.checked_mention_count,
+                checked_formula_count=record.checked_formula_count,
+            )
+
+            stage = "finalize"
+            artifacts = self._unique_by(
+                agent.artifacts,
+                key=lambda artifact: artifact.artifact_id,
+            )
+            self._validate_proposal_anchors(agent, verification.answer.document.blocks)
+            usage_snapshot = run_usage_registry.get(request.run_id)
+            output = RunOutput(
+                document=verification.answer.document,
+                attribution=verification.answer.attribution,
+                artifacts=artifacts,
+                usage=agent.usage,
+                duration_ms=max(0, int((time.perf_counter() - started_at) * 1000)),
+                provider_model=(
+                    usage_snapshot.provider_model
+                    if usage_snapshot is not None
+                    else provider.model
+                ),
+                provider_attempts=(
+                    usage_snapshot.provider_attempts
+                    if usage_snapshot is not None
+                    else ProviderAttemptSummary()
+                ),
+            )
+            for artifact in artifacts:
+                emitter.emit(
+                    ArtifactEvent,
+                    node="finalize",
+                    artifact=artifact,
+                )
+            emitter.emit(
+                AnswerDocumentEvent,
+                node="finalize",
+                document=verification.answer.document,
+                attribution=verification.answer.attribution,
+            )
+            emitter.emit(
+                RunCompletedEvent,
+                node="finalize",
+                output=output,
+                rollout_response_items=tuple(
+                    thaw_json_object(item) for item in agent.rollout_response_items
+                ),
+                final_response_identity=(
+                    thaw_json_object(agent.final_response_identity)
+                    if agent.final_response_identity is not None
+                    else None
+                ),
+            )
+            outcome = TurnOutcome(
+                request=request,
+                provider=provider,
+                status=TurnStatus.COMPLETED,
+                events=emitter.events,
+                output=output,
+                tool_runtime_state=agent.tool_runtime_state,
+            )
+            return outcome
+        except asyncio.CancelledError:
+            return self._fail(
+                request=request,
+                provider=provider,
+                emitter=emitter,
+                code="TURN_CANCELLED",
+                message="Vestry turn was cancelled.",
+                stage=stage,
+                exception_type="CancelledError",
+                retryable=True,
+            )
+        except Exception as exc:
+            logger.exception(
+                "vestry_loop_failed",
+                run_id=request.run_id,
+                stage=stage,
+                error=str(exc),
+            )
+            return self._fail(
+                request=request,
+                provider=provider,
+                emitter=emitter,
+                code=f"{stage.upper()}_FAILED",
+                message=str(exc).strip() or f"Vestry loop {stage} failed",
+                stage=stage,
+                exception_type=exc.__class__.__name__,
+                retryable=False,
+            )
+        finally:
+            if prefetch is not None:
+                await prefetch.close()
+            if not emitter.closed:
+                await emitter.close()
+
+    async def close(self) -> None:
+        """Drain loop-owned shadow work before closing shared provider transports.
+
+        Shadow evaluation uses the same provider registry as the live turn.  The
+        loop therefore owns both resources and must close them in that order.
+        Concurrent/repeated shutdown requests join this lifecycle boundary
+        instead of racing provider teardown against an evaluator still in flight.
+        """
+
+        async with self._lifecycle_lock:
+            if self._closed:
+                return
+
+            self._closing = True
+            try:
+                pending = tuple(self._shadow_tasks)
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
+                    self._shadow_tasks.difference_update(pending)
+                await self._provider_registry.close()
+            except BaseException:
+                # A cancelled/failed shutdown may be retried by its owner.  New
+                # shadow submissions remain disabled only while close is active.
+                self._closing = False
+                raise
+            else:
+                self._closed = True
+
+    def _fail(
+        self,
+        *,
+        request: TurnRequest,
+        provider: ResolvedProvider | None,
+        emitter: RunEventEmitter,
+        code: str,
+        message: str,
+        stage: str,
+        exception_type: str,
+        retryable: bool,
+    ) -> TurnOutcome:
+        error = RunError(
+            code=code,
+            message=message,
+            retryable=retryable,
+            details={"stage": stage, "exception_type": exception_type},
+        )
+        usage_snapshot = run_usage_registry.get(request.run_id)
+        if emitter.terminal_event is None:
+            emitter.emit(
+                RunFailedEvent,
+                node=stage,
+                error=error,
+                usage=(usage_snapshot.usage if usage_snapshot is not None else None),
+                provider_model=(
+                    usage_snapshot.provider_model
+                    if usage_snapshot is not None
+                    else (provider.model if provider is not None else None)
+                ),
+                provider_attempts=(
+                    usage_snapshot.provider_attempts
+                    if usage_snapshot is not None
+                    else ProviderAttemptSummary()
+                ),
+            )
+        return TurnOutcome(
+            request=request,
+            provider=provider,
+            status=TurnStatus.FAILED,
+            events=emitter.events,
+            error=error,
+        )
+
+    def has_shadow_evaluation(self, outcome: TurnOutcome) -> bool:
+        """Return whether the completed outcome owns a shadow-evaluation job."""
+
+        return self._shadow_evaluation_runner is not None and outcome.output is not None
+
+    async def run_shadow_evaluation(self, outcome: TurnOutcome) -> None:
+        """Run the shadow evaluator as an explicitly scheduled terminal job.
+
+        ``TurnCoordinator`` calls this only after the public terminal is durable
+        and the accounting manifest is sealed.  The answer is already canonical;
+        evaluator failure is reported through the accounting barrier and cannot
+        rewrite the terminal outcome.
+        """
+
+        runner = self._shadow_evaluation_runner
+        if runner is None or outcome.output is None:
+            return
+        if self._closing or self._closed:
+            raise RuntimeError("Vestry Loop is closing")
+
+        task: asyncio.Task[Any] | None = None
+        try:
+            task = runner.submit(
+                ShadowEvaluationInput(
+                    graph=outcome.output.attribution,
+                    tags={
+                        "provider": (
+                            outcome.provider.name.value
+                            if outcome.provider is not None
+                            else ""
+                        ),
+                        "model": outcome.output.provider_model or "",
+                    },
+                )
+            )
+            if not isinstance(task, asyncio.Task):
+                raise TypeError("ShadowEvaluationRunner.submit() must return a Task")
+            self._shadow_tasks.add(task)
+            evaluation = await task
+            for failure in evaluation.failures:
+                logger.warning(
+                    "attribution_shadow_evaluation_degraded",
+                    run_id=outcome.request.run_id,
+                    stage=failure.stage,
+                    claim_id=failure.claim_id,
+                    check_id=failure.check_id,
+                    error=failure.message,
+                    exception_type=failure.exception_type,
+                )
+            if evaluation.failures:
+                raise RuntimeError("shadow evaluation completed with checker failures")
+        finally:
+            if task is not None:
+                self._shadow_tasks.discard(task)
+
+    @staticmethod
+    def _unique_by(items: Sequence[_ItemT], *, key: Any) -> tuple[_ItemT, ...]:
+        seen: set[str] = set()
+        ordered: list[_ItemT] = []
+        for item in items:
+            item_key = key(item)
+            if item_key in seen:
+                continue
+            seen.add(item_key)
+            ordered.append(item)
+        return tuple(ordered)
+
+    @staticmethod
+    def _validate_proposal_anchors(
+        agent: AgentOutcome,
+        blocks: tuple[AnswerBlock, ...],
+    ) -> None:
+        successful_group_ids: set[str] = set()
+        for tool_result in agent.tool_results:
+            if tool_result.status != "success" or tool_result.output is None:
+                continue
+            raw_output = thaw_json_value(tool_result.output)
+            if not isinstance(raw_output, Mapping):
+                continue
+            raw_group = raw_output.get("proposal_group") or raw_output.get("proposal")
+            if not isinstance(raw_group, Mapping):
+                continue
+            raw_group_id = raw_group.get("group_id")
+            if isinstance(raw_group_id, str) and raw_group_id.strip():
+                successful_group_ids.add(raw_group_id.strip())
+
+        document_group_ids: set[str] = set()
+
+        def visit(children: tuple[AnswerBlock, ...]) -> None:
+            for block in children:
+                if isinstance(block, ProposalRefBlock):
+                    if block.group_id in document_group_ids:
+                        raise ValueError(
+                            f"Proposal group {block.group_id} appears more than once"
+                        )
+                    document_group_ids.add(block.group_id)
+                elif isinstance(block, ListBlock):
+                    for item in block.items:
+                        visit(item.blocks)
+                elif isinstance(block, BlockquoteBlock):
+                    visit(block.blocks)
+
+        visit(blocks)
+        if document_group_ids != successful_group_ids:
+            raise ValueError(
+                "Answer proposal anchors do not match successful proposal groups"
+            )
+
+
+__all__ = ["TurnRun", "TurnStreamUpdate", "VestryLoop"]

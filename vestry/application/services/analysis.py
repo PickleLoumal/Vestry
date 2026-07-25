@@ -6,140 +6,61 @@ Conversation/session history facade over a narrow history backend.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from vestry.application.services.session_history import SessionHistoryBackend
 from vestry.application.services.session_read_state import SessionReadStateService
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributedAnswer,
+    AttributionGraphSnapshot,
+)
 from vestry.logging import get_logger
-from vestry.runtime.answer_parts import normalize_analysis_parts_json
 
-_LEGACY_PLACEHOLDER_RUNWAY_TOOLS = {"quant_get_cashflow", "quant_get_balance"}
 logger = get_logger(__name__)
 
-
-def _normalize_parts_list(value: Any) -> list[dict[str, Any]] | None:
-    return normalize_analysis_parts_json(value)
-
-
-def _legacy_document_to_parts(document: Any) -> list[dict[str, Any]] | None:
-    if not isinstance(document, dict) or not isinstance(document.get("blocks"), list):
-        return None
-
-    parts: list[dict[str, Any]] = []
-    previous_block_type: str | None = None
-    for block in document["blocks"]:
-        if not isinstance(block, dict) or not isinstance(block.get("parts"), list):
-            continue
-
-        block_type = block.get("type")
-        next_parts: list[dict[str, Any]] = []
-        if block_type == "heading":
-            next_parts.append({"type": "text", "text": "## "})
-        elif block_type == "bullet_item":
-            next_parts.append({"type": "text", "text": "- "})
-
-        for part in block["parts"]:
-            if not isinstance(part, dict):
-                continue
-            if part.get("kind") == "text" and isinstance(part.get("text"), str):
-                next_parts.append({"type": "text", "text": part["text"]})
-                continue
-            if part.get("kind") == "fact_ref" and isinstance(part.get("fact_id"), str):
-                fact_id = part["fact_id"].strip()
-                if fact_id:
-                    next_parts.append({"type": "ref", "fact_id": fact_id})
-
-        if not next_parts:
-            continue
-
-        if parts:
-            separator = (
-                "\n"
-                if block_type == "bullet_item" and previous_block_type == "bullet_item"
-                else "\n\n"
-            )
-            parts.append({"type": "text", "text": separator})
-
-        parts.extend(next_parts)
-        previous_block_type = block_type if isinstance(block_type, str) else None
-
-    return _normalize_parts_list(parts)
+_REMOVED_HISTORY_FIELDS = frozenset(
+    {
+        "facts",
+        "formula_fact_ids",
+        "formulas",
+        "markdown",
+        "markdown_compat",
+        "parts",
+        "references",
+        "source_urls",
+        "stream_version",
+        "verified_claims",
+    }
+)
 
 
-def _canonical_parts(item: dict[str, Any]) -> list[dict[str, Any]]:
-    # Treat empty normalized lists like "missing parts". DB rows may persist
-    # `parts: []`, which must not suppress markdown / legacy document replay.
-    parts = _normalize_parts_list(item.get("parts"))
-    if parts:
-        return parts
+def _canonical_attributed_answer(
+    item: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    document_raw = item.get("document")
+    attribution_raw = item.get("attribution")
+    if (document_raw is None) != (attribution_raw is None):
+        raise ValueError("history document and attribution must be present together")
+    if document_raw is None:
+        return None, None
 
-    document = item.get("document")
-    document_parts = _normalize_parts_list(document)
-    if document_parts:
-        return document_parts
-
-    legacy_parts = _legacy_document_to_parts(document)
-    if legacy_parts:
-        return legacy_parts
-
-    text = (
-        item.get("markdown_compat")
-        or item.get("markdown")
-        or item.get("response_summary")
+    document = (
+        document_raw
+        if isinstance(document_raw, AnswerDocument)
+        else AnswerDocument.model_validate_json(json.dumps(document_raw))
     )
-    if isinstance(text, str) and text.strip():
-        return [{"type": "text", "text": text}]
-
-    return []
-
-
-def _is_legacy_placeholder_runway_fact(fact: Any) -> bool:
-    if not isinstance(fact, dict):
-        return False
-    if fact.get("label") != "Runway":
-        return False
-    if fact.get("tool_name") not in _LEGACY_PLACEHOLDER_RUNWAY_TOOLS:
-        return False
-    if fact.get("field_path") != "metrics.survival_runway.months":
-        return False
-
-    try:
-        return float(fact.get("numeric_value")) == 0.0
-    except (TypeError, ValueError):
-        return False
-
-
-def _normalize_history_facts(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return []
-    return [
-        fact
-        for fact in value
-        if isinstance(fact, dict) and not _is_legacy_placeholder_runway_fact(fact)
-    ]
-
-
-def _normalize_history_verified_claims(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return []
-    return [claim for claim in value if isinstance(claim, dict)]
-
-
-def _normalize_history_thinking_steps(value: Any) -> Any:
-    if not isinstance(value, list):
-        return value
-
-    steps: list[dict[str, Any]] = []
-    for step in value:
-        if not isinstance(step, dict):
-            continue
-        normalized_step = dict(step)
-        if isinstance(normalized_step.get("evidence"), list):
-            normalized_step["evidence"] = _normalize_history_facts(
-                normalized_step["evidence"]
-            )
-        steps.append(normalized_step)
-    return steps
+    attribution = (
+        attribution_raw
+        if isinstance(attribution_raw, AttributionGraphSnapshot)
+        else AttributionGraphSnapshot.model_validate_json(json.dumps(attribution_raw))
+    )
+    answer = AttributedAnswer(document=document, attribution=attribution)
+    return (
+        answer.document.model_dump(mode="json"),
+        answer.attribution.model_dump(mode="json"),
+    )
 
 
 async def _hydrate_proposal_groups_from_store(
@@ -244,12 +165,20 @@ async def _hydrate_approvals_from_proposal_store(
 
 
 def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
-    """
-    Stable API shape for canonical structured session history.
-    """
-    facts = _normalize_history_facts(item.get("facts"))
-    formula_fact_ids = item.get("formula_fact_ids")
+    """Return the typed answer/attribution history contract without fallbacks."""
+
+    removed_fields = sorted(_REMOVED_HISTORY_FIELDS.intersection(item))
+    if removed_fields:
+        raise ValueError(
+            "history row uses removed answer fields: " + ", ".join(removed_fields)
+        )
+
+    document, attribution = _canonical_attributed_answer(item)
     success = item.get("success")
+    interaction_kind = item.get("interaction_kind") or "chat_turn"
+    if success is not False and interaction_kind == "chat_turn" and document is None:
+        raise ValueError("successful chat history requires document and attribution")
+
     proposal_groups: list[Any] = []
     meta = item.get("interaction_metadata")
     if isinstance(meta, dict):
@@ -263,25 +192,21 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
             artifacts = raw_artifacts
     normalized = {
         "id": item.get("id"),
+        "parent_interaction_id": item.get("parent_interaction_id"),
+        "branch_id": item.get("branch_id"),
+        "branch_origin_id": item.get("branch_origin_id"),
         "query": item.get("query"),
         "response_summary": item.get("response_summary"),
-        "markdown": item.get("markdown"),
         "tools_used": item.get("tools_used") or [],
         "output_schema": item.get("output_schema"),
-        "source_urls": item.get("source_urls") or [],
         "artifacts": artifacts,
-        "thinking_steps": _normalize_history_thinking_steps(item.get("thinking_steps")),
+        "thinking_steps": item.get("thinking_steps"),
         "thinking_start_ms": item.get("thinking_start_ms"),
         "reasoning_text": item.get("reasoning_text"),
-        "references": item.get("references") or [],
-        "formulas": item.get("formulas") or {},
-        "parts": _canonical_parts(item),
-        "facts": facts,
-        "verified_claims": _normalize_history_verified_claims(
-            item.get("verified_claims")
-        ),
-        "formula_fact_ids": formula_fact_ids if formula_fact_ids is not None else {},
-        "interaction_kind": item.get("interaction_kind") or "chat_turn",
+        "document": document,
+        "attribution": attribution,
+        "posthoc_verification": item.get("posthoc_verification"),
+        "interaction_kind": interaction_kind,
         "interaction_metadata": item.get("interaction_metadata"),
         "approvals": item.get("approvals") or [],
         "proposal_groups": proposal_groups,
@@ -290,13 +215,6 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "feedback_vote": item.get("feedback_vote"),
         "created_at": item.get("created_at"),
     }
-    stream_version = item.get("stream_version")
-    if isinstance(stream_version, str) and stream_version.strip():
-        # The renderer uses this contract version to decide whether an
-        # unanchored proposal is genuine legacy history. Never erase it from a
-        # canonical response or a v2 row could silently enter the legacy
-        # after-body compatibility path.
-        normalized["stream_version"] = stream_version.strip()
     return normalized
 
 

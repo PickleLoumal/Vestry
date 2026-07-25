@@ -1,9 +1,8 @@
 """
 Responses-native tool registry for the unified analysis agent.
 
-Every custom tool declares a ToolFactConfig that maps its output to the correct
-fact extractor(s).  ``_attach_facts`` replaces the former ``_attach_quant_facts``
-and uses the per-tool config for source attribution and fact extraction.
+Every custom tool declares a ``ToolEvidenceConfig`` mapping its structured
+output to canonical attribution evidence.
 """
 
 from __future__ import annotations
@@ -31,10 +30,11 @@ from vestry.orchestrator.tool_pool import (
     assemble_tool_pool,
 )
 from vestry.orchestrator.tool_search import (
-    apply_deferred_tool_semantics,
+    apply_catalog_exposure_policy,
     build_tool_search_handler,
 )
 from vestry.orchestrator.tools.handlers import (
+    build_budget_handlers,
     build_cashflow_handlers,
     build_ledger_read_handlers,
     build_market_handlers,
@@ -47,6 +47,7 @@ from vestry.orchestrator.tools.handlers import (
 )
 from vestry.orchestrator.tools.spec import (
     _ASK_USER_QUESTION_TOOL,
+    _BUDGET_TOOLS,
     _CASHFLOW_TOOLS,
     _LEDGER_READ_TOOLS,
     _MARKET_TOOLS,
@@ -68,6 +69,7 @@ from vestry.orchestrator.tools.spec import (
     _tool_result_fetch_def,
     _tool_result_fetch_unavailable,
     _tool_search_def,
+    _use_tool_def,
 )
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
@@ -79,15 +81,16 @@ from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
-    from vestry.agents.scout import ScoutAgent
+    from vestry.application.services.dream_consolidation import (
+        DreamConsolidationService,
+    )
     from vestry.automation.service import AutomationService
     from vestry.infrastructure.rag.curated import CuratedMemoryService
-    from vestry.infrastructure.rag.dream_profile import DreamProfileService
     from vestry.orchestrator.onboarding_runtime import OnboardingFacadeFactory
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
-FactExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
-FactSource = Literal["quant", "calc", "scout"]
+EvidenceExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
+EvidenceSource = Literal["quant", "calc", "scout"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +103,12 @@ class ResponseToolRegistry:
     def get_tool_def(self, name: str) -> ToolDef | None:
         for tool_def in self.tool_defs:
             if tool_def.matches_name(name):
+                return tool_def
+        return None
+
+    def get_tool_def_by_ref(self, tool_ref: str) -> ToolDef | None:
+        for tool_def in self.tool_defs:
+            if tool_def.tool_ref == tool_ref:
                 return tool_def
         return None
 
@@ -126,18 +135,17 @@ def _validate_production_tool_contracts(tool_defs: tuple[ToolDef, ...]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Per-tool fact configs
+# Per-tool evidence configs
 # ---------------------------------------------------------------------------
 
 
 def create_tool_registry(
     quant_agent: QuantAgent,
-    scout_agent: ScoutAgent,
     proposal_service: Any | None = None,
     *,
     include_runtime_skill_tool: bool = True,
     curated: CuratedMemoryService | None = None,
-    dream_profile_service: DreamProfileService | None = None,
+    dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ToolRegistry:
@@ -151,19 +159,21 @@ def create_tool_registry(
 
     custom_tool_handlers: dict[str, ToolHandler] = {
         "tool_result_fetch": _tool_result_fetch_unavailable,
+        **build_budget_handlers(),
         **build_quant_handlers(quant_agent),
         **build_cashflow_handlers(quant_agent),
         **build_risk_handlers(quant_agent),
         **build_valuation_handlers(quant_agent),
-        **build_market_handlers(quant_agent, scout_agent),
+        **build_market_handlers(quant_agent),
         **build_scoring_handlers(quant_agent),
-        **build_travel_handlers(scout_agent),
+        **build_travel_handlers(),
         **build_ledger_read_handlers(),
         ASK_USER_QUESTION_TOOL_NAME: ask_user_question_handler,
         **proposal_handlers,
     }
 
     custom_tool_groups = (
+        ("budget", _BUDGET_TOOLS),
         ("quant", _QUANT_TOOLS),
         ("cashflow", _CASHFLOW_TOOLS),
         ("risk", _RISK_TOOLS),
@@ -268,8 +278,8 @@ def create_tool_registry(
             remember_handler = make_remember_handler(curated)
             custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
             tool_defs.append(_remember_tool_def(handler=remember_handler))
-    if dream_profile_service is not None:
-        profile_tools = make_dream_profile_tool_defs(dream_profile_service)
+    if dream_consolidation_service is not None:
+        profile_tools = make_dream_profile_tool_defs(dream_consolidation_service)
         tool_defs.extend(profile_tools)
         for tool_def in profile_tools:
             if tool_def.custom_handler is not None:
@@ -281,31 +291,33 @@ def create_tool_registry(
                 catalog_provider=lambda: tuple(tool_defs),
             )
         )
-    tool_defs = list(apply_deferred_tool_semantics(tool_defs))
+    tool_defs = list(apply_catalog_exposure_policy(tool_defs))
     base_registry = ToolRegistry(tool_defs=tuple(tool_defs))
     tool_search_handler = build_tool_search_handler(base_registry)
-    finalized_tool_defs = (*tool_defs, _tool_search_def(handler=tool_search_handler))
+    finalized_tool_defs = (
+        *tool_defs,
+        _tool_search_def(handler=tool_search_handler),
+        _use_tool_def(),
+    )
     _validate_production_tool_contracts(finalized_tool_defs)
     return ToolRegistry(tool_defs=finalized_tool_defs)
 
 
 def create_request_tool_pool(
     quant_agent: QuantAgent,
-    scout_agent: ScoutAgent,
     proposal_service: Any | None = None,
     request_ctx: ToolPoolRequest | None = None,
     *,
     include_runtime_skill_tool: bool = True,
-    dream_profile_service: DreamProfileService | None = None,
+    dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> RequestScopedToolPool:
     registry = create_tool_registry(
         quant_agent=quant_agent,
-        scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
-        dream_profile_service=dream_profile_service,
+        dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
         onboarding_facade_factory=onboarding_facade_factory,
     )
@@ -314,21 +326,19 @@ def create_request_tool_pool(
 
 def create_all_tools(
     quant_agent: QuantAgent,
-    scout_agent: ScoutAgent,
     proposal_service: Any | None = None,
     request_ctx: ToolPoolRequest | None = None,
     *,
     include_runtime_skill_tool: bool = True,
-    dream_profile_service: DreamProfileService | None = None,
+    dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ResponseToolRegistry:
     registry = create_tool_registry(
         quant_agent=quant_agent,
-        scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
-        dream_profile_service=dream_profile_service,
+        dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
         onboarding_facade_factory=onboarding_facade_factory,
     )

@@ -1,7 +1,7 @@
+import { Shimmer } from '@/components/ai-elements/shimmer'
 import { ChevronRightIcon } from '@/components/ui/Icons'
-import { StructuredDocumentRenderer } from '@/components/widgets'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
-import type { FactRow, NormalizedToolDisplay, VerifiedClaim } from '@/shared/api/streaming'
+import type { NormalizedToolDisplay } from '@/shared/api/streaming'
 import { Fragment, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { RunTimelineItem } from './types'
@@ -9,17 +9,20 @@ import type { RunTimelineItem } from './types'
 type ToolTimelineItem = Extract<RunTimelineItem, { kind: 'tool' }>
 type NonCommentaryTimelineItem = Exclude<RunTimelineItem, { kind: 'commentary' }>
 type TimelineRenderContext = { isActive: boolean }
-type ToolCapability = NormalizedToolDisplay['capability_kind']
+type ToolCapability = NormalizedToolDisplay['capability_kind'] | 'unknown'
 type CapabilitySummaryPart = {
   verb: string
   count: number
   unit: string
 }
 
+type ToolGroupMode = 'parallel' | 'consecutive'
+
 type TimelineSegment =
   | { kind: 'item'; item: RunTimelineItem }
   | {
-      kind: 'parallel_tool_group'
+      kind: 'tool_group'
+      mode: ToolGroupMode
       groupId: string
       stableKey: string
       size: number
@@ -51,9 +54,9 @@ const toolDisplay = (item: ToolTimelineItem): NormalizedToolDisplay | null =>
   item.display ?? normalizeToolDisplay(asRecord(item.step.metadata)?.display)
 
 const resolveToolCapability = (item: ToolTimelineItem): ToolCapability =>
-  toolDisplay(item)?.capability_kind ?? 'legacy_unknown'
+  toolDisplay(item)?.capability_kind ?? 'unknown'
 
-const isToolTerminal = (item: ToolTimelineItem): boolean => {
+export const isToolTimelineItemTerminal = (item: ToolTimelineItem): boolean => {
   const metadata = asRecord(item.step.metadata)
   const status = nonBlankString(metadata?.status)?.toLowerCase()
   const displayState = toolDisplay(item)?.state.toLowerCase()
@@ -65,6 +68,31 @@ const isToolTerminal = (item: ToolTimelineItem): boolean => {
     /^(Completed|Failed|Generated)\b/.test(item.step.action)
   )
 }
+
+const isActiveTimelineCandidate = (item: RunTimelineItem): boolean => {
+  switch (item.kind) {
+    case 'work_activity':
+      return item.status === 'started'
+    case 'tool':
+      return !isToolTimelineItemTerminal(item)
+    case 'thinking':
+      return item.status === 'streaming'
+    case 'ask_question':
+    case 'permission':
+      return item.permission.status === 'pending'
+    case 'proposal':
+      return item.proposalGroup.status === 'pending'
+    default:
+      return false
+  }
+}
+
+export const hasActiveRunTimelineCandidate = (items: RunTimelineItem[]): boolean =>
+  items.some(isActiveTimelineCandidate)
+
+const isToolGroupRunning = (segment: Extract<TimelineSegment, { kind: 'tool_group' }>): boolean =>
+  (segment.mode === 'parallel' && segment.tools.length < segment.size) ||
+  segment.tools.some((item) => !isToolTimelineItemTerminal(item))
 
 const capabilitySummaryPart = (
   capability: ToolCapability,
@@ -86,12 +114,12 @@ const capabilitySummaryPart = (
       return { verb: active ? 'Running' : 'Completed', count, unit: plural('action') }
     case 'analysis':
       return { verb: active ? 'Loading' : 'Loaded', count, unit: plural('tool') }
-    case 'legacy_unknown':
+    case 'unknown':
       return { verb: active ? 'Running' : 'Ran', count, unit: plural('tool') }
   }
 }
 
-const summarizeParallelTools = (
+const summarizeTools = (
   tools: ToolTimelineItem[],
   size: number,
   active: boolean
@@ -103,7 +131,7 @@ const summarizeParallelTools = (
   }
   const notYetObserved = Math.max(0, size - tools.length)
   if (notYetObserved > 0) {
-    orderedCounts.set('legacy_unknown', (orderedCounts.get('legacy_unknown') ?? 0) + notYetObserved)
+    orderedCounts.set('unknown', (orderedCounts.get('unknown') ?? 0) + notYetObserved)
   }
 
   return [...orderedCounts.entries()].map(([capability, count]) =>
@@ -111,30 +139,81 @@ const summarizeParallelTools = (
   )
 }
 
-const parallelSummaryLabel = (parts: CapabilitySummaryPart[]): string =>
+const toolGroupSummaryLabel = (parts: CapabilitySummaryPart[]): string =>
   parts.map((part) => `${part.verb} ${part.count} ${part.unit}`).join(', ')
 
-const ParallelToolSummaryText = ({
+const latestRunningTool = (tools: ToolTimelineItem[]): ToolTimelineItem | null => {
+  for (let index = tools.length - 1; index >= 0; index -= 1) {
+    if (!isToolTimelineItemTerminal(tools[index])) {
+      return tools[index]
+    }
+  }
+  return null
+}
+
+const activeToolLabel = (item: ToolTimelineItem): { verb: string; name: string; label: string } => {
+  const display = toolDisplay(item)
+  const verb = capabilitySummaryPart(resolveToolCapability(item), 1, true).verb
+  const name = display?.user_facing_name ?? item.toolName
+  return { verb, name, label: `${verb} ${name}` }
+}
+
+const ToolGroupActiveText = ({
+  tool,
+  chevron,
+  shimmer,
+}: {
+  tool: ToolTimelineItem
+  chevron: ReactNode
+  shimmer: boolean
+}) => {
+  const { verb, name } = activeToolLabel(tool)
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1" data-tool-group-active>
+      {shimmer ? (
+        <Shimmer as="span" className="shrink-0 font-normal text-zinc-400" textSwapOnChange={false}>
+          {verb}
+        </Shimmer>
+      ) : (
+        <span className="shrink-0 font-normal text-zinc-400">{verb}</span>
+      )}
+      <span className="min-w-0 truncate text-zinc-700">{name}</span>
+      {chevron}
+    </span>
+  )
+}
+
+const ToolGroupSummaryText = ({
   parts,
   chevron,
+  isActive,
 }: {
   parts: CapabilitySummaryPart[]
   chevron: ReactNode
+  isActive: boolean
 }) => {
   if (parts.length === 0) return null
   return (
-    <span className="inline-flex min-w-0 max-w-full items-baseline gap-1" data-tool-group-summary>
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1" data-tool-group-summary>
       <span className="min-w-0 truncate">
         {parts.map((part, index) => (
           <Fragment key={`${part.verb}-${part.unit}-${index}`}>
             {index > 0 ? <span className="text-zinc-400">,</span> : null}
             {index > 0 ? ' ' : null}
-            <span
-              className={index > 0 ? 'ml-1 font-normal text-zinc-400' : 'font-normal text-zinc-400'}
-              {...(index === 0 ? { 'data-tool-group-summary-verb': '' } : {})}
-            >
-              {part.verb}
-            </span>{' '}
+            {isActive && index === 0 ? (
+              <Shimmer as="span" className="font-normal text-zinc-400" textSwapOnChange={false}>
+                {part.verb}
+              </Shimmer>
+            ) : (
+              <span
+                className={
+                  index > 0 ? 'ml-1 font-normal text-zinc-400' : 'font-normal text-zinc-400'
+                }
+                {...(index === 0 ? { 'data-tool-group-summary-verb': '' } : {})}
+              >
+                {part.verb}
+              </span>
+            )}{' '}
             <span className="text-zinc-700">{part.count}</span>{' '}
             <span className="text-zinc-500">{part.unit}</span>
           </Fragment>
@@ -148,39 +227,64 @@ const ParallelToolSummaryText = ({
 const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
   const segments: TimelineSegment[] = []
   for (const item of items) {
-    const group = item.kind === 'tool' ? item.executionGroup : undefined
-    if (!group || group.mode !== 'parallel' || group.size <= 1) {
+    if (item.kind !== 'tool') {
       segments.push({ kind: 'item', item })
+      continue
+    }
+    const group = item.executionGroup
+    if (!group || group.mode !== 'parallel' || group.size <= 1) {
+      const previous = segments.at(-1)
+      if (previous?.kind === 'tool_group' && previous.mode === 'consecutive') {
+        previous.tools.push(item)
+        previous.size = previous.tools.length
+      } else {
+        segments.push({
+          kind: 'tool_group',
+          mode: 'consecutive',
+          groupId: item.callId,
+          stableKey: `consecutive:${item.callId}`,
+          size: 1,
+          tools: [item],
+        })
+      }
       continue
     }
 
     const previous = segments.at(-1)
-    if (previous?.kind === 'parallel_tool_group' && previous.groupId === group.id) {
+    if (
+      previous?.kind === 'tool_group' &&
+      previous.mode === 'parallel' &&
+      previous.groupId === group.id
+    ) {
       previous.tools.push(item)
       previous.size = Math.max(previous.size, group.size)
       continue
     }
 
     segments.push({
-      kind: 'parallel_tool_group',
+      kind: 'tool_group',
+      mode: 'parallel',
       groupId: group.id,
-      stableKey: `${group.id}:${item.callId}`,
+      stableKey: `parallel:${group.id}:${item.callId}`,
       size: group.size,
       tools: [item],
     })
   }
 
   return segments.flatMap((segment, index): TimelineSegment[] => {
-    if (segment.kind !== 'parallel_tool_group' || segment.tools.length >= segment.size) {
+    if (segment.kind !== 'tool_group') {
+      return [segment]
+    }
+    if (segment.mode === 'consecutive') {
+      return segment.tools.length === 1 ? [{ kind: 'item', item: segment.tools[0] }] : [segment]
+    }
+    if (segment.tools.length >= segment.size) {
       return [segment]
     }
 
-    // Scheduler-authored groups are emitted before their results. Once a later
-    // timeline boundary exists, or every visible member is terminal, no further
-    // visible member can legitimately join this segment. Older events could
-    // count hidden runtime calls in `size`; normalize those histories to the
-    // members the user can actually inspect instead of leaving a phantom runner.
-    const isSealed = index < segments.length - 1 || segment.tools.every(isToolTerminal)
+    // Once a later timeline boundary exists, or every visible member is terminal,
+    // no further visible member can legitimately join this segment.
+    const isSealed = index < segments.length - 1 || segment.tools.every(isToolTimelineItemTerminal)
     if (!isSealed) {
       return [segment]
     }
@@ -191,13 +295,15 @@ const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
   })
 }
 
-const ParallelToolGroup = ({
+const ToolGroup = ({
+  mode,
   groupId,
   size,
   tools,
   renderItem,
   isActive,
 }: {
+  mode: ToolGroupMode
   groupId: string
   size: number
   tools: ToolTimelineItem[]
@@ -206,49 +312,58 @@ const ParallelToolGroup = ({
 }) => {
   const panelId = useId()
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
-  const active = tools.length < size || tools.some((item) => !isToolTerminal(item))
-  const expanded = userExpanded ?? active
-  const summaryParts = summarizeParallelTools(tools, size, active)
-  const summaryLabel = parallelSummaryLabel(summaryParts)
+  const groupRunning =
+    (mode === 'parallel' && tools.length < size) ||
+    tools.some((item) => !isToolTimelineItemTerminal(item))
+  const expanded = userExpanded ?? groupRunning
+  const activeTool = latestRunningTool(tools)
+  const summaryParts = summarizeTools(tools, size, groupRunning)
+  const summaryLabel = activeTool
+    ? activeToolLabel(activeTool).label
+    : toolGroupSummaryLabel(summaryParts)
+  const chevron = (
+    <span
+      aria-hidden="true"
+      className={`inline-flex size-4 shrink-0 items-center justify-center text-zinc-400 transition-transform duration-150 ease-out ${expanded ? 'rotate-90' : ''}`}
+    >
+      <ChevronRightIcon className="size-3" strokeWidth={1.5} />
+    </span>
+  )
 
   return (
     <div
-      className="my-4 flex flex-col gap-2"
+      className="my-4 flex flex-col gap-1.5"
       data-run-timeline-item="tool_group"
-      data-parallel-tool-group={groupId}
-      data-testid={`parallel-tool-group-${groupId}`}
+      data-parallel-tool-group={mode === 'parallel' ? groupId : undefined}
+      data-consecutive-tool-group={mode === 'consecutive' ? groupId : undefined}
+      data-testid={`${mode}-tool-group-${groupId}`}
     >
       <button
         type="button"
-        className="group inline-flex max-w-full items-baseline text-left text-[13px] leading-relaxed text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/70"
+        data-work-status-text
+        className="vestry-type-normal group inline-flex max-w-full items-center text-left text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/70"
         aria-expanded={expanded}
         aria-controls={panelId}
         aria-label={summaryLabel}
-        onClick={() => setUserExpanded((current) => !(current ?? active))}
+        onClick={() => setUserExpanded((current) => !(current ?? groupRunning))}
       >
-        <ParallelToolSummaryText
-          parts={summaryParts}
-          chevron={
-            <span
-              aria-hidden="true"
-              className={`inline-flex size-4 shrink-0 items-center justify-center text-zinc-400 transition-transform duration-150 ease-out ${expanded ? 'rotate-90' : ''}`}
-            >
-              <ChevronRightIcon className="size-3" strokeWidth={1.5} />
-            </span>
-          }
-        />
+        {activeTool ? (
+          <ToolGroupActiveText tool={activeTool} shimmer={isActive} chevron={chevron} />
+        ) : (
+          <ToolGroupSummaryText parts={summaryParts} isActive={false} chevron={chevron} />
+        )}
       </button>
 
-      {/* Same gap-2 as header→first row; do not add a second mt-* here. */}
-      <div id={panelId} hidden={!expanded} className="flex flex-col gap-2">
-        {tools.map((item, index) => (
+      {/* Match the tool timeline's 1.5 row rhythm; do not add a second mt-* here. */}
+      <div id={panelId} hidden={!expanded} className="flex flex-col gap-1.5">
+        {tools.map((item) => (
           <div
             key={item.callId}
             className="min-w-0"
             data-run-timeline-item="tool"
             data-call-id={item.callId}
           >
-            {renderItem(item, { isActive: isActive && index === tools.length - 1 })}
+            {renderItem(item, { isActive: false })}
           </div>
         ))}
       </div>
@@ -261,19 +376,11 @@ export const RunActivityTimeline = ({
   messageScopeId,
   renderItem,
   active = false,
-  facts = [],
-  verifiedClaims = [],
-  selectedFactId,
-  onFactSelect,
 }: {
   items: RunTimelineItem[]
   messageScopeId: string
   renderItem: (item: NonCommentaryTimelineItem, context: TimelineRenderContext) => ReactNode
   active?: boolean
-  facts?: FactRow[]
-  verifiedClaims?: VerifiedClaim[]
-  selectedFactId?: string | null
-  onFactSelect?: (factId: string) => void
 }) => {
   if (items.length === 0) {
     return null
@@ -284,14 +391,11 @@ export const RunActivityTimeline = ({
   if (active) {
     for (let index = segments.length - 1; index >= 0; index -= 1) {
       const segment = segments[index]
-      if (
-        segment.kind === 'parallel_tool_group' ||
-        segment.item.kind === 'activity' ||
-        segment.item.kind === 'tool' ||
-        segment.item.kind === 'ask_question' ||
-        segment.item.kind === 'proposal' ||
-        segment.item.kind === 'verification'
-      ) {
+      const segmentIsActive =
+        segment.kind === 'tool_group'
+          ? isToolGroupRunning(segment)
+          : isActiveTimelineCandidate(segment.item)
+      if (segmentIsActive) {
         activeSegmentIndex = index
         break
       }
@@ -301,10 +405,11 @@ export const RunActivityTimeline = ({
   return (
     <div className="max-w-5xl" data-run-activity-timeline data-message-scope-id={messageScopeId}>
       {segments.map((segment, segmentIndex) => {
-        if (segment.kind === 'parallel_tool_group') {
+        if (segment.kind === 'tool_group') {
           return (
-            <ParallelToolGroup
-              key={`parallel:${segment.stableKey}`}
+            <ToolGroup
+              key={segment.stableKey}
+              mode={segment.mode}
               groupId={segment.groupId}
               size={segment.size}
               tools={segment.tools}
@@ -318,13 +423,9 @@ export const RunActivityTimeline = ({
         if (item.kind === 'commentary') {
           return (
             <div key={timelineItemKey(item)} className="my-4" data-run-timeline-item="commentary">
-              <StructuredDocumentRenderer
-                parts={[{ type: 'text', text: item.text }]}
-                facts={facts}
-                verifiedClaims={verifiedClaims}
-                selectedFactId={selectedFactId}
-                onFactSelect={onFactSelect}
-              />
+              <p className="whitespace-pre-wrap text-[14px] font-normal leading-7 text-zinc-900">
+                {item.text}
+              </p>
             </div>
           )
         }

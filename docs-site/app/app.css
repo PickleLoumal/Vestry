@@ -1,0 +1,1498 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+
+:root {
+  --fd-layout-width: 100vw;
+  --fd-sidebar-width: 248px;
+  --fd-toc-width: 250px;
+  --vestry-docs-sidebar-width: 248px;
+  --color-fd-background: hsl(0, 0%, 100%);
+  --color-fd-foreground: hsl(220, 5%, 11%);
+  --color-fd-muted: hsl(220, 8%, 96%);
+  --color-fd-muted-foreground: hsl(220, 4%, 42%);
+  --color-fd-card: hsl(0, 0%, 100%);
+  --color-fd-card-foreground: hsl(220, 5%, 11%);
+  --color-fd-popover: hsl(0, 0%, 100%);
+  --color-fd-popover-foreground: hsl(220, 5%, 11%);
+  --color-fd-primary: hsl(220, 5%, 11%);
+  --color-fd-primary-foreground: hsl(0, 0%, 100%);
+  --color-fd-secondary: hsl(220, 8%, 97%);
+  --color-fd-secondary-foreground: hsl(220, 5%, 16%);
+  --color-fd-accent: hsl(220, 8%, 95%);
+  --color-fd-accent-foreground: hsl(220, 5%, 12%);
+  --color-fd-border: hsl(220, 7%, 89%);
+  --color-fd-ring: hsl(220, 5%, 24%);
+  color-scheme: light;
+}
+
+html {
+  scrollbar-gutter: stable;
+  background: #fff;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::highlight(vestry-search-hit) {
+  background: rgba(247, 211, 92, 0.48);
+  color: inherit;
+}
+
+html > body[data-scroll-locked] {
+  /* biome-ignore lint/complexity/noImportantStyles: Overrides the inline scroll-lock compensation. */
+  margin-right: 0px !important;
+  /* biome-ignore lint/complexity/noImportantStyles: Keeps the full-width shell from shifting when search opens. */
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+body {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-synthesis: none;
+  font-weight: 400;
+  color: #1b1c1e;
+  letter-spacing: -0.011em;
+}
+
+.vestry-docs-brand {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  color: #18181b;
+  text-decoration: none;
+}
+
+.vestry-nav-logo {
+  display: block;
+  width: 32px;
+  height: 40px;
+  flex: none;
+  margin-left: -4px;
+  object-fit: contain;
+}
+
+.vestry-docs-title {
+  margin: 0;
+  color: #1b1c1e;
+  font-size: 40px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+.vestry-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+  color: #8a8b90;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.vestry-page-action {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  scale: 1;
+  text-decoration: none;
+  transition:
+    color 160ms ease,
+    scale 150ms ease-out;
+}
+
+.vestry-page-action:hover {
+  color: #3f3f46;
+}
+
+.vestry-page-action:active:not(:disabled) {
+  scale: 0.96;
+}
+
+.vestry-page-action:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid rgb(63 63 70 / 24%);
+  outline-offset: 3px;
+}
+
+.vestry-page-action:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.vestry-copy-icon {
+  position: relative;
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+
+.vestry-copy-icon-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  transform-origin: center;
+  transition-property: opacity, filter, scale;
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.vestry-copy-icon-idle {
+  scale: 1;
+  filter: blur(0);
+  opacity: 1;
+}
+
+.vestry-copy-icon-success {
+  scale: 0.25;
+  filter: blur(4px);
+  opacity: 0;
+}
+
+.vestry-copy-icon[data-copied="true"] .vestry-copy-icon-idle {
+  scale: 0.25;
+  filter: blur(4px);
+  opacity: 0;
+}
+
+.vestry-copy-icon[data-copied="true"] .vestry-copy-icon-success {
+  scale: 1;
+  filter: blur(0);
+  opacity: 1;
+}
+
+.vestry-page-actions-divider {
+  width: 1px;
+  height: 20px;
+  flex: none;
+  background: #e4e4e7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vestry-page-action,
+  .vestry-copy-icon-state {
+    transition-duration: 0.01ms;
+  }
+}
+
+.vestry-page-hero {
+  margin: 24px 0 0;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.vestry-page-hero img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.vestry-welcome-page {
+  max-width: 1080px;
+}
+
+.vestry-welcome-page .vestry-docs-body {
+  margin-top: 44px;
+}
+
+.vestry-welcome-page .vestry-docs-body > p:first-child {
+  max-width: 800px;
+}
+
+.vestry-docs-body .vestry-beta-invite-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: -8px;
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: #1b1c1e;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  text-decoration: none;
+  transition:
+    background-color 180ms ease,
+    transform 180ms ease;
+}
+
+.vestry-docs-body .vestry-beta-invite-link:hover {
+  background: #343539;
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.vestry-beta-invite-link > span:last-child {
+  color: #bfc0c4;
+  transition: transform 180ms ease;
+}
+
+.vestry-beta-invite-link:hover > span:last-child {
+  transform: translate(1px, -1px);
+}
+
+.vestry-welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.vestry-docs-body .vestry-welcome-card {
+  display: flex;
+  min-height: 184px;
+  flex-direction: column;
+  border: 1px solid #e5e5e7;
+  border-radius: 14px;
+  padding: 22px;
+  background: #fff;
+  color: #1b1c1e;
+  text-decoration: none;
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease;
+}
+
+.vestry-docs-body .vestry-welcome-card:hover {
+  border-color: #d1d2d5;
+  box-shadow: 0 14px 28px rgba(27, 28, 30, 0.07);
+  color: #1b1c1e;
+  transform: translateY(-2px);
+}
+
+.vestry-welcome-card-eyebrow {
+  color: #999a9f;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: inherit;
+}
+
+.vestry-welcome-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+  color: #1b1c1e;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.006em;
+  line-height: 1.5;
+}
+
+.vestry-welcome-card-title > span {
+  color: #b0b1b5;
+  font-size: 15px;
+  transition:
+    color 180ms ease,
+    transform 180ms ease;
+}
+
+.vestry-welcome-card:hover .vestry-welcome-card-title > span {
+  color: #494a4e;
+  transform: translate(2px, -2px);
+}
+
+.vestry-welcome-card-body {
+  margin-top: 12px;
+  color: #6b6c71;
+  font-size: inherit;
+  font-weight: 400;
+  letter-spacing: inherit;
+  line-height: inherit;
+}
+
+.vestry-welcome-page .vestry-docs-body > * + h2 {
+  margin-top: 72px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vestry-docs-body .vestry-beta-invite-link,
+  .vestry-beta-invite-link > span:last-child,
+  .vestry-docs-body .vestry-welcome-card,
+  .vestry-welcome-card-title > span {
+    transition-duration: 0.01ms;
+  }
+}
+
+.vestry-beta-page {
+  display: grid;
+  min-height: 100dvh;
+  background: #f7f7f6;
+  color: #1b1c1e;
+}
+
+.vestry-beta-layout {
+  display: grid;
+  width: min(1120px, 100%);
+  min-height: 100dvh;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 680px);
+  align-items: center;
+  justify-content: center;
+  gap: clamp(36px, 4vw, 64px);
+  margin: 0 auto;
+  padding: 48px 32px;
+}
+
+.vestry-beta-message {
+  max-width: 360px;
+}
+
+.vestry-beta-message h1 {
+  margin: 0;
+  color: #1b1c1e;
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.022em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.vestry-beta-copy {
+  max-width: 340px;
+  margin: 24px 0 0;
+  color: #606166;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: -0.011em;
+  line-height: 1.6;
+}
+
+.vestry-beta-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  border-radius: 999px;
+  padding: 7px 11px 7px 13px;
+  background: #1b1c1e;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  text-decoration: none;
+  transition:
+    background-color 180ms ease,
+    transform 180ms ease;
+}
+
+.vestry-beta-back:hover {
+  background: #35363a;
+  transform: translateY(-1px);
+}
+
+.vestry-beta-back > span {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.vestry-beta-visual {
+  width: 100%;
+  margin: 0;
+}
+
+.vestry-beta-visual img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.vestry-beta-back:focus-visible,
+.vestry-docs-body .vestry-beta-invite-link:focus-visible {
+  outline: 2px solid #3867d6;
+  outline-offset: 4px;
+}
+
+@media (max-width: 980px) {
+  .vestry-beta-layout {
+    grid-template-columns: 1fr;
+    align-content: center;
+    gap: 40px;
+    padding-block: 56px;
+  }
+
+  .vestry-beta-message {
+    max-width: 520px;
+  }
+
+  .vestry-beta-copy {
+    max-width: 440px;
+  }
+
+  .vestry-beta-visual {
+    max-width: 680px;
+  }
+}
+
+@media (max-width: 640px) {
+  .vestry-beta-layout {
+    gap: 42px;
+    padding-top: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vestry-beta-back {
+    transition-duration: 0.01ms;
+  }
+}
+
+.vestry-docs-body {
+  max-width: none;
+  margin-top: 24px;
+  color: #606166;
+  font-size: 15px;
+  line-height: 1.6;
+  letter-spacing: -0.011em;
+}
+
+.vestry-docs-description {
+  margin: 0;
+  color: #606166;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+}
+
+.vestry-docs-body > * + * {
+  margin-top: 16px;
+}
+
+.vestry-docs-body > * + h2 {
+  margin-top: 56px;
+}
+
+.vestry-docs-body > * + h3 {
+  margin-top: 32px;
+}
+
+.vestry-docs-body > * + h4 {
+  margin-top: 28px;
+}
+
+.vestry-docs-body h2 {
+  color: #1b1c1e;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.33;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+
+.vestry-docs-body h3 {
+  color: #1b1c1e;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.6;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+.vestry-docs-body h4 {
+  color: #1b1c1e;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: -0.006em;
+  text-wrap: balance;
+}
+
+.vestry-docs-body .vestry-docs-heading-link {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-decoration: none;
+}
+
+.vestry-docs-heading-copy {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #a1a1aa;
+  vertical-align: -1px;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.vestry-docs-heading-copy-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.vestry-docs-heading:hover .vestry-docs-heading-copy,
+.vestry-docs-heading-copy:focus-visible {
+  opacity: 1;
+}
+
+.vestry-docs-heading-copy:hover {
+  color: #52525b;
+}
+
+.vestry-docs-heading-copy:focus-visible {
+  outline: 1px solid #a1a1aa;
+  outline-offset: 1px;
+}
+
+.vestry-docs-body :is(p, li, figcaption, blockquote) {
+  text-wrap: pretty;
+}
+
+.vestry-docs-body :is(h2, h3, h4) + p {
+  margin-top: 12px;
+}
+
+.vestry-docs-body :is(ul, ol) {
+  padding-left: 24px;
+}
+
+.vestry-docs-body p + :is(ul, ol) {
+  margin-top: 12px;
+}
+
+.vestry-docs-body :is(ul, ol) > li + li {
+  margin-top: 8px;
+}
+
+.vestry-docs-body strong {
+  color: #1b1c1e;
+  font-weight: 500;
+}
+
+.vestry-docs-body a {
+  color: #242528;
+  font-weight: 400;
+  text-decoration-color: #b6b7ba;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition:
+    color 140ms ease,
+    text-decoration-color 140ms ease;
+}
+
+.vestry-docs-body a:hover {
+  color: #08090a;
+  text-decoration-color: #4e5055;
+}
+
+.vestry-docs-body table {
+  font-size: 14px;
+}
+
+.vestry-docs-body table :is(th, td) {
+  border-color: #ebebec;
+}
+
+.vestry-docs-body table th {
+  color: #1b1c1e;
+  font-weight: 500;
+}
+
+.vestry-plain-note,
+.vestry-plain-quote {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+
+.vestry-plain-quote {
+  padding-inline-start: 16px;
+  font-style: italic;
+}
+
+.vestry-plain-note > * + *,
+.vestry-plain-quote > * + * {
+  margin-top: 16px;
+}
+
+.vestry-code-block {
+  overflow-x: auto;
+  border: 1px solid #e5e5e7;
+  border-radius: 8px;
+  background: #f7f7f8;
+  padding: 16px;
+  color: #292a2d;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.vestry-code-block .line {
+  /* biome-ignore lint/complexity/noImportantStyles: Shiki's dual-theme rule otherwise applies its dark token color on the light docs surface. */
+  color: #292a2d !important;
+}
+
+.vestry-search-trigger,
+.vestry-search-full {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #71717a;
+  transition:
+    opacity 140ms ease,
+    color 140ms ease;
+}
+
+.vestry-search-trigger:hover,
+.vestry-search-full:hover {
+  color: #18181b;
+  opacity: 0.72;
+}
+
+.vestry-mobile-menu-trigger {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #71717a;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.vestry-mobile-menu-trigger:hover {
+  background: #f4f4f5;
+  color: #18181b;
+}
+
+.vestry-search-trigger:focus-visible,
+.vestry-mobile-menu-trigger:focus-visible,
+.vestry-search-full:focus-visible {
+  outline: 1px solid #7d7e83;
+  outline-offset: 2px;
+}
+
+#fd-search-dialog-content {
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgba(15, 23, 42, 0.2);
+}
+
+#fd-search-dialog-content > * {
+  border: 0;
+}
+
+#fd-search-dialog-content > :has(input[data-fd-search-dialog-input]) {
+  min-height: 52px;
+  gap: 10px;
+  padding: 6px 10px 6px 14px;
+}
+
+#fd-search-dialog-content input[data-fd-search-dialog-input] {
+  color: #18181b;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+#fd-search-dialog-content > :has(input[data-fd-search-dialog-input]) > button {
+  min-height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: #8a8b90;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+#fd-search-dialog-content
+  > :has(input[data-fd-search-dialog-input])
+  > button:hover {
+  background: rgba(228, 228, 231, 0.35);
+  color: #52525b;
+}
+
+#fd-search-dialog-content > [data-empty] > div {
+  gap: 0;
+  padding: 6px 8px 8px;
+}
+
+#fd-search-dialog-content button[aria-selected] {
+  min-height: 32px;
+  border-radius: 10px;
+  padding: 5px 8px;
+  color: #52525b;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+#fd-search-dialog-content button[aria-selected="true"] {
+  background: rgba(228, 228, 231, 0.5);
+  color: #18181b;
+}
+
+:where(#fd-search-dialog-content) button[aria-selected] > div:first-child {
+  color: #a1a1aa;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+:where(#fd-search-dialog-content) button[aria-selected] > div:last-child {
+  padding-left: 0;
+  color: inherit;
+  font-weight: 400;
+}
+
+:where(#fd-search-dialog-content) button[aria-selected] > div[role="none"],
+:where(#fd-search-dialog-content) button[aria-selected] > svg {
+  display: none;
+}
+
+:where(#fd-search-dialog-content) button[aria-selected] .underline {
+  color: #18181b;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.vestry-mobile-header {
+  position: sticky;
+  z-index: 30;
+  top: var(--fd-docs-row-1);
+  display: flex;
+  grid-area: header;
+  height: var(--fd-header-height);
+  align-items: center;
+  border-bottom: 1px solid #e6e6e8;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 0 12px 0 16px;
+  backdrop-filter: blur(12px);
+}
+
+.vestry-mobile-brand {
+  display: inline-flex;
+  align-items: center;
+}
+
+.vestry-mobile-brand .vestry-nav-logo {
+  margin-left: 0;
+}
+
+#nd-sidebar-mobile button[aria-label="Close Sidebar"] > svg {
+  display: none;
+}
+
+#nd-sidebar-mobile button[aria-label="Close Sidebar"]::before {
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  content: "";
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M11 3H13C16.7712 3 18.6569 3 19.8284 4.17157C21 5.34315 21 7.22876 21 11V13C21 16.7712 21 18.6569 19.8284 19.8284C18.6569 21 16.7712 21 13 21H11C7.22876 21 5.34315 21 4.17157 19.8284C3 18.6569 3 16.7712 3 13V11C3 7.22876 3 5.34315 4.17157 4.17157C5.34315 3 7.22876 3 11 3Z' stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.6'/%3E%3Cpath d='M16 8V16' stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.vestry-mobile-header-spacer {
+  flex: 1;
+}
+
+.vestry-docs-footer {
+  margin-top: 72px;
+  border-top: 1px solid #e6e6e8;
+  padding-top: 24px;
+  color: #8a8b90;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 20px;
+}
+
+@media (max-width: 640px) {
+  .vestry-welcome-page .vestry-docs-body {
+    margin-top: 36px;
+  }
+
+  .vestry-welcome-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vestry-docs-body .vestry-welcome-card {
+    min-height: 160px;
+  }
+}
+
+.vestry-home {
+  display: flex;
+  flex: 1;
+  min-height: calc(100vh - 64px);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 72px 24px 120px;
+  text-align: center;
+  background:
+    radial-gradient(
+      circle at 50% 36%,
+      rgba(116, 91, 70, 0.08),
+      transparent 32rem
+    ),
+    #fff;
+}
+
+.vestry-home-kicker {
+  margin-bottom: 22px;
+  color: #877e77;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+.vestry-home h1 {
+  max-width: 760px;
+  margin: 0;
+  color: #2d241e;
+  font-size: clamp(2.6rem, 7vw, 4.9rem);
+  font-weight: 500;
+  line-height: 0.99;
+  letter-spacing: -0.065em;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: Home and docs prose live in separate route scopes. */
+.vestry-home p {
+  max-width: 590px;
+  margin: 28px 0 0;
+  color: #6d655f;
+  font-size: 17px;
+  line-height: 1.7;
+}
+
+.vestry-home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 34px;
+}
+
+.vestry-primary-button,
+.vestry-secondary-button {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  padding: 0 17px;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    border-color 150ms ease;
+}
+
+.vestry-primary-button {
+  background: #382b22;
+  color: #fff;
+}
+
+.vestry-primary-button:hover {
+  background: #2c211a;
+}
+
+.vestry-secondary-button {
+  border: 1px solid #ded9d4;
+  background: #fff;
+  color: #433a33;
+}
+
+.vestry-secondary-button:hover {
+  border-color: #cfc8c1;
+  background: #faf8f6;
+}
+
+#nd-docs-layout {
+  --fd-layout-width: 100vw;
+  --fd-sidebar-width: 0px;
+  --fd-toc-width: 0px;
+  --fd-header-height: 56px;
+}
+
+#nd-docs-layout.vestry-docs-layout {
+  grid-template:
+    "sidebar header toc"
+    "sidebar toc-popover toc"
+    "sidebar main toc" 1fr /
+    /* biome-ignore lint/complexity/noImportantStyles: Fumadocs emits its grid template after the app stylesheet. */
+    var(--fd-sidebar-col) minmax(0, 1fr) var(--fd-toc-width) !important;
+}
+
+#nd-sidebar {
+  border: 0;
+  background: #fff;
+  color: #18181b;
+  scrollbar-width: none;
+  user-select: none;
+}
+
+.vestry-sidebar-resizer {
+  position: fixed;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--vestry-docs-sidebar-width) - 6px);
+  display: none;
+  width: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.vestry-sidebar-resizer::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: #d4d4d8;
+  content: "";
+  opacity: 0;
+  transform: translateX(-50%);
+  transition-property: opacity, background-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+
+.vestry-sidebar-resizer:hover::after,
+.vestry-sidebar-resizer:focus-visible::after,
+.vestry-sidebar-resizer[data-dragging="true"]::after {
+  opacity: 1;
+}
+
+.vestry-sidebar-resizer[data-dragging="true"]::after {
+  background: #a1a1aa;
+}
+
+.vestry-sidebar-resizer:focus-visible {
+  outline: none;
+}
+
+#nd-sidebar::-webkit-scrollbar,
+#nd-sidebar *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+#nd-sidebar * {
+  scrollbar-width: none;
+}
+
+#nd-sidebar > div:first-child {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 0;
+  background: #fff;
+  padding: 8px 8px 0 16px;
+}
+
+#nd-sidebar > div:first-child::after {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 8px;
+  background: linear-gradient(
+    to bottom,
+    #fff 0%,
+    rgba(255, 255, 255, 0.78) 42%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  content: "";
+  pointer-events: none;
+}
+
+#nd-sidebar > div:first-child > div:first-child {
+  min-width: 0;
+  align-items: center;
+}
+
+#nd-sidebar [data-id$="-viewport"] {
+  padding: 6px 8px 16px;
+  mask-image: none;
+  scrollbar-width: none;
+}
+
+#nd-sidebar [data-id$="-viewport"]::-webkit-scrollbar {
+  display: none;
+}
+
+#nd-sidebar [data-id$="-scrollbar"] {
+  /* biome-ignore lint/complexity/noImportantStyles: Base UI toggles opacity through runtime utility classes. */
+  display: none !important;
+}
+
+:is(#nd-sidebar, #nd-sidebar-mobile)
+  a:not(.vestry-sidebar-page):is(
+    [href="/docs"],
+    [href="/learn"]
+  )[data-active="true"] {
+  background: transparent;
+  color: #18181b;
+}
+
+.vestry-sidebar-section {
+  width: 100%;
+  margin-top: 16px;
+}
+
+.vestry-sidebar-section-title {
+  display: flex;
+  height: 16px;
+  align-items: center;
+  margin: 0 0 10px;
+  padding: 0 8px;
+  color: #a1a1aa;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 16px;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.vestry-sidebar-section-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.vestry-sidebar-subtree {
+  width: 100%;
+}
+
+.vestry-sidebar-subtree-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 4px 8px;
+  color: #52525b;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  text-decoration: none;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.vestry-sidebar-subtree-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vestry-sidebar-subtree-trigger > svg[data-icon] {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.vestry-sidebar-subtree-trigger:hover {
+  background: rgba(228, 228, 231, 0.3);
+  color: #18181b;
+}
+
+.vestry-sidebar-subtree-trigger[data-active="true"] {
+  background: rgba(228, 228, 231, 0.5);
+  color: #18181b;
+}
+
+.vestry-sidebar-subtree-trigger:focus-visible {
+  outline: 1px solid #a1a1aa;
+  outline-offset: 1px;
+}
+
+.vestry-sidebar-subtree-content {
+  display: flex;
+  flex-direction: column;
+  padding-left: 12px;
+  overflow: hidden;
+}
+
+.vestry-sidebar-page {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 4px 8px;
+  color: #52525b;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 20px;
+  text-decoration: none;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.vestry-sidebar-page > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vestry-sidebar-page:hover {
+  background: rgba(228, 228, 231, 0.3);
+  color: #18181b;
+}
+
+.vestry-sidebar-page[data-active="true"] {
+  background: rgba(228, 228, 231, 0.5);
+  color: #18181b;
+}
+
+.vestry-sidebar-page:focus-visible {
+  outline: 1px solid #a1a1aa;
+  outline-offset: 1px;
+}
+
+#nd-page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 698px;
+  margin-inline: auto;
+  gap: 0;
+  padding: 72px 24px 48px;
+}
+
+.vestry-toc {
+  position: sticky;
+  top: var(--fd-docs-row-1);
+  display: none;
+  grid-area: toc;
+  height: calc(var(--fd-docs-height) - var(--fd-docs-row-1));
+  flex-direction: column;
+  box-sizing: border-box;
+  padding-top: 72px;
+  padding-right: 24px;
+}
+
+.vestry-toc-title {
+  display: flex;
+  height: 16px;
+  align-items: center;
+  margin: 0 0 10px;
+  color: #a1a1aa;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.vestry-toc-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.vestry-toc-link {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  padding: 4px 0;
+  color: #71717a;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.vestry-toc-link[data-depth="3"],
+.vestry-toc-link[data-depth="4"] {
+  padding-left: 12px;
+}
+
+.vestry-toc-link:hover,
+.vestry-toc-link[data-active="true"] {
+  color: #18181b;
+}
+
+.vestry-toc-link[data-active="true"] {
+  font-weight: 450;
+}
+
+.vestry-toc-popover {
+  position: sticky;
+  z-index: 20;
+  top: var(--fd-docs-row-2);
+  grid-area: toc-popover;
+  height: 40px;
+  border-bottom: 1px solid #e4e4e7;
+  background: rgba(255, 255, 255, 0.94);
+  color: #71717a;
+  backdrop-filter: blur(12px);
+}
+
+.vestry-toc-popover summary {
+  display: flex;
+  height: 40px;
+  align-items: center;
+  padding: 0 24px;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.vestry-toc-popover-content {
+  position: absolute;
+  inset: 40px 0 auto;
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  border-bottom: 1px solid #e4e4e7;
+  background: #fff;
+  padding: 12px 24px 20px;
+  box-shadow: 0 18px 36px rgba(24, 24, 27, 0.06);
+}
+
+@media (min-width: 768px) {
+  #nd-docs-layout {
+    --fd-sidebar-width: var(--vestry-docs-sidebar-width);
+    --fd-header-height: 0px;
+  }
+
+  .vestry-sidebar-resizer {
+    display: block;
+  }
+
+  .vestry-mobile-header {
+    display: none;
+  }
+}
+
+@media (min-width: 1280px) {
+  #nd-docs-layout {
+    --fd-toc-width: 280px;
+  }
+
+  #nd-docs-layout.vestry-docs-layout {
+    grid-template:
+      "sidebar left header toc right"
+      "sidebar left toc-popover toc right"
+      "sidebar left main toc right" 1fr /
+      var(--fd-sidebar-col) minmax(0, 1fr) minmax(0, 650px) 356px
+      /* biome-ignore lint/complexity/noImportantStyles: The centered five-column docs shell must override Fumadocs' three-column default. */
+      minmax(0, 1fr) !important;
+  }
+
+  #nd-page {
+    max-width: 650px;
+    padding: 112px 0 48px;
+  }
+
+  #nd-toc {
+    display: flex;
+    width: 280px;
+    margin-left: clamp(76px, 6vw, 112px);
+    padding: 112px 0 16px;
+    transform: translateX(clamp(0px, calc(27vw - 345.6px), 250px));
+  }
+
+  .vestry-toc-popover {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .vestry-docs-title {
+    font-size: 32px;
+    line-height: 1.125;
+  }
+
+  .vestry-docs-body {
+    font-size: 15px;
+  }
+
+  .vestry-home {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .vestry-home-actions {
+    justify-content: flex-start;
+  }
+}
+
+.vestry-learn-chapter {
+  scroll-margin-top: 24px;
+}
+
+.vestry-learn-body > .vestry-learn-chapter {
+  margin-top: 56px;
+}
+
+.vestry-learn-chapter + .vestry-learn-chapter {
+  margin-top: 56px;
+}
+
+.vestry-learn-chapter > h2 + p {
+  margin-top: 12px;
+}
+
+.vestry-docs-body .vestry-learn-lessons {
+  margin: 24px 0 0;
+  padding: 0;
+  border-top: 1px solid #e5e5e7;
+  list-style: none;
+}
+
+.vestry-docs-body .vestry-learn-lessons > li {
+  margin: 0;
+  border-bottom: 1px solid #e5e5e7;
+}
+
+.vestry-docs-body .vestry-learn-lesson {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  gap: 16px;
+  align-items: start;
+  padding: 18px 0;
+  color: inherit;
+  text-decoration: none;
+  transition: none;
+}
+
+.vestry-docs-body .vestry-learn-lesson:hover {
+  background: #fafafa;
+  color: inherit;
+}
+
+.vestry-learn-lesson-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.vestry-learn-lesson-copy strong {
+  color: #1b1c1e;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.006em;
+  line-height: 1.5;
+}
+
+.vestry-learn-lesson-copy > span {
+  margin-top: 4px;
+  color: #606166;
+  font-size: 14px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.vestry-learn-lesson-arrow {
+  margin-top: 2px;
+  color: #b0b1b5;
+}
+
+.vestry-learn-lesson:hover .vestry-learn-lesson-arrow {
+  color: #3f4044;
+}
+
+.vestry-learn-note {
+  margin-top: 56px;
+  border-top: 1px solid #e5e5e7;
+  padding-top: 24px;
+}
+
+.vestry-learn-pagination {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 56px;
+  border-top: 1px solid #e5e5e7;
+  padding-top: 24px;
+}
+
+.vestry-docs-body .vestry-learn-pagination > a {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  color: #3f4044;
+  font-size: 14px;
+  line-height: 1.45;
+  text-decoration: none;
+}
+
+.vestry-docs-body .vestry-learn-pagination > a:last-child {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.vestry-docs-body .vestry-learn-pagination > a:hover {
+  color: #08090a;
+}
+
+.vestry-learn-pagination span {
+  color: #999a9f;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .vestry-learn-body > .vestry-learn-chapter,
+  .vestry-learn-chapter + .vestry-learn-chapter {
+    margin-top: 48px;
+  }
+
+  .vestry-docs-body .vestry-learn-lesson {
+    gap: 12px;
+    padding: 16px 0;
+  }
+
+  .vestry-learn-pagination {
+    grid-template-columns: 1fr;
+  }
+
+  .vestry-docs-body .vestry-learn-pagination > a:last-child {
+    align-items: flex-start;
+    text-align: left;
+  }
+}

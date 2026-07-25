@@ -8,6 +8,7 @@ from datetime import date
 
 from rich.text import Text
 from textual.widgets import Static
+from vestry._version import __version__
 from vestry.ledger.business_date import ledger_business_date
 
 
@@ -18,9 +19,9 @@ class StatusBar(Static):
         self,
         *,
         ledger_name: str = "All Ledgers",
-        currency: str = "HKD",
+        currency: str = "—",
         connected: bool = True,
-        version: str = "v0.11.0",
+        version: str = f"v{__version__}",
     ) -> None:
         super().__init__("", id="status-bar")
         self._ledger_name = ledger_name

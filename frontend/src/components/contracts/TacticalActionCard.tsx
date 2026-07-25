@@ -14,6 +14,7 @@ import { Badge } from '@/components/common/Badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import type { MonetaryAmount, TacticalActionProtocol } from '@/shared/api/types'
 import type React from 'react'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 
 // Re-export the type for external use
 export type TacticalActionProps = TacticalActionProtocol
@@ -25,14 +26,17 @@ const urgencyColors = {
   critical: 'bg-red-500/20 text-red-300 border-red-500/30',
 }
 
-const formatAmount = (amount: MonetaryAmount | null | undefined): string => {
+const formatAmount = (
+  amount: MonetaryAmount | null | undefined,
+  reportingCurrency: string
+): string => {
   if (!amount || amount.amount === null || amount.amount === undefined) return '—'
   const numericAmount =
     typeof amount.amount === 'string' ? Number.parseFloat(amount.amount) : amount.amount
   if (isNaN(numericAmount)) return '—'
   const formatted = new Intl.NumberFormat('en-US', {
     style: 'currency',
-    currency: amount.currency || 'USD',
+    currency: amount.currency || reportingCurrency,
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(numericAmount)
@@ -46,6 +50,9 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
   execution_plan,
   compliance_audit = {},
 }) => {
+  const { currency: reportingCurrency } = useReportingCurrency()
+  const formatMoney = (amount: MonetaryAmount | null | undefined) =>
+    reportingCurrency ? formatAmount(amount, reportingCurrency) : '—'
   const isBlocked = compliance_audit?.blocked
 
   return (
@@ -83,7 +90,7 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
             <div className="bg-emerald-500/10 rounded-lg p-3 border border-emerald-500/20">
               <div className="text-[11px] font-medium text-emerald-400 mb-1">Cash Inflow</div>
               <div className="text-xl font-mono text-emerald-300">
-                {formatAmount(quantitative_impact.cash_inflow_estimate)}
+                {formatMoney(quantitative_impact.cash_inflow_estimate)}
               </div>
             </div>
           )}
@@ -91,7 +98,7 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
             <div className="bg-amber-500/10 rounded-lg p-3 border border-amber-500/20">
               <div className="text-[11px] font-medium text-amber-400 mb-1">Tax Reserved</div>
               <div className="text-xl font-mono text-amber-300">
-                {formatAmount(quantitative_impact.tax_liability_reserved)}
+                {formatMoney(quantitative_impact.tax_liability_reserved)}
               </div>
             </div>
           )}
@@ -117,7 +124,7 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
                 </div>
                 {step.estimated_value && (
                   <div className="text-sm font-mono text-zinc-400">
-                    {formatAmount(step.estimated_value)}
+                    {formatMoney(step.estimated_value)}
                   </div>
                 )}
               </div>

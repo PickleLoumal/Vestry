@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -26,6 +26,10 @@ from vestry.ledger.models import (
     TransactionModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.services.credit_card_statement_projection import (
+    project_credit_card_statement,
+    reminder_disposition_from_user_controls,
+)
 from vestry.ledger.services.credit_card_statements import (
     DraftStatement,
     _day_in_month,
@@ -294,9 +298,11 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 raise ValueError("Credit card statement not found")
 
             normalized_note = (note or "").strip() or None
+            changed_at = datetime.now(UTC)
             row.carry_forward_disabled = bool(disabled)
             row.carry_forward_note = normalized_note if disabled else None
-            row.carry_forward_updated_at = datetime.now()
+            row.carry_forward_updated_at = changed_at
+            self._synchronize_reminder_disposition(row, changed_at=changed_at)
             await session.flush()
             return self._statement_to_dict(
                 row,
@@ -351,7 +357,9 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             else:
                 row.manual_close_date = None
                 row.manual_close_note = None
-            row.manual_close_updated_at = datetime.now()
+            changed_at = datetime.now(UTC)
+            row.manual_close_updated_at = changed_at
+            self._synchronize_reminder_disposition(row, changed_at=changed_at)
             await session.flush()
             return self._statement_to_dict(
                 row,
@@ -376,6 +384,23 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             raise ValueError("Manual close date cannot precede cycle start")
         if close_date > row.due_date:
             raise ValueError("Manual close date cannot be later than due date")
+
+    def _synchronize_reminder_disposition(
+        self,
+        row: CreditCardStatementModel,
+        *,
+        changed_at: datetime,
+    ) -> None:
+        disposition, reason = reminder_disposition_from_user_controls(
+            carry_forward_disabled=bool(row.carry_forward_disabled),
+            manual_close_date=row.manual_close_date,
+        )
+        row.reminder_disposition = disposition
+        row.reminder_suppression_reason = reason
+        row.reminder_disposition_updated_at = changed_at
+        row.reminder_suppressed_by_actor = (
+            self._owner_user_id if disposition == "user_suppressed" else None
+        )
 
     @staticmethod
     def _validate_confirmed_statement_input(
@@ -405,7 +430,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             .join(LedgerModel, LedgerModel.id == AccountModel.ledger_id)
             .where(
                 AccountModel.id == self._coerce_uuid(account_id),
-                AccountModel.subtype == "credit_card",
+                AccountModel.type == "credit_card",
                 AccountModel.is_system.is_(False),
             )
         )
@@ -575,9 +600,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             )
         )
         if excluded_transaction_ids:
-            stmt = stmt.where(
-                TransactionModel.id.not_in(excluded_transaction_ids)
-            )
+            stmt = stmt.where(TransactionModel.id.not_in(excluded_transaction_ids))
         rows = (await session.execute(stmt)).all()
         return [
             {
@@ -717,11 +740,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             return as_of > row.due_date and remaining <= Decimal("0.00")
 
         active_index = next(
-            (
-                index
-                for index, row in enumerate(rows[:-1])
-                if as_of >= row.closing_date
-            ),
+            (index for index, row in enumerate(rows[:-1]) if as_of >= row.closing_date),
             None,
         )
         # A closed statement past its due date and fully settled is finished
@@ -750,11 +769,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
     @staticmethod
     def _timeline_node_states(segment_states: list[str | None]) -> list[str]:
         active_index = next(
-            (
-                index
-                for index, state in enumerate(segment_states)
-                if state == "active"
-            ),
+            (index for index, state in enumerate(segment_states) if state == "active"),
             None,
         )
         states: list[str] = []
@@ -821,10 +836,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         closed_rows = [
             row
             for row in rows
-            if (
-                row.manual_close_date is not None
-                and row.manual_close_date <= as_of
-            )
+            if (row.manual_close_date is not None and row.manual_close_date <= as_of)
             or (row.closing_date <= as_of and row.status != "open")
         ]
         return self._select_schedule_anchor(closed_rows, profile)
@@ -873,7 +885,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
     def _money(
         value: Decimal | float | int | str | None,
         *,
-        currency: str = "HKD",
+        currency: str,
         validate: bool = False,
     ) -> Decimal:
         if value is None:
@@ -892,10 +904,11 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         timeline_node_state: str | None = None,
         timeline_segment_state: str | None = None,
         as_of: date | None = None,
-        currency: str = "HKD",
+        currency: str,
     ) -> dict[str, Any]:
         today = as_of or ledger_business_date()
         cash_paid = self._money(row.cash_paid_amount, currency=currency)
+        effective_paid = self._money(row.paid_amount, currency=currency)
         remaining_due = max(
             self._money(row.statement_balance, currency=currency) - cash_paid,
             Decimal("0"),
@@ -903,6 +916,16 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         progress = payment_progress(
             paid_amount=cash_paid,
             statement_balance=row.statement_balance,
+            currency=currency,
+        )
+        reminder_projection = project_credit_card_statement(
+            statement_balance=self._money(row.statement_balance, currency=currency),
+            effective_paid_amount=effective_paid,
+            closing_date=row.closing_date,
+            due_date=row.due_date,
+            manual_close_date=row.manual_close_date,
+            reminder_disposition=row.reminder_disposition,
+            as_of=today,
             currency=currency,
         )
         return {
@@ -919,8 +942,10 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "minimum_payment_due": float(row.minimum_payment_due),
             "paid_amount": float(cash_paid),
             "cash_paid_amount": float(cash_paid),
+            "effective_paid_amount": float(effective_paid),
             "statement_credit_amount": float(row.statement_credit_amount),
             "remaining_due": float(remaining_due),
+            "settlement_remaining_due": float(reminder_projection.remaining_due),
             "payment_progress_label": progress.label,
             "payment_progress_kind": progress.kind,
             "payment_progress_paid_percent": progress.paid_percent,
@@ -951,5 +976,21 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 else None
             ),
             "manual_close_actionable": self._manual_close_actionable(row, today),
+            "cycle_state": reminder_projection.cycle_state,
+            "obligation_state": reminder_projection.obligation_state,
+            "payment_attribution_basis": (
+                reminder_projection.payment_attribution_basis
+            ),
+            "reminder_disposition": row.reminder_disposition,
+            "reminder_suppression_reason": row.reminder_suppression_reason,
+            "reminder_disposition_updated_at": (
+                row.reminder_disposition_updated_at.isoformat()
+                if row.reminder_disposition_updated_at is not None
+                else None
+            ),
+            "reminder_suppressed_by_actor": row.reminder_suppressed_by_actor,
+            "reminder_state": reminder_projection.reminder_state,
+            "reminder_reason": reminder_projection.reminder_reason,
+            "recommendation_allowed": reminder_projection.recommendation_allowed,
             "notes": row.notes,
         }

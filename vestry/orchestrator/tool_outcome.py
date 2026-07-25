@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from vestry.attribution.anchors import proposal_anchor
+from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_policy import PermissionDecision
 
 
@@ -18,13 +20,13 @@ class ToolOutcomeAdapter:
         return f"Completed {tool_name}"
 
     @staticmethod
-    def facts(output: Any) -> list[dict[str, Any]] | None:
+    def evidence(output: Any) -> list[dict[str, Any]] | None:
         if not isinstance(output, dict):
             return None
-        facts = output.get("facts")
-        if not isinstance(facts, list):
+        evidence = output.get("evidence")
+        if not isinstance(evidence, list):
             return None
-        return [fact for fact in facts if isinstance(fact, dict)]
+        return [item for item in evidence if isinstance(item, dict)]
 
     @staticmethod
     def serialize_model_output(output: Any) -> str:
@@ -65,6 +67,54 @@ class ToolOutcomeAdapter:
         if decision.rule_id:
             payload["matched_rule"] = decision.rule_id
         return payload
+
+    @staticmethod
+    def server_owned_answer_token(
+        *,
+        tool_def: ToolDef | None,
+        output: Any,
+    ) -> str | None:
+        """Return a validated answer token owned by a structured interaction.
+
+        Proposal tools already create the durable interaction and author the exact
+        inline anchor consumed by the answer renderer.  Returning that token here
+        lets the orchestration loop complete a proposal-only turn without asking a
+        model to copy a server-owned identifier.  Any inconsistent payload fails
+        closed and remains on the normal model-synthesis path.
+        """
+
+        if (
+            tool_def is None
+            or tool_def.display.interaction_kind != "proposal"
+            or not isinstance(output, dict)
+            or output.get("error") is True
+        ):
+            return None
+        answer_part = output.get("answer_part")
+        proposal_group = output.get("proposal_group")
+        answer_token = output.get("answer_token")
+        if (
+            not isinstance(answer_part, dict)
+            or answer_part.get("type") != "proposal_ref"
+            or not isinstance(proposal_group, dict)
+            or not isinstance(answer_token, str)
+        ):
+            return None
+        part_group_id = answer_part.get("group_id")
+        proposal_group_id = proposal_group.get("group_id")
+        if (
+            not isinstance(part_group_id, str)
+            or not part_group_id.strip()
+            or proposal_group_id != part_group_id
+        ):
+            return None
+        try:
+            expected_token = proposal_anchor(part_group_id)
+        except ValueError:
+            return None
+        if answer_token != expected_token:
+            return None
+        return answer_token
 
 
 __all__ = ["ToolOutcomeAdapter"]

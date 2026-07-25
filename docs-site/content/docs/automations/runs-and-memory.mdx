@@ -1,0 +1,177 @@
+---
+title: Runs and memory
+description: Review Automation runs, linked Chat attempts, retries, approvals, trigger Evidence, and persistent memory.
+---
+
+Open an Automation to review **Previous runs** and **Automation memory**.
+
+The distinction between an Automation, a Run, and an Attempt explains most lifecycle behavior:
+
+- the **Automation** is the standing definition;
+- a **Run** is one scheduled, event-triggered, or manual occurrence;
+- an **Attempt** is one execution of that Run in its own Chat session.
+
+A Run normally has one Attempt. Transient failures can produce additional Attempts through automatic retry.
+
+## Run types
+
+| Type | How it starts |
+| --- | --- |
+| Scheduled | A recurring or one-time schedule becomes due |
+| Event | A supported ledger event satisfies the trigger |
+| Manual | You select **Run now** or ask Vestry Intelligence to run it |
+
+The Run freezes the definition used for that occurrence, including instructions, model settings, enabled capabilities, grants, and trigger Evidence.
+
+## Run states
+
+| State | Meaning |
+| --- | --- |
+| Queued | The Run is waiting to begin or waiting for an automatic retry |
+| Running | An Attempt is active |
+| Needs approval | A required permission interrupted the Attempt |
+| Succeeded | The final answer and required memory update completed |
+| Failed | The Run could not complete after its applicable recovery path |
+| Cancelled | The Run became obsolete or was replaced before execution |
+
+The Automation can remain active after one failed occurrence. Repeated final failures can pause it automatically.
+
+## Open a previous run
+
+Select a row under **Previous runs** to open its most recent Attempt in Chat.
+
+Use the Chat to inspect:
+
+- the exact Attempt conversation;
+- progress and tool activity;
+- sources and Evidence;
+- permission requests;
+- proposals;
+- final output;
+- terminal errors.
+
+Opening the Chat marks the corresponding result read through the shared Chat session state.
+
+If an approval-blocked Attempt later completes, Vestry marks the new terminal result unread again so it still receives review.
+
+## Automatic retries
+
+Vestry retries transient execution failures with increasing delay:
+
+| Failed Attempt | Next retry |
+| --- | --- |
+| First | About 1 minute later |
+| Second | About 5 minutes later |
+| Third | About 15 minutes later |
+
+The original Attempt plus these retries allow up to four Attempts before the Run finally fails.
+
+Each retry:
+
+- has a new Attempt identity;
+- opens a separate Chat session;
+- retains the frozen Run definition;
+- can read failure context preserved for the Automation.
+
+Vestry also recovers an Attempt whose worker stopped responding after its execution lease expired.
+
+Do not treat retries as a substitute for a clear Automation definition. Repeated missing context, invalid access, or ambiguous instructions should be fixed in the Automation.
+
+## Repeated failures
+
+After a scheduled Run finally fails, the Automation records one consecutive failed occurrence.
+
+Three consecutive scheduled occurrences that ultimately fail cause the Automation to pause automatically. A later successful Run resets the counter.
+
+Resume only after inspecting the failed Chats and correcting the underlying instruction, data, model, capability, or access problem.
+
+## Approval interruptions
+
+If an unattended Attempt reaches a tool that requires permission not available in its confirmed execution boundary:
+
+- the Attempt and Run enter **Needs approval**;
+- the Automation pauses;
+- the existing Attempt Chat is preserved;
+- no unfinished result is appended to Automation memory.
+
+Open the linked Chat and review the permission request. A financial proposal can also require its own proposal review even when the tool was available to the Automation.
+
+Approving conversational access is not the same as approving a financial proposal.
+
+## Trigger Evidence
+
+Event-triggered and combined Runs retain the Evidence that satisfied their trigger.
+
+This can include:
+
+- the contributing transaction records;
+- matched values and fields;
+- reporting amounts and currencies;
+- the event window used for an aggregate condition.
+
+Inspect that Evidence before relying on a conclusion produced by an event-triggered Run.
+
+## How Automation memory works
+
+Automation memory is a concise record that later Attempts can read. It is separate from general Memory, Dream, and Chat history.
+
+Before a successful Attempt completes, it must stage a short memory update describing what it did or learned. Vestry appends the entry only when the Attempt reaches successful completion.
+
+This prevents an interrupted or approval-blocked Attempt from recording unfinished work as established history.
+
+Memory can contain:
+
+- the last completed review and its important outcome;
+- a durable baseline needed for comparison;
+- an exception already investigated;
+- a useful scope or source preference;
+- a failed Attempt reason that may help the retry.
+
+Memory should not become a transcript. The linked Chats retain full execution history; memory carries only context that materially improves later runs.
+
+## Memory and failure
+
+Memory participates in the completion contract:
+
+- a successful Attempt must provide a valid memory update;
+- completing without the required update causes a non-retryable protocol failure;
+- a memory persistence failure also fails the Attempt;
+- a failed Attempt can record its failure for a later retry;
+- an Attempt waiting for approval does not append memory.
+
+This protects later Runs from treating an incomplete Attempt as successful context.
+
+## Reset memory
+
+Reset memory when:
+
+- the Automation's purpose has materially changed;
+- an obsolete assumption keeps affecting later results;
+- a bad earlier conclusion should no longer guide the job;
+- you want the next Attempt to start from the current instructions alone.
+
+Select **Reset memory**, read the confirmation, and apply the reset.
+
+Vestry archives the prior local memory state and creates a clean memory file with the current Automation title. It does not delete:
+
+- the Automation definition;
+- previous Runs;
+- linked Chat sessions;
+- financial records or approved proposals.
+
+Use **Run now** afterward and confirm that the obsolete context no longer appears.
+
+## Review a run
+
+For important recurring work, check:
+
+- Did the expected trigger create the Run?
+- Did the Run use the intended definition version?
+- Does trigger Evidence support why it ran?
+- Did the Attempt use only the expected capabilities?
+- Are web claims current and supported?
+- Were any permission or proposal interactions left unresolved?
+- Is the final answer complete and useful?
+- Is the memory update concise and safe to reuse?
+
+Review the first few Runs after creation and after every material edit.

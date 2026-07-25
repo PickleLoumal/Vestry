@@ -352,7 +352,7 @@ export function SavingsGoalArchiveDialog({
             aria-label="Close archive confirmation"
             onClick={onClose}
             disabled={busy}
-            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:opacity-40"
+            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:opacity-40"
           >
             <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
           </button>

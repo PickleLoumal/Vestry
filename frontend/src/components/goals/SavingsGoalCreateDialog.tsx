@@ -3,6 +3,7 @@ import {
   uniqueRealAssetAccounts,
 } from '@/components/accounts/AccountIdentityPicker'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
+import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import {
   type GoalPriority,
   type SavingsFundingMode,
@@ -14,11 +15,18 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { DialogClose } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import {
+  VestrySelectionMenuContent,
+  VestrySelectionMenuOption,
+} from '@/components/ui/vestry-selection-menu'
 import {
   WorkspaceFormDialog,
-  workspaceFormControlClassName,
+  workspaceAccountFormControlClassName,
+  workspaceAccountFormSelectTriggerClassName,
   workspaceFormLabelClassName,
 } from '@/components/ui/workspace-form-dialog'
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { cn } from '@/lib/utils'
 import currencyCodes from '@/shared/currency-codes.json'
 import { currencyAmountInputToWire } from '@/shared/currencyMoney'
@@ -74,6 +82,8 @@ export function SavingsGoalCreateDialog({
   const [initialExecutedRate, setInitialExecutedRate] = useState('')
   const [initialFxFeeAmount, setInitialFxFeeAmount] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
+  const [fundingModeMenuOpen, setFundingModeMenuOpen] = useState(false)
+  const [priorityMenuOpen, setPriorityMenuOpen] = useState(false)
 
   const accounts = useMemo(
     () =>
@@ -257,15 +267,17 @@ export function SavingsGoalCreateDialog({
       description="Link a dedicated account, or create a goal account funded by transfers."
       onSubmit={handleSubmit}
       dismissDisabled={createGoal.isPending}
+      appearance="account"
       footer={
         <>
           <DialogClose asChild>
-            <Button type="button" variant="ghost" disabled={createGoal.isPending}>
+            <Button type="button" variant="outline" size="sm" disabled={createGoal.isPending}>
               Cancel
             </Button>
           </DialogClose>
           <Button
             type="submit"
+            size="sm"
             disabled={
               createGoal.isPending ||
               (fundingMode === 'existing' && (accountsQuery.isLoading || accounts.length === 0)) ||
@@ -288,7 +300,7 @@ export function SavingsGoalCreateDialog({
         </>
       }
     >
-      <div className="space-y-2">
+      <div className="flex flex-col gap-2">
         <Label htmlFor="savings-goal-title" className={workspaceFormLabelClassName}>
           Goal name
         </Label>
@@ -298,59 +310,63 @@ export function SavingsGoalCreateDialog({
           onChange={(event) => setTitle(event.target.value)}
           placeholder="Emergency fund"
           autoFocus
-          className={workspaceFormControlClassName}
+          className={workspaceAccountFormControlClassName}
         />
       </div>
 
-      <fieldset className="space-y-2">
-        <legend className="text-[13px] font-medium text-zinc-800">Where the money lives</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {(
-            [
-              {
-                value: 'virtual',
-                title: 'Goal account',
-                description: 'Create a dedicated virtual asset account.',
-              },
-              {
-                value: 'existing',
-                title: 'Existing account',
-                description: 'Use the full balance of a dedicated account.',
-              },
-            ] as const
-          ).map((option) => (
+      <div className="flex flex-col gap-2">
+        <Label className={workspaceFormLabelClassName}>Where the money lives</Label>
+        <Popover open={fundingModeMenuOpen} onOpenChange={setFundingModeMenuOpen}>
+          <PopoverTrigger asChild>
             <button
-              key={option.value}
               type="button"
-              onClick={() => {
-                setFundingMode(option.value)
-                setValidationError(null)
-              }}
-              aria-pressed={fundingMode === option.value}
-              className={cn(
-                'rounded-xl px-3.5 py-3 text-left ring-1 transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500',
-                fundingMode === option.value
-                  ? 'bg-zinc-950 text-white ring-zinc-950'
-                  : 'bg-white text-zinc-900 ring-zinc-200 hover:bg-zinc-50'
-              )}
+              id="savings-funding-mode"
+              aria-label="Where the money lives"
+              aria-expanded={fundingModeMenuOpen}
+              className={cn('flex w-full items-center', workspaceAccountFormSelectTriggerClassName)}
             >
-              <span className="block text-[13px] font-medium">{option.title}</span>
-              <span
-                className={cn(
-                  'mt-1 block text-xs leading-4',
-                  fundingMode === option.value ? 'text-zinc-300' : 'text-zinc-500'
-                )}
-              >
-                {option.description}
+              <span className="min-w-0 flex-1 truncate">
+                {fundingMode === 'virtual' ? 'Goal account' : 'Existing account'}
               </span>
+              <HugeiconsIcon
+                icon={ArrowDown01Icon}
+                size={13}
+                strokeWidth={1.7}
+                className="shrink-0 text-zinc-400"
+                aria-hidden
+              />
             </button>
-          ))}
-        </div>
-      </fieldset>
+          </PopoverTrigger>
+          <VestrySelectionMenuContent
+            align="start"
+            side="bottom"
+            sideOffset={6}
+            className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
+          >
+            {(
+              [
+                { value: 'virtual', label: 'Goal account' },
+                { value: 'existing', label: 'Existing account' },
+              ] as const
+            ).map((option) => (
+              <VestrySelectionMenuOption
+                key={option.value}
+                label={option.label}
+                selected={option.value === fundingMode}
+                onSelect={() => {
+                  setFundingMode(option.value)
+                  setValidationError(null)
+                  setFundingModeMenuOpen(false)
+                }}
+              />
+            ))}
+          </VestrySelectionMenuContent>
+        </Popover>
+      </div>
 
       {fundingMode === 'existing' ? (
-        <div className="space-y-2">
-          <Label htmlFor="savings-existing-account" className="text-[13px] text-zinc-800">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="savings-existing-account" className={workspaceFormLabelClassName}>
             Dedicated account
           </Label>
           <AccountIdentityPicker
@@ -364,15 +380,16 @@ export function SavingsGoalCreateDialog({
             }}
             loading={accountsQuery.isLoading}
             disabled={createGoal.isPending}
+            className={workspaceAccountFormSelectTriggerClassName}
           />
           <p className="text-xs leading-5 text-zinc-500">
             The account remains usable, and its full ledger balance becomes this goal's progress.
           </p>
         </div>
       ) : (
-        <div className="space-y-4 rounded-xl bg-zinc-50/80 p-4 ring-1 ring-zinc-200/70">
-          <div className="space-y-2">
-            <Label htmlFor="savings-source-account" className="text-[13px] text-zinc-800">
+        <div className="space-y-4">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="savings-source-account" className={workspaceFormLabelClassName}>
               Initial transfer <span className="font-normal text-zinc-400">(optional)</span>
             </Label>
             <AccountIdentityPicker
@@ -390,40 +407,80 @@ export function SavingsGoalCreateDialog({
               loading={accountsQuery.isLoading}
               disabled={createGoal.isPending}
               placeholder="Choose a source account"
+              className={workspaceAccountFormSelectTriggerClassName}
             />
           </div>
-          <CurrencyAmountInput
-            id="savings-initial-amount"
-            currency={initialCurrency}
-            currencyOptions={CURRENCIES}
-            userCurrencyCodes={[
-              defaultCurrency,
-              ...accounts.map((account) => account.currency_code),
-            ]}
-            amount={initialAmount}
-            onCurrencyChange={() => {}}
-            onAmountChange={(value) => {
-              setInitialAmount(value)
-              setValidationError(null)
-            }}
-            amountAriaLabel="Initial contribution"
-            amountPlaceholder="Optional"
-            currencyDisabled
-            disabled={createGoal.isPending}
-            className="h-14 rounded-2xl shadow-none"
-            amountInputClassName="text-[24px] sm:text-[26px]"
-            currencyLabelClassName="text-[17px] sm:text-[18px]"
-          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Label
+                htmlFor="savings-initial-amount-currency"
+                className={workspaceFormLabelClassName}
+              >
+                Currency
+              </Label>
+              <CurrencyPicker
+                id="savings-initial-amount-currency"
+                ariaLabel="Initial contribution currency"
+                variant="settings"
+                currencyCodes={CURRENCIES}
+                userCurrencyCodes={[
+                  defaultCurrency,
+                  ...accounts.map((account) => account.currency_code),
+                ]}
+                value={initialCurrency}
+                onValueChange={(value) => {
+                  if (!selectedSourceAccount) {
+                    setCurrency(value)
+                    setInitialSettledAmount('')
+                    setInitialExecutedRate('')
+                    setInitialFxFeeAmount('')
+                  }
+                  setValidationError(null)
+                }}
+                disabled={createGoal.isPending || selectedSourceAccount !== null}
+                triggerClassName={cn(
+                  workspaceAccountFormSelectTriggerClassName,
+                  'w-full min-w-0 gap-2 px-2.5 font-normal'
+                )}
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label
+                htmlFor="savings-initial-amount-amount"
+                className={workspaceFormLabelClassName}
+              >
+                Initial contribution <span className="font-normal text-zinc-400">(optional)</span>
+              </Label>
+              <Input
+                id="savings-initial-amount-amount"
+                aria-label="Initial contribution"
+                inputMode="decimal"
+                value={initialAmount}
+                onChange={(event) => {
+                  setInitialAmount(event.target.value)
+                  setValidationError(null)
+                }}
+                placeholder="Optional"
+                disabled={createGoal.isPending}
+                className={cn(workspaceAccountFormControlClassName, 'tabular-nums')}
+              />
+            </div>
+          </div>
           <p className="text-xs leading-5 text-zinc-500">
             This posts a real transfer from the selected account. Leave the amount blank to start at
             zero.
           </p>
 
           {initialAmount.trim() && initialCrossCurrency ? (
-            <div className="grid gap-4 border-t border-zinc-200/70 pt-4 sm:grid-cols-2">
-              <label className="text-[12px] text-zinc-500" htmlFor="savings-initial-settled">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className={workspaceFormLabelClassName} htmlFor="savings-initial-settled">
                 Goal account receives
-                <div className="mt-1.5 flex items-baseline gap-1 border-b border-zinc-200 pb-1 focus-within:border-zinc-500">
+                <div
+                  className={cn(
+                    'mt-2 flex items-center gap-1',
+                    workspaceAccountFormControlClassName
+                  )}
+                >
                   <input
                     id="savings-initial-settled"
                     aria-label="Goal account receives"
@@ -440,14 +497,19 @@ export function SavingsGoalCreateDialog({
                       setValidationError(null)
                     }}
                     disabled={createGoal.isPending}
-                    className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[17px] tabular-nums text-zinc-900 outline-none disabled:opacity-50"
+                    className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[13px] leading-none tabular-nums text-zinc-900 outline-none disabled:opacity-50"
                   />
                   <span className="text-[11px] font-medium text-zinc-400">{goalCurrency}</span>
                 </div>
               </label>
-              <label className="text-[12px] text-zinc-500" htmlFor="savings-initial-rate">
+              <label className={workspaceFormLabelClassName} htmlFor="savings-initial-rate">
                 Executed rate
-                <div className="mt-1.5 flex items-baseline gap-1 border-b border-zinc-200 pb-1 focus-within:border-zinc-500">
+                <div
+                  className={cn(
+                    'mt-2 flex items-center gap-1',
+                    workspaceAccountFormControlClassName
+                  )}
+                >
                   <span className="text-[11px] text-zinc-400">1 {initialCurrency} =</span>
                   <input
                     id="savings-initial-rate"
@@ -467,13 +529,13 @@ export function SavingsGoalCreateDialog({
                       setValidationError(null)
                     }}
                     disabled={createGoal.isPending}
-                    className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[17px] tabular-nums text-zinc-900 outline-none disabled:opacity-50"
+                    className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[13px] leading-none tabular-nums text-zinc-900 outline-none disabled:opacity-50"
                   />
                   <span className="text-[11px] font-medium text-zinc-400">{goalCurrency}</span>
                 </div>
               </label>
               <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="savings-initial-fee" className="text-[12px] text-zinc-500">
+                <Label htmlFor="savings-initial-fee" className={workspaceFormLabelClassName}>
                   Bank FX fee <span className="font-normal text-zinc-400">(optional)</span>
                 </Label>
                 <CurrencyAmountInput
@@ -490,9 +552,9 @@ export function SavingsGoalCreateDialog({
                   amountPlaceholder="0"
                   currencyDisabled
                   disabled={createGoal.isPending}
-                  className="h-12 rounded-xl shadow-none"
-                  amountInputClassName="text-[20px] sm:text-[20px]"
-                  currencyLabelClassName="text-[15px] sm:text-[15px]"
+                  className={workspaceAccountFormControlClassName}
+                  amountInputClassName="text-[13px] font-normal leading-none tracking-normal"
+                  currencyLabelClassName="text-[11px] font-medium leading-none tracking-normal"
                 />
               </div>
             </div>
@@ -501,37 +563,59 @@ export function SavingsGoalCreateDialog({
       )}
 
       <div className="space-y-2">
-        <Label htmlFor="savings-target-amount" className="text-[13px] text-zinc-800">
-          Goal currency and target{' '}
-          <span className="font-normal text-zinc-400">(optional amount)</span>
-        </Label>
-        <CurrencyAmountInput
-          id="savings-target-amount"
-          currency={goalCurrency}
-          currencyOptions={CURRENCIES}
-          userCurrencyCodes={[defaultCurrency, ...accounts.map((account) => account.currency_code)]}
-          amount={targetAmount}
-          onCurrencyChange={(value) => {
-            if (fundingMode === 'virtual') {
-              setCurrency(value)
-              setInitialSettledAmount('')
-              setInitialExecutedRate('')
-              setInitialFxFeeAmount('')
-            }
-            setValidationError(null)
-          }}
-          onAmountChange={(value) => {
-            setTargetAmount(value)
-            setValidationError(null)
-          }}
-          amountAriaLabel="Target amount"
-          amountPlaceholder="Open-ended"
-          currencyDisabled={fundingMode === 'existing'}
-          disabled={
-            createGoal.isPending || (fundingMode === 'existing' && selectedExistingAccount === null)
-          }
-          className="h-16 rounded-[18px] shadow-none"
-        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="savings-target-amount-currency" className={workspaceFormLabelClassName}>
+              Goal currency
+            </Label>
+            <CurrencyPicker
+              id="savings-target-amount-currency"
+              ariaLabel="Goal currency"
+              variant="settings"
+              currencyCodes={CURRENCIES}
+              userCurrencyCodes={[
+                defaultCurrency,
+                ...accounts.map((account) => account.currency_code),
+              ]}
+              value={goalCurrency}
+              onValueChange={(value) => {
+                if (fundingMode === 'virtual') {
+                  setCurrency(value)
+                  setInitialSettledAmount('')
+                  setInitialExecutedRate('')
+                  setInitialFxFeeAmount('')
+                }
+                setValidationError(null)
+              }}
+              disabled={createGoal.isPending || fundingMode === 'existing'}
+              triggerClassName={cn(
+                workspaceAccountFormSelectTriggerClassName,
+                'w-full min-w-0 gap-2 px-2.5 font-normal'
+              )}
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="savings-target-amount-amount" className={workspaceFormLabelClassName}>
+              Target amount <span className="font-normal text-zinc-400">(optional)</span>
+            </Label>
+            <Input
+              id="savings-target-amount-amount"
+              aria-label="Target amount"
+              inputMode="decimal"
+              value={targetAmount}
+              onChange={(event) => {
+                setTargetAmount(event.target.value)
+                setValidationError(null)
+              }}
+              placeholder="Open-ended"
+              disabled={
+                createGoal.isPending ||
+                (fundingMode === 'existing' && selectedExistingAccount === null)
+              }
+              className={cn(workspaceAccountFormControlClassName, 'tabular-nums')}
+            />
+          </div>
+        </div>
         {fundingMode === 'existing' && selectedExistingAccount ? (
           <p className="text-xs text-zinc-500">
             Target currency follows {selectedExistingAccount.name}: {goalCurrency}.
@@ -540,8 +624,8 @@ export function SavingsGoalCreateDialog({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="savings-target-date" className="text-[13px] text-zinc-800">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="savings-target-date" className={workspaceFormLabelClassName}>
             Target date <span className="font-normal text-zinc-400">(optional)</span>
           </Label>
           <Input
@@ -549,25 +633,57 @@ export function SavingsGoalCreateDialog({
             type="date"
             value={targetDate}
             onChange={(event) => setTargetDate(event.target.value)}
-            className={workspaceFormControlClassName}
+            className={workspaceAccountFormControlClassName}
           />
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="savings-priority" className="text-[13px] text-zinc-800">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="savings-priority" className={workspaceFormLabelClassName}>
             Priority
           </Label>
-          <select
-            id="savings-priority"
-            value={priority}
-            onChange={(event) => setPriority(event.target.value as GoalPriority)}
-            className={cn('w-full px-3 outline-none', workspaceFormControlClassName)}
-          >
-            {PRIORITY_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          <Popover open={priorityMenuOpen} onOpenChange={setPriorityMenuOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                id="savings-priority"
+                aria-label="Priority"
+                aria-expanded={priorityMenuOpen}
+                className={cn(
+                  'flex w-full items-center',
+                  workspaceAccountFormSelectTriggerClassName
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">
+                  {PRIORITY_OPTIONS.find((option) => option.value === priority)?.label ??
+                    'Priority'}
+                </span>
+                <HugeiconsIcon
+                  icon={ArrowDown01Icon}
+                  size={13}
+                  strokeWidth={1.7}
+                  className="shrink-0 text-zinc-400"
+                  aria-hidden
+                />
+              </button>
+            </PopoverTrigger>
+            <VestrySelectionMenuContent
+              align="start"
+              side="bottom"
+              sideOffset={6}
+              className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
+            >
+              {PRIORITY_OPTIONS.map((option) => (
+                <VestrySelectionMenuOption
+                  key={option.value}
+                  label={option.label}
+                  selected={option.value === priority}
+                  onSelect={() => {
+                    setPriority(option.value)
+                    setPriorityMenuOpen(false)
+                  }}
+                />
+              ))}
+            </VestrySelectionMenuContent>
+          </Popover>
         </div>
       </div>
 

@@ -1,23 +1,27 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useState } from 'react'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
-import { Badge } from '@/components/ui/badge'
-import { StructuredDocumentRenderer } from '@/components/widgets'
+import {
+  VESTRY_DECISION_VISIBLE_MS,
+  type VestryDecisionOutcome,
+  VestryDecisionPill,
+} from '@/components/ui/VestryDecisionBar'
+import { AttributedAnswerRenderer } from '@/components/widgets'
 import { cn } from '@/lib/utils'
-import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
-import type { ProposalGroupView, ProposalItemView } from '../proposals/types'
+import { ChatInput } from '@/pages/ChatPage/ChatInput'
+import type {
+  AnswerBlock,
+  AnswerDocument,
+  AttributionGraphSnapshot,
+  EvidenceItem,
+  InlineNode,
+} from '@/shared/api/attribution'
+import type { ProposalGroupView } from '../proposals/types'
 import type { ToolPermissionState } from '../types'
 import { BUDGET_ALLOCATION_COLOR_PALETTES } from './budgetPlan/BudgetAllocationSankey'
 import {
-  type BudgetPlanScope as BudgetPlanLegacyScope,
-  budgetPlanScenarioTitle as budgetPlanLegacyScenarioTitle,
-  renderBudgetPlanScenarioCard as renderBudgetPlanLegacyScenarioCard,
-} from './budgetPlan/BudgetPlanLegacy.storybook'
-import {
-  PROPOSAL_FACTS,
-  TOOL_PERMISSION_CATEGORIES,
   TOOL_PERMISSION_LOOKUP_DATA,
   buildBudgetPlanProposalGroup,
   buildInstallmentProposalGroup,
@@ -28,7 +32,6 @@ import {
   buildSubscriptionRefChangeProposalGroup,
 } from './fixtures'
 import { ToolPermissionCard, ToolPermissionCardLookupDataProvider } from './index'
-import { proposalStatusBadgeVariant, proposalStatusLabel } from './shared/statusLabels'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -51,6 +54,49 @@ const permission: ToolPermissionState = {
   matchedRule: 'manual_review',
 }
 
+const dreamProfilePermission: ToolPermissionState = {
+  callId: 'call_dream_profile',
+  toolName: 'dream_profile_commit',
+  arguments: {
+    base_revision_id: 'e0dca3b7-188e-4920-843c-6c284a70d9a1',
+    evidence_refs: ['financial_position.savings_rate_percent'],
+    operations: [{ op: 'replace', path: '/financial_position' }],
+    snapshot_id: '8996bbdcf49ebc35069aba5028f282dfb82863b8e9006d47701b0cbfc6ea7d30',
+  },
+  decision: 'ask',
+  status: 'pending',
+  reason: 'This tool can modify state and requires approval before execution.',
+  matchedRule: 'mutating-tool',
+}
+
+const memoryPermission: ToolPermissionState = {
+  callId: 'call_memory_permission',
+  toolName: 'remember',
+  arguments: {
+    memory_type: 'financial_state',
+    title: 'Personal financial preference',
+    body: 'Keep this preference available for future financial guidance.',
+  },
+  decision: 'ask',
+  status: 'pending',
+  reason: 'Memory updates require your approval.',
+  matchedRule: 'memory-write-confirmation',
+}
+
+const automationPermission: ToolPermissionState = {
+  callId: 'call_automation_permission',
+  toolName: 'automation_manage',
+  arguments: {
+    action: 'create',
+    name: 'Monthly spending review',
+    instruction: 'Review monthly spending and surface material changes.',
+  },
+  decision: 'ask',
+  status: 'pending',
+  reason: 'Automation changes require your approval.',
+  matchedRule: 'automation-write-confirmation',
+}
+
 const readonlyTransactionGroup = buildProposalGroup(['固定支出'])
 readonlyTransactionGroup.status = 'approved'
 readonlyTransactionGroup.approved_at = '2026-04-13T00:10:00Z'
@@ -58,6 +104,27 @@ readonlyTransactionGroup.items = readonlyTransactionGroup.items.map((item) => ({
   ...item,
   status: 'approved',
 }))
+
+const readonlySubscriptionGroup = buildSubscriptionChangeProposalGroup()
+readonlySubscriptionGroup.status = 'approved'
+readonlySubscriptionGroup.approved_at = '2026-07-21T04:00:00Z'
+readonlySubscriptionGroup.items = readonlySubscriptionGroup.items.map((item) => ({
+  ...item,
+  status: 'approved',
+}))
+
+const proposalGallery = [
+  ['Transaction · missing tag', buildProposalGroup()],
+  ['Transaction · tagged', buildProposalGroup(['固定支出'])],
+  ['Transaction · mixed currencies', buildMixedProposalGroup()],
+  ['Transaction · interleaved', buildInterleavedMixedProposalGroup()],
+  ['Installment', buildInstallmentProposalGroup()],
+  ['Subscription changes', buildSubscriptionChangeProposalGroup()],
+  ['Subscription reference change', buildSubscriptionRefChangeProposalGroup()],
+  ['Budget plan', buildBudgetPlanProposalGroup()],
+  ['Approved transaction', readonlyTransactionGroup],
+  ['Approved subscription', readonlySubscriptionGroup],
+] as const
 
 const budgetPlanAnalysisRows = [
   {
@@ -131,182 +198,514 @@ const formatBudgetAnalysisHKD = (value: number) =>
     maximumFractionDigits: 2,
   })} HKD`
 
-const makeBudgetPlanAnalysisFact = ({
-  id,
-  label,
-  displayValue,
-  numericValue,
-  fieldPath,
-  calculationMethod,
-  displayOrder,
-  source = 'quant',
-}: {
-  id: string
-  label: string
-  displayValue: string
-  numericValue: number
-  fieldPath: string
-  calculationMethod: string
-  displayOrder: number
-  source?: FactRow['source']
-}): FactRow =>
-  Object.assign(
-    {
-      id,
-      label,
-      source,
-      kind: 'metric',
-      unit: 'HKD',
-      currency: 'HKD',
-      group: 'budget-analysis-result',
-      confidence: 0.96,
-    },
-    Object.fromEntries([
-      ['display_value', displayValue],
-      ['numeric_value', numericValue],
-      ['query_timestamp', '2026-06-04T10:52:00+08:00'],
-      ['tool_name', 'propose_budget_reallocation'],
-      ['api_endpoint', '/agents/tools/propose_budget_reallocation'],
-      ['field_path', fieldPath],
-      ['calculation_method', calculationMethod],
-      ['fact_scope', 'user_financial'],
-      ['display_order', displayOrder],
-    ])
-  ) as FactRow
+const BUDGET_ANALYSIS_DOCUMENT_ID = 'budget-analysis-document'
+const BUDGET_ANALYSIS_RUN_ID = 'budget-analysis-run'
+const BUDGET_ANALYSIS_SESSION_ID = 'budget-analysis-session'
+const BUDGET_ANALYSIS_SOURCE_ID = 'budget-history-source'
+const BUDGET_ANALYSIS_SOURCE_REVISION = 'ledger-revision-2026-06-04'
 
-const budgetPlanAnalysisSummaryFacts: FactRow[] = [
-  makeBudgetPlanAnalysisFact({
-    id: 'budget-analysis-income-mean',
-    label: '3 mo average income',
-    displayValue: formatBudgetAnalysisHKD(50_000),
-    numericValue: 50_000,
-    fieldPath: 'summary.monthly_income_mean',
-    calculationMethod: 'mean',
-    displayOrder: -4,
-  }),
-  makeBudgetPlanAnalysisFact({
-    id: 'budget-analysis-current-budget',
-    label: 'Current budget',
-    displayValue: formatBudgetAnalysisHKD(36_000),
-    numericValue: 36_000,
-    fieldPath: 'summary.current_budget',
-    calculationMethod: 'current_budget',
-    displayOrder: -3,
-    source: 'calc',
-  }),
-  makeBudgetPlanAnalysisFact({
-    id: 'budget-analysis-proposed-budget',
-    label: 'Proposed budget',
-    displayValue: formatBudgetAnalysisHKD(40_000),
-    numericValue: 40_000,
-    fieldPath: 'summary.proposed_budget',
-    calculationMethod: 'sum_targets_plus_buffer',
-    displayOrder: -2,
-    source: 'calc',
-  }),
-  makeBudgetPlanAnalysisFact({
-    id: 'budget-analysis-buffer',
-    label: 'Category buffer',
-    displayValue: formatBudgetAnalysisHKD(1200),
-    numericValue: 1200,
-    fieldPath: 'summary.category_buffer',
-    calculationMethod: 'p90_tail_reserve',
-    displayOrder: -1,
-    source: 'calc',
-  }),
-]
+const storyHash = (seed: string): string => {
+  let value = 2_166_136_261
+  for (const character of seed) {
+    value ^= character.codePointAt(0) ?? 0
+    value = Math.imul(value, 16_777_619)
+  }
+  return (value >>> 0).toString(16).padStart(8, '0').repeat(8)
+}
 
-const budgetPlanAnalysisFacts: FactRow[] = budgetPlanAnalysisRows.flatMap((row, index) => {
-  const base = `budget-analysis-${index}`
+const budgetPlanMetricDefinitions = [
+  { key: 'mean', label: 'mean', calculationMethod: 'mean' },
+  { key: 'p75', label: 'P75', calculationMethod: 'percentile:p75' },
+  { key: 'p90', label: 'P90', calculationMethod: 'percentile:p90' },
+] as const
 
-  return [
-    makeBudgetPlanAnalysisFact({
-      id: `${base}-mean`,
-      label: `${row.category} mean`,
-      displayValue: formatBudgetAnalysisHKD(row.mean),
-      numericValue: row.mean,
-      fieldPath: `category_allocations.${row.category}.mean`,
-      calculationMethod: 'mean',
-      displayOrder: index * 3,
-    }),
-    makeBudgetPlanAnalysisFact({
-      id: `${base}-p75`,
-      label: `${row.category} P75`,
-      displayValue: formatBudgetAnalysisHKD(row.p75),
-      numericValue: row.p75,
-      fieldPath: `category_allocations.${row.category}.p75`,
-      calculationMethod: 'percentile:p75',
-      displayOrder: index * 3 + 1,
-    }),
-    makeBudgetPlanAnalysisFact({
-      id: `${base}-p90`,
-      label: `${row.category} P90`,
-      displayValue: formatBudgetAnalysisHKD(row.p90),
-      numericValue: row.p90,
-      fieldPath: `category_allocations.${row.category}.p90`,
-      calculationMethod: 'percentile:p90',
-      displayOrder: index * 3 + 2,
-    }),
-  ]
-})
+const budgetPlanAnalysisEvidence: EvidenceItem[] = budgetPlanAnalysisRows.flatMap((row, index) =>
+  budgetPlanMetricDefinitions.map((metric) => {
+    const evidenceId = `budget-analysis-${index}-${metric.key}`
+    const spanId = `${evidenceId}-source-span`
+    const locator = `category_allocations.${row.category}.${metric.key}`
+    const numericValue = row[metric.key]
 
-const budgetPlanAnalysisAllFacts = [...budgetPlanAnalysisSummaryFacts, ...budgetPlanAnalysisFacts]
-
-const budgetPlanAnalysisVerifiedClaims: VerifiedClaim[] = budgetPlanAnalysisAllFacts.map(
-  (fact) =>
-    Object.assign(
-      {
-        label: fact.label,
-        source: fact.source,
-        confidence: 0.96,
-        tooltip: `${fact.label}: ${fact.display_value}`,
+    return {
+      evidence_id: evidenceId,
+      origin_run_id: BUDGET_ANALYSIS_RUN_ID,
+      origin_call_id: 'budget-analysis-call',
+      tool_name: 'propose_budget_reallocation',
+      source: 'quant',
+      kind: 'fact',
+      label: `${row.category} ${metric.label}`,
+      display_value: formatBudgetAnalysisHKD(numericValue),
+      quantity: {
+        decimal_value: numericValue.toString(),
+        dimension: 'currency',
+        canonical_unit: 'HKD',
+        currency: 'HKD',
+        per_unit: null,
+        measure: 'spending',
+        entity_scope: row.category,
+        temporal_scope: 'historical-complete-months',
+        aggregation: metric.key,
+        scenario_id: 'budget-reallocation-demo',
       },
-      Object.fromEntries([
-        ['fact_id', fact.id],
-        ['display_value', fact.display_value],
-        ['numeric_value', fact.numeric_value],
-        ['unit', fact.unit],
-        ['match_type', 'exact'],
-      ])
-    ) as VerifiedClaim
+      source_revision: BUDGET_ANALYSIS_SOURCE_REVISION,
+      locator,
+      captured_at: '2026-06-04T10:52:00+08:00',
+      confidence: 0.96,
+      fingerprint: storyHash(`evidence:${evidenceId}`),
+      source_span_ids: [spanId],
+      metadata: {
+        calculation_method: metric.calculationMethod,
+        fact_scope: 'user_financial',
+      },
+    }
+  })
 )
 
-const factToken = (id: string) => `{{FACT:${id}}}`
+const budgetPlanAnalysisEvidenceById = new Map(
+  budgetPlanAnalysisEvidence.map((evidence) => [evidence.evidence_id, evidence])
+)
 
-const budgetPlanAnalysisMarkdown = `Demo，我已经把这版预算方案按演示用的完整统计口径重新跑了一遍。
+const budgetPlanAnalysisClaims: AttributionGraphSnapshot['claims'] = []
+const budgetPlanAnalysisAnswerSpans: AttributionGraphSnapshot['answer_spans'] = []
+const budgetPlanAnalysisEdges: AttributionGraphSnapshot['edges'] = []
+const budgetPlanAnalysisAssessments: AttributionGraphSnapshot['assessments'] = []
 
-在制定科学的预算方案时，如果仅凭主观意图设定额度，往往会忽略刚性支出的硬约束（如身体医疗、长期订阅等），导致预算在月初执行时面临极大的赤字压力。根据我从您的账本记录中提取的历史完整月度统计诊断，您原先设定的紧缩方案在以下几个关键分类上，存在明显的统计学低估风险：
+type BudgetTextMark = 'strong' | 'emphasis' | 'code' | 'strikethrough'
+type BudgetClaimSegment =
+  | { type: 'text'; text: string; marks?: BudgetTextMark[] }
+  | { type: 'evidence'; evidenceId: string; marks?: BudgetTextMark[] }
 
-### 核心预算分类与历史统计对比
+const budgetText = (nodeId: string, text: string, marks: BudgetTextMark[] = []): InlineNode => ({
+  type: 'text',
+  node_id: nodeId,
+  marks,
+  text,
+})
 
-| 分类 | 历史月均支出 | P75（正常月份） | P90（尾部上限） | 统计学匹配度分析 |
-| --- | --- | --- | --- | --- |
-${budgetPlanAnalysisRows
-  .map(
-    (row, index) =>
-      `| **${row.category}** | ${factToken(`budget-analysis-${index}-mean`)} | ${factToken(
-        `budget-analysis-${index}-p75`
-      )} | ${factToken(`budget-analysis-${index}-p90`)} | ${row.analysis} |`
-  )
-  .join('\n')}
+const buildBudgetClaimInlines = ({
+  blockId,
+  claimKey,
+  claimType,
+  verifiability,
+  entityScope,
+  segments,
+}: {
+  blockId: string
+  claimKey: string
+  claimType: AttributionGraphSnapshot['claims'][number]['claim_type']
+  verifiability: AttributionGraphSnapshot['claims'][number]['verifiability']
+  entityScope: string | null
+  segments: BudgetClaimSegment[]
+}): InlineNode[] => {
+  const claimId = `${claimKey}-claim`
+  const answerSpanId = `${claimKey}-answer-span`
+  const edgeId = `${claimKey}-edge`
+  const mentionIdsByEvidence = new Map<string, string[]>()
 
----
+  const inlines = segments.map((segment, index): InlineNode => {
+    const nodeId = `${claimKey}-node-${index}`
+    if (segment.type === 'text') return budgetText(nodeId, segment.text, segment.marks)
 
-### 刚性压力点定性剖析
+    const evidence = budgetPlanAnalysisEvidenceById.get(segment.evidenceId)
+    if (!evidence) throw new Error(`Missing budget analysis evidence: ${segment.evidenceId}`)
+    const mentionId = `${claimKey}-mention-${index}`
+    mentionIdsByEvidence.set(segment.evidenceId, [
+      ...(mentionIdsByEvidence.get(segment.evidenceId) ?? []),
+      mentionId,
+    ])
+    return {
+      type: 'evidence_value',
+      node_id: nodeId,
+      marks: segment.marks ?? [],
+      mention_id: mentionId,
+      evidence_id: segment.evidenceId,
+      claim_id: claimId,
+      edge_id: edgeId,
+    }
+  })
 
-1. **住房**：历史均值、P75、P90 都稳定在 ${factToken('budget-analysis-0-mean')}，说明这是完全刚性的月度约束；它不应该参与“压缩空间”的讨论。
-2. **餐饮**：历史均值为 ${factToken('budget-analysis-1-mean')}，P75 为 ${factToken('budget-analysis-1-p75')}，P90 为 ${factToken('budget-analysis-1-p90')}。目标放在 P75 附近是合理的，既保留日常弹性，也不把尾部外食月份写成固定额度。
-3. **身体与健康**：历史均值为 ${factToken('budget-analysis-3-mean')}，P90 已经到 ${factToken('budget-analysis-3-p90')}。这是低频高额右尾，不适合用均值硬压；更合理的做法是固定目标覆盖基础开销，再由 buffer 承接尾部。
-4. **购物与社交**：购物 P90 为 ${factToken('budget-analysis-2-p90')}，社交 P90 为 ${factToken('budget-analysis-7-p90')}。这两类都是可控波动项，预算可以低于 P75，但必须承认执行上会牺牲部分非必要消费。`
+  const inlineText = (inline: InlineNode): string => {
+    if (inline.type === 'text') return inline.text
+    if (inline.type === 'evidence_value')
+      return budgetPlanAnalysisEvidenceById.get(inline.evidence_id)?.display_value ?? ''
+    return ''
+  }
+  const claimText = inlines.map(inlineText).join('')
+  const firstInline = inlines[0]
+  const lastInline = inlines.at(-1)
+  if (!firstInline || !lastInline) throw new Error(`Budget claim ${claimKey} has no content`)
 
-const budgetPlanAnalysisParts: AnalysisPart[] = [
+  budgetPlanAnalysisClaims.push({
+    claim_id: claimId,
+    ordinal: budgetPlanAnalysisClaims.length,
+    claim_text: claimText,
+    answer_span_id: answerSpanId,
+    claim_type: claimType,
+    verifiability,
+    entity_scope: entityScope,
+    temporal_scope: 'historical-complete-months',
+    polarity: 'positive',
+  })
+  budgetPlanAnalysisAnswerSpans.push({
+    span_id: answerSpanId,
+    claim_id: claimId,
+    start: {
+      block_id: blockId,
+      container_id: blockId,
+      leaf_id: firstInline.node_id,
+      utf8_offset: 0,
+      affinity: 'before',
+    },
+    end: {
+      block_id: blockId,
+      container_id: blockId,
+      leaf_id: lastInline.node_id,
+      utf8_offset: new TextEncoder().encode(inlineText(lastInline)).length,
+      affinity: 'after',
+    },
+    quote: claimText,
+    quote_hash: storyHash(`claim:${claimText}`),
+  })
+
+  const bindings = [...mentionIdsByEvidence.entries()].map(([evidenceId, mentionIds]) => {
+    const evidence = budgetPlanAnalysisEvidenceById.get(evidenceId)
+    if (!evidence) throw new Error(`Missing budget analysis evidence: ${evidenceId}`)
+    return {
+      evidence_id: evidenceId,
+      value_mention_ids: mentionIds,
+      evidence_span_ids: evidence.source_span_ids,
+      role: 'premise' as const,
+      necessity: 'necessary' as const,
+    }
+  })
+
+  if (verifiability === 'verifiable') {
+    if (bindings.length === 0)
+      throw new Error(`Verifiable budget claim ${claimKey} has no evidence`)
+    budgetPlanAnalysisEdges.push({
+      edge_id: edgeId,
+      claim_id: claimId,
+      relation: 'supports',
+      support_mode: bindings.length > 1 ? 'joint' : 'direct',
+      bindings,
+      formula_id: null,
+      confidence: 0.96,
+      evaluator: 'storybook-deterministic-attribution',
+      explanation:
+        'Directly supported by the historical budget distribution evidence shown inline.',
+    })
+  }
+  budgetPlanAnalysisAssessments.push({
+    assessment_id: `${claimKey}-assessment`,
+    claim_id: claimId,
+    status: verifiability === 'verifiable' ? 'verified_direct' : 'interpretive',
+    edge_ids: verifiability === 'verifiable' ? [edgeId] : [],
+    confidence: verifiability === 'verifiable' ? 0.96 : 0.86,
+    reason_codes: [
+      verifiability === 'verifiable' ? 'structured_ledger_evidence' : 'budget_interpretation',
+    ],
+    authoritative: true,
+  })
+
+  return inlines
+}
+
+const budgetPlanTableBlockId = 'budget-analysis-table'
+const budgetPlanAnalysisBlocks: AnswerBlock[] = [
   {
-    type: 'text',
-    text: budgetPlanAnalysisMarkdown,
+    type: 'paragraph',
+    block_id: 'budget-analysis-intro',
+    inlines: [
+      budgetText(
+        'budget-analysis-intro-text',
+        'Demo，我已经把这版预算方案按演示用的完整统计口径重新跑了一遍。'
+      ),
+    ],
+  },
+  {
+    type: 'paragraph',
+    block_id: 'budget-analysis-context',
+    inlines: [
+      budgetText(
+        'budget-analysis-context-text',
+        '在制定科学的预算方案时，如果仅凭主观意图设定额度，往往会忽略刚性支出的硬约束（如身体医疗、长期订阅等），导致预算在月初执行时面临极大的赤字压力。根据我从您的账本记录中提取的历史完整月度统计诊断，您原先设定的紧缩方案在以下几个关键分类上，存在明显的统计学低估风险：'
+      ),
+    ],
+  },
+  {
+    type: 'heading',
+    block_id: 'budget-analysis-table-heading',
+    level: 3,
+    inlines: [budgetText('budget-analysis-table-heading-text', '核心预算分类与历史统计对比')],
+  },
+  {
+    type: 'table',
+    block_id: budgetPlanTableBlockId,
+    header: ['分类', '历史月均支出', 'P75（正常月份）', 'P90（尾部上限）', '统计学匹配度分析'].map(
+      (label, index) => ({
+        cell_id: `budget-analysis-header-${index}`,
+        inlines: [budgetText(`budget-analysis-header-${index}-text`, label)],
+      })
+    ),
+    rows: budgetPlanAnalysisRows.map((row, rowIndex) => [
+      {
+        cell_id: `budget-analysis-${rowIndex}-category-cell`,
+        inlines: [budgetText(`budget-analysis-${rowIndex}-category`, row.category, ['strong'])],
+      },
+      ...budgetPlanMetricDefinitions.map((metric) => ({
+        cell_id: `budget-analysis-${rowIndex}-${metric.key}-cell`,
+        inlines: buildBudgetClaimInlines({
+          blockId: budgetPlanTableBlockId,
+          claimKey: `budget-analysis-table-${rowIndex}-${metric.key}`,
+          claimType: 'numeric',
+          verifiability: 'verifiable',
+          entityScope: row.category,
+          segments: [{ type: 'evidence', evidenceId: `budget-analysis-${rowIndex}-${metric.key}` }],
+        }),
+      })),
+      {
+        cell_id: `budget-analysis-${rowIndex}-analysis-cell`,
+        inlines: [budgetText(`budget-analysis-${rowIndex}-analysis`, row.analysis)],
+      },
+    ]),
+  },
+  { type: 'thematic_break', block_id: 'budget-analysis-divider' },
+  {
+    type: 'heading',
+    block_id: 'budget-analysis-pressure-heading',
+    level: 3,
+    inlines: [budgetText('budget-analysis-pressure-heading-text', '刚性压力点定性剖析')],
+  },
+  {
+    type: 'list',
+    block_id: 'budget-analysis-pressure-list',
+    ordered: true,
+    start: 1,
+    items: [
+      {
+        item_id: 'budget-analysis-pressure-housing',
+        blocks: [
+          {
+            type: 'paragraph',
+            block_id: 'budget-analysis-pressure-housing-paragraph',
+            inlines: [
+              ...buildBudgetClaimInlines({
+                blockId: 'budget-analysis-pressure-housing-paragraph',
+                claimKey: 'budget-analysis-pressure-housing-values',
+                claimType: 'comparative',
+                verifiability: 'verifiable',
+                entityScope: '住房',
+                segments: [
+                  { type: 'text', text: '住房：', marks: ['strong'] },
+                  { type: 'text', text: '历史均值为 ' },
+                  { type: 'evidence', evidenceId: 'budget-analysis-0-mean' },
+                  { type: 'text', text: '，P75 为 ' },
+                  { type: 'evidence', evidenceId: 'budget-analysis-0-p75' },
+                  { type: 'text', text: '，P90 为 ' },
+                  { type: 'evidence', evidenceId: 'budget-analysis-0-p90' },
+                  { type: 'text', text: '。' },
+                ],
+              }),
+              ...buildBudgetClaimInlines({
+                blockId: 'budget-analysis-pressure-housing-paragraph',
+                claimKey: 'budget-analysis-pressure-housing-interpretation',
+                claimType: 'recommendation',
+                verifiability: 'interpretive',
+                entityScope: '住房',
+                segments: [
+                  {
+                    type: 'text',
+                    text: '三条分位线完全重合，说明这是刚性的月度约束；它不应该参与“压缩空间”的讨论。',
+                  },
+                ],
+              }),
+            ],
+          },
+        ],
+      },
+      {
+        item_id: 'budget-analysis-pressure-food',
+        blocks: [
+          {
+            type: 'paragraph',
+            block_id: 'budget-analysis-pressure-food-paragraph',
+            inlines: [
+              ...buildBudgetClaimInlines({
+                blockId: 'budget-analysis-pressure-food-paragraph',
+                claimKey: 'budget-analysis-pressure-food-values',
+                claimType: 'comparative',
+                verifiability: 'verifiable',
+                entityScope: '餐饮',
+                segments: [
+                  { type: 'text', text: '餐饮：', marks: ['strong'] },
+                  { type: 'text', text: '历史均值为 ' },
+                  { type: 'evidence', evidenceId: 'budget-analysis-1-mean' },
+                  { type: 'text', text: '，P75 为 ' },
+                  { type: 'evidence', evidenceId: 'budget-analysis-1-p75' },
+                  { type: 'text', text: '，P90 为 ' },
+                  { type: 'evidence', evidenceId: 'budget-analysis-1-p90' },
+                  { type: 'text', text: '。' },
+                ],
+              }),
+              ...buildBudgetClaimInlines({
+                blockId: 'budget-analysis-pressure-food-paragraph',
+                claimKey: 'budget-analysis-pressure-food-interpretation',
+                claimType: 'recommendation',
+                verifiability: 'interpretive',
+                entityScope: '餐饮',
+                segments: [
+                  {
+                    type: 'text',
+                    text: '目标放在 P75 附近是合理的，既保留日常弹性，也不把尾部外食月份写成固定额度。',
+                  },
+                ],
+              }),
+            ],
+          },
+        ],
+      },
+      {
+        item_id: 'budget-analysis-pressure-health',
+        blocks: [
+          {
+            type: 'paragraph',
+            block_id: 'budget-analysis-pressure-health-paragraph',
+            inlines: [
+              ...buildBudgetClaimInlines({
+                blockId: 'budget-analysis-pressure-health-paragraph',
+                claimKey: 'budget-analysis-pressure-health-values',
+                claimType: 'comparative',
+                verifiability: 'verifiable',
+                entityScope: '身体',
+                segments: [
+                  { type: 'text', text: '身体与健康：', marks: ['strong'] },
+                  { type: 'text', text: '历史均值为 ' },
+                  { type: 'evidence', evidenceId: 'budget-analysis-3-mean' },
+                  { type: 'text', text: '，P90 已经到 ' },
+                  { type: 'evidence', evidenceId: 'budget-analysis-3-p90' },
+                  { type: 'text', text: '。' },
+                ],
+              }),
+              ...buildBudgetClaimInlines({
+                blockId: 'budget-analysis-pressure-health-paragraph',
+                claimKey: 'budget-analysis-pressure-health-interpretation',
+                claimType: 'recommendation',
+                verifiability: 'interpretive',
+                entityScope: '身体',
+                segments: [
+                  {
+                    type: 'text',
+                    text: '这是低频高额右尾，不适合用均值硬压；更合理的做法是固定目标覆盖基础开销，再由 buffer 承接尾部。',
+                  },
+                ],
+              }),
+            ],
+          },
+        ],
+      },
+      {
+        item_id: 'budget-analysis-pressure-variable-spend',
+        blocks: [
+          {
+            type: 'paragraph',
+            block_id: 'budget-analysis-pressure-variable-spend-paragraph',
+            inlines: [
+              ...buildBudgetClaimInlines({
+                blockId: 'budget-analysis-pressure-variable-spend-paragraph',
+                claimKey: 'budget-analysis-pressure-variable-spend-values',
+                claimType: 'comparative',
+                verifiability: 'verifiable',
+                entityScope: '购物与社交',
+                segments: [
+                  { type: 'text', text: '购物与社交：', marks: ['strong'] },
+                  { type: 'text', text: '购物 P90 为 ' },
+                  { type: 'evidence', evidenceId: 'budget-analysis-2-p90' },
+                  { type: 'text', text: '，社交 P90 为 ' },
+                  { type: 'evidence', evidenceId: 'budget-analysis-7-p90' },
+                  { type: 'text', text: '。' },
+                ],
+              }),
+              ...buildBudgetClaimInlines({
+                blockId: 'budget-analysis-pressure-variable-spend-paragraph',
+                claimKey: 'budget-analysis-pressure-variable-spend-interpretation',
+                claimType: 'recommendation',
+                verifiability: 'interpretive',
+                entityScope: '购物与社交',
+                segments: [
+                  {
+                    type: 'text',
+                    text: '这两类都是可控波动项，预算可以低于 P75，但必须承认执行上会牺牲部分非必要消费。',
+                  },
+                ],
+              }),
+            ],
+          },
+        ],
+      },
+    ],
   },
 ]
 
-const BudgetPlanAnalysisResultBlock = () => (
+const budgetPlanAnalysisDocument: AnswerDocument = {
+  schema_version: 2,
+  document_id: BUDGET_ANALYSIS_DOCUMENT_ID,
+  revision: 1,
+  visibility: 'user',
+  blocks: budgetPlanAnalysisBlocks,
+  plain_text:
+    'Demo，我已经把这版预算方案按演示用的完整统计口径重新跑了一遍。核心预算分类与历史统计对比。刚性压力点定性剖析。',
+  digest: storyHash('budget-analysis-document-v1'),
+}
+
+const budgetPlanAnalysisAttribution: AttributionGraphSnapshot = {
+  schema_version: 2,
+  graph_id: 'budget-analysis-attribution-graph',
+  run_id: BUDGET_ANALYSIS_RUN_ID,
+  session_id: BUDGET_ANALYSIS_SESSION_ID,
+  document_id: BUDGET_ANALYSIS_DOCUMENT_ID,
+  revision: 1,
+  sources: [
+    {
+      source_id: BUDGET_ANALYSIS_SOURCE_ID,
+      source_kind: 'quant',
+      title: 'Historical complete-month budget distribution',
+      source_revision: BUDGET_ANALYSIS_SOURCE_REVISION,
+      captured_at: '2026-06-04T10:52:00+08:00',
+      uri: null,
+      content_hash: storyHash('budget-analysis-ledger-source'),
+      metadata: { window: 'complete_months', currency: 'HKD' },
+    },
+  ],
+  evidence: budgetPlanAnalysisEvidence,
+  evidence_spans: budgetPlanAnalysisEvidence.map((evidence) => ({
+    kind: 'structured',
+    span_id: evidence.source_span_ids[0],
+    source_id: BUDGET_ANALYSIS_SOURCE_ID,
+    source_revision: BUDGET_ANALYSIS_SOURCE_REVISION,
+    locator: evidence.locator,
+    record_key: evidence.quantity?.entity_scope ?? null,
+    value_hash: storyHash(`value:${evidence.evidence_id}:${evidence.display_value}`),
+  })),
+  claims: budgetPlanAnalysisClaims,
+  answer_spans: budgetPlanAnalysisAnswerSpans,
+  sentence_spans: [],
+  citation_groups: [],
+  edges: budgetPlanAnalysisEdges,
+  assessments: budgetPlanAnalysisAssessments,
+  formulas: [],
+  issues: [],
+  metrics: [
+    {
+      name: 'authoritative_claim_coverage',
+      numerator: budgetPlanAnalysisAssessments.length,
+      denominator: budgetPlanAnalysisClaims.length,
+      value: '1',
+    },
+  ],
+  graph_hash: storyHash('budget-analysis-attribution-graph-v1'),
+}
+
+export const BudgetPlanAnalysisResultBlock = () => (
   <div className="min-h-screen bg-white">
     <div className="mx-auto max-w-6xl px-8 pt-12 pb-48 md:px-16">
       <div className="space-y-16 md:space-y-24">
@@ -333,10 +732,11 @@ const BudgetPlanAnalysisResultBlock = () => (
             </button>
           </div>
           <div className="[&_table]:w-full [&_td:nth-child(1)]:w-[5.5rem] [&_td:nth-child(2)]:w-[9.5rem] [&_td:nth-child(2)]:whitespace-nowrap [&_td:nth-child(3)]:w-[9.5rem] [&_td:nth-child(3)]:whitespace-nowrap [&_td:nth-child(4)]:w-[9.5rem] [&_td:nth-child(4)]:whitespace-nowrap [&_td:nth-child(5)]:min-w-[24rem] [&_td:nth-child(5)]:whitespace-normal [&_th:nth-child(1)]:w-[5.5rem] [&_th:nth-child(2)]:w-[9.5rem] [&_th:nth-child(3)]:w-[9.5rem] [&_th:nth-child(4)]:w-[9.5rem] [&_th:nth-child(5)]:min-w-[24rem]">
-            <StructuredDocumentRenderer
-              parts={budgetPlanAnalysisParts}
-              facts={budgetPlanAnalysisAllFacts}
-              verifiedClaims={budgetPlanAnalysisVerifiedClaims}
+            <AttributedAnswerRenderer
+              answer={{
+                document: budgetPlanAnalysisDocument,
+                attribution: budgetPlanAnalysisAttribution,
+              }}
             />
           </div>
         </article>
@@ -344,136 +744,6 @@ const BudgetPlanAnalysisResultBlock = () => (
     </div>
   </div>
 )
-
-const BudgetPlanLegacyStoryCard = ({
-  proposalGroup,
-  canAct,
-  facts,
-}: {
-  proposalGroup: ProposalGroupView
-  canAct: boolean
-  facts: FactRow[]
-}) => {
-  const [pendingBudgetItemId, setPendingBudgetItemId] = useState<string | null>(null)
-  const [budgetPlanScopes, setBudgetPlanScopes] = useState<Record<string, BudgetPlanLegacyScope>>(
-    {}
-  )
-  const [activeBudgetItemId, setActiveBudgetItemId] = useState<string | null>(null)
-  const items = useMemo(
-    () => [...proposalGroup.items].sort((a, b) => a.display_order - b.display_order),
-    [proposalGroup.items]
-  )
-  const activeBudgetItem =
-    items.find((item) => item.item_id === activeBudgetItemId) ?? items[0] ?? null
-  const inlineFactCtx = useMemo(
-    () => ({
-      factLookup: new Map(facts.map((fact) => [fact.id, fact])),
-      claimLookup: new Map(),
-    }),
-    [facts]
-  )
-  const categoryLabelById = useMemo(
-    () => new Map(TOOL_PERMISSION_CATEGORIES.map((category) => [category.id, category.name])),
-    []
-  )
-
-  const approveScenario = async (item: ProposalItemView) => {
-    const scope = budgetPlanScopes[item.item_id]
-    if (scope !== 'this_month' && scope !== 'from_month') return
-
-    setPendingBudgetItemId(item.item_id)
-    setPendingBudgetItemId(null)
-  }
-
-  return (
-    <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
-      <CardHeader className="flex flex-col gap-0 p-0">
-        <div className="flex items-start justify-between gap-4 px-6 pb-5 pt-6">
-          <div className="flex min-w-0 flex-col gap-1">
-            <CardTitle className="text-balance text-lg font-semibold leading-snug tracking-tight text-foreground">
-              Proposal
-            </CardTitle>
-          </div>
-          <Badge
-            variant={proposalStatusBadgeVariant(proposalGroup.status)}
-            size="sm"
-            className="shrink-0"
-          >
-            {proposalStatusLabel(proposalGroup.status)}
-          </Badge>
-        </div>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-0 p-0">
-        <div className="overflow-x-auto px-6 pb-5">
-          <div className="flex flex-col gap-4">
-            {items.length > 1 ? (
-              <div
-                className="flex flex-wrap items-center gap-1.5"
-                role="tablist"
-                aria-label="Budget plan scenarios"
-              >
-                {items.map((item) => {
-                  const active = item.item_id === activeBudgetItem?.item_id
-                  return (
-                    <button
-                      key={item.item_id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className={cn(
-                        'h-7 rounded-md border px-2.5 text-[11px] transition-colors',
-                        active
-                          ? 'border-foreground bg-foreground text-background'
-                          : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                      )}
-                      onClick={() => setActiveBudgetItemId(item.item_id)}
-                    >
-                      {budgetPlanLegacyScenarioTitle(item)}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-            <div className="relative pb-6">
-              {items.length > 1 ? (
-                <>
-                  <div className="absolute inset-x-4 bottom-3 top-3 rounded-lg border border-border/25 bg-muted/30" />
-                  <div className="absolute inset-x-8 bottom-0 top-6 rounded-lg border border-border/20 bg-muted/15" />
-                </>
-              ) : null}
-              <div className="relative z-10 rounded-lg border border-border/55 bg-card px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
-                {activeBudgetItem
-                  ? renderBudgetPlanLegacyScenarioCard(
-                      activeBudgetItem,
-                      budgetPlanScopes[activeBudgetItem.item_id] ?? '',
-                      (scope) =>
-                        setBudgetPlanScopes((current) => ({
-                          ...current,
-                          [activeBudgetItem.item_id]: scope,
-                        })),
-                      approveScenario,
-                      pendingBudgetItemId,
-                      canAct && proposalGroup.status === 'pending',
-                      categoryLabelById,
-                      inlineFactCtx
-                    )
-                  : null}
-              </div>
-            </div>
-          </div>
-        </div>
-      </CardContent>
-      <div className="flex flex-wrap items-center justify-end gap-1.5 bg-background px-6 pb-[22px] pt-2">
-        <button
-          type="button"
-          className="h-7 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
-        >
-          Reject all
-        </button>
-      </div>
-    </Card>
-  )
-}
 
 const meta = {
   title: 'Chat/ToolPermissionCard',
@@ -484,14 +754,23 @@ const meta = {
   decorators: [
     (Story, context) => {
       const isWideCanvas = context.id === 'chat-toolpermissioncard--budget-plan-analysis-result'
+      const isComposerCanvas = context.id.endsWith('-composer')
 
       return (
         <QueryClientProvider client={queryClient}>
           <ToolPermissionCardLookupDataProvider value={TOOL_PERMISSION_LOOKUP_DATA}>
             <div
-              className={cn('min-h-screen', isWideCanvas ? 'bg-white' : 'bg-zinc-100 px-6 py-8')}
+              className={cn(
+                'min-h-screen',
+                isWideCanvas || isComposerCanvas ? 'bg-white' : 'bg-zinc-100 px-6 py-8'
+              )}
             >
-              <div className={cn('mx-auto w-full', isWideCanvas ? 'max-w-none' : 'max-w-3xl')}>
+              <div
+                className={cn(
+                  'mx-auto w-full',
+                  isWideCanvas || isComposerCanvas ? 'max-w-none' : 'max-w-3xl'
+                )}
+              >
                 <Story />
               </div>
             </div>
@@ -511,6 +790,254 @@ export const AuthorizationRequest: Story = {
     permission,
     onDecision: noop,
   },
+}
+
+function PermissionComposerPreview({
+  permission,
+  isProcessing,
+}: {
+  permission: ToolPermissionState
+  isProcessing: boolean
+}) {
+  const [input, setInput] = useState('')
+  const [model, setModel] = useState('glm-5.2')
+  const [permissionStage, setPermissionStage] = useState<
+    'pending' | VestryDecisionOutcome | 'dismissed'
+  >('pending')
+  const prefersReducedMotion = useReducedMotion()
+
+  useEffect(() => {
+    if (permissionStage === 'pending' || permissionStage === 'dismissed') return
+    const timeoutId = window.setTimeout(
+      () => setPermissionStage('dismissed'),
+      VESTRY_DECISION_VISIBLE_MS
+    )
+
+    return () => window.clearTimeout(timeoutId)
+  }, [permissionStage])
+
+  return (
+    <div className="flex min-h-screen items-end justify-center bg-white px-8 pb-8 pt-24">
+      <div className="w-full max-w-3xl">
+        <AnimatePresence mode="wait">
+          {permissionStage === 'pending' ? (
+            <motion.div
+              key={permission.callId}
+              initial={{
+                opacity: 0,
+                scale: prefersReducedMotion ? 1 : 0.98,
+              }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+              transition={{
+                duration: prefersReducedMotion ? 0.12 : 0.2,
+                ease: 'easeInOut',
+              }}
+              className="w-full"
+            >
+              <div className="mx-auto mb-2 w-full max-w-[700px]">
+                <ToolPermissionCard
+                  permission={permission}
+                  onDecision={async (_callId, approved) =>
+                    setPermissionStage(approved ? 'authorized' : 'declined')
+                  }
+                />
+              </div>
+            </motion.div>
+          ) : permissionStage !== 'dismissed' ? (
+            <motion.div
+              key={permissionStage}
+              initial={{
+                opacity: 0,
+                scale: prefersReducedMotion ? 1 : 0.98,
+              }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+              transition={{
+                duration: prefersReducedMotion ? 0.12 : 0.2,
+                ease: 'easeInOut',
+              }}
+              className="mx-auto mb-2 w-fit"
+            >
+              <VestryDecisionPill outcome={permissionStage} />
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+        <ChatInput
+          input={input}
+          setInput={setInput}
+          mentions={[]}
+          setMentions={noop}
+          isProcessing={isProcessing}
+          handleSend={noop}
+          onStopGeneration={noop}
+          model={model}
+          onModelChange={setModel}
+          dropUp
+        />
+      </div>
+    </div>
+  )
+}
+
+export const DreamAuthorizationComposer: Story = {
+  render: () => <PermissionComposerPreview permission={dreamProfilePermission} isProcessing />,
+}
+
+export const MemoryAuthorizationComposer: Story = {
+  render: () => <PermissionComposerPreview permission={memoryPermission} isProcessing />,
+}
+
+export const AutomationAuthorizationComposer: Story = {
+  render: () => <PermissionComposerPreview permission={automationPermission} isProcessing />,
+}
+
+function ProposalAuthorizationComposerPreview({
+  buildGroup,
+}: {
+  buildGroup: () => ProposalGroupView
+}) {
+  const [proposalGroup, setProposalGroup] = useState(buildGroup)
+  const [input, setInput] = useState('')
+  const [model, setModel] = useState('glm-5.2')
+
+  const decide = async (approved: boolean) => {
+    setProposalGroup((current) => ({
+      ...current,
+      status: approved ? 'approved' : 'rejected',
+      approved_at: approved ? new Date().toISOString() : null,
+      items: current.items.map((item) => ({
+        ...item,
+        status: approved ? 'approved' : 'rejected',
+      })),
+    }))
+  }
+
+  return (
+    <div className="flex min-h-screen items-end justify-center bg-white px-8 pb-8 pt-24">
+      <div className="w-full max-w-3xl">
+        <div className="mb-6">
+          <ToolPermissionCard
+            proposalGroup={proposalGroup}
+            messageId={42}
+            canAct
+            hideActions
+            onApproveProposalGroup={async () => decide(true)}
+            onRejectProposalGroup={async () => decide(false)}
+            onEditProposalGroupItem={noop}
+          />
+        </div>
+        <div className="mx-auto mb-2 w-full max-w-[700px]">
+          <ToolPermissionCard
+            proposalGroup={proposalGroup}
+            messageId={42}
+            canAct
+            decisionOnly
+            onApproveProposalGroup={async () => decide(true)}
+            onRejectProposalGroup={async () => decide(false)}
+            onEditProposalGroupItem={noop}
+          />
+        </div>
+        <ChatInput
+          input={input}
+          setInput={setInput}
+          mentions={[]}
+          setMentions={noop}
+          isProcessing
+          handleSend={noop}
+          onStopGeneration={noop}
+          model={model}
+          onModelChange={setModel}
+          dropUp
+        />
+      </div>
+    </div>
+  )
+}
+
+export const TransactionAuthorizationComposer: Story = {
+  render: () => (
+    <ProposalAuthorizationComposerPreview buildGroup={() => buildProposalGroup(['固定支出'])} />
+  ),
+}
+
+export const InstallmentAuthorizationComposer: Story = {
+  render: () => <ProposalAuthorizationComposerPreview buildGroup={buildInstallmentProposalGroup} />,
+}
+
+export const AllProposalCards: Story = {
+  render: () => (
+    <div className="flex flex-col gap-12 pb-12">
+      {proposalGallery.map(([label, proposalGroup]) => (
+        <section key={label} className="flex flex-col gap-3">
+          <p className="px-1 text-[11px] font-medium tracking-[0.08em] text-zinc-500 uppercase">
+            {label}
+          </p>
+          <ToolPermissionCard
+            proposalGroup={proposalGroup}
+            messageId={42}
+            canAct={proposalGroup.status === 'pending'}
+            onApproveProposalGroup={noop}
+            onApproveProposalGroupItem={noop}
+            onRejectProposalGroup={noop}
+            onRejectProposalGroupItem={noop}
+            onEditProposalGroupItem={noop}
+          />
+        </section>
+      ))}
+    </div>
+  ),
+}
+
+function ApprovalMorphPreview() {
+  const [proposalGroup, setProposalGroup] = useState(() => buildProposalGroup(['固定支出']))
+
+  const approve = async () => {
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 320))
+    setProposalGroup((current) => ({
+      ...current,
+      status: 'approved',
+      approved_at: new Date().toISOString(),
+      items: current.items.map((item) => ({ ...item, status: 'approved' })),
+    }))
+  }
+
+  const reject = async () => {
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 320))
+    setProposalGroup((current) => ({
+      ...current,
+      status: 'rejected',
+      items: current.items.map((item) => ({ ...item, status: 'rejected' })),
+    }))
+  }
+
+  const reset = () => {
+    setProposalGroup(buildProposalGroup(['固定支出']))
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <ToolPermissionCard
+        proposalGroup={proposalGroup}
+        messageId={42}
+        canAct={proposalGroup.status === 'pending'}
+        onApproveProposalGroup={approve}
+        onRejectProposalGroup={reject}
+        onEditProposalGroupItem={noop}
+      />
+      <button
+        type="button"
+        className="self-center rounded-full px-3 py-1.5 text-[12px] font-normal text-zinc-500 transition-colors hover:bg-white hover:text-zinc-900"
+        onClick={reset}
+      >
+        Reset animation
+      </button>
+    </div>
+  )
+}
+
+export const ApprovalMorph: Story = {
+  render: () => <ApprovalMorphPreview />,
 }
 
 export const TransactionMissingTag: Story = {
@@ -601,7 +1128,6 @@ export const BudgetPlan: Story = {
     proposalGroup: buildBudgetPlanProposalGroup(),
     messageId: 42,
     canAct: true,
-    facts: PROPOSAL_FACTS,
     budgetAllocationPalette: 'earth',
     onApproveProposalGroup: noop,
     onApproveProposalGroupItem: noop,
@@ -616,18 +1142,6 @@ export const BudgetPlanAnalysisResult: Story = {
     layout: 'fullscreen',
   },
   render: () => <BudgetPlanAnalysisResultBlock />,
-}
-
-export const BudgetPlanLegacy: Story = {
-  render: () => (
-    <div className="relative left-1/2 w-[56rem] -translate-x-1/2">
-      <BudgetPlanLegacyStoryCard
-        proposalGroup={buildBudgetPlanProposalGroup()}
-        canAct
-        facts={PROPOSAL_FACTS}
-      />
-    </div>
-  ),
 }
 
 export const ReadOnlyApproved: Story = {

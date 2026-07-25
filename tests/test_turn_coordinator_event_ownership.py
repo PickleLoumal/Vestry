@@ -1,0 +1,400 @@
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.orchestrator.tool_contract import (
+    ToolDef,
+    ToolDisplaySpec,
+    ToolSemanticsSpec,
+)
+from vestry.orchestrator.tool_policy import (
+    InMemoryToolPermissionStore,
+    PendingToolInvocation,
+    PendingToolPermission,
+)
+from vestry.orchestrator.tool_pool import ToolPoolRequest
+from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.runtime import (
+    AnswerDocumentEvent,
+    RunCompletedEvent,
+    RunOutput,
+    RunStartedEvent,
+    ToolPermissionRequestEvent,
+    WorkActivityEvent,
+)
+from vestry.runtime.durable_intent import NullDurableIntentCheckpointStore
+from vestry.runtime.loop.event_stream import RunEventEmitter
+from vestry.runtime.loop.models import TurnOutcome, TurnRoute, TurnStatus
+from vestry.runtime.permission_session import PermissionSession
+from vestry.runtime.turn_coordinator import TurnCoordinator
+
+
+class _RouteLoop:
+    def __init__(self, route: TurnRoute) -> None:
+        self.route = route
+        self.requests = []
+
+    async def execute(self, request, *, emitter, emit_started: bool):
+        assert emit_started is False
+        self.requests.append(request)
+        emitter.emit(
+            WorkActivityEvent,
+            node="admission",
+            item_id=f"work:{request.run_id}:matching-capabilities",
+            activity_key="matching_capabilities",
+            status="completed",
+            metadata={"route": self.route.value},
+        )
+        answer = AnswerAttributor.compile(
+            raw_markdown="完成。",
+            evidence=AttributionRun.open(
+                run_id=request.run_id,
+                session_id=request.session_id or request.run_id,
+            ).freeze(),
+        )
+        output = RunOutput(
+            document=answer.document,
+            attribution=answer.attribution,
+            duration_ms=1,
+        )
+        emitter.emit(
+            AnswerDocumentEvent,
+            node="finalize",
+            document=answer.document,
+            attribution=answer.attribution,
+        )
+        emitter.emit(RunCompletedEvent, node="finalize", output=output)
+        return TurnOutcome(
+            request=request,
+            provider=None,
+            status=TurnStatus.COMPLETED,
+            events=emitter.events,
+            output=output,
+        )
+
+    def has_shadow_evaluation(self, _outcome) -> bool:
+        return False
+
+
+@pytest.fixture(autouse=True)
+def _turn_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.turn_coordinator.load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="Asia/Hong_Kong"),
+    )
+
+
+async def _collect(
+    coordinator: TurnCoordinator,
+    **overrides,
+):
+    kwargs = {
+        "query": "你好",
+        "session_id": "session-1",
+        "provider": "glm",
+        "provider_model": "glm-5.2",
+        "actor": "user-1",
+        "_run_id": "run-1",
+    }
+    kwargs.update(overrides)
+    return [event async for event in coordinator.stream(**kwargs)]
+
+
+@pytest.mark.asyncio
+async def test_new_turn_has_one_owner_and_one_started_event() -> None:
+    coordinator = TurnCoordinator(loop=_RouteLoop(TurnRoute.AGENTIC))  # type: ignore[arg-type]
+
+    events = await _collect(coordinator)
+
+    assert sum(isinstance(event, RunStartedEvent) for event in events) == 1
+    assert [event.sequence for event in events] == list(range(len(events)))
+    assert events[-1].event == "run_completed"
+
+
+@pytest.mark.asyncio
+async def test_resumed_intent_continues_sequence_without_restarting_run() -> None:
+    coordinator = TurnCoordinator(loop=_RouteLoop(TurnRoute.AGENTIC))  # type: ignore[arg-type]
+
+    events = await _collect(
+        coordinator,
+        _sequence_start=9,
+        _intent_resume={"restart_from_admission": True},
+    )
+
+    assert not any(isinstance(event, RunStartedEvent) for event in events)
+    assert [event.sequence for event in events] == list(range(9, 9 + len(events)))
+    assert events[-1].event == "run_completed"
+
+
+@pytest.mark.asyncio
+async def test_preparation_failure_uses_same_emitter_terminal() -> None:
+    coordinator = TurnCoordinator(loop=_RouteLoop(TurnRoute.AGENTIC))  # type: ignore[arg-type]
+    coordinator._load_model_preferences = AsyncMock(  # type: ignore[method-assign]
+        side_effect=RuntimeError("preparation unavailable")
+    )
+
+    events = await _collect(coordinator)
+
+    assert [event.event for event in events] == ["run_started", "run_failed"]
+    assert [event.sequence for event in events] == [0, 1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route", "expected_plan_count"),
+    [
+        (TurnRoute.DIRECT, 0),
+        (TurnRoute.AGENTIC, 1),
+    ],
+)
+async def test_titles_cover_all_successful_routes_but_memory_is_agentic_only(
+    route: TurnRoute,
+    expected_plan_count: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coordinator = TurnCoordinator(loop=_RouteLoop(route))  # type: ignore[arg-type]
+    coordinator._memory_extractor = object()  # type: ignore[assignment]
+    title_prepare = AsyncMock(return_value=True)
+    dispatch = AsyncMock()
+    monkeypatch.setattr(
+        coordinator,
+        "_prepare_session_title_generation",
+        title_prepare,
+    )
+    monkeypatch.setattr(
+        coordinator,
+        "_dispatch_post_terminal_jobs",
+        dispatch,
+    )
+
+    events = await _collect(coordinator, query="hello")
+
+    assert events[-1].event == "run_completed"
+    title_prepare.assert_awaited_once()
+    dispatch.assert_awaited_once()
+    assert len(dispatch.await_args.kwargs["plans"]) == expected_plan_count
+
+
+@pytest.mark.asyncio
+async def test_post_terminal_llms_do_not_run_when_interaction_persistence_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coordinator = TurnCoordinator(loop=_RouteLoop(TurnRoute.AGENTIC))  # type: ignore[arg-type]
+    title_prepare = AsyncMock(return_value=True)
+    dispatch = AsyncMock()
+    monkeypatch.setattr(
+        coordinator,
+        "_persist_interaction",
+        AsyncMock(return_value=False),
+    )
+    monkeypatch.setattr(
+        coordinator,
+        "_prepare_session_title_generation",
+        title_prepare,
+    )
+    monkeypatch.setattr(
+        coordinator,
+        "_dispatch_post_terminal_jobs",
+        dispatch,
+    )
+
+    events = await _collect(coordinator, query="检查我的现金流")
+
+    assert events[-1].event == "run_completed"
+    title_prepare.assert_awaited_once()
+    dispatch.assert_awaited_once()
+    assert dispatch.await_args.kwargs["plans"] == ()
+
+
+@pytest.mark.asyncio
+async def test_title_is_scheduled_before_history_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coordinator = TurnCoordinator(loop=_RouteLoop(TurnRoute.AGENTIC))  # type: ignore[arg-type]
+    order: list[str] = []
+
+    async def _schedule(**_kwargs) -> bool:
+        order.append("schedule")
+        return True
+
+    async def _persist(*_args, **_kwargs) -> bool:
+        order.append("persist")
+        return True
+
+    async def _dispatch(**_kwargs) -> None:
+        order.append("dispatch")
+
+    monkeypatch.setattr(coordinator, "_schedule_session_title_generation", _schedule)
+    monkeypatch.setattr(coordinator, "_persist_interaction", _persist)
+    monkeypatch.setattr(coordinator, "_dispatch_post_terminal_jobs", _dispatch)
+
+    events = await _collect(coordinator, query="分析我的年度预算")
+
+    assert events[-1].event == "run_completed"
+    assert order == ["schedule", "persist", "dispatch"]
+
+
+@pytest.mark.asyncio
+async def test_next_permission_checkpoint_commits_before_publication(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="session-permission",
+            actor="user-1",
+            call_id="call-first",
+            wire_tool_name="first_write",
+            effective_tool_name="first_write",
+            tool_ref="first_write@1",
+            arguments={"value": 1},
+            previous_response_id="response-1",
+            provider="glm",
+            provider_model="glm-5.2",
+            deferred_calls=(
+                PendingToolInvocation(
+                    index=1,
+                    call_id="call-second",
+                    wire_tool_name="second_write",
+                    effective_tool_name="second_write",
+                    tool_ref="second_write@1",
+                    arguments={"value": 2},
+                ),
+            ),
+            attribution_snapshot=AttributionRun.open(
+                run_id="run-permission",
+                session_id="session-permission",
+            ).freeze().model_dump(mode="json"),
+            original_query="执行两项操作",
+            run_id="run-permission",
+            runtime_metadata={
+                "session_id": "session-permission",
+                "actor": "user-1",
+                "user_id": "user-1",
+            },
+        )
+    )
+
+    async def _first_write(arguments):
+        return {"ok": True, "value": arguments["value"]}
+
+    async def _second_write(arguments):
+        return {"ok": True, "value": arguments["value"]}
+
+    first_def = ToolDef(
+        name="first_write",
+        input_schema={"type": "object", "properties": {}},
+        handler=_first_write,
+        description_builder="First write",
+        semantics=ToolSemanticsSpec(requires_user_interaction=True),
+        display=ToolDisplaySpec(
+            user_facing_name="First write",
+            capability_kind="action",
+        ),
+    )
+    second_def = ToolDef(
+        name="second_write",
+        input_schema={"type": "object", "properties": {}},
+        handler=_second_write,
+        description_builder="Second write",
+        semantics=ToolSemanticsSpec(requires_user_interaction=True),
+        display=ToolDisplaySpec(
+            user_facing_name="Second write",
+            capability_kind="action",
+        ),
+    )
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={
+            "first_write": _first_write,
+            "second_write": _second_write,
+        },
+        tool_defs=(first_def, second_def),
+        request_ctx=ToolPoolRequest(provider="glm", model="glm-5.2"),
+    )
+
+    async def _persist_tool_continuation(**_kwargs) -> None:
+        order.append("checkpoint")
+
+    async def _complete_tool_continuation(**_kwargs) -> bool:
+        order.append("complete_previous")
+        return True
+
+    async def _claim_tool_continuation(**_kwargs):
+        pending = permission_store.get(
+            session_id="session-permission",
+            call_id="call-first",
+            actor="user-1",
+        )
+        return {
+            **PermissionSession.serialize_pending(pending),
+            "resolution": {"approved": True, "answers": None},
+        }
+
+    memory = Mock()
+    memory.get_user_model_preferences = AsyncMock(return_value={})
+    memory.persist_tool_continuation = AsyncMock(
+        side_effect=_persist_tool_continuation
+    )
+    memory.complete_tool_continuation = AsyncMock(
+        side_effect=_complete_tool_continuation
+    )
+    memory.claim_tool_continuation = AsyncMock(
+        side_effect=_claim_tool_continuation
+    )
+    memory.release_tool_continuation = AsyncMock(return_value=True)
+    memory.store_interaction = AsyncMock()
+    del memory.retrieve_latest_digest_for_session
+    del memory.retrieve_session_history
+
+    original_emit = RunEventEmitter.emit
+
+    def _record_emit(self, event_class, /, **payload):
+        if event_class is ToolPermissionRequestEvent:
+            order.append("publish")
+        return original_emit(self, event_class, **payload)
+
+    monkeypatch.setattr(RunEventEmitter, "emit", _record_emit)
+    coordinator = TurnCoordinator(
+        loop=_RouteLoop(TurnRoute.AGENTIC),  # type: ignore[arg-type]
+        memory_service=memory,
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request: registry,
+        intent_checkpoint_store=NullDurableIntentCheckpointStore(),
+    )
+
+    claim = await coordinator.claim_tool_permission_continuation(
+        session_id="session-permission",
+        call_id="call-first",
+        actor="user-1",
+        user_id="user-1",
+    )
+    assert claim is not None
+    events = [
+        event
+        async for event in coordinator.resolve_tool_permission_stream(
+            session_id="session-permission",
+            call_id="call-first",
+            approved=True,
+            actor="user-1",
+            _intent_lease_id=claim.lease_id,
+            _sequence_start=4,
+        )
+    ]
+
+    assert [event.event for event in events] == [
+        "tool_permission_resolved",
+        "tool_call",
+        "tool_result",
+        "tool_permission_request",
+    ]
+    assert [event.sequence for event in events] == [4, 5, 6, 7]
+    assert order == ["checkpoint", "complete_previous", "publish"]

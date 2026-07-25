@@ -71,7 +71,7 @@ def create_subscription(
         "--ledger-id",
         help="Optional ledger ID.",
     ),
-    currency: str = typer.Option("HKD", "--currency", help="Currency code."),
+    currency: str = typer.Option(..., "--currency", help="Currency code."),
     frequency: str = typer.Option(
         "monthly", "--frequency", help="weekly|monthly|quarterly|yearly."
     ),

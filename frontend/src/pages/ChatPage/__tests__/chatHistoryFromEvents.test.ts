@@ -11,9 +11,9 @@
  */
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { describe, expect, it } from 'vitest'
 import { buildChatHistoryFromEvents } from '../chatHistoryFromEvents'
-import { deriveMarkdownFromParts } from '../chatStreamUtils'
 
 const event = (raw: Record<string, unknown>): RuntimeStreamEvent =>
   raw as unknown as RuntimeStreamEvent
@@ -30,8 +30,7 @@ const runStarted = (
   event: 'run_started',
   run_id: runId,
   sequence: options.sequence ?? 0,
-  node: 'bootstrap',
-  graph: 'vestry',
+  node: 'session',
   ...(options.input !== undefined ? { input: options.input } : {}),
   thread_id: 'thread-1',
   metadata: options.metadata ?? {},
@@ -51,14 +50,21 @@ const reasoningDelta = (
   elapsed_ms: elapsedMs,
 })
 
+const attributedFor = (runId: string, text: string) => {
+  const answer = attributedAnswerFixture(text)
+  answer.document.document_id = `doc_${runId}`
+  answer.attribution.document_id = `doc_${runId}`
+  answer.attribution.graph_id = `graph_${runId}`
+  answer.attribution.run_id = runId
+  return answer
+}
+
 const answerDelta = (runId: string, delta: string, sequence = 2): Record<string, unknown> => ({
-  event: 'answer_delta',
+  event: 'answer_document',
   run_id: runId,
   sequence,
-  node: 'synthesis',
-  format: 'markdown',
-  delta,
-  visibility: 'user',
+  node: 'finalize',
+  ...attributedFor(runId, delta),
 })
 
 const assistantMessage = (
@@ -168,19 +174,15 @@ const runCompleted = (runId: string, text: string, sequence = 3): Record<string,
   sequence,
   node: null,
   output: {
-    answer: { format: 'markdown', text, visibility: 'user' },
-    evidence: { records: [], provenance: [] },
+    ...attributedFor(runId, text),
     artifacts: [],
     usage: null,
     duration_ms: 90,
   },
 })
 
-const textOf = (message: { parts?: unknown; facts?: unknown }): string =>
-  deriveMarkdownFromParts(
-    message.parts as Parameters<typeof deriveMarkdownFromParts>[0],
-    message.facts as Parameters<typeof deriveMarkdownFromParts>[1]
-  )
+const textOf = (message: { content?: unknown }): string =>
+  typeof message.content === 'string' ? message.content : ''
 
 describe('buildChatHistoryFromEvents', () => {
   it('keeps streamed commentary at its started position and lets completed text win', () => {
@@ -201,6 +203,7 @@ describe('buildChatHistoryFromEvents', () => {
     )
 
     expect(result.messages[1]?.runTimeline).toMatchObject([
+      { kind: 'work_activity', activityKey: 'preparing' },
       {
         kind: 'commentary',
         itemId: 'commentary-1',
@@ -261,6 +264,7 @@ describe('buildChatHistoryFromEvents', () => {
     )
 
     expect(result.messages[1]?.runTimeline).toMatchObject([
+      { kind: 'work_activity', activityKey: 'preparing' },
       { kind: 'commentary', itemId: 'message-1', text: 'I’ll inspect the ledger.' },
       {
         kind: 'tool',
@@ -404,6 +408,7 @@ describe('buildChatHistoryFromEvents', () => {
 
     const timeline = result.messages[1]?.runTimeline ?? []
     expect(timeline.map((item) => item.kind)).toEqual([
+      'work_activity',
       'commentary',
       'ask_question',
       'tool',
@@ -412,6 +417,7 @@ describe('buildChatHistoryFromEvents', () => {
       'final_answer',
     ])
     expect(timeline).toMatchObject([
+      { kind: 'work_activity', activityKey: 'preparing' },
       { kind: 'commentary', itemId: 'commentary-1' },
       {
         kind: 'ask_question',
@@ -440,34 +446,6 @@ describe('buildChatHistoryFromEvents', () => {
     expect(
       timeline.find((item) => item.kind === 'ask_question')?.permission.arguments
     ).toMatchObject({ answers: { 'question-account': 'Checking' } })
-  })
-
-  it('keeps a detached permission continuation with a repeated run_started on one row', () => {
-    const result = buildChatHistoryFromEvents(
-      [
-        envelope(1, runStarted('run-resumed', { input: 'Save this memory' })),
-        envelope(2, assistantMessage('run-resumed', 'message-1', "I'll save that memory.", 1)),
-        envelope(3, toolCall('run-resumed', 'call-1', 2)),
-        envelope(4, toolResult('run-resumed', 'call-1', 3)),
-        // LangGraph bootstrap runs again when a persisted permission is resumed.
-        envelope(5, runStarted('run-resumed', { input: 'Save this memory', sequence: 4 })),
-        envelope(6, answerDelta('run-resumed', 'Memory saved.', 5)),
-        envelope(7, runCompleted('run-resumed', 'Memory saved.', 6)),
-      ],
-      1
-    )
-
-    expect(result.messages).toHaveLength(2)
-    expect(result.messages.map((message) => message.role)).toEqual(['user', 'strategist'])
-    expect(result.messages[1]).toMatchObject({
-      interactionId: 'run-resumed',
-      content: 'Memory saved.',
-      runTimeline: [
-        { kind: 'commentary', itemId: 'message-1' },
-        { kind: 'tool', callId: 'call-1' },
-        { kind: 'final_answer', itemId: 'answer:run-resumed', status: 'completed' },
-      ],
-    })
   })
 
   it('keeps the final run loading and returns its projection cursor when no terminal arrived', () => {
@@ -525,7 +503,6 @@ describe('buildChatHistoryFromEvents', () => {
       id: 'acc-1',
       label_snapshot: 'Checking',
       account_type: 'depository',
-      subtype: 'checking',
       currency_code: 'USD',
     }
     const result = buildChatHistoryFromEvents(

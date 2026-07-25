@@ -1,0 +1,158 @@
+---
+title: Native and reporting currency
+description: Set account currencies correctly, read native and consolidated values, and understand the consequences of changing the reporting currency.
+---
+
+Native currency describes the money stored by an account. Reporting currency describes how Vestry presents values from several currencies together.
+
+Always correct the native records before investigating a converted reporting value.
+
+## Native currency
+
+An account has one native currency: the currency in which the institution maintains the account.
+
+Use:
+
+- USD for an account whose statement and balance are maintained in USD;
+- JPY for a JPY cash or bank account;
+- HKD for a card whose balance and statements settle in HKD.
+
+The account's:
+
+- opening balance;
+- current balance;
+- postings;
+- reconciliations;
+- statement obligations;
+- settlement entries
+
+must remain consistent with that currency.
+
+Account currency is structural. Once the account has an opening snapshot, transactions, statements, reconciliation history, or dependent records, Vestry may prevent changing it so that existing history is not reinterpreted.
+
+If the account currency is wrong, stop before adding more activity. Do not use reconciliation to disguise an incorrectly configured currency.
+
+## Reporting currency
+
+Reporting currency is the common unit Vestry uses for consolidated presentation and analysis.
+
+It determines the currency of views such as:
+
+- total assets and liabilities;
+- net worth;
+- consolidated account values;
+- period income and expense;
+- cash flow;
+- budget execution;
+- financial diagnostics;
+- selected scenarios and projections.
+
+It does not:
+
+- change an account's native currency;
+- rewrite an opening balance;
+- modify a recorded transaction;
+- change the amount sent or received in a transfer;
+- convert a subscription's stored billing amount;
+- move money between accounts.
+
+## Read native and reporting values
+
+Suppose an account holds `1,000 USD` and the reporting currency is HKD.
+
+The native balance answers:
+
+> How much does this account hold?
+
+The reporting value answers:
+
+> What does this position contribute to the consolidated HKD view at the applicable valuation rate?
+
+The native balance can remain `1,000 USD` while the reporting value changes. That movement reflects valuation, not new account activity.
+
+When reconciling an account:
+
+1. compare the institution with the native balance;
+2. use the same date and included activity;
+3. correct missing or duplicated native activity;
+4. reconcile only a defensible remaining difference;
+5. inspect the reporting value after the native position is correct.
+
+Do not reconcile a native account merely to make its converted reporting value equal an external conversion estimate.
+
+## Choose the reporting currency
+
+Open **Profile**, then find **Reporting currency** under financial preferences.
+
+Choose the currency in which you normally:
+
+- review your overall financial position;
+- plan spending;
+- compare income and expense;
+- interpret net worth;
+- request financial analysis.
+
+The reporting currency is usually the currency of your daily financial life or primary obligations. It does not need to match every account.
+
+## Before changing it
+
+Treat the reporting currency as a ledger-wide reporting convention, not a cosmetic display toggle.
+
+Before changing it:
+
+- finish or review pending financial proposals;
+- note the currency of existing budgets;
+- save any comparison you need to preserve;
+- confirm that required FX rates are available;
+- expect consolidated figures to be recomputed under the new unit;
+- review recurring commitments and projections after saving.
+
+Existing budget comparison snapshots are tied to the reporting currency under which they were created. Changing the reporting currency after budget plans exist can make those plans no longer directly comparable with the new reporting scope.
+
+Vestry does not currently provide a guided migration that rewrites every historical plan and saved analysis into a new reporting currency. If an existing budget cannot be read after a change, restore the prior reporting currency and review the plan before recreating it under a new convention.
+
+Changing the reporting currency also does not rewrite saved answers. Historical Evidence remains tied to the currency and source scope captured for that answer.
+
+## What changes after saving
+
+Vestry refreshes ledger-derived views. Depending on the data available, you may see different:
+
+- reporting values beside native account balances;
+- asset and liability totals;
+- net worth;
+- period income and expense;
+- budget figures;
+- forecast and scenario outputs.
+
+The original account and transaction records remain in their own currencies.
+
+## Common mistakes
+
+### The reporting value differs from a bank conversion
+
+Confirm:
+
+- the native balance;
+- the valuation date;
+- the currency pair and direction;
+- whether the bank included a fee or spread;
+- whether the external value is an indicative quote or an actual settlement.
+
+### A current value changed without a transaction
+
+The native position may be unchanged while its current reporting value moved with the applicable rate.
+
+### Historical income changed after changing reporting currency
+
+The underlying income record did not change. Vestry is presenting the historical amount in a different reporting unit using the applicable historical conversion path.
+
+### A budget no longer opens correctly
+
+Restore the reporting currency under which the plan was created, then inspect or recreate the plan deliberately. Do not change transaction amounts to make the budget load.
+
+## Related pages
+
+- [Accounts](/docs/ledger/accounts)
+- [Balances and reconciliation](/docs/ledger/accounts/balances-and-reconciliation)
+- [Exchange rates and valuation](/docs/ledger/currency/exchange-rates-and-valuation)
+- [Budgeting](/docs/ledger/budgeting)

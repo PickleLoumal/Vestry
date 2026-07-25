@@ -28,7 +28,7 @@ export interface BudgetUpsertRequest {
    * @minLength 3
    * @maxLength 3
    */
-  currency?: string
+  currency: string
   /** Optional explicit comparison amount in ledger reporting currency */
   comparison_amount_base?: BudgetUpsertRequestComparisonAmountBase
   /** Comparison/reporting currency. Must equal ledger.reporting_currency when provided. */

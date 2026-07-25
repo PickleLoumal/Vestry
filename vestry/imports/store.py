@@ -254,6 +254,15 @@ def _needs_currency_confirmation(issues: tuple[dict[str, Any], ...]) -> bool:
     )
 
 
+def _required_assignment_currency(assignment: Mapping[str, Any]) -> str:
+    currency = str(assignment.get("currency") or "").strip().upper()
+    if len(currency) != 3:
+        raise CsvImportStateError(
+            "Confirmed account currency is missing; return to File setup"
+        )
+    return currency
+
+
 def _confirmed_account_currency(
     entity: object,
     *,
@@ -2980,7 +2989,7 @@ class InMemoryCsvImportStore:
                 resolution = {
                     "id": str(entity_id) if entity_id else str(uuid.uuid4()),
                     "name": name,
-                    "currency": str(assignment.get("currency") or "HKD").upper(),
+                    "currency": _required_assignment_currency(assignment),
                 }
                 if merge_key:
                     merged_resolutions[merge_key] = resolution
@@ -6358,11 +6367,8 @@ async def _resolve_confirmed_account(
             raise CsvImportStateError("Linked account no longer exists")
         return account
     name = str(assignment.get("name") or assignment.get("source_value") or "").strip()
-    currency = str(assignment.get("currency") or "HKD").upper()
-    subtype = str(assignment.get("subtype") or "") or None
+    currency = _required_assignment_currency(assignment)
     account_type = str(assignment.get("account_type") or "asset")
-    if subtype == "credit_card":
-        account_type = "liability"
     existing = await db.scalar(
         select(AccountModel).where(
             AccountModel.ledger_id == ledger_id,
@@ -6377,7 +6383,6 @@ async def _resolve_confirmed_account(
         ledger_id=ledger_id,
         name=name,
         type=account_type,
-        subtype=subtype,
         currency=currency,
         opening_balance=0,
         include_in_net_worth=True,
@@ -6388,7 +6393,7 @@ async def _resolve_confirmed_account(
     )
     db.add(account)
     await db.flush()
-    if subtype == "credit_card":
+    if account_type == "credit_card":
         db.add(
             CreditCardProfileModel(
                 account_id=account.id,
@@ -6509,7 +6514,7 @@ async def _materialize_entity_proposals(
             ).strip()
             if not name:
                 raise ValueError("Proposed CSV account name is empty")
-            currency = str(match.get("currency") or "HKD").upper()
+            currency = _required_assignment_currency(match)
             existing = await db.scalar(
                 select(AccountModel).where(
                     AccountModel.ledger_id == session_row.ledger_id,
@@ -6523,7 +6528,6 @@ async def _materialize_entity_proposals(
                     ledger_id=session_row.ledger_id,
                     name=name,
                     type=str(match.get("account_type") or "asset"),
-                    subtype=(str(match["subtype"]) if match.get("subtype") else None),
                     currency=currency,
                     opening_balance=0,
                     include_in_net_worth=True,

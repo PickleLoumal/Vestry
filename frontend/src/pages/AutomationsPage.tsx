@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button'
+import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,6 +27,7 @@ import {
 } from '@/features/automations/hooks'
 import type { Automation, AutomationUpsertInput } from '@/features/automations/types'
 import {
+  Alert02Icon,
   Calendar03Icon,
   MessageNotification02Icon,
   WorkflowCircle06Icon,
@@ -37,15 +39,25 @@ import { toast } from 'sonner'
 
 function ErrorBanner({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   if (!error) return null
+  const message = error instanceof Error ? error.message : 'Could not load automations.'
+
   return (
-    <div
-      className="mb-5 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-700"
-      role="alert"
-    >
-      <span>{error instanceof Error ? error.message : 'Could not load automations.'}</span>
-      <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
-        Try again
-      </Button>
+    <div className="mb-5 flex">
+      <VestryStatusPill
+        tone="warning"
+        role="alert"
+        className="h-7 w-full justify-start pr-1.5 text-amber-950"
+        icon={<HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden />}
+      >
+        <span>{message}</span>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="ml-auto rounded-full px-2 py-0.5 font-medium text-amber-900 transition-colors hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+        >
+          Try again
+        </button>
+      </VestryStatusPill>
     </div>
   )
 }
@@ -189,6 +201,7 @@ export function AutomationsPage() {
             onPause={(automation) => void performAction(automation, 'pause', pause.mutateAsync)}
             onResume={(automation) => void performAction(automation, 'resume', resume.mutateAsync)}
             onDelete={setDeleteTarget}
+            onCreateAutomation={openCreate}
             busyAction={busyAction}
             headerAction={
               <AutomationCreateMenu

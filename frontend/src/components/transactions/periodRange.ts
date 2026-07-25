@@ -43,7 +43,7 @@ export function addCalendarMonths(d: Date, months: number): Date {
 /** Resolved YYYY-MM-DD bounds for a preset period; `custom` is state-owned. */
 export function getPeriodDates(
   period: Period,
-  timeZone?: string
+  timeZone: string
 ): { start: string; end: string } | null {
   const todayKey = getLocalDateKey(new Date(), timeZone)
   const now = dateFromLocalDateKey(todayKey)

@@ -1,0 +1,126 @@
+---
+title: Review workspace
+description: Understand To review, the status checklist, review flags, duplicate decisions, transfers, FX, and recurring candidates.
+---
+
+The review workspace is a staged transaction editor. Changes here affect the import session until you approve the batch; they are not ledger postings.
+
+## To review is checklist-driven
+
+The server is the authority for row readiness. An included row remains in **To review** while any required checklist item is incomplete.
+
+The base checklist covers:
+
+- date;
+- non-zero amount;
+- currency;
+- source account;
+- transaction type: Expense, Income, or Transfer;
+- category for Expense or Income;
+- a distinct destination account for Transfer;
+- valid settlement details when FX requires them;
+- duplicate review and other unresolved issues;
+- any ledger rejection returned by an earlier posting attempt.
+
+The UI can show review flags and issue text, but the complete checklist—not one confidence score or one flag—determines readiness.
+
+## Read a review flag
+
+A review flag is anchored to the field it explains. Its message comes from the structured issue recorded by the backend; its severity comes from whether that issue is also a readiness blocker.
+
+Common field flags include:
+
+| Field | What the flag can mean |
+| --- | --- |
+| Date | Missing or invalid source date |
+| Amount | Missing, zero, invalid, or unsupported minor-unit precision |
+| Currency | Missing, invalid, unsupported, or awaiting confirmation against the account |
+| Account | The source account is unresolved or has not been approved |
+| Type | Expense, Income, or Transfer is absent or invalid |
+| Destination | A transfer destination is unresolved or is the same as the source account |
+| Category | No category is selected, or its income/expense type conflicts with the transaction |
+| Settlement | Cross-currency settlement is missing, mismatched, or still needs confirmation |
+| Relationship | A duplicate, mirrored row, transfer pair, or semantic interpretation needs a decision |
+| Import error | A ledger precheck or earlier row-posting attempt rejected the row |
+
+A flag can be informational without being the final blocker. Conversely, a checklist item can remain incomplete after one visible suggestion is accepted because another condition on the same row is still open. Open the row detail and read the complete **Status** checklist.
+
+## Include and exclude are actions
+
+**Include** and **Exclude** are not review statuses.
+
+- An excluded row is considered done for this import.
+- An included row with an incomplete checklist still blocks final approval.
+- Editing a blocker does not silently exclude the row.
+- Excluding a row does not fix its data; it deliberately leaves that source row out of the import.
+
+Use Exclude for headings, totals, balance summaries, or transactions you intentionally do not want. Do not use it to hide a systematic mapping error.
+
+## Work with filters and selection
+
+The workspace can narrow rows by:
+
+- **To review** or broader row sets;
+- included or excluded decision;
+- AI-resolution state;
+- recurring candidates;
+- Expense, Income, or Transfer type;
+- confidence;
+- account;
+- category;
+- incomplete status;
+- pending duplicate review.
+
+Bulk actions can assign an account, category, or type; include or exclude rows; and record duplicate decisions. Select only rows that genuinely share the intended outcome.
+
+## Duplicate and related-row flags
+
+A duplicate signal is evidence to review, not an automatic deletion.
+
+For every possible match, decide whether the source row is:
+
+- the same transaction and should be skipped; or
+- not a duplicate and should be kept.
+
+When one source row has several possible matches, the duplicate review remains pending until every relevant match is resolved. If any match is confirmed as the same transaction, the row rolls up as a duplicate.
+
+Overlapping statements, repeated exports, similar recurring charges, and mirrored transfer rows can look alike. Compare date, amount, currency, description, account, source reference, and the displayed relationship before deciding.
+
+## Transfers
+
+A transfer:
+
+- requires a source account and a distinct destination account;
+- does not use an income or expense category;
+- should not inflate income or spending;
+- can relate to another CSV row representing the other side of the movement.
+
+For a related transfer pair, Intelligence Resolve treats the pair as one review unit when resolving a missing destination. Select both related rows; it will not safely propose only one side when the other required row was not selected.
+
+## Foreign-currency rows
+
+For same-currency transfers, Vestry can infer a one-to-one settlement where the facts support it.
+
+For cross-currency transfers, enter or confirm the amount and currency that actually arrived. A historical market rate can support reference analysis but does not replace executed settlement.
+
+An expense or income row can also remain in review when historical FX data is unavailable and the file does not provide enough settlement information. Map the actual settlement, enter a valid executed rate where supported, or exclude the row.
+
+Vestry rechecks settlement and account currencies when importing. A row can return to review if its staged facts are no longer safe to post.
+
+## Recurring review
+
+Vestry can detect recurring candidates among included expense rows. Every candidate requires one classification:
+
+- Subscription;
+- Installment;
+- Not recurring.
+
+Subscriptions require a recurring type, frequency, and billing anchor. Installments additionally require installment amount, total installments, installments paid, and total amount. Suggested values are editable; Vestry leaves total repayment blank when it cannot infer it safely.
+
+Pending recurring review blocks final import. After transaction posting, Vestry can prepare follow-up recurring proposals or records. A failure in that follow-up does not roll back transactions that already posted.
+
+## Confidence is not permission
+
+High confidence does not bypass the checklist. Low confidence does not necessarily mean the row is invalid. Use confidence and flags to prioritize attention, then verify the underlying facts.
+
+For assisted fixes, continue to [Intelligence Resolve](/docs/ledger/csv-imports/intelligence-resolve).

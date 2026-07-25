@@ -1,3 +1,5 @@
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import type { ProposalItemView } from '../../proposals/types'
 import { asRecord, formatCellValue, humanizeKey } from '../shared/formatters'
 
@@ -354,8 +356,7 @@ export const goalScopeText = (
 }
 
 const goalRelativeDateLabel = (target: Date): string | null => {
-  const today = new Date()
-  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  const startOfToday = dateFromLocalDateKey(getLocalDateKey(new Date(), getActiveProfileTimezone()))
   const days = Math.round((target.getTime() - startOfToday.getTime()) / 86_400_000)
   if (days === 0) return 'today'
   const abs = Math.abs(days)
@@ -376,10 +377,10 @@ const buildGoalTargetDateMeta = (value: string | null): GoalTargetDateMeta | nul
   if (Number.isNaN(parsed.getTime())) {
     return { absolute: value, relative: null, overdue: false }
   }
-  const startOfToday = new Date()
-  startOfToday.setHours(0, 0, 0, 0)
+  const timezone = getActiveProfileTimezone()
+  const startOfToday = dateFromLocalDateKey(getLocalDateKey(new Date(), timezone))
   return {
-    absolute: parsed.toLocaleDateString(undefined, { dateStyle: 'medium' }),
+    absolute: parsed.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: timezone }),
     relative: goalRelativeDateLabel(parsed),
     overdue: parsed.getTime() < startOfToday.getTime(),
   }

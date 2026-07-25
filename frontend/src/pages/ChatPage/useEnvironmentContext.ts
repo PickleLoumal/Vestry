@@ -1,4 +1,5 @@
 import { customFetch } from '@/shared/api'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useEffect, useState } from 'react'
 
 export interface EnvContext {
@@ -15,26 +16,37 @@ const REFRESH_INTERVAL = 60_000 // 1 minute
 
 // ── Date/time helpers (client-side, always available) ─────────────────────
 
-function formatDate(): string {
+function formatDate(timezone: string): string {
   const now = new Date()
   return now
-    .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+    .toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: timezone,
+    })
     .toLowerCase()
 }
 
-function formatTime(): string {
+function formatTime(timezone: string): string {
   const now = new Date()
-  return now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return now.toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: timezone,
+  })
 }
 
 // ── Hook ──────────────────────────────────────────────────────────────────
 
 export function useEnvironmentContext(): EnvContext {
+  const profileTimezone = useProfileTimezone()
   const [ctx, setCtx] = useState<EnvContext>({
-    date: formatDate(),
-    time: formatTime(),
+    date: formatDate(profileTimezone),
+    time: formatTime(profileTimezone),
     city: null,
-    timezone: null,
+    timezone: profileTimezone.toLowerCase(),
     temperature: null,
     weatherCode: null,
   })
@@ -42,11 +54,17 @@ export function useEnvironmentContext(): EnvContext {
   // Tick date/time every minute
   useEffect(() => {
     const tick = () => {
-      setCtx((prev) => ({ ...prev, date: formatDate(), time: formatTime() }))
+      setCtx((prev) => ({
+        ...prev,
+        date: formatDate(profileTimezone),
+        time: formatTime(profileTimezone),
+        timezone: profileTimezone.toLowerCase(),
+      }))
     }
+    tick()
     const id = setInterval(tick, REFRESH_INTERVAL)
     return () => clearInterval(id)
-  }, [])
+  }, [profileTimezone])
 
   // Fetch geo + weather from backend (once per tab session)
   useEffect(() => {
@@ -62,7 +80,7 @@ export function useEnvironmentContext(): EnvContext {
       setCtx((prev) => ({
         ...prev,
         city: data.city,
-        timezone: data.timezone?.toLowerCase() ?? null,
+        timezone: profileTimezone.toLowerCase(),
         temperature: data.temperature != null ? Math.round(data.temperature) : null,
         weatherCode: data.weather ?? null,
       }))
@@ -110,7 +128,7 @@ export function useEnvironmentContext(): EnvContext {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [profileTimezone])
 
   return ctx
 }

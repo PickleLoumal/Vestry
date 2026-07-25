@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from vestry.attribution.scope import scope_fingerprint
 from vestry.ledger.models import BudgetModel, CategoryModel, LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.presentation.routers.budgets import (
@@ -46,9 +47,37 @@ def test_budget_period_pacing_reallocates_underspend_to_remaining_days() -> None
     assert pacing["daily_budget_amount"] == 322.22
 
 
+def test_budget_amount_pacing_uses_decimal_rounding_before_float_transport() -> None:
+    pacing = LedgerBudgetRepository._budget_amount_pacing(
+        total_amount=Decimal("1000"),
+        remaining=Decimal("-999.97"),
+        period_day_count=10,
+        remaining_day_count=2,
+    )
+
+    assert pacing["daily_budget_amount"] == -499.98
+
+
 def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
+    query_scope = {
+        "ledger_id": "ledger-test",
+        "month": "2026-01",
+        "as_of": "2026-01-02",
+        "timezone": "Asia/Hong_Kong",
+        "reporting_currency": "HKD",
+        "category_grain": "root_expense",
+        "respect_budget_exclusion": True,
+    }
     response = BudgetPlanResponse.model_validate(
         {
+            "availability": "available",
+            "unavailable_reason": None,
+            "issues": [],
+            "query_scope": query_scope,
+            "scope_fingerprint": scope_fingerprint(query_scope),
+            "source_revision": "revision-test",
+            "ledger_id": "ledger-test",
+            "timezone": "Asia/Hong_Kong",
             "month": "2026-01",
             "source_type": "override",
             "effective_month": "2026-01",
@@ -121,6 +150,34 @@ def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
     assert response.pace.status == "reserve"
     assert response.pace.historical_unavailable_reason == "insufficient_history"
     assert response.categories[0].daily_budget_amount == 322.22
+
+
+@pytest.mark.asyncio
+async def test_unavailable_budget_plan_contains_no_financial_zero_facts() -> None:
+    class _NoQuerySession:
+        async def execute(self, _statement):
+            raise AssertionError(
+                "unavailable plan must not query spending or categories"
+            )
+
+    payload = await LedgerBudgetRepository()._build_plan_payload(
+        session=_NoQuerySession(),
+        ledger_id="ledger-test",
+        month="2026-07",
+        currency="HKD",
+        root_categories=[],
+        plan_rows=[],
+        source_type="empty",
+        effective_month=None,
+        as_of_date=date(2026, 7, 22),
+    )
+
+    assert payload["availability"] == "unavailable"
+    assert payload["unavailable_reason"] == "no_effective_plan"
+    assert payload["query_scope"]["as_of"] == "2026-07-22"
+    assert "total_amount" not in payload
+    assert "spent" not in payload
+    assert "pace" not in payload
 
 
 @pytest.mark.asyncio
@@ -428,111 +485,9 @@ async def test_budget_upsert_rejects_invalid_month_value() -> None:
         )
 
 
-@pytest.mark.asyncio
-async def test_fixed_category_suggestions_use_trailing_housing_spend(
-    monkeypatch,
-) -> None:
-    ledger_id = uuid4()
-    housing_id = uuid4()
-    rent_id = uuid4()
-    food_id = uuid4()
-    housing = CategoryModel(
-        id=housing_id,
-        ledger_id=ledger_id,
-        name="住房",
-        type="expense",
-        is_budgetable=True,
-    )
-    rent = CategoryModel(
-        id=rent_id,
-        ledger_id=ledger_id,
-        parent_id=housing_id,
-        name="租金",
-        type="expense",
-        is_budgetable=True,
-    )
-    food = CategoryModel(
-        id=food_id,
-        ledger_id=ledger_id,
-        name="餐饮",
-        type="expense",
-        is_budgetable=True,
-    )
-
-    class _Result:
-        def scalars(self):
-            return self
-
-        def all(self):
-            return [housing, rent, food]
-
-    class _Session:
-        async def execute(self, _stmt):
-            return _Result()
-
-    flow_mock = AsyncMock(
-        return_value=[
-            {
-                "transaction_date": date(2026, 2, 3),
-                "category_id": str(rent_id),
-                "amount_base": 8700.0,
-            },
-            {
-                "transaction_date": date(2026, 3, 3),
-                "category_id": str(rent_id),
-                "amount_base": 8700.0,
-            },
-            {
-                "transaction_date": date(2026, 4, 3),
-                "category_id": str(rent_id),
-                "amount_base": 8700.0,
-            },
-            {
-                "transaction_date": date(2026, 4, 8),
-                "category_id": str(food_id),
-                "amount_base": 500.0,
-            },
-        ]
-    )
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
-        flow_mock,
-    )
-
+def test_budget_repository_does_not_classify_fixed_categories_by_name() -> None:
     repo = LedgerBudgetRepository()
-    suggestions = await repo._fixed_category_suggestions(
-        session=_Session(),
-        ledger_id=ledger_id,
-        month="2026-05",
-        base_currency="HKD",
-        root_categories=[housing, food],
-    )
-
-    assert suggestions == [
-        {
-            "category_id": str(housing_id),
-            "category_name": "住房",
-            "suggested_amount": 8700.0,
-            "currency": "HKD",
-            "basis": "trailing_3_month_fixed_housing_spend",
-            "months": [
-                {"month": "2026-02", "amount": 8700.0},
-                {"month": "2026-03", "amount": 8700.0},
-                {"month": "2026-04", "amount": 8700.0},
-            ],
-            "observed_month_count": 3,
-            "policy": (
-                "Treat this housing category as fixed; use suggested_amount "
-                "in budget plan scenarios unless the user explicitly asks "
-                "to change housing."
-            ),
-        }
-    ]
-    call_kwargs = flow_mock.call_args.kwargs
-    assert call_kwargs["start_bound"] == date(2026, 2, 1)
-    assert call_kwargs["end_bound"] == date(2026, 4, 30)
-    assert call_kwargs["tag"] == "固定支出"
-    assert call_kwargs["respect_budget_exclusion"] is True
+    assert not hasattr(repo, "_fixed_category_suggestions")
 
 
 @pytest.mark.asyncio
@@ -737,61 +692,29 @@ async def test_budget_router_passes_scope_fields_to_repo() -> None:
 @pytest.mark.asyncio
 async def test_budget_plan_router_forwards_user_as_of_date() -> None:
     requested_date = date(2026, 7, 4)
+    query_scope = {
+        "ledger_id": "ledger-test",
+        "month": "2026-07",
+        "as_of": "2026-07-04",
+        "timezone": "Asia/Hong_Kong",
+        "reporting_currency": "HKD",
+        "category_grain": "root_expense",
+        "respect_budget_exclusion": True,
+    }
     repo = SimpleNamespace(
         get_plan=AsyncMock(
             return_value={
+                "availability": "unavailable",
+                "unavailable_reason": "no_effective_plan",
+                "issues": [],
+                "query_scope": query_scope,
+                "scope_fingerprint": scope_fingerprint(query_scope),
+                "source_revision": None,
+                "ledger_id": "ledger-test",
+                "timezone": "Asia/Hong_Kong",
                 "month": "2026-07",
                 "source_type": "empty",
                 "effective_month": None,
-                "total_amount": 0.0,
-                "currency": "HKD",
-                "allocated_amount": 0.0,
-                "tag_allocated_amount": 0.0,
-                "unallocated_amount": 0.0,
-                "spent": 0.0,
-                "remaining": 0.0,
-                "utilization_pct": 0.0,
-                "period_start": "2026-07-01",
-                "period_end": "2026-07-31",
-                "as_of_date": "2026-07-04",
-                "period_day_count": 31,
-                "elapsed_day_count": 3,
-                "remaining_day_count": 28,
-                "period_daily_budget_amount": 0.0,
-                "daily_budget_amount": 0.0,
-                "pace": {
-                    "status": "no_budget",
-                    "expected_amount": 0.0,
-                    "expected_pct": 0.0,
-                    "actual_pct": 0.0,
-                    "delta_pct": 0.0,
-                    "reserve_amount": 0.0,
-                    "deficit_amount": 0.0,
-                    "expected_basis": "planned",
-                    "historical_blend_weight": 0.0,
-                    "projected_month_end_amount": None,
-                    "projected_remaining_spend": 0.0,
-                    "headroom_ratio": None,
-                    "eta_date": None,
-                    "eta_status": "no_budget",
-                    "eta_basis": "none",
-                    "projection_method": "current_rate",
-                    "historical_risk_pct": None,
-                    "historical_risk_band": None,
-                    "historical_sample_count": 0,
-                    "historical_expected_sample_count": 0,
-                    "historical_expected_required_sample_count": 3,
-                    "historical_required_sample_count": 5,
-                    "historical_effective_sample_count": 0.0,
-                    "historical_window_months": 6,
-                    "historical_projected_p25_amount": None,
-                    "historical_projected_p50_amount": None,
-                    "historical_projected_p75_amount": None,
-                    "historical_eta_date": None,
-                    "historical_unavailable_reason": "insufficient_history",
-                },
-                "categories": [],
-                "tags": [],
             }
         )
     )
@@ -802,7 +725,9 @@ async def test_budget_plan_router_forwards_user_as_of_date() -> None:
         as_of_date=requested_date,
     )
 
-    assert response.as_of_date == "2026-07-04"
+    assert response.query_scope.as_of == "2026-07-04"
+    assert response.availability == "unavailable"
+    assert not hasattr(response, "total_amount")
     repo.get_plan.assert_awaited_once_with(
         month="2026-07",
         as_of_date=requested_date,
@@ -1005,11 +930,6 @@ async def test_budget_plan_reports_saved_comparison_amount_in_reporting_currency
         AsyncMock(return_value=({}, Decimal("0"))),
     )
     monkeypatch.setattr(repo, "_plan_spending_by_tag", AsyncMock(return_value={}))
-    monkeypatch.setattr(
-        repo,
-        "_fixed_category_suggestions",
-        AsyncMock(return_value=[]),
-    )
     monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value={}))
 
     payload = await repo._build_plan_payload(

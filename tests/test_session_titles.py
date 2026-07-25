@@ -4,6 +4,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -17,12 +18,8 @@ from vestry.application.services.session_titles import (
     SessionTitleResult,
     SessionTitleService,
 )
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.infrastructure.rag.memory import MemoryService
-from vestry.orchestrator.langgraph.types import (
-    GraphRunRequest,
-    GraphRunResult,
-    GraphRunStatus,
-)
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
@@ -34,9 +31,34 @@ from vestry.presentation.schemas.agents import (
     SessionSummary,
     SessionTitleLookupResponse,
 )
-from vestry.runtime import AnswerPayload, EvidencePayload, RunCompletedEvent, RunOutput
-from vestry.runtime.chat_service import LangGraphChatService
-from vestry.runtime.graph_service import GraphStreamUpdate
+from vestry.runtime import (
+    AnswerDocumentEvent,
+    RunCompletedEvent,
+    RunOutput,
+    WorkActivityEvent,
+)
+from vestry.runtime.loop.event_stream import RunEventEmitter
+from vestry.runtime.loop.models import (
+    TurnOutcome,
+    TurnRequest,
+    TurnRoute,
+    TurnStatus,
+)
+from vestry.runtime.turn_coordinator import TurnCoordinator
+
+
+@pytest.fixture(autouse=True)
+def _isolate_runtime_identity_lookups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.turn_coordinator.load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="UTC"),
+    )
 
 
 class _Generator:
@@ -469,7 +491,9 @@ async def test_memory_service_creates_and_reads_title_metadata_columns() -> None
     fetch_calls: list[tuple[str, tuple[Any, ...]]] = []
 
     class Connection:
-        async def fetchval(self, _query: str, *_args: Any) -> bool:
+        async def fetchval(self, query: str, *_args: Any) -> bool | str:
+            if "current_schema()" in query:
+                return "public"
             return False
 
         async def execute(self, query: str, *_args: Any) -> str:
@@ -521,7 +545,9 @@ async def test_memory_service_creates_and_reads_title_metadata_columns() -> None
 
 
 @pytest.mark.asyncio
-async def test_memory_service_title_writes_are_owner_guarded_and_can_insert() -> None:
+async def test_memory_service_title_writes_are_owner_guarded_and_cannot_resurrect() -> (
+    None
+):
     execute_calls: list[tuple[str, tuple[Any, ...]]] = []
     fetchrow_calls: list[tuple[str, tuple[Any, ...]]] = []
 
@@ -555,14 +581,13 @@ async def test_memory_service_title_writes_are_owner_guarded_and_can_insert() ->
     assert did_write is True
     assert "user_id = EXCLUDED.user_id" in execute_calls[0][0]
     assert "WHERE rag_session_meta.user_id = EXCLUDED.user_id" in execute_calls[0][0]
-    assert "INSERT INTO rag_session_meta" in fetchrow_calls[0][0]
-    assert "ON CONFLICT (session_id) DO UPDATE SET" in fetchrow_calls[0][0]
-    assert "user_id = EXCLUDED.user_id" in fetchrow_calls[0][0]
-    assert "WHERE rag_session_meta.user_id = EXCLUDED.user_id" in (
-        fetchrow_calls[0][0]
-    )
-    assert "COALESCE(rag_session_meta.title_source, '') <> 'manual'" in (
-        fetchrow_calls[0][0]
+    assert "UPDATE rag_session_meta" in fetchrow_calls[0][0]
+    assert "INSERT INTO rag_session_meta" not in fetchrow_calls[0][0]
+    assert "WHERE session_id = $1" in fetchrow_calls[0][0]
+    assert "AND user_id = $2" in fetchrow_calls[0][0]
+    assert (
+        "COALESCE(title_source, '') <> 'manual'"
+        in (fetchrow_calls[0][0])
     )
 
 
@@ -701,30 +726,63 @@ async def test_memory_prepares_title_before_first_turn_completes() -> None:
     assert prepared is True
     assert fetchrow_calls[0][1] == ("session-1", "user-1")
     assert "(SELECT cnt FROM completed_turns) = 0" in fetchrow_calls[0][0]
+    assert "title_updated_at IS NULL" in fetchrow_calls[0][0]
+    assert "INTERVAL '5 minutes'" in fetchrow_calls[0][0]
 
 
-def _completed_graph_result(
-    request: GraphRunRequest,
+def _complete_turn(
+    request: TurnRequest,
     *,
+    emitter: RunEventEmitter,
+    route: TurnRoute = TurnRoute.AGENTIC,
     answer: str = "Model a monthly cash-flow buffer before paying the card.",
-) -> GraphRunResult:
-    completed = RunCompletedEvent(
-        run_id=request.run_id,
-        sequence=0,
-        output=RunOutput(
-            answer=AnswerPayload(text=answer),
-            evidence=EvidencePayload(),
-        ),
+) -> TurnOutcome:
+    emitter.emit(
+        WorkActivityEvent,
+        node="admission",
+        item_id=f"{request.run_id}:matching-capabilities",
+        activity_key="matching_capabilities",
+        status="completed",
+        metadata={"route": route.value},
     )
-    return GraphRunResult(
+    document = AnswerDocument.create(
+        document_id=f"doc-{request.run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text=answer,
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{request.run_id}",
+        run_id=request.run_id,
+        session_id=request.session_id or request.run_id,
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
+    emitter.emit(
+        AnswerDocumentEvent,
+        node="finalize",
+        document=document,
+        attribution=attribution,
+    )
+    output = RunOutput(document=document, attribution=attribution)
+    emitter.emit(RunCompletedEvent, node="turn", output=output)
+    return TurnOutcome(
         request=request,
         provider=None,
-        status=GraphRunStatus.COMPLETED,
-        phase_history=(),
-        events=(completed,),
-        context={},
-        output=completed.output,
-        error=None,
+        status=TurnStatus.COMPLETED,
+        events=emitter.events,
+        output=output,
     )
 
 
@@ -759,16 +817,29 @@ class _RaisingTitleService:
 
 
 @pytest.mark.asyncio
-async def test_langgraph_starts_first_turn_title_before_answer_completes() -> None:
-    runtime_started = asyncio.Event()
-    release_runtime = asyncio.Event()
+async def test_turn_coordinator_starts_title_beside_answer_before_persistence() -> None:
+    lifecycle: list[str] = []
+    title_started = asyncio.Event()
+    answer_started = asyncio.Event()
+    release_title = asyncio.Event()
+    release_answer = asyncio.Event()
 
-    class Runtime:
-        async def stream(self, request: GraphRunRequest):
-            runtime_started.set()
-            await release_runtime.wait()
-            result = _completed_graph_result(request)
-            yield GraphStreamUpdate(events=result.events, result=result)
+    class Loop:
+        def has_shadow_evaluation(self, _outcome: TurnOutcome) -> bool:
+            return False
+
+        async def execute(
+            self,
+            request: TurnRequest,
+            *,
+            emitter: RunEventEmitter,
+            emit_started: bool,
+        ) -> TurnOutcome:
+            assert emit_started is False
+            lifecycle.append("answer")
+            answer_started.set()
+            await release_answer.wait()
+            return _complete_turn(request, emitter=emitter)
 
     class Memory:
         async def register_session(
@@ -789,6 +860,7 @@ async def test_langgraph_starts_first_turn_title_before_answer_completes() -> No
         ) -> bool:
             assert session_id == "session-1"
             assert user_id == "user-1"
+            lifecycle.append("prepare")
             return True
 
         async def complete_session_title_generation(
@@ -796,36 +868,63 @@ async def test_langgraph_starts_first_turn_title_before_answer_completes() -> No
             _session_id: str,
             **_kwargs: Any,
         ) -> bool:
+            lifecycle.append("complete")
             return True
 
         async def store_interaction(self, _interaction: Any) -> None:
+            lifecycle.append("persist")
             return None
 
-    title_service = _TitleService(
-        SessionTitleResult(title="Cash-flow buffer", status="ready", source="auto")
-    )
+    class TitleService:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, str]] = []
+
+        async def generate_title(
+            self,
+            *,
+            first_user_query: str,
+            assistant_response_excerpt: str,
+        ) -> SessionTitleResult:
+            lifecycle.append("title")
+            self.calls.append(
+                {
+                    "first_user_query": first_user_query,
+                    "assistant_response_excerpt": assistant_response_excerpt,
+                }
+            )
+            title_started.set()
+            await release_title.wait()
+            return SessionTitleResult(
+                title="Cash-flow buffer",
+                status="ready",
+                source="auto",
+            )
+
+    title_service = TitleService()
     background_tasks: set[asyncio.Task[Any]] = set()
-    svc = LangGraphChatService(
-        runtime_service=Runtime(),  # type: ignore[arg-type]
+    coordinator = TurnCoordinator(
+        loop=Loop(),  # type: ignore[arg-type]
         memory_service=Memory(),  # type: ignore[arg-type]
         session_title_service=title_service,  # type: ignore[arg-type]
         background_tasks=background_tasks,
     )
 
     async def consume_stream() -> None:
-        async for _event in svc.stream(
+        async for _event in coordinator.stream(
             query="Should I pay my card now or keep more cash?",
             session_id="session-1",
-            provider="xai",
-            provider_model="grok-test",
+            provider="glm",
+            provider_model="glm-5.2",
             actor="user-1",
             user_id="user-1",
         ):
             pass
 
     stream_task = asyncio.create_task(consume_stream())
-    await runtime_started.wait()
-    await asyncio.sleep(0)
+    await asyncio.wait_for(
+        asyncio.gather(title_started.wait(), answer_started.wait()),
+        timeout=1,
+    )
 
     assert title_service.calls == [
         {
@@ -833,14 +932,117 @@ async def test_langgraph_starts_first_turn_title_before_answer_completes() -> No
             "assistant_response_excerpt": "",
         }
     ]
+    assert lifecycle[0] == "prepare"
+    assert {"answer", "title"}.issubset(lifecycle)
+    assert "persist" not in lifecycle
+    assert background_tasks
 
-    release_runtime.set()
-    await stream_task
+    release_answer.set()
+    await asyncio.wait_for(stream_task, timeout=1)
+    assert "persist" in lifecycle
+
+    release_title.set()
     await asyncio.gather(*list(background_tasks))
+    assert lifecycle[-1] == "complete"
 
 
 @pytest.mark.asyncio
-async def test_langgraph_title_generation_writes_auto_title() -> None:
+async def test_direct_turn_generates_title_without_memory_extraction() -> None:
+    class Loop:
+        def has_shadow_evaluation(self, _outcome: TurnOutcome) -> bool:
+            return False
+
+        async def execute(
+            self,
+            request: TurnRequest,
+            *,
+            emitter: RunEventEmitter,
+            emit_started: bool,
+        ) -> TurnOutcome:
+            assert emit_started is False
+            return _complete_turn(
+                request,
+                emitter=emitter,
+                route=TurnRoute.DIRECT,
+                answer="Hello!",
+            )
+
+    class Memory:
+        def __init__(self) -> None:
+            self.persisted = 0
+            self.title_reservations = 0
+
+        async def register_session(self, *_args: Any, **_kwargs: Any) -> None:
+            return None
+
+        async def prepare_session_title_generation(
+            self,
+            *_args: Any,
+            **_kwargs: Any,
+        ) -> bool:
+            self.title_reservations += 1
+            return True
+
+        async def complete_session_title_generation(
+            self,
+            _session_id: str,
+            **kwargs: Any,
+        ) -> bool:
+            self.completed_title = kwargs["title"]
+            return True
+
+        async def store_interaction(self, _interaction: Any) -> None:
+            self.persisted += 1
+
+    class Extractor:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def run(self, **_kwargs: Any) -> None:
+            self.calls += 1
+
+    memory = Memory()
+    extractor = Extractor()
+    title_service = _TitleService(
+        SessionTitleResult(title="Friendly greeting", status="ready", source="auto")
+    )
+    coordinator = TurnCoordinator(
+        loop=Loop(),  # type: ignore[arg-type]
+        memory_service=memory,  # type: ignore[arg-type]
+        memory_extractor=extractor,  # type: ignore[arg-type]
+        session_title_service=title_service,  # type: ignore[arg-type]
+        background_tasks=(background_tasks := set()),
+    )
+
+    events = [
+        event
+        async for event in coordinator.stream(
+            query="hello",
+            session_id="session-direct",
+            provider="glm",
+            provider_model="glm-5.2",
+            actor="user-1",
+            user_id="user-1",
+        )
+    ]
+    if background_tasks:
+        await asyncio.gather(*list(background_tasks))
+
+    assert events[-1].event == "run_completed"
+    assert memory.persisted == 1
+    assert memory.title_reservations == 1
+    assert title_service.calls == [
+        {
+            "first_user_query": "hello",
+            "assistant_response_excerpt": "",
+        }
+    ]
+    assert memory.completed_title == "Friendly greeting"
+    assert extractor.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_turn_coordinator_title_generation_writes_auto_title() -> None:
     class Memory:
         async def prepare_session_title_generation(
             self,
@@ -877,20 +1079,20 @@ async def test_langgraph_title_generation_writes_auto_title() -> None:
         SessionTitleResult(title="Cash-flow buffer", status="ready", source="auto")
     )
     background_tasks: set[asyncio.Task[Any]] = set()
-    svc = LangGraphChatService(
-        runtime_service=object(),
+    coordinator = TurnCoordinator(
+        loop=object(),  # type: ignore[arg-type]
         memory_service=memory,  # type: ignore[arg-type]
         session_title_service=title_service,  # type: ignore[arg-type]
         background_tasks=background_tasks,
     )
 
-    await svc._maybe_schedule_session_title_generation(
+    await coordinator._run_session_title_generation(
+        run_id="run-1",
         session_id="session-1",
         user_id="user-1",
         first_user_query="Should I pay my card now or keep more cash?",
         assistant_response_excerpt="",
     )
-    await asyncio.gather(*list(background_tasks))
 
     assert title_service.calls == [
         {
@@ -909,7 +1111,7 @@ async def test_langgraph_title_generation_writes_auto_title() -> None:
 
 
 @pytest.mark.asyncio
-async def test_langgraph_title_generation_skips_manual_or_ready_title() -> None:
+async def test_turn_coordinator_title_reservation_skips_manual_or_ready_title() -> None:
     class Memory:
         async def prepare_session_title_generation(
             self,
@@ -924,25 +1126,25 @@ async def test_langgraph_title_generation_skips_manual_or_ready_title() -> None:
     title_service = _TitleService(
         SessionTitleResult(title="Should not run", status="ready", source="auto")
     )
-    svc = LangGraphChatService(
-        runtime_service=object(),
+    coordinator = TurnCoordinator(
+        loop=object(),  # type: ignore[arg-type]
         memory_service=Memory(),  # type: ignore[arg-type]
         session_title_service=title_service,  # type: ignore[arg-type]
         background_tasks=set(),
     )
 
-    await svc._maybe_schedule_session_title_generation(
+    prepared = await coordinator._prepare_session_title_generation(
         session_id="session-1",
         user_id="user-1",
         first_user_query="Manual title already exists",
-        assistant_response_excerpt="",
     )
 
+    assert prepared is False
     assert title_service.calls == []
 
 
 @pytest.mark.asyncio
-async def test_langgraph_title_generation_failure_marks_pending_failed() -> None:
+async def test_turn_coordinator_title_failure_marks_pending_failed() -> None:
     class Memory:
         async def prepare_session_title_generation(
             self,
@@ -976,21 +1178,21 @@ async def test_langgraph_title_generation_failure_marks_pending_failed() -> None
             return True
 
     memory = Memory()
-    background_tasks: set[asyncio.Task[Any]] = set()
-    svc = LangGraphChatService(
-        runtime_service=object(),
+    coordinator = TurnCoordinator(
+        loop=object(),  # type: ignore[arg-type]
         memory_service=memory,  # type: ignore[arg-type]
         session_title_service=_RaisingTitleService(),  # type: ignore[arg-type]
-        background_tasks=background_tasks,
+        background_tasks=set(),
     )
 
-    await svc._maybe_schedule_session_title_generation(
-        session_id="session-1",
-        user_id="user-1",
-        first_user_query="Will this title fail?",
-        assistant_response_excerpt="",
-    )
-    await asyncio.gather(*list(background_tasks))
+    with pytest.raises(RuntimeError, match="title task exploded"):
+        await coordinator._run_session_title_generation(
+            run_id="run-1",
+            session_id="session-1",
+            user_id="user-1",
+            first_user_query="Will this title fail?",
+            assistant_response_excerpt="",
+        )
 
     assert memory.failed == {
         "session_id": "session-1",

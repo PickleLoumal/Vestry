@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import pytest
 
@@ -12,15 +13,40 @@ from vestry.orchestrator.tool_result_store import (
 from vestry.orchestrator.tools import create_all_tools
 
 
+def _materialize_model_evidence(
+    *, tool_name: str, output: dict, call_id: str = "call-1"
+) -> dict:
+    from vestry.attribution.contracts import EvidenceDraft
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.tool_evidence import MaterializedToolEvidence
+
+    run = AttributionRun.open(run_id="run-1", session_id="session-1")
+    drafts = tuple(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in output["evidence"]
+    )
+    handles = run.ingest_tool_result(
+        call_id=call_id,
+        tool_name=tool_name,
+        drafts=drafts,
+    )
+    snapshot = run.freeze()
+    items = {item.evidence_id: item for item in snapshot.evidence}
+    materialized = dict(output)
+    materialized["evidence"] = [
+        MaterializedToolEvidence(
+            handle=handle, item=items[handle.evidence_id]
+        ).model_dump(mode="json")
+        for handle in handles
+    ]
+    return materialized
+
+
 def _tool_def(results: ToolResultSpec) -> ToolDef:
     return ToolDef(name="t", input_schema=None, handler=None, results=results)
 
 
 class _FakeQuant:
-    pass
-
-
-class _FakeScout:
     pass
 
 
@@ -33,7 +59,7 @@ def test_prepare_tool_result_full_is_identity_deep_scan() -> None:
     output = {
         "report": {"metrics": {"net_worth": {"net_worth": 163850.0}}},
         "summary": "x",
-        "facts": [],
+        "evidence": [],
     }
     prepared = prepare_tool_result(
         call_id="c1",
@@ -53,7 +79,7 @@ def test_prepare_tool_result_full_is_identity_market_snapshot() -> None:
     output = {
         "market_data": {"TSLA": {"price": 361.83, "currency": "USD"}},
         "summary": "snap",
-        "facts": [],
+        "evidence": [],
     }
     prepared = prepare_tool_result(
         call_id="c2",
@@ -70,11 +96,11 @@ def test_prepare_tool_result_full_is_identity_market_snapshot() -> None:
 
 
 # ---------------------------------------------------------------------------
-# B. RED 0.3a — projection facts_only (function does not exist yet)
+# B. RED 0.3a — projection evidence_only (function does not exist yet)
 # ---------------------------------------------------------------------------
 
 
-def test_project_model_output_facts_only_drops_bare_numbers() -> None:
+def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
     # Local import so the rest of the module still collects while the
     # production function is intentionally absent in Phase 0.
     from vestry.orchestrator.tool_result_store import project_model_output
@@ -89,13 +115,34 @@ def test_project_model_output_facts_only_drops_bare_numbers() -> None:
                 },
             },
         },
-        "facts": [{"label": "Liquid Assets", "id": "q_001"}],
+        "evidence": [
+            {
+                "handle": {"alias": "e_aaaaaaaaaaaaaaaaaaaa"},
+                "item": {
+                    "evidence_id": "ev_run_aaaaaaaaaaaaaaaaaaaa",
+                    "label": "Liquid Assets",
+                    "display_value": "HKD 163,850",
+                },
+            }
+        ],
     }
 
-    result = project_model_output(output, "facts_only")
+    result = project_model_output(output, "evidence_only")
 
-    assert set(result.keys()) == {"tool_name", "summary_text", "facts"}
-    assert "163850" not in json.dumps(result, default=str)
+    assert set(result.keys()) == {"tool_name", "summary_text", "evidence"}
+    assert "report" not in result
+    assert result["evidence"] == [
+        {
+            "alias": "e_aaaaaaaaaaaaaaaaaaaa",
+            "label": "Liquid Assets",
+            "display_value": "HKD 163,850",
+            "kind": None,
+            "field": None,
+            "temporal_scope": None,
+            "entity_scope": None,
+        }
+    ]
+    assert "evidence_id" not in json.dumps(result)
 
 
 def test_project_model_output_interaction_ref_keeps_anchor_not_rich_card() -> None:
@@ -105,24 +152,26 @@ def test_project_model_output_interaction_ref_keeps_anchor_not_rich_card() -> No
         "summary": "Prepared transaction proposal",
         "proposal_group": {"group_id": "pg-1", "items": [{"large": "payload"}]},
         "answer_part": {"type": "proposal_ref", "group_id": "pg-1"},
-        "answer_token": "{{PROPOSAL:pg-1}}",
+        "answer_token": "[proposal:pg-1]",
         "render_contract": "Place the token exactly once.",
     }
 
     assert project_model_output(output, "interaction_ref") == {
         "summary": "Prepared transaction proposal",
         "answer_part": {"type": "proposal_ref", "group_id": "pg-1"},
-        "answer_token": "{{PROPOSAL:pg-1}}",
+        "answer_token": "[proposal:pg-1]",
         "render_contract": "Place the token exactly once.",
     }
 
 
 # ---------------------------------------------------------------------------
-# B2. Persist path must not leak bare numbers when model_view="facts_only"
+# B2. Persist path must not leak bare numbers when model_view="evidence_only"
 # ---------------------------------------------------------------------------
 
 
-def test_prepare_tool_result_persist_facts_only_no_bare_number_leak(tmp_path) -> None:
+def test_prepare_tool_result_persist_evidence_only_no_bare_number_leak(
+    tmp_path,
+) -> None:
     store = FileToolResultStore(base_dir=tmp_path)
     output = {
         "tool_name": "quant_deep_scan",
@@ -134,14 +183,23 @@ def test_prepare_tool_result_persist_facts_only_no_bare_number_leak(tmp_path) ->
                 },
             },
         },
-        "facts": [{"label": "Liquid Assets", "id": "q_001"}],
+        "evidence": [
+            {
+                "handle": {"alias": "e_aaaaaaaaaaaaaaaaaaaa"},
+                "item": {
+                    "evidence_id": "ev_run_aaaaaaaaaaaaaaaaaaaa",
+                    "label": "Liquid Assets",
+                    "display_value": "HKD 163,850",
+                },
+            }
+        ],
     }
     prepared = prepare_tool_result(
         call_id="c_persist",
         tool_name="quant_deep_scan",
         output=output,
         tool_def=_tool_def(
-            ToolResultSpec(model_view="facts_only", persist_above_chars=10)
+            ToolResultSpec(model_view="evidence_only", persist_above_chars=10)
         ),
         tool_result_store=store,
         tool_runtime_state=None,
@@ -152,12 +210,49 @@ def test_prepare_tool_result_persist_facts_only_no_bare_number_leak(tmp_path) ->
 
     assert prepared.reference is not None
     assert prepared.event_output == output
-    assert "163850" not in json.dumps(prepared.model_output, default=str)
+    assert "report" not in prepared.model_output
+    assert "evidence" not in prepared.model_output
     assert "163850" not in json.dumps(prepared.reference.to_payload(), default=str)
 
 
+def test_prepare_tool_result_replay_keeps_the_compact_model_view() -> None:
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+
+    state = ToolRuntimeState()
+    output = {
+        "tool_name": "budget_get_plan",
+        "summary_text": "Budget plan retrieved.",
+        "plan": {"total_amount": 20_000},
+        "evidence": [],
+    }
+    tool_def = _tool_def(ToolResultSpec(model_view="evidence_only", never_persist=True))
+    first = prepare_tool_result(
+        call_id="call-replayed",
+        tool_name="budget_get_plan",
+        output=output,
+        tool_def=tool_def,
+        tool_result_store=None,
+        tool_runtime_state=state,
+        session_id="session-1",
+        summary="Budget plan",
+    )
+    replayed = prepare_tool_result(
+        call_id="call-replayed",
+        tool_name="budget_get_plan",
+        output=output,
+        tool_def=tool_def,
+        tool_result_store=None,
+        tool_runtime_state=state,
+        session_id="session-1",
+        summary="Budget plan",
+    )
+
+    assert first.model_output == replayed.model_output
+    assert "plan" not in replayed.model_output
+
+
 def test_financial_runtime_tools_do_not_persist_results() -> None:
-    registry = create_all_tools(quant_agent=_FakeQuant(), scout_agent=_FakeScout())
+    registry = create_all_tools(quant_agent=_FakeQuant())
     tool_defs = {tool_def.name: tool_def for tool_def in registry.tool_defs}
 
     for name in (
@@ -171,47 +266,12 @@ def test_financial_runtime_tools_do_not_persist_results() -> None:
 
 
 # ---------------------------------------------------------------------------
-# C. RED 0.3b — Guardian flags uncited fact-backed bare number
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_guardian_flags_uncited_fact_backed_number() -> None:
-    from vestry.agents.guardian.agent import GuardianAgent
-    from vestry.presentation.schemas.streaming import FactRow
-
-    fact = FactRow(
-        id="q_001",
-        source="quant",
-        kind="metric",
-        label="Net Worth",
-        numeric_value=163850.0,
-        display_value="HKD 163,850",
-        unit="currency",
-        currency="HKD",
-        query_timestamp="2026-05-30T00:00:00Z",
-        fact_scope="user_financial",
-        display_order=1,
-    )
-
-    result = await GuardianAgent().verify_facts(
-        "Net worth is **163,850 HKD**.",
-        [fact],
-    )
-
-    assert any(
-        issue.severity == "warning" and "without citation" in issue.message.lower()
-        for issue in result.issues
-    )
-
-
-# ---------------------------------------------------------------------------
-# D. RED 0.3c — deep_scan emits a Liquid Assets fact
+# C. deep_scan emits Liquid Assets evidence
 # ---------------------------------------------------------------------------
 
 
 def test_deep_scan_emits_liquid_assets_fact() -> None:
-    from vestry.orchestrator.tools.facts import _attach_facts
+    from vestry.orchestrator.tools.evidence import _attach_evidence
 
     payload = {
         "report": {
@@ -223,7 +283,10 @@ def test_deep_scan_emits_liquid_assets_fact() -> None:
                     "reporting_currency": "HKD",
                     "financial_structure": {
                         "liquid_assets": 163850.0,
-                        "liquidity_coverage_months": 2.9,
+                        "liquidity_coverage": {
+                            "state": "available",
+                            "months": 2.9,
+                        },
                     },
                 },
                 "survival_runway": {
@@ -236,17 +299,17 @@ def test_deep_scan_emits_liquid_assets_fact() -> None:
         },
     }
 
-    enriched = _attach_facts("quant_deep_scan", payload)
+    enriched = _attach_evidence("quant_deep_scan", payload)
 
-    assert any(f.get("label") == "Liquid Assets" for f in enriched.get("facts", []))
+    assert any(f.get("label") == "Liquid Assets" for f in enriched.get("evidence", []))
 
 
 # ---------------------------------------------------------------------------
-# E. Task 2.5 — quant tools opt into facts_only model view (Bug 2 end-to-end)
+# E. Task 2.5 — quant tools opt into evidence_only model view (Bug 2 end-to-end)
 # ---------------------------------------------------------------------------
 
 
-_QUANT_FACTS_ONLY_TOOL_NAMES = (
+_QUANT_EVIDENCE_ONLY_TOOL_NAMES = (
     "quant_deep_scan",
     "quant_get_balance",
     "quant_get_expenses",
@@ -254,30 +317,436 @@ _QUANT_FACTS_ONLY_TOOL_NAMES = (
     "quant_get_cashflow",
     "quant_get_budget_diagnostics",
     "quant_simulate_spending",
+    "quant_analyze_drawdown",
+    "quant_account_snapshot",
+    "quant_get_goals",
+    "quant_eval_formula",
 )
 
 
-def test_quant_tools_opt_into_facts_only() -> None:
+def test_quant_tools_opt_into_evidence_only() -> None:
     from types import SimpleNamespace
 
     from vestry.orchestrator import tools as ot
 
     reg = ot.create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=None,
     )
     defs_by_name = {td.name: td for td in reg.tool_defs}
 
-    for name in _QUANT_FACTS_ONLY_TOOL_NAMES:
+    for name in _QUANT_EVIDENCE_ONLY_TOOL_NAMES:
         tool_def = defs_by_name.get(name)
         assert tool_def is not None, f"missing tool def: {name}"
-        assert tool_def.results.model_view == "facts_only", name
+        assert tool_def.results.model_view == "evidence_only", name
+        assert tool_def.results.output_schema is not None, name
+        assert tool_def.results.validate_output is not None, name
+
+
+def test_budget_plan_uses_compact_evidence_model_view() -> None:
+    from types import SimpleNamespace
+
+    from vestry.orchestrator import tools as ot
+
+    registry = ot.create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    tool_def = next(
+        item for item in registry.tool_defs if item.name == "budget_get_plan"
+    )
+
+    assert tool_def.results.never_persist is True
+    assert tool_def.results.model_view == "evidence_only"
+
+
+@pytest.mark.asyncio
+async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from vestry.attribution.scope import scope_fingerprint
+    from vestry.orchestrator.tools.handlers import budget as budget_handlers
+
+    class FakeBudgetRepo:
+        async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
+            assert month == "2026-07"
+            assert as_of_date == date(2026, 7, 22)
+            query_scope = {
+                "ledger_id": "ledger-test",
+                "month": month,
+                "as_of": "2026-07-22",
+                "timezone": "Asia/Hong_Kong",
+                "reporting_currency": "HKD",
+                "category_grain": "root_expense",
+                "respect_budget_exclusion": True,
+            }
+            return {
+                "availability": "available",
+                "unavailable_reason": None,
+                "issues": [],
+                "query_scope": query_scope,
+                "scope_fingerprint": scope_fingerprint(query_scope),
+                "source_revision": "revision-test",
+                "ledger_id": "ledger-test",
+                "timezone": "Asia/Hong_Kong",
+                "month": month,
+                "source_type": "template",
+                "effective_month": month,
+                "total_amount": 20_000.0,
+                "currency": "HKD",
+                "allocated_amount": 19_900.0,
+                "tag_allocated_amount": 19_900.0,
+                "unallocated_amount": 100.0,
+                "spent": 19_047.62,
+                "remaining": 952.38,
+                "utilization_pct": 95.24,
+                "period_start": "2026-07-01",
+                "period_end": "2026-07-31",
+                "as_of_date": "2026-07-22",
+                "period_day_count": 31,
+                "elapsed_day_count": 21,
+                "remaining_day_count": 10,
+                "period_daily_budget_amount": 645.16,
+                "daily_budget_amount": 95.24,
+                "pace": {
+                    "status": "deficit",
+                    "expected_amount": 13_548.39,
+                    "expected_pct": 67.74,
+                    "actual_pct": 95.24,
+                    "delta_pct": 27.5,
+                    "reserve_amount": 0.0,
+                    "deficit_amount": 5_499.23,
+                    "expected_basis": "planned",
+                    "historical_blend_weight": 0.0,
+                    "projected_month_end_amount": 28_121.49,
+                    "projected_remaining_spend": 9_073.87,
+                    "headroom_ratio": 0.1,
+                    "eta_date": "2026-07-25",
+                    "eta_status": "runs_out_before_month_end",
+                    "eta_basis": "current_rate",
+                    "projection_method": "current_rate",
+                    "historical_risk_pct": None,
+                    "historical_risk_band": None,
+                    "historical_sample_count": 0,
+                    "historical_expected_sample_count": 0,
+                    "historical_expected_required_sample_count": 3,
+                    "historical_required_sample_count": 5,
+                    "historical_effective_sample_count": 0.0,
+                    "historical_window_months": 6,
+                    "historical_projected_p25_amount": None,
+                    "historical_projected_p50_amount": None,
+                    "historical_projected_p75_amount": None,
+                    "historical_eta_date": None,
+                    "historical_unavailable_reason": "insufficient_history",
+                },
+                "categories": [
+                    {
+                        "category_id": "cat-shopping",
+                        "category_name": "Shopping",
+                        "allocated_amount": 500.0,
+                        "spent": 1_015.12,
+                        "remaining": -515.12,
+                        "utilization_pct": 203.02,
+                        "allocation_pct": 2.5,
+                        "period_daily_budget_amount": 16.13,
+                        "daily_budget_amount": -51.51,
+                    }
+                ],
+                "leaf_allocations": [],
+                "tags": [
+                    {
+                        "tag": "Unexpected Expenses",
+                        "allocated_amount": 1_500.0,
+                        "spent": 1_255.98,
+                        "remaining": 244.02,
+                        "utilization_pct": 83.73,
+                        "allocation_pct": 7.5,
+                        "period_daily_budget_amount": 48.39,
+                        "daily_budget_amount": 24.4,
+                    }
+                ],
+            }
+
+    monkeypatch.setattr(budget_handlers, "LedgerBudgetRepository", FakeBudgetRepo)
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    handler = registry.custom_tool_handlers["budget_get_plan"]
+    tool_def = next(
+        item for item in registry.tool_defs if item.name == "budget_get_plan"
+    )
+
+    raw_output = await handler({"month": "2026-07", "as_of": "2026-07-22"})
+    assert tool_def.results.validate_output is not None
+    tool_def.results.validate_output(raw_output)
+    materialized = _materialize_model_evidence(
+        tool_name="budget_get_plan",
+        output=raw_output,
+    )
+    prepared = prepare_tool_result(
+        call_id="budget-call",
+        tool_name="budget_get_plan",
+        output=materialized,
+        tool_def=tool_def,
+        tool_result_store=None,
+        tool_runtime_state=None,
+        session_id="budget-session",
+        summary="Budget plan",
+    )
+
+    assert prepared.model_output["summary_text"]
+    assert "spent" not in raw_output
+    assert "pace" not in raw_output
+    assert set(raw_output["categories"][0]) == {
+        "category_id",
+        "category_name",
+        "allocated_amount",
+    }
+    assert prepared.model_output["scope"]["source_revision"] == "revision-test"
+    assert prepared.model_output["totals"]["budget"]["alias"].startswith("e_")
+    assert prepared.model_output["categories"] == [
+        {
+            "category_id": "cat-shopping",
+            "name": "Shopping",
+            "metrics": {
+                "budget": prepared.model_output["categories"][0]["metrics"]["budget"]
+            },
+        }
+    ]
+
+    execution_handler = registry.custom_tool_handlers["budget_analyze_execution"]
+    execution_def = next(
+        item for item in registry.tool_defs if item.name == "budget_analyze_execution"
+    )
+    execution_output = await execution_handler(
+        {"month": "2026-07", "as_of": "2026-07-22"}
+    )
+    assert execution_def.results.validate_output is not None
+    execution_def.results.validate_output(execution_output)
+    execution_materialized = _materialize_model_evidence(
+        tool_name="budget_analyze_execution",
+        output=execution_output,
+        call_id="execution-call",
+    )
+    execution_prepared = prepare_tool_result(
+        call_id="execution-call",
+        tool_name="budget_analyze_execution",
+        output=execution_materialized,
+        tool_def=execution_def,
+        tool_result_store=None,
+        tool_runtime_state=None,
+        session_id="budget-session",
+        summary="Budget execution",
+    )
+    shopping = execution_prepared.model_output["categories"][0]
+    assert shopping["status"] == "overspent"
+    assert set(shopping["metrics"]) >= {
+        "budget",
+        "spent",
+        "remaining",
+        "utilization",
+        "remaining_daily_budget",
+        "overspend_amount",
+    }
+    assert "field" not in json.dumps(execution_prepared.model_output)
+
+
+def test_budget_execution_projection_groups_high_cardinality_evidence() -> None:
+    from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_budget_execution_for_model,
+    )
+
+    categories = []
+    for index in range(21):
+        allocated = 500.0 + (index * 50)
+        spent = allocated * (1.25 if index == 0 else (0.95 if index == 1 else 0.4))
+        categories.append(
+            {
+                "category_id": f"cat-{index:02d}",
+                "category_name": f"Category {index:02d}",
+                "allocated_amount": allocated,
+                "spent": spent,
+                "remaining": allocated - spent,
+                "utilization_pct": spent / allocated * 100,
+                "allocation_pct": allocated / 20_000 * 100,
+                "period_daily_budget_amount": allocated / 31,
+                "daily_budget_amount": (allocated - spent) / 10,
+            }
+        )
+    tags = [
+        {
+            "tag": name,
+            "allocated_amount": 5_000.0,
+            "spent": 3_000.0,
+            "remaining": 2_000.0,
+            "utilization_pct": 60.0,
+            "allocation_pct": 25.0,
+            "period_daily_budget_amount": 161.29,
+            "daily_budget_amount": 200.0,
+        }
+        for name in ("Fixed Expenses", "Daily Expenses", "Unexpected Expenses")
+    ]
+    payload = {
+        "availability": "available",
+        "month": "2026-07",
+        "as_of_date": "2026-07-22",
+        "currency": "HKD",
+        "source_revision": "revision-21",
+        "scope_fingerprint": "f" * 64,
+        "projection_focus": {
+            "category_ids": ["cat-05"],
+            "category_names": [],
+            "tags": [],
+        },
+        "total_amount": 20_000.0,
+        "allocated_amount": sum(item["allocated_amount"] for item in categories),
+        "tag_allocated_amount": 15_000.0,
+        "spent": sum(item["spent"] for item in categories),
+        "remaining": 7_000.0,
+        "utilization_pct": 65.0,
+        "period_day_count": 31,
+        "elapsed_day_count": 21,
+        "remaining_day_count": 10,
+        "period_daily_budget_amount": 645.16,
+        "daily_budget_amount": 700.0,
+        "pace": {
+            "status": "deficit",
+            "expected_amount": 13_548.39,
+            "expected_pct": 67.74,
+            "actual_pct": 75.0,
+            "delta_pct": 7.26,
+            "reserve_amount": 0.0,
+            "deficit_amount": 1_451.61,
+            "projected_month_end_amount": 22_142.86,
+            "projected_remaining_spend": 7_142.86,
+            "eta_status": "runs_out_before_month_end",
+            "eta_basis": "current_rate",
+        },
+        "categories": categories,
+        "tags": tags,
+    }
+    attached = _attach_evidence("budget_analyze_execution", payload)
+    materialized = _materialize_model_evidence(
+        tool_name="budget_analyze_execution", output=attached
+    )
+    grouped = project_budget_execution_for_model(materialized)
+    generic = project_model_output(materialized, "evidence_only")
+
+    assert len(materialized["evidence"]) >= 170
+    assert len(grouped["categories"]) == 21
+    assert len(grouped["tags"]) == 3
+    assert all(
+        set(row["metrics"]) >= {"budget", "spent", "remaining", "utilization"}
+        for row in grouped["categories"]
+    )
+    assert grouped["categories"][0]["status"] == "overspent"
+    assert "remaining_daily_budget" in grouped["categories"][0]["metrics"]
+    assert "requested_focus" in grouped["categories"][5]["attention_reasons"]
+    assert "remaining_daily_budget" in grouped["categories"][5]["metrics"]
+    assert "remaining_daily_budget" not in grouped["categories"][6]["metrics"]
+    assert len(json.dumps(grouped)) < len(json.dumps(generic)) * 0.55
+    assert "locator" not in json.dumps(grouped)
+    assert "field" not in json.dumps(grouped)
+
+
+def test_budget_diagnostics_projection_groups_categories_and_defers_months() -> None:
+    from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_budget_diagnostics_for_model,
+    )
+
+    months = [f"2026-{month:02d}" for month in range(1, 7)]
+    categories = []
+    for index in range(24):
+        average = 500.0 + (index * 25)
+        categories.append(
+            {
+                "category_id": f"cat-{index:02d}",
+                "category": f"Category {index:02d}",
+                "category_type": "variable_observed",
+                "classification_basis": "varies_across_complete_months",
+                "requires_user_confirmation": False,
+                "average": average,
+                "p75": average * 1.1,
+                "p90": average * 1.25,
+                "p95": average * 1.35,
+                "reserve_hint": average * 0.15,
+                "active_months": 6,
+                "zero_months": 0,
+                "monthly_amounts": {
+                    month: average + month_index
+                    for month_index, month in enumerate(months)
+                },
+            }
+        )
+    payload = {
+        "tool_name": "quant_get_budget_diagnostics",
+        "availability": "available",
+        "summary_text": "Budget diagnostics completed.",
+        "scope_fingerprint": "a" * 64,
+        "query_scope": {
+            "as_of": "2026-07-22",
+            "arguments": {"months": 6, "detail": "summary"},
+        },
+        "health": {"status": "healthy"},
+        "reporting_currency": "HKD",
+        "budget_diagnostics": {
+            "period": "last_6_complete_months",
+            "currency": "HKD",
+            "categories": categories,
+            "cash_flow_summary": {
+                "average_income": 40_000.0,
+                "average_expense": 25_000.0,
+                "average_net": 15_000.0,
+            },
+        },
+    }
+    attached = _attach_evidence("quant_get_budget_diagnostics", payload)
+    materialized = _materialize_model_evidence(
+        tool_name="quant_get_budget_diagnostics", output=attached
+    )
+    grouped = project_budget_diagnostics_for_model(materialized)
+    generic = project_model_output(materialized, "evidence_only")
+
+    assert len(materialized["evidence"]) == 291
+    category_items = [
+        entry["item"]
+        for entry in materialized["evidence"]
+        if entry["item"]["locator"].startswith("budget_diagnostics.categories.cat-00.")
+    ]
+    assert category_items
+    assert all("categories.0." not in item["locator"] for item in category_items)
+    assert all(
+        "source_record_key" not in item["metadata"]
+        for item in category_items
+        if ".monthly_amounts." in item["locator"]
+    )
+    assert len(grouped["categories"]) == 24
+    assert "monthly" not in grouped["categories"][0]
+    assert grouped["categories"][0]["classification"]["alias"].startswith("e_")
+    assert set(grouped["categories"][0]["metrics"]) == {
+        "average",
+        "p75",
+        "p90",
+        "p95",
+        "reserve_hint",
+    }
+    assert len(json.dumps(grouped)) < len(json.dumps(generic)) * 0.5
+
+    materialized["query_scope"]["arguments"]["detail"] = "monthly"
+    detailed = project_budget_diagnostics_for_model(materialized)
+    assert set(detailed["categories"][0]["monthly"]) == set(months)
 
 
 def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
     from vestry.orchestrator.tool_result_store import project_model_output
-    from vestry.orchestrator.tools.facts import _attach_facts
+    from vestry.orchestrator.tools.evidence import _attach_evidence
 
     payload = {
         "report": {
@@ -289,7 +758,10 @@ def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
                     "reporting_currency": "HKD",
                     "financial_structure": {
                         "liquid_assets": 163850.0,
-                        "liquidity_coverage_months": 2.9,
+                        "liquidity_coverage": {
+                            "state": "available",
+                            "months": 2.9,
+                        },
                     },
                 },
                 "survival_runway": {
@@ -302,30 +774,31 @@ def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
         },
     }
 
-    enriched = _attach_facts("quant_deep_scan", payload)
+    enriched = _materialize_model_evidence(
+        tool_name="quant_deep_scan",
+        output=_attach_evidence("quant_deep_scan", payload),
+    )
     enriched["summary_text"] = "Full financial health scan completed from ledger data."
-    projected = project_model_output(enriched, "facts_only")
+    projected = project_model_output(enriched, "evidence_only")
 
     # The raw `report` blob (the source of the bare-number leak in Bug 2) is gone.
     assert "report" not in projected
-    assert set(projected.keys()) <= {"tool_name", "summary_text", "facts"}
-    # No bare liquid_assets number survives OUTSIDE the cited facts list. Facts
+    assert set(projected.keys()) <= {"tool_name", "summary_text", "evidence"}
+    # No bare liquid_assets number survives OUTSIDE the cited evidence list. Evidence
     # legitimately carry `numeric_value` so Guardian/critic can attribute them;
     # the leak being closed is the un-cited report-blob copy.
-    non_fact_blob = {k: v for k, v in projected.items() if k != "facts"}
+    non_fact_blob = {k: v for k, v in projected.items() if k != "evidence"}
     assert "163850" not in json.dumps(non_fact_blob, default=str)
-    assert any(
-        f.get("label") == "Liquid Assets" for f in projected.get("facts", [])
-    )
+    assert any(f.get("label") == "Liquid Assets" for f in projected.get("evidence", []))
 
 
 # ---------------------------------------------------------------------------
-# F. Phase 3.2 / 3.3 — market & scout tools opt into facts_only and expose
-# zero bare numbers OUTSIDE facts[].
+# F. Phase 3.2 / 3.3 — market & scout tools opt into evidence_only and expose
+# zero bare numbers OUTSIDE evidence[].
 # ---------------------------------------------------------------------------
 
 
-_MARKET_FACTS_ONLY_TOOL_NAMES = (
+_MARKET_EVIDENCE_ONLY_TOOL_NAMES = (
     "market_snapshot",
     "market_quote_history",
     "market_fx_rates",
@@ -335,31 +808,32 @@ _MARKET_FACTS_ONLY_TOOL_NAMES = (
 
 
 def test_market_summary_text_helper_is_number_free() -> None:
+    from vestry.attribution.quantity_parser import parse_visible_quantities
     from vestry.orchestrator.tools.handlers.market import _market_summary_text
-    from vestry.utils.number_extraction import extract_numbers
 
-    for name in _MARKET_FACTS_ONLY_TOOL_NAMES:
+    for name in _MARKET_EVIDENCE_ONLY_TOOL_NAMES:
         text = _market_summary_text(name)
         assert isinstance(text, str) and text.strip(), name
-        assert extract_numbers(text) == [], f"{name}: not number-free -> {text!r}"
+        assert parse_visible_quantities(text) == (), (
+            f"{name}: not number-free -> {text!r}"
+        )
 
 
-def test_market_tools_opt_into_facts_only() -> None:
+def test_market_tools_opt_into_evidence_only() -> None:
     from types import SimpleNamespace
 
     from vestry.orchestrator import tools as ot
 
     reg = ot.create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=None,
     )
     defs_by_name = {td.name: td for td in reg.tool_defs}
 
-    for name in _MARKET_FACTS_ONLY_TOOL_NAMES:
+    for name in _MARKET_EVIDENCE_ONLY_TOOL_NAMES:
         tool_def = defs_by_name.get(name)
         assert tool_def is not None, f"missing tool def: {name}"
-        assert tool_def.results.model_view == "facts_only", name
+        assert tool_def.results.model_view == "evidence_only", name
 
 
 def _market_payloads() -> dict[str, dict]:
@@ -417,22 +891,25 @@ def _market_payloads() -> dict[str, dict]:
     }
 
 
-@pytest.mark.parametrize("tool_name", _MARKET_FACTS_ONLY_TOOL_NAMES)
-def test_market_facts_only_has_no_bare_numbers_outside_facts(tool_name: str) -> None:
+@pytest.mark.parametrize("tool_name", _MARKET_EVIDENCE_ONLY_TOOL_NAMES)
+def test_market_evidence_only_has_no_bare_numbers_outside_facts(tool_name: str) -> None:
+    from vestry.attribution.quantity_parser import parse_visible_quantities
     from vestry.orchestrator.tool_result_store import project_model_output
-    from vestry.orchestrator.tools.facts import _attach_facts
+    from vestry.orchestrator.tools.evidence import _attach_evidence
     from vestry.orchestrator.tools.handlers.market import _market_summary_text
-    from vestry.utils.number_extraction import extract_numbers
 
     payload = _market_payloads()[tool_name]
-    enriched = _attach_facts(tool_name, payload)
+    enriched = _materialize_model_evidence(
+        tool_name=tool_name,
+        output=_attach_evidence(tool_name, payload),
+    )
     # Mirror the handler: attach a number-free qualitative summary_text.
     enriched["summary_text"] = _market_summary_text(tool_name)
 
-    projected = project_model_output(enriched, "facts_only")
-    assert set(projected.keys()) <= {"tool_name", "summary_text", "facts"}
+    projected = project_model_output(enriched, "evidence_only")
+    assert set(projected.keys()) <= {"tool_name", "summary_text", "evidence"}
 
-    non_fact_blob = {k: v for k, v in projected.items() if k != "facts"}
-    assert extract_numbers(json.dumps(non_fact_blob, default=str)) == [], (
-        f"{tool_name}: bare numbers leaked outside facts -> {non_fact_blob!r}"
+    non_fact_blob = {k: v for k, v in projected.items() if k != "evidence"}
+    assert parse_visible_quantities(json.dumps(non_fact_blob, default=str)) == (), (
+        f"{tool_name}: bare numbers leaked outside evidence -> {non_fact_blob!r}"
     )

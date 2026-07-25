@@ -1,9 +1,24 @@
 import { ThemeProvider } from 'next-themes'
 import { type ComponentType, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { RootErrorBoundary, RootFatalErrorScreen } from './components/errors/RootErrorBoundary'
 import '@fontsource-variable/inter/index.css'
 import '@fontsource/instrument-serif/400.css'
 import './index.css'
+
+function reportRendererFailure(error: unknown, errorCode: string) {
+  if (import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site') return
+
+  void import('./lib/telemetry')
+    .then((telemetry) => {
+      // biome-ignore lint/style/useNamingConvention: telemetry event properties are snake_case.
+      telemetry.captureTelemetryEvent('app_start_failed', { error_code: errorCode })
+      telemetry.captureTelemetryError(error, errorCode)
+    })
+    .catch(() => {
+      // The fatal-error UI must remain available even when telemetry itself cannot load.
+    })
+}
 
 async function loadApp(): Promise<ComponentType> {
   if (import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site') {
@@ -28,19 +43,21 @@ async function bootstrap() {
 
   createRoot(root).render(
     <StrictMode>
-      <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
-        <App />
-      </ThemeProvider>
+      <RootErrorBoundary onError={(error) => reportRendererFailure(error, 'renderer_tree_failed')}>
+        <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
+          <App />
+        </ThemeProvider>
+      </RootErrorBoundary>
     </StrictMode>
   )
   telemetry?.captureTelemetryEvent('app_ready')
 }
 
-void bootstrap().catch(async (error) => {
-  if (import.meta.env.VITE_VESTRY_DEPLOY_TARGET !== 'public_site') {
-    const telemetry = await import('./lib/telemetry')
-    telemetry.captureTelemetryEvent('app_start_failed', { error_code: 'renderer_bootstrap_failed' })
-    telemetry.captureTelemetryError(error, 'renderer_bootstrap_failed')
+void bootstrap().catch((error) => {
+  reportRendererFailure(error, 'renderer_bootstrap_failed')
+
+  const root = document.getElementById('root')
+  if (root) {
+    createRoot(root).render(<RootFatalErrorScreen />)
   }
-  throw error
 })

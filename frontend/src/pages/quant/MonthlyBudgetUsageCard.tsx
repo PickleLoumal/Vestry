@@ -1,6 +1,8 @@
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn, formatCurrency } from '@/lib/utils'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import { Link } from 'react-router-dom'
@@ -32,7 +34,10 @@ function BudgetBar({
   const denominator = budget > 0 ? budget : spent
   const filled =
     denominator > 0
-      ? Math.min(SEGMENTS_PER_ROW, Math.max(1, Math.round((spent / denominator) * SEGMENTS_PER_ROW)))
+      ? Math.min(
+          SEGMENTS_PER_ROW,
+          Math.max(1, Math.round((spent / denominator) * SEGMENTS_PER_ROW))
+        )
       : 0
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -58,13 +63,17 @@ function BudgetBar({
 }
 
 export function MonthlyBudgetUsageCard() {
-  const month = getCurrentBudgetMonthValue()
+  const timezone = useProfileTimezone()
+  const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
+    useReportingCurrency()
+  const month = getCurrentBudgetMonthValue(timezone)
   const { data, isLoading, isError } = useBudgetPlan(month)
+  const plan = data?.availability === 'available' ? data : null
 
-  const currency = data?.currency ?? 'HKD'
-  const budget = data?.total_amount ?? 0
-  const spent = data?.spent ?? 0
-  const rows = (data?.categories ?? [])
+  const currency = reportingCurrency ?? ''
+  const budget = plan?.total_amount ?? 0
+  const spent = plan?.spent ?? 0
+  const rows = (plan?.categories ?? [])
     .filter((category) => category.allocated_amount > 0 || category.spent > 0)
     .slice(0, 4)
 
@@ -74,7 +83,7 @@ export function MonthlyBudgetUsageCard() {
         <CardTitle>Monthly Budget Usage</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {isLoading ? (
+        {isLoading || reportingCurrencyLoading || !reportingCurrency ? (
           <Skeleton className="h-28 w-full rounded-md" />
         ) : isError ? (
           <p className="text-sm text-muted-foreground">Could not load budget plan.</p>

@@ -1,6 +1,9 @@
 import { Button } from '@/components/ui/Button'
+import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
+import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import {
   Delete02Icon,
@@ -8,7 +11,8 @@ import {
   MoreHorizontalIcon,
   PauseIcon,
   PlayIcon,
-  Search01Icon,
+  PlusSignIcon,
+  WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useMemo, useState } from 'react'
@@ -23,6 +27,7 @@ type AutomationRosterProps = {
   selectedId?: string
   compact?: boolean
   headerAction?: ReactNode
+  onCreateAutomation?: () => void
   onSelect: (automation: Automation) => void
   onEdit?: (automation: Automation) => void
   onRunNow?: (automation: Automation) => void
@@ -34,7 +39,7 @@ type AutomationRosterProps = {
 
 type AutomationRosterRowProps = Omit<
   AutomationRosterProps,
-  'automations' | 'loading' | 'compact'
+  'automations' | 'loading' | 'compact' | 'headerAction' | 'onCreateAutomation'
 > & {
   automation: Automation
 }
@@ -178,6 +183,7 @@ function AutomationRosterRow({
   onSelect,
   ...actionProps
 }: AutomationRosterRowProps) {
+  const profileTimezone = useProfileTimezone()
   const nextRun = relativeNextRun(automation.next_run_at)
   return (
     <div
@@ -201,7 +207,7 @@ function AutomationRosterRow({
             {automation.name}
           </span>
           <span className="mt-0.5 block truncate text-[12px] leading-4 text-zinc-400">
-            {automationScheduleLabel(automation)}
+            {automationScheduleLabel(automation, profileTimezone)}
             {nextRun && automation.status === 'active' ? ` · Next run ${nextRun}` : ''}
           </span>
         </span>
@@ -217,6 +223,7 @@ export function AutomationRoster({
   selectedId,
   compact = false,
   headerAction,
+  onCreateAutomation,
   onSelect,
   onEdit,
   onRunNow,
@@ -227,6 +234,22 @@ export function AutomationRoster({
 }: AutomationRosterProps) {
   const [filter, setFilter] = useState<RosterFilter>('all')
   const [search, setSearch] = useState('')
+  const filterOptions = useMemo(
+    () => [
+      { value: 'all' as const, label: 'All', count: automations.length },
+      {
+        value: 'active' as const,
+        label: 'Active',
+        count: automations.filter((automation) => automation.status === 'active').length,
+      },
+      {
+        value: 'paused' as const,
+        label: 'Paused',
+        count: automations.filter((automation) => automation.status === 'paused').length,
+      },
+    ],
+    [automations]
+  )
   const visibleAutomations = useMemo(() => {
     const query = search.trim().toLocaleLowerCase()
     return automations.filter((automation) => {
@@ -236,42 +259,32 @@ export function AutomationRoster({
       )
     })
   }, [automations, filter, search])
+  const hasActiveFilter = filter !== 'all' || search.trim().length > 0
 
   return (
     <div className="min-w-0">
       <div className={cn('flex items-center justify-between gap-3', compact && 'pr-1')}>
-        <Tabs value={filter} onValueChange={(value) => setFilter(value as RosterFilter)}>
-          <TabsList className="h-auto gap-0.5 bg-transparent p-0">
-            {(['all', 'active', 'paused'] as const).map((value) => (
-              <TabsTrigger
-                key={value}
-                value={value}
-                className="h-7 rounded-lg px-2.5 text-[13px] font-normal capitalize text-zinc-500 shadow-none data-[state=active]:bg-zinc-100 data-[state=active]:text-zinc-950 data-[state=active]:shadow-none"
-              >
-                {value}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter scheduled tasks">
+          {filterOptions.map((option) => (
+            <VestryFilterPill
+              key={option.value}
+              label={option.label}
+              count={option.count}
+              selected={filter === option.value}
+              onClick={() => setFilter(option.value)}
+            />
+          ))}
+        </div>
         {headerAction}
       </div>
 
-      <label className={cn('relative mt-5 block', compact && 'mt-7')}>
-        <HugeiconsIcon
-          icon={Search01Icon}
-          size={16}
-          strokeWidth={1.6}
-          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
-          aria-hidden
-        />
-        <span className="sr-only">Search scheduled tasks</span>
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search scheduled tasks"
-          className="h-9 w-full rounded-full border border-zinc-200 bg-white pl-10 pr-4 text-[13px] text-zinc-900 outline-none transition-colors placeholder:text-zinc-400 focus:border-zinc-400"
-        />
-      </label>
+      <VestrySearchInput
+        label="Search scheduled tasks"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        placeholder="Search scheduled tasks"
+        containerClassName={cn('mt-5', compact && 'mt-7')}
+      />
 
       <div className="mt-7 space-y-1" aria-live="polite">
         {loading ? (
@@ -294,8 +307,42 @@ export function AutomationRoster({
             />
           ))
         ) : (
-          <div className="px-3 py-10 text-center text-[12px] text-zinc-400">
-            No scheduled tasks match this view.
+          <div
+            className="flex min-h-44 flex-col items-center justify-center gap-4 px-3 text-center"
+            role="status"
+          >
+            {hasActiveFilter ? (
+              <EmptyFilterIllustration />
+            ) : (
+              <HugeiconsIcon
+                icon={WorkflowCircle06Icon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
+              />
+            )}
+            <p className="text-[13px] font-normal tracking-[-0.01em] text-zinc-500">
+              {hasActiveFilter
+                ? 'No scheduled tasks matching the filters'
+                : 'No scheduled tasks yet'}
+            </p>
+            {!hasActiveFilter && onCreateAutomation ? (
+              <button
+                type="button"
+                onClick={onCreateAutomation}
+                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+              >
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  size={14}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-500"
+                  aria-hidden
+                />
+                Create automation
+              </button>
+            ) : null}
           </div>
         )}
       </div>

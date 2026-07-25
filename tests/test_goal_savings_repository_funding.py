@@ -33,7 +33,6 @@ def _account(
         ledger_id=ledger_id,
         name=name,
         type="asset",
-        subtype="goal_savings" if is_system else "bank",
         currency=currency,
         opening_balance=Decimal("0"),
         include_in_net_worth=True,

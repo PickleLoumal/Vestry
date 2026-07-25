@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
+from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.chat_bridge import (
     build_automation_event_listener,
     build_automation_heartbeat,
@@ -63,7 +65,7 @@ async def test_tool_error_is_activity_until_the_chat_reports_terminal_status() -
         item_kind="emitted_event",
         event={
             "event": "tool_result",
-            "tool_name": "dream_profile_write",
+            "tool_name": "dream_profile_commit",
             "status": "error",
             "summary": "Internal provider details that must not be persisted here.",
         },
@@ -163,7 +165,7 @@ async def test_session_manager_translates_dispatch_request_into_background_turn(
     submitted = []
     actor = SimpleNamespace(submit=submitted.append)
     manager = SessionManager(
-        chat_service=SimpleNamespace(),  # type: ignore[arg-type]
+        coordinator=SimpleNamespace(),  # type: ignore[arg-type]
         event_store=SimpleNamespace(),  # type: ignore[arg-type]
     )
     monkeypatch.setattr(manager, "get_or_create", AsyncMock(return_value=actor))
@@ -183,12 +185,28 @@ async def test_session_manager_translates_dispatch_request_into_background_turn(
         options={"thinking": True},
         web_search=False,
         skill_ids=("dream-profile",),
-        enabled_tool_names=("dream_profile_write",),
+        enabled_tool_names=(
+            "dream_profile_snapshot_read",
+            "dream_profile_commit",
+        ),
         grant_snapshot=(
             {
-                "tool_name": "dream_profile_write",
+                "tool_name": "dream_profile_commit",
                 "scope": {"user_id": "tenant-1"},
             },
+        ),
+        trigger_evidence=(
+            EvidenceObservation(
+                source="ledger",
+                kind="metric",
+                label="Apple Store",
+                display_value="HKD 999.00",
+                locator="events[id=test].payload.reporting_amount",
+                numeric_value=Decimal("999.00"),
+                unit="currency",
+                currency="HKD",
+                scope="user_financial",
+            ),
         ),
         trigger="scheduled",  # type: ignore[arg-type]
         scheduled_for=datetime(2026, 7, 10, 19, 0, tzinfo=UTC),
@@ -203,6 +221,10 @@ async def test_session_manager_translates_dispatch_request_into_background_turn(
     assert op.surface == "automation.scheduled"
     assert op.runtime_metadata["automation_run_id"] == str(automation_run_id)
     assert op.runtime_metadata["automation_grants"] == list(request.grant_snapshot)
+    assert op.runtime_metadata["automation_trigger_evidence"][0][
+        "numeric_value"
+    ] == "999.00"
+    assert "automation_trigger_facts" not in op.runtime_metadata
 
 
 @pytest.mark.asyncio
@@ -213,7 +235,7 @@ async def test_session_manager_renews_claim_while_automation_turn_is_queued(
     actor = SimpleNamespace(submit=submitted.append)
     heartbeat = AsyncMock(side_effect=[True, False])
     manager = SessionManager(
-        chat_service=SimpleNamespace(),  # type: ignore[arg-type]
+        coordinator=SimpleNamespace(),  # type: ignore[arg-type]
         event_store=SimpleNamespace(),  # type: ignore[arg-type]
     )
     manager.set_automation_heartbeat(heartbeat, interval_seconds=0.001)
@@ -272,7 +294,7 @@ async def test_heartbeat_replays_persisted_terminal_before_stopping(
     heartbeat = AsyncMock(return_value=True)
     actor = SimpleNamespace(submit=lambda _op: None)
     manager = SessionManager(
-        chat_service=SimpleNamespace(),  # type: ignore[arg-type]
+        coordinator=SimpleNamespace(),  # type: ignore[arg-type]
         event_store=event_store,  # type: ignore[arg-type]
         event_listener=lifecycle_listener,
         automation_heartbeat=heartbeat,
@@ -339,7 +361,7 @@ async def test_heartbeat_replays_permission_after_initial_projection_failure() -
 
     heartbeat = AsyncMock(return_value=True)
     manager = SessionManager(
-        chat_service=SimpleNamespace(),  # type: ignore[arg-type]
+        coordinator=SimpleNamespace(),  # type: ignore[arg-type]
         event_store=SimpleNamespace(list_events=AsyncMock(return_value=[permission])),  # type: ignore[arg-type]
         event_listener=listener,
         automation_heartbeat=heartbeat,

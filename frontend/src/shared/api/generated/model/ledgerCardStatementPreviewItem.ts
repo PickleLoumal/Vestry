@@ -5,12 +5,16 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { LedgerCardStatementPreviewItemCardNetwork } from './ledgerCardStatementPreviewItemCardNetwork'
+import type { LedgerCardStatementPreviewItemCardLast4 } from './ledgerCardStatementPreviewItemCardLast4'
 import type { LedgerCardStatementForecast } from './ledgerCardStatementForecast'
 import type { LedgerCardStatementPreviewItemPendingStatement } from './ledgerCardStatementPreviewItemPendingStatement'
 
 export interface LedgerCardStatementPreviewItem {
   account_id: string
   account_name: string
+  card_network: LedgerCardStatementPreviewItemCardNetwork
+  card_last4?: LedgerCardStatementPreviewItemCardLast4
   currency: string
   forecast: LedgerCardStatementForecast
   pending_statement?: LedgerCardStatementPreviewItemPendingStatement

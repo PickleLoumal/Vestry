@@ -1,0 +1,112 @@
+---
+title: Account details
+description: Read one account's identity, balance, movement, activity, and available actions.
+---
+
+Open **Accounts**, then select an account. The detail page adapts to the account type while preserving one account identity and history.
+
+## Read the header first
+
+Confirm:
+
+- account name and type;
+- native currency;
+- current balance or amount owed;
+- reporting-currency value, when shown;
+- whether the account participates in net worth;
+- card identity and credit limit, when applicable.
+
+If the type or currency is wrong, investigate before adding more activity. These fields define how the account is interpreted and may become locked after history exists.
+
+## Distinguish position from movement
+
+The current balance is a position at a point in time. Inflow, outflow, and net movement describe activity over a period.
+
+A large current balance does not necessarily mean there was a large inflow in the selected period. It may come from:
+
+- an opening balance;
+- activity before the selected period;
+- a transfer;
+- reconciliation;
+- currency conversion in a consolidated view;
+- installment exposure on a credit card.
+
+Change the period to inspect activity without changing the stored account balance.
+
+## Review activity
+
+Use the transaction list and filters to trace how the position changed. For each item, check:
+
+- transaction type;
+- source and destination account;
+- amount and currency;
+- date;
+- category and tags;
+- description;
+- whether the activity is pending at the external institution but already posted in Vestry.
+
+When a balance looks wrong, start with missing, duplicated, or misdirected activity before creating an adjustment.
+
+## Open a transaction
+
+Select a transaction to inspect its details. Use **Edit** when a real transaction has the wrong amount, account, direction, date, category, tag, or description.
+
+Use **Delete** only when the record should not exist, such as a duplicate import. If the activity is real but classified incorrectly, edit it instead.
+
+After a change, verify:
+
+- the affected account or both transfer accounts;
+- period income and spending;
+- budget usage;
+- subscription or installment relationships, when applicable.
+
+See [Transactions](/docs/ledger/transactions) for the complete transaction workflow.
+
+## Use account actions
+
+Available actions depend on account type and state. They can include:
+
+- edit account settings;
+- reconcile the displayed balance;
+- review reconciliation history;
+- configure credit-card settings;
+- inspect statement history;
+- record a card payment;
+- delete an unused account with no history.
+
+An unavailable action can indicate that the account type does not support it or that existing history protects the account from a structural change.
+
+## Reconcile a known difference
+
+Reconciliation is appropriate when you have a reliable external target and have already checked the underlying activity. It posts a correction; it does not silently rewrite past transactions.
+
+Before reconciling, read [Balances and reconciliation](/docs/ledger/accounts/balances-and-reconciliation).
+
+## Read a credit-card account
+
+Do not treat every card number as the same kind of balance. A card detail page may present:
+
+- current exposure;
+- amount owed or credit balance;
+- credit limit and utilization;
+- open-cycle forecast;
+- finalized statement balance;
+- remaining amount due;
+- minimum amount due;
+- installment commitments.
+
+Read [Credit-card statements](/docs/ledger/accounts/credit-card-statements) for the statement lifecycle and repayment workflow.
+
+## When a number looks wrong
+
+Trace the value in this order:
+
+1. account type and native currency;
+2. opening balance and as-of date;
+3. transaction direction and date;
+4. transfers between owned accounts;
+5. reconciliation history;
+6. credit-card statement or installment state;
+7. reporting currency and profile timezone.
+
+Correct the record that owns the error. Do not reconcile a classification mistake merely to make the headline balance look right.

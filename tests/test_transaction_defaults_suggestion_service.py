@@ -82,14 +82,12 @@ class _CanonicalRepository:
                 "id": "acc-cash",
                 "name": "Cash",
                 "type": "asset",
-                "subtype": None,
                 "currency_code": "HKD",
             },
             {
                 "id": "acc-business",
                 "name": "Business Card",
                 "type": "liability",
-                "subtype": "credit_card",
                 "currency_code": "HKD",
             },
         ]

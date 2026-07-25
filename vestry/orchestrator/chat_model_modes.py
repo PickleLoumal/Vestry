@@ -4,22 +4,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from vestry.orchestrator.langgraph.types import ProviderName
+from vestry.runtime.providers.contracts import ProviderName
 
-# Full Z.AI GLM 5.2 reasoning_effort ladder. Docs note server-side collapse
-# (xhigh→max, medium/low→high, minimal/none→skip), but the API accepts all.
-# reasoning_effort is only supported by GLM-5.2 and above — GLM-5.1 is
-# thinking on/off only.
-_GLM_REASONING_EFFORTS = (
-    "none",
-    "minimal",
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max",
-)
+# GLM-5.2 has three effective product modes. The remaining API values are
+# compatibility aliases: minimal→none, low/medium→high, xhigh→max.
+_GLM_REASONING_EFFORTS = ("none", "high", "max")
 _GLM_REASONING_EFFORT_SET = frozenset(_GLM_REASONING_EFFORTS)
+_GLM_REASONING_EFFORT_ALIASES = {
+    "none": "none",
+    "minimal": "none",
+    "low": "high",
+    "medium": "high",
+    "high": "high",
+    "xhigh": "max",
+    "max": "max",
+}
+_DEEPSEEK_REASONING_EFFORTS = ("none", "high", "max")
+_DEEPSEEK_REASONING_EFFORT_SET = frozenset(_DEEPSEEK_REASONING_EFFORTS)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,8 +30,7 @@ class ChatModelMode:
     provider_model: str
     label: str
     thinking: bool
-    # GLM-5.2 only. GLM-5.1 ignores this; when thinking is on and unset on
-    # 5.2, the GLM client defaults to ``high``.
+    # Provider-specific effort, normalized to none/high/max at resolution time.
     reasoning_effort: str | None = None
 
 
@@ -49,6 +49,38 @@ def _glm_mode(
         label=label,
         thinking=thinking,
         reasoning_effort=reasoning_effort,
+    )
+
+
+def _deepseek_mode(
+    *,
+    mode_id: str,
+    provider_model: str,
+    label: str,
+    reasoning_effort: str,
+) -> ChatModelMode:
+    return ChatModelMode(
+        id=mode_id,
+        provider=ProviderName.DEEPSEEK,
+        provider_model=provider_model,
+        label=label,
+        thinking=reasoning_effort != "none",
+        reasoning_effort=reasoning_effort,
+    )
+
+
+def _qwen_mode(
+    *,
+    mode_id: str,
+    thinking: bool,
+) -> ChatModelMode:
+    return ChatModelMode(
+        id=mode_id,
+        provider=ProviderName.QWEN,
+        provider_model="Qwen3.6-27B",
+        label="Qwen 3.6 27B",
+        thinking=thinking,
+        reasoning_effort="high" if thinking else "none",
     )
 
 
@@ -81,13 +113,13 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
         label="Gemini 3.5 Flash",
         thinking=True,
     ),
-    # Canonical GLM-5.2 ladder: glm-5.2-effort-{none|…|max}
+    # Canonical GLM-5.2 product modes: off, balanced, and deep.
     *(
         _glm_mode(
             mode_id=f"glm-5.2-effort-{effort}",
             provider_model="glm-5.2",
             label="GLM 5.2",
-            thinking=True,
+            thinking=effort != "none",
             reasoning_effort=effort,
         )
         for effort in _GLM_REASONING_EFFORTS
@@ -105,42 +137,58 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
         label="GLM 5.1",
         thinking=True,
     ),
-    # Legacy aliases → GLM-5.2 (localStorage / older automation configs).
+    # Automation/settings-only fast profiles. They do not expose an effort
+    # control and retain the prior non-thinking transport behaviour.
     _glm_mode(
-        mode_id="glm",
-        provider_model="glm-5.2",
-        label="GLM 5.2",
+        mode_id="glm-4.7-flash",
+        provider_model="glm-4.7-flash",
+        label="GLM 4.7 Flash",
         thinking=False,
-        reasoning_effort="none",
     ),
     _glm_mode(
-        mode_id="glm-thinking",
-        provider_model="glm-5.2",
-        label="GLM 5.2",
-        thinking=True,
-        reasoning_effort="high",
-    ),
-    _glm_mode(
-        mode_id="glm-thinking-max",
-        provider_model="glm-5.2",
-        label="GLM 5.2",
-        thinking=True,
-        reasoning_effort="max",
+        mode_id="glm-4.7-flashx",
+        provider_model="glm-4.7-flashx",
+        label="GLM 4.7 FlashX",
+        thinking=False,
     ),
     *(
-        _glm_mode(
-            mode_id=f"glm-effort-{effort}",
-            provider_model="glm-5.2",
-            label="GLM 5.2",
-            thinking=True,
+        _deepseek_mode(
+            mode_id=f"deepseek-v4-flash-effort-{effort}",
+            provider_model="deepseek-v4-flash",
+            label="DeepSeek V4 Flash",
             reasoning_effort=effort,
         )
-        for effort in _GLM_REASONING_EFFORTS
+        for effort in _DEEPSEEK_REASONING_EFFORTS
+    ),
+    _qwen_mode(mode_id="qwen3.6-27b", thinking=False),
+    _qwen_mode(mode_id="qwen3.6-27b-thinking", thinking=True),
+    *(
+        _deepseek_mode(
+            mode_id=f"deepseek-v4-pro-effort-{effort}",
+            provider_model="deepseek-v4-pro",
+            label="DeepSeek V4 Pro",
+            reasoning_effort=effort,
+        )
+        for effort in _DEEPSEEK_REASONING_EFFORTS
     ),
 )
 
 
 DEFAULT_CHAT_MODEL_MODE_ID = "glm-5.2-effort-high"
+
+_LEGACY_CHAT_MODEL_MODE_IDS = {
+    "glm": "glm-5.2-effort-none",
+    "glm-thinking": "glm-5.2-effort-high",
+    "glm-thinking-max": "glm-5.2-effort-max",
+    **{
+        f"glm-effort-{alias}": f"glm-5.2-effort-{effective}"
+        for alias, effective in _GLM_REASONING_EFFORT_ALIASES.items()
+    },
+    **{
+        f"glm-5.2-effort-{alias}": f"glm-5.2-effort-{effective}"
+        for alias, effective in _GLM_REASONING_EFFORT_ALIASES.items()
+    },
+}
 
 
 def chat_model_mode_ids() -> list[str]:
@@ -148,7 +196,8 @@ def chat_model_mode_ids() -> list[str]:
 
 
 def resolve_chat_model_mode(mode_id: str | None) -> ChatModelMode:
-    normalized = (mode_id or "").strip()
+    raw = (mode_id or "").strip()
+    normalized = _LEGACY_CHAT_MODEL_MODE_IDS.get(raw, raw)
     for mode in CHAT_MODEL_MODES:
         if mode.id == normalized:
             return mode
@@ -162,16 +211,38 @@ def coerce_chat_model_mode_id(value: object) -> str:
 def provider_options_for_chat_model_mode(
     mode_id: str | None,
 ) -> dict[str, Any] | None:
-    """Return GLM ``provider_options`` for a chat model mode id.
+    """Return provider-specific thinking options for a chat model mode id.
 
-    Non-GLM modes return ``None`` (callers omit provider_options).
+    Non-GLM/DeepSeek/Qwen modes return ``None`` (callers omit provider_options).
     GLM-5.1 never includes ``reasoning_effort`` (unsupported by the API).
     """
     mode = resolve_chat_model_mode(mode_id)
-    if mode.provider is not ProviderName.GLM:
+    if mode.provider not in {
+        ProviderName.GLM,
+        ProviderName.DEEPSEEK,
+        ProviderName.QWEN,
+    }:
         return None
+    if mode.provider is ProviderName.QWEN:
+        return {
+            "thinking": mode.thinking,
+            "preserve_thinking": True,
+            "temperature": 1.0 if mode.thinking else 0.7,
+            "top_p": 0.95 if mode.thinking else 0.8,
+            "top_k": 20,
+            "min_p": 0.0,
+            "presence_penalty": 0.0 if mode.thinking else 1.5,
+            "repetition_penalty": 1.0,
+        }
     if not mode.thinking:
         return {"thinking": False}
+    if mode.provider is ProviderName.DEEPSEEK:
+        effort = (
+            mode.reasoning_effort
+            if mode.reasoning_effort in _DEEPSEEK_REASONING_EFFORT_SET
+            else "high"
+        )
+        return {"thinking": True, "reasoning_effort": effort}
     if mode.provider_model.startswith("glm-5.2"):
         effort = (
             mode.reasoning_effort
@@ -183,17 +254,42 @@ def provider_options_for_chat_model_mode(
     return {"thinking": True}
 
 
+def _normalize_glm_reasoning_effort(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return _GLM_REASONING_EFFORT_ALIASES.get(value.strip().lower())
+
+
 def expand_automation_provider_options(
     options: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """Fill GLM thinking / reasoning_effort from ``options.mode`` when missing."""
+    """Resolve one authoritative automation mode into provider options.
+
+    Stored configurations without ``mode`` retain the legacy explicit-option
+    fallback. Once a mode exists, stale duplicated thinking fields cannot
+    override the selected profile.
+    """
     expanded = dict(options) if isinstance(options, Mapping) else {}
-    if "thinking" in expanded:
-        return expanded
     mode_id = expanded.get("mode")
-    if not isinstance(mode_id, str):
+    if isinstance(mode_id, str):
+        profile = resolve_chat_model_mode(mode_id)
+        expanded["mode"] = profile.id
+        expanded.pop("thinking", None)
+        expanded.pop("reasoning_effort", None)
+        derived = provider_options_for_chat_model_mode(profile.id)
+        if derived:
+            expanded.update(derived)
         return expanded
-    derived = provider_options_for_chat_model_mode(mode_id)
-    if derived:
-        expanded.update(derived)
+
+    if "thinking" in expanded:
+        if expanded.get("thinking") is False:
+            expanded.pop("reasoning_effort", None)
+            return expanded
+        effort = _normalize_glm_reasoning_effort(expanded.get("reasoning_effort"))
+        if effort == "none":
+            expanded["thinking"] = False
+            expanded.pop("reasoning_effort", None)
+        elif effort is not None:
+            expanded["reasoning_effort"] = effort
+        return expanded
     return expanded

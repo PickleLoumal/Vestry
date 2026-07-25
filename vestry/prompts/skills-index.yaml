@@ -8,7 +8,7 @@ skills:
     source: ../runtime/skills/library/chain-of-thought/SKILL.md
     status: active
   - id: fact-citation
-    purpose: Fact citation requirements for user-facing numeric answers.
+    purpose: Claim attribution, evidence aliases, sourced values, and citation coverage.
     source: ../runtime/skills/library/fact-citation/SKILL.md
     status: active
   - id: travel-budget

@@ -49,7 +49,6 @@ async def test_goal_contribution_moves_real_money_without_double_counting() -> N
                     ledger_id=ledger_id,
                     name="HSBC Savings integration",
                     type="asset",
-                    subtype="savings",
                     currency="HKD",
                     opening_balance=Decimal("3000.00"),
                     # The opening snapshot is the prior day's closing balance;

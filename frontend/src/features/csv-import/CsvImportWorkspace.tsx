@@ -951,7 +951,7 @@ export function CsvImportWorkspace({
                   size="icon-sm"
                   aria-label="Close import workspace"
                   onClick={() => handleOpenChange(false)}
-                  className="text-stone-500 hover:bg-stone-100 hover:text-zinc-900"
+                  className="rounded-full text-stone-500 hover:bg-stone-100 hover:text-zinc-900"
                 >
                   <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
                 </Button>
@@ -1229,7 +1229,7 @@ export function CsvImportWorkspace({
                   size="icon-sm"
                   aria-label="Close import workspace"
                   onClick={() => handleOpenChange(false)}
-                  className="text-stone-500 hover:bg-stone-100 hover:text-zinc-900"
+                  className="rounded-full text-stone-500 hover:bg-stone-100 hover:text-zinc-900"
                 >
                   <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
                 </Button>

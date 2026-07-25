@@ -17,7 +17,7 @@ class LedgerCreateRequest(BaseModel):
     model_config = ConfigDict(strict=False, extra="forbid")
 
     name: str = Field(..., min_length=1, max_length=255)
-    reporting_currency: str = Field(default="HKD", min_length=3, max_length=3)
+    reporting_currency: str = Field(..., min_length=3, max_length=3)
 
     @field_validator("reporting_currency")
     @classmethod

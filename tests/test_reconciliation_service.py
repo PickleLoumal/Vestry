@@ -36,7 +36,6 @@ def _account(*, currency: str = "HKD") -> SimpleNamespace:
         id=uuid4(),
         ledger_id=uuid4(),
         currency=currency,
-        subtype="checking",
     )
 
 

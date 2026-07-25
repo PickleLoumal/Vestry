@@ -14,4 +14,6 @@ export const ModelSlotStateSchemaProvider = {
   xai: 'xai',
   gemini: 'gemini',
   glm: 'glm',
+  deepseek: 'deepseek',
+  qwen: 'qwen',
 } as const

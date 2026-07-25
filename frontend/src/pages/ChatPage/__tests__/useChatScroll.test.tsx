@@ -2,7 +2,7 @@ import { setAppSidebarResizing } from '@/components/layout/appSidebarResizeLifec
 import { act, renderHook } from '@testing-library/react'
 import type { RefObject } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { messageLayoutSignature, syncAnchorTailSpacerDom, useChatScroll } from '../useChatScroll'
+import { messageLayoutSignature, useChatScroll } from '../useChatScroll'
 
 const assignRef = <T,>(ref: RefObject<T | null>, value: T) => {
   ;(ref as { current: T | null }).current = value
@@ -113,6 +113,18 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     expect(toolCompleted).not.toBe(initial)
   })
 
+  it('invalidates the layout signature when a typed answer document is committed', () => {
+    const base = { id: 1, role: 'strategist', content: '', document: null, attribution: null }
+
+    expect(
+      messageLayoutSignature({
+        ...base,
+        document: { digest: 'document-hash' },
+        attribution: { graph_hash: 'graph-hash' },
+      })
+    ).not.toBe(messageLayoutSignature(base))
+  })
+
   it('pins the active user turn near the top on the next transcript update after a user send', () => {
     const scrollTo = vi.fn()
     const container = document.createElement('div')
@@ -221,7 +233,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     expect(tailSpacer.style.height).toBe('300px')
   })
 
-  it('keeps the tail spacer when user scroll intent reaches the bottom (anchor stays the scroll bound)', () => {
+  it('does not counter-scroll when a wheel gesture starts at the bottom', () => {
     const scrollTo = vi.fn((options: ScrollToOptions) => {
       if (typeof options.top === 'number') {
         ;(container as { scrollTop: number }).scrollTop = options.top
@@ -257,8 +269,16 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       result.current.handleScroll()
     })
 
-    expect(scrollTo).toHaveBeenCalledWith({ top: 700, behavior: 'auto' })
+    expect(scrollTo).not.toHaveBeenCalled()
     expect(tailSpacer.style.height).toBe('300px')
+
+    container.scrollTop = 650
+    act(() => {
+      result.current.handleScroll()
+    })
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(container.scrollTop).toBe(650)
 
     nowSpy.mockRestore()
   })
@@ -688,7 +708,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     nowSpy.mockRestore()
   })
 
-  it('does not release the active-turn pin for small bottom jitter while the anchor is still pinned', () => {
+  it('hands control to the user on any real scroll movement during active-turn follow', () => {
     const scrollTo = vi.fn((options: ScrollToOptions) => {
       if (typeof options.top === 'number') {
         ;(container as { scrollTop: number }).scrollTop = options.top
@@ -720,20 +740,20 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     assignRef(result.current.activeMessageRef, activeMessage)
     assignRef(result.current.tailSpacerRef, tailSpacer)
     result.current.requestScrollToActiveMessage()
+    scrollTo.mockClear()
 
     nowSpy.mockReturnValue(1_200)
     act(() => {
       result.current.handleUserScrollIntent()
+      container.scrollTop = 11420
       result.current.handleScroll()
     })
 
-    // Small jitter near the pin no longer triggers an immediate counter-scroll
-    // (that fought the user's wheel); the pin itself must survive.
+    // Explicit user movement owns the viewport, even when it remains within the
+    // old 48px "still pinned" tolerance.
     expect(scrollTo).not.toHaveBeenCalled()
-    expect(container.scrollTop).toBe(11455.5)
+    expect(container.scrollTop).toBe(11420)
 
-    // The next transcript update realigns to the pin once actually drifted.
-    container.scrollTop = 11400
     setScrollMetrics(container, {
       scrollHeight: 12720,
       scrollTop: container.scrollTop,
@@ -744,9 +764,76 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       isProcessing: true,
     })
 
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 11455.5, behavior: 'auto' })
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(container.scrollTop).toBe(11420)
 
     nowSpy.mockRestore()
+  })
+
+  it('preserves the viewport across an interactive layout change and stays paused afterward', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 900,
+      scrollTop: 300,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    tailSpacer.style.height = '300px'
+    mockAnchorContentGeometry(container, activeMessage, 348)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: true }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1, role: 'user' }],
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+
+    act(() => {
+      result.current.beginLayoutChange()
+    })
+
+    // Collapsing content can clamp the native scroll position before React's
+    // layout effects run. The scroll owner must restore both geometry and view.
+    setScrollMetrics(container, {
+      scrollHeight: 700,
+      scrollTop: 100,
+      clientHeight: 600,
+    })
+    act(() => {
+      result.current.finishLayoutChange()
+    })
+
+    expect(tailSpacer.style.height).toBe('500px')
+    expect(container.scrollTop).toBe(300)
+
+    scrollTo.mockClear()
+    setScrollMetrics(container, {
+      scrollHeight: 760,
+      scrollTop: container.scrollTop,
+      clientHeight: 600,
+    })
+    rerender({
+      chatHistory: [
+        { id: 1, role: 'user' },
+        { id: 2, role: 'strategist', content: 'increment' },
+      ],
+    })
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(container.scrollTop).toBe(300)
   })
 
   it('keeps auto-follow enabled when layout shifts clamp scroll without user intent', () => {
@@ -1193,9 +1280,8 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       isProcessing: false,
     })
 
-    // The anchor bound is restored: container flagged active, spacer sized so
-    // the last turn can still be scrolled up to the anchor position.
-    expect(container.getAttribute('data-chat-anchor-active')).toBe('true')
+    // The anchor bound is restored so the last turn can still be scrolled up to
+    // the anchor position.
     expect(tailSpacer.style.height).toBe('300px')
   })
 
@@ -1239,51 +1325,6 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     })
 
     expect(scrollTo).toHaveBeenCalledWith({ top: 372, behavior: 'auto' })
-  })
-
-  it('syncAnchorTailSpacerDom restores the anchor spacer with the absolute formula', () => {
-    const container = document.createElement('div')
-    container.setAttribute('data-chat-anchor-active', 'true')
-    const anchor = document.createElement('div')
-    anchor.setAttribute('data-chat-active-turn-anchor', 'true')
-    const tailSpacer = document.createElement('div')
-    // A previous incremental writer left the spacer clamped too small.
-    tailSpacer.style.height = '50px'
-    tailSpacer.setAttribute('data-chat-tail-spacer', 'true')
-    container.appendChild(anchor)
-    container.appendChild(tailSpacer)
-    setScrollMetrics(container, {
-      scrollHeight: 650,
-      scrollTop: 100,
-      clientHeight: 600,
-    })
-    mockAnchorContentGeometry(container, anchor, 348, 0)
-
-    syncAnchorTailSpacerDom(container)
-
-    // base content = 650 - 50 = 600; target = 348 - 48 = 300; required = 300.
-    expect(tailSpacer.style.height).toBe('300px')
-  })
-
-  it('syncAnchorTailSpacerDom is a no-op when the container is not anchor-active', () => {
-    const container = document.createElement('div')
-    const anchor = document.createElement('div')
-    anchor.setAttribute('data-chat-active-turn-anchor', 'true')
-    const tailSpacer = document.createElement('div')
-    tailSpacer.style.height = '50px'
-    tailSpacer.setAttribute('data-chat-tail-spacer', 'true')
-    container.appendChild(anchor)
-    container.appendChild(tailSpacer)
-    setScrollMetrics(container, {
-      scrollHeight: 650,
-      scrollTop: 100,
-      clientHeight: 600,
-    })
-    mockAnchorContentGeometry(container, anchor, 348, 0)
-
-    syncAnchorTailSpacerDom(container)
-
-    expect(tailSpacer.style.height).toBe('50px')
   })
 
   it('does not re-pin the active turn for feedback-only message updates', () => {

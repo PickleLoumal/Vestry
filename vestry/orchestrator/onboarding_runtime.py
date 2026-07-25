@@ -17,6 +17,8 @@ from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, long_business_tag_lab
 from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
+    ResourceClaim,
+    ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
@@ -26,17 +28,10 @@ from vestry.orchestrator.tool_contract import (
 from vestry.orchestrator.tool_policy import PermissionDecision
 
 if TYPE_CHECKING:
-    from vestry.runtime.turn_context import RuntimeTurnContext
+    from vestry.runtime.loop.context import TurnContextSnapshot
 
 
 ONBOARDING_STATE_READ_TOOL_NAME = "onboarding_state_read"
-ONBOARDING_PROVIDER = "xai"
-ONBOARDING_PROVIDER_MODEL = "grok-4.5"
-ONBOARDING_PROVIDER_OPTIONS: dict[str, Any] = {
-    "thinking": False,
-    # grok-4.5 cannot disable reasoning; xAI documents low as the minimum.
-    "reasoning_effort": "low",
-}
 ONBOARDING_BASELINE_DRAFT_UPDATE_TOOL_NAME = "onboarding_baseline_draft_update"
 ONBOARDING_PROFILE_DRAFT_UPDATE_TOOL_NAME = "onboarding_profile_draft_update"
 ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME = "onboarding_accounts_draft_update"
@@ -102,6 +97,16 @@ class OnboardingRuntimeFacade(Protocol):
 
 
 OnboardingFacadeFactory = Callable[[], OnboardingRuntimeFacade]
+
+
+def _onboarding_provider_options(*, provider: str, model: str) -> dict[str, Any]:
+    """Return fast-mode options supported by the resolved onboarding transport."""
+
+    options: dict[str, Any] = {"thinking": False}
+    if provider == "xai" and model == "grok-4.5":
+        # grok-4.5 cannot disable reasoning; xAI documents low as the minimum.
+        options["reasoning_effort"] = "low"
+    return options
 
 
 def build_onboarding_runtime_facade() -> OnboardingRuntimeFacade:
@@ -321,18 +326,7 @@ _ACCOUNTS_DRAFT_SCHEMA = _draft_object_schema(
                     "name": {"type": "string"},
                     "account_type": {
                         "type": "string",
-                        "enum": ["asset", "liability"],
-                    },
-                    "subtype": {
-                        "type": "string",
-                        "enum": [
-                            "checking",
-                            "savings",
-                            "cash",
-                            "credit_card",
-                            "loan",
-                            "line_of_credit",
-                        ],
+                        "enum": ["asset", "liability", "credit_card"],
                     },
                     "currency_code": {
                         "type": "string",
@@ -595,14 +589,6 @@ _DRAFT_SCHEMA_BY_STEP = {
                     {
                         "draft_id": {"type": "string", "minLength": 1},
                         "name": {"type": "string", "minLength": 1},
-                        "subtype": {
-                            "type": "string",
-                            "enum": ["cash", "checking", "savings", "e_wallet"],
-                            "description": (
-                                "Optional internal classification. Do not ask the user "
-                                "to choose among these values."
-                            ),
-                        },
                         "currency_code": {
                             "type": "string",
                             "pattern": r"^[A-Za-z]{3}$",
@@ -1182,17 +1168,6 @@ def _review_readiness(step: str, draft: dict[str, Any]) -> dict[str, Any]:
 
 def _draft_update_input_schema(step: str) -> dict[str, Any]:
     draft_schema = deepcopy(_DRAFT_SCHEMA_BY_STEP[step])
-    if step == "accounts":
-        cash_account_properties = (
-            draft_schema.get("properties", {})
-            .get("cash_accounts", {})
-            .get("items", {})
-            .get("properties", {})
-        )
-        if isinstance(cash_account_properties, dict):
-            # Account subtype is accepted internally for old drafts, but exposing it
-            # to the model repeatedly caused checking/savings/cash questions.
-            cash_account_properties.pop("subtype", None)
     return _object_schema(
         {
             "draft": draft_schema,
@@ -1226,7 +1201,13 @@ def _tool_def(
         semantics=ToolSemanticsSpec(
             is_enabled=_onboarding_tool_enabled(name),
             is_read_only=lambda _request: read_only,
-            is_concurrent_safe=lambda _request: read_only,
+        ),
+        catalog=ToolCatalogSpec(
+            namespace="onboarding",
+            permission_class="read" if read_only else "write",
+            resource_claims=()
+            if read_only
+            else (ResourceClaim("onboarding_profile", "*", "write"),),
         ),
         # Draft writes are reversible and intentionally bypass the normal
         # formal-ledger permission card. Only the dedicated confirmation tool may
@@ -1343,7 +1324,11 @@ def make_onboarding_tool_defs(
             semantics=ToolSemanticsSpec(
                 is_enabled=_onboarding_tool_enabled(ONBOARDING_STAGE_REVIEW_TOOL_NAME),
                 is_read_only=lambda _request: False,
-                is_concurrent_safe=lambda _request: False,
+            ),
+            catalog=ToolCatalogSpec(
+                namespace="onboarding",
+                permission_class="write",
+                resource_claims=(ResourceClaim("onboarding_profile", "*", "write"),),
             ),
             permissions=ToolPermissionSpec(
                 check_permissions=lambda _context: PermissionDecision.allow()
@@ -1384,7 +1369,14 @@ def make_onboarding_tool_defs(
             semantics=ToolSemanticsSpec(
                 is_enabled=_onboarding_tool_enabled(ONBOARDING_COMPLETE_TOOL_NAME),
                 is_read_only=lambda _request: False,
-                is_concurrent_safe=lambda _request: False,
+            ),
+            catalog=ToolCatalogSpec(
+                namespace="onboarding",
+                permission_class="write",
+                resource_claims=(
+                    ResourceClaim("onboarding_profile", "*", "write"),
+                    ResourceClaim("ledger", "*", "write"),
+                ),
             ),
             permissions=ToolPermissionSpec(
                 check_permissions=lambda _context: PermissionDecision.allow()
@@ -1618,10 +1610,10 @@ async def _active_runtime_state(
 
 
 async def prepare_onboarding_turn_context(
-    turn_context: RuntimeTurnContext,
+    turn_context: TurnContextSnapshot,
     *,
     facade_factory: OnboardingFacadeFactory = build_onboarding_runtime_facade,
-) -> RuntimeTurnContext:
+) -> TurnContextSnapshot:
     """Attach a fresh server-owned onboarding snapshot to an onboarding turn.
 
     Route metadata alone never grants capability.  A turn is active only when
@@ -1666,17 +1658,20 @@ async def prepare_onboarding_turn_context(
         turn_context,
         provider=binding.provider,
         provider_model=binding.model,
-        provider_options=dict(ONBOARDING_PROVIDER_OPTIONS),
+        provider_options=_onboarding_provider_options(
+            provider=binding.provider,
+            model=binding.model,
+        ),
         current_route="/onboarding",
         extra_metadata=extra_metadata,
     )
 
 
 def fail_closed_onboarding_turn_context(
-    turn_context: RuntimeTurnContext,
+    turn_context: TurnContextSnapshot,
     *,
     reason: str = "state_unavailable",
-) -> RuntimeTurnContext:
+) -> TurnContextSnapshot:
     """Classify an unverified turn as onboarding so no write tools can escape."""
 
     from dataclasses import replace
@@ -1693,14 +1688,17 @@ def fail_closed_onboarding_turn_context(
         turn_context,
         provider=binding.provider,
         provider_model=binding.model,
-        provider_options=dict(ONBOARDING_PROVIDER_OPTIONS),
+        provider_options=_onboarding_provider_options(
+            provider=binding.provider,
+            model=binding.model,
+        ),
         current_route="/onboarding",
         extra_metadata=extra_metadata,
     )
 
 
 def render_onboarding_system_prompt(
-    turn_context: RuntimeTurnContext,
+    turn_context: TurnContextSnapshot,
 ) -> str | None:
     """Render deterministic stage instructions from the server state snapshot."""
 
@@ -1764,7 +1762,8 @@ def render_onboarding_system_prompt(
         "accounts": (
             "First collect asset accounts. For each asset ask only for its name, "
             "currency, and exact current balance. Never ask whether it is checking, "
-            "savings, cash, or an e-wallet; subtype is optional internal metadata. "
+            "savings, cash, or an e-wallet; that secondary classification does "
+            "not exist. "
             "After every asset addition or edit, ask whether the user wants to add "
             "another asset or move to credit cards. Stay in the asset loop until the "
             "user explicitly chooses credit cards. Do not ask the user for a balance "
@@ -1883,7 +1882,7 @@ def render_onboarding_system_prompt(
 
 
 def render_onboarding_profile_preferences_prompt(
-    turn_context: RuntimeTurnContext,
+    turn_context: TurnContextSnapshot,
 ) -> str | None:
     """Render confirmed communication preferences without exposing draft fields."""
 

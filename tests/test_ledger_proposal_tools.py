@@ -7,6 +7,86 @@ from types import SimpleNamespace
 
 import pytest
 
+from vestry.attribution.scope import scope_fingerprint
+
+
+def _available_budget_plan_payload(*, month: str) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "availability": "available",
+        "unavailable_reason": None,
+        "issues": [],
+        "query_scope": {
+            "ledger_id": "ledger-test",
+            "month": month,
+            "as_of": "2026-05-15",
+            "timezone": "Asia/Hong_Kong",
+            "reporting_currency": "HKD",
+            "category_grain": "root_expense",
+            "respect_budget_exclusion": True,
+        },
+        "scope_fingerprint": "",
+        "source_revision": "revision-1",
+        "ledger_id": "ledger-test",
+        "timezone": "Asia/Hong_Kong",
+        "month": month,
+        "source_type": "template",
+        "effective_month": "2026-04",
+        "total_amount": 18000.0,
+        "currency": "HKD",
+        "allocated_amount": 16000.0,
+        "tag_allocated_amount": 15000.0,
+        "unallocated_amount": 2000.0,
+        "spent": 7000.0,
+        "remaining": 11000.0,
+        "utilization_pct": 38.89,
+        "period_start": "2026-05-01",
+        "period_end": "2026-05-31",
+        "as_of_date": "2026-05-15",
+        "period_day_count": 31,
+        "elapsed_day_count": 14,
+        "remaining_day_count": 17,
+        "period_daily_budget_amount": 580.65,
+        "daily_budget_amount": 647.06,
+        "pace": {
+            "status": "reserve",
+            "expected_amount": 8129.03,
+            "expected_pct": 45.16,
+            "actual_pct": 38.89,
+            "delta_pct": -6.27,
+            "reserve_amount": 1129.03,
+            "deficit_amount": 0.0,
+            "expected_basis": "planned",
+            "historical_blend_weight": 0.0,
+            "projected_month_end_amount": 15000.0,
+            "projected_remaining_spend": 8000.0,
+            "headroom_ratio": 1.38,
+            "eta_date": None,
+            "eta_status": "lasts_until_month_end",
+            "eta_basis": "current_rate",
+            "projection_method": "current_rate",
+            "historical_risk_pct": None,
+            "historical_risk_band": None,
+            "historical_sample_count": 0,
+            "historical_expected_sample_count": 0,
+            "historical_expected_required_sample_count": 3,
+            "historical_required_sample_count": 5,
+            "historical_effective_sample_count": 0.0,
+            "historical_window_months": 6,
+            "historical_projected_p25_amount": None,
+            "historical_projected_p50_amount": None,
+            "historical_projected_p75_amount": None,
+            "historical_eta_date": None,
+            "historical_unavailable_reason": "insufficient_history",
+        },
+        "categories": [],
+        "leaf_allocations": [],
+        "tags": [],
+    }
+    query_scope = payload["query_scope"]
+    assert isinstance(query_scope, dict)
+    payload["scope_fingerprint"] = scope_fingerprint(query_scope)
+    return payload
+
 
 def test_subscription_tools_register_search_and_change_contract() -> None:
     from vestry.agents.ledger import tools as ledger_tools
@@ -151,7 +231,7 @@ async def test_propose_goal_change_create_returns_approval_group() -> None:
             },
             "guardrails": [
                 {
-                    "metric_id": "savings_rate",
+                    "metric_id": "savings_rate_percent",
                     "operator": "gte",
                     "target_value": 20,
                     "unit": "percent",
@@ -172,13 +252,13 @@ async def test_propose_goal_change_create_returns_approval_group() -> None:
     assert revision["summary"] == "Keep runway above 5 months"
     assert revision["payload"]["primary_metric"]["target_value"] == 5
     assert revision["details"]["primary_metric"] == "survival_runway.months >= 5 months"
-    assert revision["details"]["guardrails"] == ["savings_rate >= 20 percent"]
+    assert revision["details"]["guardrails"] == ["savings_rate_percent >= 20 percent"]
     assert result["summary"] == "Prepared goal proposal"
     assert result["answer_part"] == {
         "type": "proposal_ref",
         "group_id": group["group_id"],
     }
-    assert result["answer_token"] == f"{{{{PROPOSAL:{group['group_id']}}}}}"
+    assert result["answer_token"] == f"[proposal:{group['group_id']}]"
     assert "exactly once" in result["render_contract"]
 
 
@@ -380,9 +460,7 @@ def test_transaction_proposal_tools_reject_undeclared_internal_fields() -> None:
     batch = next(tool for tool in tools if tool["name"] == "propose_transactions")
     assert single["parameters"]["additionalProperties"] is False
     assert (
-        batch["parameters"]["properties"]["items"]["items"][
-            "additionalProperties"
-        ]
+        batch["parameters"]["properties"]["items"]["items"]["additionalProperties"]
         is False
     )
 
@@ -411,9 +489,7 @@ async def test_transaction_proposals_cannot_impersonate_goal_workflow(
         "source_id": "00000000-0000-0000-0000-000000000003",
     }
     arguments = (
-        {"items": [transaction]}
-        if tool_name == "propose_transactions"
-        else transaction
+        {"items": [transaction]} if tool_name == "propose_transactions" else transaction
     )
 
     with pytest.raises(ValueError, match="internal ledger fields"):
@@ -2121,7 +2197,6 @@ async def test_propose_subscription_change_create_rejects_missing_name(
 @pytest.mark.parametrize(
     ("missing_field", "expected_error"),
     [
-        ("currency", "currency is required"),
         ("frequency", "frequency is required"),
         ("amount", "amount must be positive"),
         ("billing_anchor_date", "billing_anchor_date is required"),
@@ -2169,6 +2244,70 @@ async def test_propose_subscription_change_create_rejects_missing_required_field
             session_id="sess-1",
             actor="dev-token",
         )
+
+
+@pytest.mark.asyncio
+async def test_propose_subscription_change_create_defaults_currency_from_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    class FakeTransactionRepo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                    "name": "Payment card",
+                    "currency_code": "JPY",
+                }
+            ]
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": "11111111-2222-3333-4444-555555555555",
+                    "name": "Streaming",
+                    "full_path": "Subscriptions / Streaming",
+                    "type": "expense",
+                }
+            ]
+
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+    )
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+
+    result = await handlers["propose_subscription_change"](
+        {
+            "changes": [
+                {
+                    "action": "create",
+                    "name": "Netflix",
+                    "amount": 18,
+                    "frequency": "monthly",
+                    "billing_anchor_date": "2026-05-03",
+                    "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                    "category_id": "11111111-2222-3333-4444-555555555555",
+                    "tags": [],
+                    "auto_post": False,
+                    "active": True,
+                }
+            ]
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert payload["currency"] == "JPY"
 
 
 @pytest.mark.asyncio
@@ -2595,6 +2734,7 @@ async def test_propose_subscription_change_update_details_use_normalized_patch(
                 "currency": "HKD",
                 "frequency": "monthly",
                 "billing_anchor_date": date(2026, 5, 3),
+                "next_due_date": date(2026, 7, 3),
                 "active": True,
             }
 
@@ -2637,6 +2777,7 @@ async def test_propose_subscription_change_update_details_use_normalized_patch(
     }
     assert revision["details"]["after"] == revision["payload"]["patch"]
     assert revision["details"]["current_subscription"]["source_url"] is None
+    assert revision["details"]["current_subscription"]["next_due_date"] == "2026-07-03"
     assert revision["details"]["before"]["source_url"] is None
     assert revision["details"]["after"]["source_url"] is None
     assert type(revision["payload"]["patch"]["amount"]) is float
@@ -3220,7 +3361,6 @@ async def test_all_tools_register_proposal_transaction_flow(
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -3232,11 +3372,13 @@ async def test_all_tools_register_proposal_transaction_flow(
         "budget_get_plan",
         "propose_transactions",
         "propose_transaction",
-        "propose_budget_plan",
         "subscription_search",
+    }.issubset(tool_names)
+    assert {
+        "propose_budget_plan",
         "propose_subscription_change",
         "propose_installment",
-    }.issubset(tool_names)
+    }.issubset(registry.custom_tool_handlers)
     assert "propose_savings_transfer" not in tool_names
     assert "propose_subscription" not in tool_names
     assert "propose_budget" not in tool_names
@@ -3244,13 +3386,17 @@ async def test_all_tools_register_proposal_transaction_flow(
         tool for tool in registry.tools if tool.get("name") == "budget_get_plan"
     )
     propose_budget_plan_tool = next(
-        tool for tool in registry.tools if tool.get("name") == "propose_budget_plan"
+        tool.render_tool()
+        for tool in registry.tool_defs
+        if tool.name == "propose_budget_plan"
     )
-    assert "fixed_category_suggestions" in str(budget_get_plan_tool.get("description"))
-    assert "Housing/住房 is a fixed category" in str(
+    assert "canonical authored monthly budget definition" in str(
+        budget_get_plan_tool.get("description")
+    )
+    assert "complete replacement snapshots" in str(
         propose_budget_plan_tool.get("description")
     )
-    assert "never set untargeted categories to 0" in str(
+    assert "does not calculate targets" in str(
         propose_budget_plan_tool.get("description")
     )
 
@@ -3314,7 +3460,6 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
     )
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -3384,39 +3529,26 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
 async def test_budget_get_plan_reads_effective_plan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
     from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tools.handlers import budget as budget_handlers
 
     class FakeBudgetRepo:
-        async def get_plan(self, *, month: str) -> dict[str, object]:
+        async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
+            assert as_of_date == date(2026, 5, 15)
             assert month == "2026-05"
-            return {
-                "month": month,
-                "source_type": "template",
-                "effective_month": "2026-04",
-                "total_amount": 18000.0,
-                "currency": "HKD",
-                "allocated_amount": 16000.0,
-                "tag_allocated_amount": 15000.0,
-                "unallocated_amount": 2000.0,
-                "spent": 7000.0,
-                "remaining": 11000.0,
-                "categories": [],
-                "tags": [],
-            }
+            return _available_budget_plan_payload(month=month)
 
-    monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
+    monkeypatch.setattr(budget_handlers, "LedgerBudgetRepository", FakeBudgetRepo)
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
     result = await registry.custom_tool_handlers["budget_get_plan"](
-        {"month": "2026-05"},
+        {"month": "2026-05", "as_of": "2026-05-15"},
         session_id="sess-1",
         actor="dev-token",
     )
@@ -3433,9 +3565,13 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
     from vestry.orchestrator.tools import create_all_tools
 
     class FakeBudgetRepo:
-        async def get_plan(self, *, month: str) -> dict[str, object]:
+        async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
+            _ = as_of_date
             assert month == "2026-05"
             return {
+                "availability": "available",
+                "source_revision": "revision-1",
+                "scope_fingerprint": "scope-1",
                 "month": month,
                 "source_type": "template",
                 "effective_month": "2026-04",
@@ -3554,13 +3690,15 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
     try:
         registry = create_all_tools(
             quant_agent=SimpleNamespace(),
-            scout_agent=SimpleNamespace(),
             proposal_service=proposal_service,
         )
 
         result = await registry.custom_tool_handlers["propose_budget_plan"](
             {
                 "month": "2026-05",
+                "as_of": "2026-05-15",
+                "base_source_revision": "revision-1",
+                "scope_fingerprint": "scope-1",
                 "memo": (
                     "Dining needs a higher cap. Review the trade-off before posting."
                 ),
@@ -3682,7 +3820,7 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
 
 
 @pytest.mark.asyncio
-async def test_propose_budget_plan_completes_mixed_partial_scenarios_from_current_plan(
+async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
@@ -3691,9 +3829,13 @@ async def test_propose_budget_plan_completes_mixed_partial_scenarios_from_curren
     from vestry.orchestrator.tools import create_all_tools
 
     class FakeBudgetRepo:
-        async def get_plan(self, *, month: str) -> dict[str, object]:
+        async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
+            _ = as_of_date
             assert month == "2026-05"
             return {
+                "availability": "available",
+                "source_revision": "revision-1",
+                "scope_fingerprint": "scope-1",
                 "month": month,
                 "source_type": "template",
                 "effective_month": "2026-04",
@@ -3715,13 +3857,15 @@ async def test_propose_budget_plan_completes_mixed_partial_scenarios_from_curren
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
     result = await registry.custom_tool_handlers["propose_budget_plan"](
         {
             "month": "2026-05",
+            "as_of": "2026-05-15",
+            "base_source_revision": "revision-1",
+            "scope_fingerprint": "scope-1",
             "scenarios": [
                 {
                     "title": "Travel reallocation",
@@ -3730,6 +3874,7 @@ async def test_propose_budget_plan_completes_mixed_partial_scenarios_from_curren
                     "allocations": [
                         {"category_id": "cat-app", "amount": 1500},
                         {"category_id": "cat-transport", "amount": 1500},
+                        {"category_id": "cat-rent", "amount": 5200},
                         {"category_id": "cat-travel", "amount": 4000},
                     ],
                     "tag_allocations": [
@@ -3840,7 +3985,6 @@ async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -3888,7 +4032,7 @@ async def test_budget_plan_executor_saves_snapshot_not_legacy_upsert(
     calls: list[dict[str, object]] = []
 
     class FakeBudgetRepo:
-        async def save_plan(self, **kwargs: object) -> dict[str, object]:
+        async def save_plan_if_revision(self, **kwargs: object) -> dict[str, object]:
             calls.append(dict(kwargs))
             return {"ok": True, **kwargs}
 
@@ -3913,6 +4057,9 @@ async def test_budget_plan_executor_saves_snapshot_not_legacy_upsert(
                     "month": "2026-05",
                     "total_amount": 18000.0,
                     "currency": "HKD",
+                    "_base_source_revision": "revision-1",
+                    "_scope_fingerprint": "scope-1",
+                    "_as_of": "2026-05-15",
                     "allocations": [{"category_id": "cat-food", "amount": 6000.0}],
                     "tag_allocations": [{"tag": "日常开支", "amount": 6000.0}],
                 },
@@ -3935,6 +4082,9 @@ async def test_budget_plan_executor_saves_snapshot_not_legacy_upsert(
             "month": "2026-05",
             "total_amount": 18000.0,
             "currency": "HKD",
+            "expected_source_revision": "revision-1",
+            "expected_scope_fingerprint": "scope-1",
+            "as_of_date": date(2026, 5, 15),
             "allocations": [{"category_id": "cat-food", "amount": 6000.0}],
             "tag_allocations": [{"tag": "日常开支", "amount": 6000.0}],
         }
@@ -3971,7 +4121,6 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -4028,7 +4177,6 @@ async def test_propose_installment_creates_single_item_group(
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -4060,6 +4208,60 @@ async def test_propose_installment_creates_single_item_group(
     assert payload["account_id"] == account_id
     assert payload["next_due_date"] == "2026-04-15"
     assert payload["tags"] == ["Fixed Expenses"]
+    assert payload["exclude_from_budget"] is False
+    assert payload["exclude_from_ei"] is False
+
+
+@pytest.mark.asyncio
+async def test_propose_installment_excludes_principal_when_source_transaction_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    account_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    category_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+    proposal_service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={},
+    )
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    result = await registry.custom_tool_handlers["propose_installment"](
+        {
+            "name": "Linked purchase plan",
+            "total_amount": 3000,
+            "original_amount": 3000,
+            "currency": "HKD",
+            "frequency": "monthly",
+            "installments_total": 3,
+            "installment_amount": 1000,
+            "start_date": "2026-04-15",
+            "account_id": account_id,
+            "category_id": category_id,
+            "tags": ["Fixed Expenses"],
+            "source_transaction_id": "11111111-1111-1111-1111-111111111111",
+            "exclude_from_budget": False,
+            "exclude_from_ei": False,
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert payload["exclude_from_budget"] is True
+    assert payload["exclude_from_ei"] is True
 
 
 @pytest.mark.asyncio
@@ -4120,7 +4322,6 @@ async def test_propose_installment_statement_conversion_uses_settle_action(
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 
@@ -4144,6 +4345,8 @@ async def test_propose_installment_statement_conversion_uses_settle_action(
                 "statement_period_end": "2026-03-31",
                 "statement_note": "March card statement",
             },
+            "exclude_from_budget": False,
+            "exclude_from_ei": False,
         },
         session_id="sess-1",
         actor="dev-token",
@@ -4153,6 +4356,8 @@ async def test_propose_installment_statement_conversion_uses_settle_action(
     assert pg["items"][0]["action_type"] == "settle_installment"
     payload = pg["items"][0]["current_revision"]["payload"]
     assert payload["conversion_context"]["statement_note"] == "March card statement"
+    assert payload["exclude_from_budget"] is True
+    assert payload["exclude_from_ei"] is True
 
 
 @pytest.mark.asyncio
@@ -4204,7 +4409,6 @@ async def test_propose_installment_resolves_account_and_category_labels(
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
 

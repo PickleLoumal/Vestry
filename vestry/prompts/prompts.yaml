@@ -63,7 +63,7 @@ prompts:
     runtime_entrypoint: vestry.prompts.strategist.system.STRATEGIST_IDENTITY
     status: active
   - id: strategist/unified-system-v1
-    purpose: Responses-native Strategist system prompt used by LangGraph runtime.
+    purpose: Responses-native Strategist system prompt used by Vestry Loop.
     owner: strategist
     agent: strategist
     source: agents/strategist/unified-system-v1.md
@@ -90,12 +90,12 @@ prompts:
     source: agents/scout/synthesizer-v1.md
     runtime_entrypoint: vestry.prompts.scout.synthesizer.SCOUT_SYNTHESIZER
     status: active
-  - id: nodes/ai-critic/system-v1
-    purpose: AI critic verification node system prompt.
-    owner: verification
-    agent: ai_critic
-    source: nodes/ai-critic/system-v1.md
-    runtime_entrypoint: vestry.orchestrator.prompts.ai_critic.AI_CRITIC_SYSTEM_PROMPT
+  - id: attribution/semantic-checker-v1
+    purpose: Asynchronous claim-to-evidence semantic checking prompt.
+    owner: attribution
+    agent: attribution_semantic_checker
+    source: attribution/semantic-checker-v1.md
+    runtime_entrypoint: vestry.attribution.semantic_checker.SEMANTIC_CHECKER_SYSTEM_PROMPT
     status: active
   - id: nodes/memory-extractor/system-v1
     purpose: Post-turn curated-memory extractor system prompt.

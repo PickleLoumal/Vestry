@@ -1,0 +1,287 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from collections.abc import Mapping
+from contextlib import suppress
+from dataclasses import dataclass
+from typing import Any
+
+from vestry.config import get_settings
+from vestry.infrastructure.ai_usage import ai_usage_scope
+from vestry.infrastructure.clients.response_turn_adapter import extract_response_text
+from vestry.logging import get_logger
+from vestry.runtime.loop.models import TurnRequest, TurnRoute
+from vestry.runtime.skills.constants import ALWAYS_LOADED_SKILL_IDS
+from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
+from vestry.runtime.skills.visibility import visible_skill_manifests
+
+logger = get_logger(__name__)
+
+_MAX_SKILLS = 5
+_MAX_DESCRIPTION_CHARS = 160
+_COLLECT_TIMEOUT_SECONDS = 3.0
+
+_DIRECT_PHRASE_PATTERN = (
+    r"(?:hi|hello|hey|hiya|yo|good\s+(?:morning|afternoon|evening)|"
+    r"thanks?|thank\s+you|thx|bye|goodbye|see\s+you|你好|您好|嗨|哈[啰囉喽]|"
+    r"谢谢|多谢|再见|晚安)"
+)
+_DIRECT_SEPARATOR_PATTERN = r"[\s!\uFF01,.\uFF0C。?\uFF1F~\uFF5E]+"
+_DIRECT_GREETING_RE = re.compile(
+    rf"^{_DIRECT_PHRASE_PATTERN}"
+    rf"(?:{_DIRECT_SEPARATOR_PATTERN}{_DIRECT_PHRASE_PATTERN})*"
+    rf"[\s!\uFF01,.\uFF0C。?\uFF1F~\uFF5E]*$",
+    re.IGNORECASE,
+)
+
+_PREFETCH_PROMPT = """You are the admission router for Vestry, a personal-finance agent.
+Return one compact JSON object: {{"skills":["skill-id"],"route":"agentic"}}.
+
+Use route "direct" only for a greeting, thanks, acknowledgment, farewell, or
+casual small talk that needs no user facts, ledger data, calculation, research,
+advice, explanation, recommendation, or action. Use "agentic" for every finance,
+data, memory, planning, comparison, write, or ambiguous request.
+
+Choose at most {limit} clearly relevant skill ids from the supplied catalog.
+Return JSON only."""
+
+
+@dataclass(frozen=True, slots=True)
+class TurnPlan:
+    route: TurnRoute
+    recommended_skill_ids: tuple[str, ...] = ()
+    classifier_used: bool = False
+    classifier_latency_ms: int | None = None
+
+
+def _certain_direct_route(query: str) -> bool:
+    """Recognize only closed-set conversational openings.
+
+    This bypass is intentionally narrow.  Anything containing a financial
+    request, a number, multiple clauses, or unrecognized prose falls through to
+    the fail-closed classifier.  It removes an otherwise unnecessary model call
+    for the most common direct-turn examples without weakening admission safety.
+    """
+
+    normalized = " ".join(query.strip().split())
+    return bool(
+        normalized
+        and len(normalized) <= 48
+        and _DIRECT_GREETING_RE.fullmatch(normalized)
+    )
+
+
+def _catalog_prompt(query: str, manifests: list[SkillManifest]) -> str:
+    lines: list[str] = []
+    for manifest in manifests:
+        description = (manifest.when_to_use or manifest.description or "").strip()
+        description = " ".join(description.split())
+        if len(description) > _MAX_DESCRIPTION_CHARS:
+            description = f"{description[: _MAX_DESCRIPTION_CHARS - 1].rstrip()}…"
+        lines.append(f"- {manifest.id}: {description}")
+    return f"User request:\n{query.strip()}\n\nSkill catalog:\n" + "\n".join(lines)
+
+
+def _parse_plan(text: str, *, valid_ids: set[str]) -> TurnPlan:
+    try:
+        payload = json.loads((text or "").strip())
+    except (TypeError, json.JSONDecodeError):
+        return TurnPlan(route=TurnRoute.AGENTIC, classifier_used=True)
+    if not isinstance(payload, Mapping):
+        return TurnPlan(route=TurnRoute.AGENTIC, classifier_used=True)
+    route = (
+        TurnRoute.DIRECT
+        if payload.get("route") == TurnRoute.DIRECT.value
+        or payload.get("opening_route") == TurnRoute.DIRECT.value
+        else TurnRoute.AGENTIC
+    )
+    raw_skills = payload.get("skills")
+    skills: list[str] = []
+    if isinstance(raw_skills, list):
+        for raw in raw_skills:
+            if not isinstance(raw, str):
+                continue
+            skill_id = raw.strip()
+            if skill_id in valid_ids and skill_id not in skills:
+                skills.append(skill_id)
+            if len(skills) >= _MAX_SKILLS:
+                break
+    if route is TurnRoute.DIRECT:
+        skills.clear()
+    return TurnPlan(
+        route=route,
+        recommended_skill_ids=tuple(skills),
+        classifier_used=True,
+    )
+
+
+class TurnPrefetch:
+    """Run-owned admission and skill prefetch task.
+
+    Unlike the former module-level registries, a task cannot leak into another
+    run or survive its owner.  `close` cancels unfinished work on every terminal
+    path, mirroring Codex's turn-scoped task ownership.
+    """
+
+    def __init__(
+        self,
+        task: asyncio.Task[TurnPlan] | None,
+        *,
+        immediate: TurnPlan | None = None,
+    ) -> None:
+        self._task = task
+        self._immediate = immediate
+        self._closed = False
+
+    @classmethod
+    def start(
+        cls,
+        *,
+        request: TurnRequest,
+        provider_registry: Any,
+        activation_context: Mapping[str, Any] | None = None,
+    ) -> TurnPrefetch:
+        # Onboarding is an explicit product route and must never be bypassed by
+        # a greeting-shaped first message.
+        if request.metadata.get("onboarding_active") is True:
+            return cls(None, immediate=TurnPlan(route=TurnRoute.AGENTIC))
+        if _certain_direct_route(request.query):
+            return cls(
+                None,
+                immediate=TurnPlan(
+                    route=TurnRoute.DIRECT,
+                    classifier_used=False,
+                    classifier_latency_ms=0,
+                ),
+            )
+        task = asyncio.create_task(
+            cls._classify(
+                request=request,
+                provider_registry=provider_registry,
+                activation_context=activation_context,
+            ),
+            name=f"vestry-prefetch-{request.run_id}",
+        )
+        return cls(task)
+
+    @staticmethod
+    async def _classify(
+        *,
+        request: TurnRequest,
+        provider_registry: Any,
+        activation_context: Mapping[str, Any] | None,
+    ) -> TurnPlan:
+        from vestry.runtime.model_routing import ModelSlot, resolve_provider_client
+        from vestry.runtime.skills.registry import get_skill_registry
+
+        started = time.monotonic()
+        settings = get_settings()
+        manifests: list[SkillManifest] = []
+        if settings.skill_discovery_enabled:
+            manifests = [
+                manifest
+                for manifest in visible_skill_manifests(
+                    get_skill_registry(),
+                    UserSkillPreferences(),
+                    activation_ctx=activation_context,
+                )
+                if manifest.id not in ALWAYS_LOADED_SKILL_IDS
+            ]
+        slot = ModelSlot.SKILL_DISCOVERY if manifests else ModelSlot.TURN_OPENING
+        try:
+            client, binding = resolve_provider_client(
+                slot,
+                provider_registry=provider_registry,
+            )
+            if not getattr(client, "enabled", False):
+                return TurnPlan(route=TurnRoute.AGENTIC)
+            prompt = _catalog_prompt(request.query, manifests)
+            raw_user_id = request.metadata.get("user_id") or request.metadata.get(
+                "actor"
+            )
+            user_id = (
+                raw_user_id.strip()
+                if isinstance(raw_user_id, str) and raw_user_id.strip()
+                else None
+            )
+            with ai_usage_scope(
+                user_id=user_id,
+                scenario="turn_prefetch",
+                run_id=request.run_id,
+                session_id=request.session_id,
+            ):
+                response = await client.create(
+                    model=binding.model,
+                    input=[
+                        {
+                            "role": "system",
+                            "content": _PREFETCH_PROMPT.format(limit=_MAX_SKILLS),
+                        },
+                        {"role": "user", "content": prompt},
+                    ],
+                    stream=False,
+                    temperature=0.0,
+                    max_output_tokens=256,
+                )
+            plan = _parse_plan(
+                extract_response_text(response),
+                valid_ids={manifest.id for manifest in manifests},
+            )
+            return TurnPlan(
+                route=plan.route,
+                recommended_skill_ids=plan.recommended_skill_ids,
+                classifier_used=True,
+                classifier_latency_ms=max(
+                    0,
+                    int((time.monotonic() - started) * 1000),
+                ),
+            )
+        except Exception as exc:
+            logger.warning(
+                "turn_prefetch_failed",
+                run_id=request.run_id,
+                error=str(exc),
+            )
+            return TurnPlan(
+                route=TurnRoute.AGENTIC,
+                classifier_used=True,
+                classifier_latency_ms=max(
+                    0,
+                    int((time.monotonic() - started) * 1000),
+                ),
+            )
+
+    async def collect(self, *, timeout: float = _COLLECT_TIMEOUT_SECONDS) -> TurnPlan:
+        if self._closed:
+            raise RuntimeError("TurnPrefetch is closed")
+        if self._immediate is not None:
+            return self._immediate
+        if self._task is None:
+            return TurnPlan(route=TurnRoute.AGENTIC)
+        try:
+            return await asyncio.wait_for(asyncio.shield(self._task), timeout=timeout)
+        except TimeoutError:
+            logger.warning("turn_prefetch_timeout", timeout_s=timeout)
+            self._task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
+            return TurnPlan(route=TurnRoute.AGENTIC, classifier_used=True)
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        task = self._task
+        self._task = None
+        if task is None or task.done():
+            return
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+__all__ = ["TurnPlan", "TurnPrefetch"]

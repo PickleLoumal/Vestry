@@ -25,7 +25,8 @@ def test_installment_plans_skill_owns_intake_contract() -> None:
     body = skills.load_body("installment-plans")
     assert body is not None
     assert "statement-level conversion" in body
-    assert "amount or date-range hints" in body
+    assert "`conversion_context.statement_amount`" in body
+    assert "cannot replace the amount" in body
     assert "3 / 6 / 12 / 24" in body
     assert "manual plan creation" in body
     assert "conversion_context" in body
@@ -39,6 +40,8 @@ def test_installment_plans_skill_owns_intake_contract() -> None:
     assert "installments_total" in body
     assert "installment_amount" in body
     assert "Do not ask the user for `next_due_date`" in body
+    assert "`exclude_from_budget=true`" in body
+    assert "independent background scheduler" in body
     assert (
         "Never default `currency`, `frequency`, `start_date`, `category_id`, or `tags`"
         in body

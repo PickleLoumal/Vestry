@@ -2,7 +2,7 @@
 
 Markdown prompt files under this package are the source of truth. Runtime code
 loads prompts through ids registered in ``prompts.yaml``; legacy Python
-constants remain as compatibility exports and are rendered from the registry.
+constants exposed by runtime modules are rendered from the registry.
 """
 
 from vestry.prompts.assembler import PromptAssembler, get_prompt_assembler

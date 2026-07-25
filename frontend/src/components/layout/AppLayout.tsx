@@ -1,3 +1,5 @@
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import { PerformanceMonitor } from '@/components/dev/PerformanceMonitor'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -8,6 +10,7 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useUnreadAutomationRuns } from '@/features/automations/hooks'
+import { useDreamProfileStatus } from '@/hooks/useCuratedMemory'
 import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
@@ -22,26 +25,23 @@ import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
+  BookOpen02Icon,
   Calendar03Icon,
-  DashboardSpeed01Icon,
   CreditCardChangeIcon,
+  DashboardSpeed01Icon,
   Home03Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
   LogoutSquare01Icon,
-  TransactionIcon,
   Menu01Icon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
   Settings02Icon,
   Target02Icon,
-  Agreement03Icon,
+  TransactionIcon,
   WalletCardsIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
-import {
-  ArrowDown01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow from '@number-flow/react'
 import type {
@@ -55,6 +55,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import '@/components/ui/GlobalNav.css'
 import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar'
+import { DesktopNavigationControls } from '@/components/layout/DesktopNavigationControls'
 import type {
   AppLayoutChatOutletContext,
   ChatSessionPanelApi,
@@ -338,6 +339,9 @@ function SidebarProfileFooter({
 }) {
   const { me, logout, status } = useUserAuth()
   const navigate = useNavigate()
+  const dreamStatus = useDreamProfileStatus(me?.id ?? null, {
+    enabled: status !== 'loading' && Boolean(me?.authenticated && me.id),
+  })
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
 
@@ -405,15 +409,26 @@ function SidebarProfileFooter({
       </div>
       <div className="my-1 h-px bg-zinc-200/80" aria-hidden />
       <Link
-        to="/settings/memory/dream"
+        to={
+          dreamStatus.data?.has_unseen_changes
+            ? '/settings/memory/dream?view=changes'
+            : '/settings/memory/dream'
+        }
         className={accountMenuItemClass}
         onClick={() => {
           setAccountMenuOpen(false)
           onNavigate()
         }}
       >
-        <HugeiconsIcon icon={Agreement03Icon} size={15} strokeWidth={1.6} aria-hidden />
-        Dream
+        <HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} aria-hidden />
+        <span className="min-w-0 flex-1 truncate">Dream</span>
+        {dreamStatus.data?.has_unseen_changes ? (
+          <span
+            className="ml-auto size-1.5 shrink-0 rounded-full bg-amber-500"
+            role="status"
+            aria-label="Dream has unseen changes"
+          />
+        ) : null}
       </Link>
       <Link
         to="/settings/budgeting"
@@ -489,7 +504,7 @@ function SidebarProfileFooter({
             type="button"
             title="Account menu"
             aria-label={`Account menu (${primary})`}
-            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1 outline-none ring-offset-[#F3F3F4] transition-colors hover:bg-zinc-200/30 focus-visible:ring-2 focus-visible:ring-zinc-400"
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1 outline-none ring-offset-[#FCFCFC] transition-colors hover:bg-zinc-200/30 focus-visible:ring-2 focus-visible:ring-zinc-400"
           >
             <span className={cn(avatarFrameClass, 'size-5')}>{avatarBody}</span>
             <span className="min-w-0 flex-1 truncate text-left text-[13px] font-medium leading-[18px] tracking-[-0.015em] text-zinc-900">
@@ -755,7 +770,7 @@ function AppLayoutTopBar({
   const row = allTickerItems[safeIndex]
 
   return (
-    <header className="relative flex h-8 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-4 backdrop-blur-md">
+    <header className="relative flex h-9 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-4 shadow-[0_1px_2px_rgba(0,0,0,0.025),0_3px_8px_-5px_rgba(0,0,0,0.06)] backdrop-blur-md">
       <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4">
         {/* Mobile toggle */}
         <button
@@ -986,10 +1001,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const navigate = useNavigate()
   const profileTimezone = useProfileTimezone()
   const currentDateKey = useLocalDateKey(profileTimezone)
-  const currentDate = useMemo(
-    () => formatLongLocalDateKey(currentDateKey, profileTimezone),
-    [currentDateKey, profileTimezone]
-  )
+  const currentDate = useMemo(() => formatLongLocalDateKey(currentDateKey), [currentDateKey])
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
   const isDesktopShell =
@@ -1282,11 +1294,11 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   }
 
   return (
-    <div className="relative flex h-screen w-full overflow-hidden bg-[#F3F3F4] text-zinc-900 font-sans">
+    <div className="relative flex h-screen w-full overflow-hidden bg-[#FCFCFC] text-zinc-900 font-sans">
       {isDesktopShell ? (
         /* Titlebar chrome above the main TopBar (z-310). Drag only the
-           traffic-light gutter — never the toggle box, and never the spend
-           toolbar. Toggle left position stays titlebarGeometry.toggleLeftPx. */
+           traffic-light gutter — never the toggle/navigation controls or the
+           spend toolbar. Horizontal positions come from titlebarGeometry. */
         <div className="electron-titlebar-h pointer-events-none absolute inset-x-0 top-0 z-[400] hidden md:block">
           <div
             aria-hidden
@@ -1315,6 +1327,12 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               strokeWidth={1.6}
             />
           </Button>
+          <div
+            className="electron-no-drag electron-titlebar-toggle-pos pointer-events-auto absolute z-[1]"
+            style={{ left: titlebarGeometry.navigationLeftPx }}
+          >
+            <DesktopNavigationControls />
+          </div>
         </div>
       ) : null}
       {isDesktopShell && sidebarCollapsed ? (
@@ -1348,7 +1366,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           style={sidebarStyle}
           className={cn(
             // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-            'fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#F3F3F4] transition-[width,transform] ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
+            'fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#FCFCFC] transition-[width,transform] ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
             isDesktopShell ? 'pt-14 md:pt-0' : 'pt-14',
             // Desktop shell: collapse means fully hidden (Linear-style); web keeps the icon rail.
             sidebarCollapsed
@@ -1393,7 +1411,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             onKeyDown={handleSidebarResizeKeyDown}
             className={cn(
               'electron-no-drag group absolute inset-y-0 right-0 z-[120] hidden w-2.5 cursor-col-resize touch-none outline-none md:block',
-              'focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F3F3F4]',
+              'focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#FCFCFC]',
               sidebarCollapsed && 'pointer-events-none opacity-0',
               sidebarResizing && 'cursor-col-resize'
             )}
@@ -1462,7 +1480,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           ========================================== */}
         <div
           style={mainColumnStyle}
-          className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F3F3F4] pr-2 pb-2 md:z-10"
+          className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#FCFCFC] pr-2 pb-2 md:z-10"
         >
           {/* TopBar below titlebar chrome (z-400). Shell is pointer-events-none
               so it never covers the toggle; chips/drag-gap re-enable hits. */}
@@ -1491,26 +1509,27 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               </div>
               <div
                 className={cn(
-                  'hidden h-8 min-w-3 flex-1 md:block',
+                  'hidden h-9 min-w-3 flex-1 md:block',
                   isDesktopShell && 'pointer-events-auto electron-drag-region'
                 )}
               />
-              <AppLayoutSpendToolbar className="electron-no-drag pointer-events-auto relative hidden h-8 w-auto min-w-0 shrink-0 md:flex" />
+              <AppLayoutSpendToolbar className="electron-no-drag pointer-events-auto relative hidden h-9 w-auto min-w-0 shrink-0 md:flex" />
             </div>
           </div>
 
           <div
             className={cn(
-              'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+              'flex min-h-0 min-w-0 flex-1 flex-col overflow-visible',
               sidebarResizing && 'pointer-events-none'
             )}
           >
-            <main className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]">
+            <main className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.05),0_5px_14px_-4px_rgba(0,0,0,0.14)]">
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <StableLayoutOutlet context={layoutOutletContext} />
               </div>
             </main>
           </div>
+          <PerformanceMonitor />
         </div>
       </div>
     </div>

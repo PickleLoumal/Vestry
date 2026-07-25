@@ -31,6 +31,7 @@ import type {
   ModelPreferencesResponse,
   ModelPreferencesUpdate,
   PatchSessionAgentsSessionsSessionIdPatch200,
+  PostHocVerificationRecord,
   ProposalApproveAllRequest,
   ProposalApproveItemRequest,
   ProposalEditItemRequest,
@@ -38,6 +39,7 @@ import type {
   ProposalRejectItemRequest,
   ProviderSelectionRequest,
   ProviderSelectionResponse,
+  RunAccountingBarrierResponse,
   SessionDeleteResponse,
   SessionOrganizationResponse,
   SessionOrganizationUpdate,
@@ -878,7 +880,7 @@ export const useEditProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatch
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Resolve provider + provider-native model for the LangGraph chat runtime.
+ * Resolve the provider and provider-native model for Vestry Loop.
  * @summary Switch Provider
  */
 export type switchProviderAgentsProviderPostResponse200 = {
@@ -1794,6 +1796,192 @@ export const useLookupSessionTitlesAgentsSessionTitlesPost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
+ * Return payload-free post-terminal accounting for this owner's run.
+ * @summary Get Run Accounting Barrier
+ */
+export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse200 = {
+  data: RunAccountingBarrierResponse
+  status: 200
+}
+
+export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseSuccess =
+  getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse200 & {
+    headers: Headers
+  }
+export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseError =
+  getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse422 & {
+    headers: Headers
+  }
+
+export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse =
+  | getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseSuccess
+  | getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseError
+
+export const getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetUrl = (runId: string) => {
+  return `/agents/runs/${runId}/accounting-barrier`
+}
+
+export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet = async (
+  runId: string,
+  options?: RequestInit
+): Promise<getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse> => {
+  return customFetch<getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse>(
+    getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetUrl(runId),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryKey = (
+  runId?: string
+) => {
+  return [`/agents/runs/${runId}/accounting-barrier`] as const
+}
+
+export const getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+  TError = HTTPValidationError,
+>(
+  runId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryKey(runId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>
+  > = ({ signal }) => getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet(runId, signal)
+
+  return { queryKey, queryFn, enabled: !!runId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>
+>
+export type GetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryError =
+  HTTPValidationError
+
+export function useGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet<
+  TData = Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+  TError = HTTPValidationError,
+>(
+  runId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+          TError,
+          Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet<
+  TData = Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+  TError = HTTPValidationError,
+>(
+  runId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+          TError,
+          Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet<
+  TData = Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+  TError = HTTPValidationError,
+>(
+  runId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Run Accounting Barrier
+ */
+
+export function useGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet<
+  TData = Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+  TError = HTTPValidationError,
+>(
+  runId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryOptions(
+    runId,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
  * Set the user-visible title for a chat session.
  * @summary Patch Session
  */
@@ -2378,6 +2566,440 @@ export const useSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInterac
   > => {
     const mutationOptions =
       getSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutMutationOptions(
+        options
+      )
+
+    return useMutation(mutationOptions, queryClient)
+  }
+/**
+ * Return the newest deterministic verification for the persisted snapshot.
+ * @summary Get Interaction Posthoc Verification
+ */
+export type getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse200 =
+  {
+    data: PostHocVerificationRecord
+    status: 200
+  }
+
+export type getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseSuccess =
+  getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse200 & {
+    headers: Headers
+  }
+export type getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseError =
+  getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse422 & {
+    headers: Headers
+  }
+
+export type getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse =
+  | getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseSuccess
+  | getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseError
+
+export const getGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetUrl =
+  (sessionId: string, interactionId: string) => {
+    return `/agents/sessions/${sessionId}/interactions/${interactionId}/posthoc-verification`
+  }
+
+export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet =
+  async (
+    sessionId: string,
+    interactionId: string,
+    options?: RequestInit
+  ): Promise<getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse> => {
+    return customFetch<getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse>(
+      getGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetUrl(
+        sessionId,
+        interactionId
+      ),
+      {
+        ...options,
+        method: 'GET',
+      }
+    )
+  }
+
+export const getGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetQueryKey =
+  (sessionId?: string, interactionId?: string) => {
+    return [
+      `/agents/sessions/${sessionId}/interactions/${interactionId}/posthoc-verification`,
+    ] as const
+  }
+
+export const getGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+      >
+    >,
+    TError = HTTPValidationError,
+  >(
+    sessionId: string,
+    interactionId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >
+    }
+  ) => {
+    const { query: queryOptions } = options ?? {}
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetQueryKey(
+        sessionId,
+        interactionId
+      )
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+        >
+      >
+    > = ({ signal }) =>
+      getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet(
+        sessionId,
+        interactionId,
+        signal
+      )
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: !!(sessionId && interactionId),
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData> }
+  }
+
+export type GetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+      >
+    >
+  >
+export type GetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetQueryError =
+  HTTPValidationError
+
+export function useGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  interactionId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+            >
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  interactionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+            >
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  interactionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Interaction Posthoc Verification
+ */
+
+export function useGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  interactionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions =
+    getGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetQueryOptions(
+      sessionId,
+      interactionId,
+      options
+    )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * Recalculate every cited number from the immutable generation snapshot.
+ * @summary Verify Interaction Snapshot
+ */
+export type verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse200 =
+  {
+    data: PostHocVerificationRecord
+    status: 200
+  }
+
+export type verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseSuccess =
+  verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse200 & {
+    headers: Headers
+  }
+export type verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseError =
+  verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse422 & {
+    headers: Headers
+  }
+
+export type verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse =
+  | verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseSuccess
+  | verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseError
+
+export const getVerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostUrl =
+  (sessionId: string, interactionId: string) => {
+    return `/agents/sessions/${sessionId}/interactions/${interactionId}/posthoc-verification`
+  }
+
+export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPost =
+  async (
+    sessionId: string,
+    interactionId: string,
+    options?: RequestInit
+  ): Promise<verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse> => {
+    return customFetch<verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse>(
+      getVerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostUrl(
+        sessionId,
+        interactionId
+      ),
+      {
+        ...options,
+        method: 'POST',
+      }
+    )
+  }
+
+export const getVerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPost
+        >
+      >,
+      TError,
+      { sessionId: string; interactionId: string },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPost
+      >
+    >,
+    TError,
+    { sessionId: string; interactionId: string },
+    TContext
+  > => {
+    const mutationKey = [
+      'verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPost',
+    ]
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPost
+        >
+      >,
+      { sessionId: string; interactionId: string }
+    > = (props) => {
+      const { sessionId, interactionId } = props ?? {}
+
+      return verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPost(
+        sessionId,
+        interactionId
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type VerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPost
+      >
+    >
+  >
+
+export type VerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Verify Interaction Snapshot
+ */
+export const useVerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPost =
+  <TError = HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPost
+          >
+        >,
+        TError,
+        { sessionId: string; interactionId: string },
+        TContext
+      >
+    },
+    queryClient?: QueryClient
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPost
+      >
+    >,
+    TError,
+    { sessionId: string; interactionId: string },
+    TContext
+  > => {
+    const mutationOptions =
+      getVerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostMutationOptions(
         options
       )
 

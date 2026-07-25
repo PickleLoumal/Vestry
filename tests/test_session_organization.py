@@ -99,7 +99,9 @@ async def test_memory_schema_installs_session_organization_columns() -> None:
     executed: list[str] = []
 
     class Connection:
-        async def fetchval(self, _query: str, *_args: Any) -> bool:
+        async def fetchval(self, query: str, *_args: Any) -> bool | str:
+            if "current_schema()" in query:
+                return "public"
             return False
 
         async def execute(self, query: str, *_args: Any) -> str:
@@ -116,6 +118,7 @@ async def test_memory_schema_installs_session_organization_columns() -> None:
         in schema_sql
     )
     assert "ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ" in schema_sql
+    assert 'UPDATE "public".rag_intent_tool_executions' in schema_sql
 
 
 @pytest.mark.asyncio

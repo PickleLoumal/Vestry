@@ -1,0 +1,1205 @@
+"""Core, transport-safe contracts for claim-to-evidence attribution."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+
+ATTRIBUTION_MODEL_CONFIG = ConfigDict(
+    strict=True,
+    frozen=True,
+    validate_assignment=True,
+    extra="forbid",
+    str_strip_whitespace=True,
+)
+
+DETERMINISTIC_FORMULA_TOOL_NAME = "deterministic_formula_resolver"
+
+
+class AttributionModel(BaseModel):
+    model_config = ATTRIBUTION_MODEL_CONFIG
+
+
+QuantityDimension = Literal[
+    "currency",
+    "duration",
+    "percentage",
+    "ratio",
+    "rate",
+    "count",
+    "scalar",
+    "shares",
+]
+EvidenceSource = Literal["quant", "calc", "scout", "ledger", "web", "user"]
+EvidenceKind = Literal["fact", "quote", "observation", "calculation"]
+
+
+class CanonicalQuantity(AttributionModel):
+    """Exact quantity identity used for validation and derivation.
+
+    ``decimal_value`` is deliberately a strict ``Decimal`` and serializes as a
+    decimal string. Binary floats are never accepted as canonical identity.
+    """
+
+    decimal_value: Decimal
+    dimension: QuantityDimension
+    canonical_unit: str = Field(min_length=1)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    per_unit: str | None = Field(default=None, min_length=1)
+    measure: str | None = Field(default=None, min_length=1)
+    entity_scope: str | None = Field(default=None, min_length=1)
+    temporal_scope: str | None = Field(default=None, min_length=1)
+    aggregation: str | None = Field(default=None, min_length=1)
+    scenario_id: str | None = Field(default=None, min_length=1)
+
+    @field_serializer("decimal_value", when_used="json")
+    def serialize_decimal_value(self, value: Decimal) -> str:
+        return format(value, "f")
+
+    @model_validator(mode="after")
+    def validate_quantity_identity(self) -> CanonicalQuantity:
+        if not self.decimal_value.is_finite():
+            raise ValueError("decimal_value must be finite")
+        normalized_currency = self.currency.upper() if self.currency else None
+        if self.dimension == "currency" and normalized_currency is None:
+            raise ValueError("currency quantities require an ISO currency code")
+        if self.currency is not None and self.currency != normalized_currency:
+            raise ValueError("currency must use uppercase ISO notation")
+        if self.dimension != "currency" and self.currency is not None:
+            raise ValueError("currency is only valid for currency quantities")
+        if self.dimension == "currency" and self.canonical_unit != normalized_currency:
+            raise ValueError("currency canonical_unit must equal the ISO currency code")
+        return self
+
+
+class EvidenceDerivationInput(AttributionModel):
+    locator: str | None = Field(default=None, min_length=1)
+    alias: str | None = Field(default=None, pattern=r"^e_[a-f0-9]{20}$")
+
+    @model_validator(mode="after")
+    def validate_reference(self) -> EvidenceDerivationInput:
+        if (self.locator is None) == (self.alias is None):
+            raise ValueError("derivation input requires exactly one locator or alias")
+        return self
+
+
+class EvidenceDerivationDraft(AttributionModel):
+    """A calculation recipe whose inputs use locators or turn-local aliases.
+
+    References are resolved atomically by :class:`AttributionRun` into immutable
+    evidence IDs. A draft that cannot be resolved uniquely is rejected rather
+    than downgraded into apparently verified calculation evidence. Aliases are
+    accepted only at this ingestion boundary and never persisted in formulas.
+    """
+
+    expression: str = Field(min_length=1)
+    evaluator_version: Literal["decimal-expression-v1"] = "decimal-expression-v1"
+    inputs: tuple[EvidenceDerivationInput, ...] = Field(min_length=1)
+    precision: int = Field(default=28, ge=1)
+    rounding_mode: str = Field(default="ROUND_HALF_EVEN", min_length=1)
+
+
+class FormulaRecord(AttributionModel):
+    formula_id: str = Field(min_length=1)
+    output_evidence_id: str = Field(min_length=1)
+    input_evidence_ids: tuple[str, ...] = Field(min_length=1)
+    expression: str = Field(min_length=1)
+    evaluator_version: str = Field(min_length=1)
+    precision: int = Field(default=28, ge=1)
+    rounding_mode: str = Field(default="ROUND_HALF_EVEN", min_length=1)
+
+
+class EvidenceDraft(AttributionModel):
+    """Typed evidence candidate emitted by a tool extractor."""
+
+    source: EvidenceSource
+    kind: EvidenceKind
+    label: str = Field(min_length=1)
+    display_value: str = Field(min_length=1)
+    quantity: CanonicalQuantity | None = None
+    source_revision: str = Field(min_length=1)
+    locator: str = Field(min_length=1)
+    captured_at: str | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    derivation: EvidenceDerivationDraft | None = None
+
+    @model_validator(mode="after")
+    def validate_derivation(self) -> EvidenceDraft:
+        if self.kind == "calculation":
+            if self.quantity is None:
+                raise ValueError("calculation evidence requires a canonical quantity")
+            if self.derivation is None:
+                raise ValueError("calculation evidence requires a derivation")
+        elif self.derivation is not None:
+            raise ValueError("derivation is only valid for calculation evidence")
+        return self
+
+
+class EvidenceItem(AttributionModel):
+    """Immutable evidence record carried by the runtime and persisted graph."""
+
+    evidence_id: str = Field(min_length=1)
+    origin_run_id: str = Field(min_length=1)
+    origin_call_id: str = Field(min_length=1)
+    tool_name: str = Field(min_length=1)
+    source: EvidenceSource
+    kind: EvidenceKind
+    label: str = Field(min_length=1)
+    display_value: str = Field(min_length=1)
+    quantity: CanonicalQuantity | None = None
+    source_revision: str = Field(min_length=1)
+    locator: str = Field(min_length=1)
+    captured_at: str | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    fingerprint: str = Field(min_length=64, max_length=64)
+    source_span_ids: tuple[str, ...] = Field(min_length=1)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class EvidenceHandle(AttributionModel):
+    """Run-local synthesis alias for a canonical evidence item."""
+
+    alias: str = Field(pattern=r"^e_[a-f0-9]{20}$")
+    evidence_id: str = Field(min_length=1)
+    display_value: str = Field(min_length=1)
+
+    @classmethod
+    def create(cls, *, evidence_id: str, display_value: str) -> EvidenceHandle:
+        digest = hashlib.sha256(evidence_id.encode()).hexdigest()
+        return cls(
+            alias=f"e_{digest[:20]}",
+            evidence_id=evidence_id,
+            display_value=display_value,
+        )
+
+
+class SourceRecord(AttributionModel):
+    source_id: str = Field(min_length=1)
+    source_kind: EvidenceSource
+    title: str = Field(min_length=1)
+    source_revision: str = Field(min_length=1)
+    captured_at: str | None = None
+    uri: str | None = None
+    content_hash: str = Field(min_length=64, max_length=64)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class TextEvidenceSpan(AttributionModel):
+    kind: Literal["text"] = "text"
+    span_id: str = Field(min_length=1)
+    source_id: str = Field(min_length=1)
+    source_revision: str = Field(min_length=1)
+    start_byte: int = Field(ge=0)
+    end_byte: int = Field(ge=0)
+    quote: str = Field(min_length=1)
+    quote_hash: str = Field(min_length=64, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_text_span(self) -> TextEvidenceSpan:
+        if self.end_byte < self.start_byte:
+            raise ValueError("Text evidence span end_byte precedes start_byte")
+        if self.quote_hash != hashlib.sha256(self.quote.encode("utf-8")).hexdigest():
+            raise ValueError("Text evidence span quote_hash mismatch")
+        return self
+
+
+class StructuredEvidenceSpan(AttributionModel):
+    kind: Literal["structured"] = "structured"
+    span_id: str = Field(min_length=1)
+    source_id: str = Field(min_length=1)
+    source_revision: str = Field(min_length=1)
+    locator: str = Field(min_length=1)
+    record_key: str | None = None
+    value_hash: str = Field(min_length=64, max_length=64)
+
+
+EvidenceSpan = Annotated[
+    TextEvidenceSpan | StructuredEvidenceSpan,
+    Field(discriminator="kind"),
+]
+
+
+class AttributionRunSnapshot(AttributionModel):
+    run_id: str = Field(min_length=1)
+    session_id: str = Field(min_length=1)
+    sources: tuple[SourceRecord, ...] = ()
+    evidence: tuple[EvidenceItem, ...] = ()
+    evidence_spans: tuple[EvidenceSpan, ...] = ()
+    handles: tuple[EvidenceHandle, ...] = ()
+    formulas: tuple[FormulaRecord, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_closed_snapshot(self) -> AttributionRunSnapshot:
+        source_ids = _unique_ids(self.sources, "source_id", "source")
+        evidence_ids = _unique_ids(self.evidence, "evidence_id", "evidence")
+        span_ids = _unique_ids(self.evidence_spans, "span_id", "evidence span")
+        _unique_ids(self.formulas, "formula_id", "formula")
+        aliases = [handle.alias for handle in self.handles]
+        if len(aliases) != len(set(aliases)):
+            raise ValueError("attribution run snapshot contains duplicate aliases")
+        handle_ids = [handle.evidence_id for handle in self.handles]
+        if len(handle_ids) != len(set(handle_ids)):
+            raise ValueError("attribution run snapshot repeats an evidence handle")
+        if set(handle_ids) != evidence_ids:
+            raise ValueError(
+                "every evidence item requires exactly one synthesis handle"
+            )
+        for span in self.evidence_spans:
+            if span.source_id not in source_ids:
+                raise ValueError(f"Evidence span {span.span_id} has an unknown source")
+        for item in self.evidence:
+            if set(item.source_span_ids) - span_ids:
+                raise ValueError(
+                    f"Evidence {item.evidence_id} has unknown source spans"
+                )
+        formula_outputs: dict[str, str] = {}
+        for formula in self.formulas:
+            if formula.output_evidence_id not in evidence_ids:
+                raise ValueError(f"Formula {formula.formula_id} has an unknown output")
+            if set(formula.input_evidence_ids) - evidence_ids:
+                raise ValueError(f"Formula {formula.formula_id} has unknown inputs")
+            if formula.output_evidence_id in formula.input_evidence_ids:
+                raise ValueError(f"Formula {formula.formula_id} is self-referential")
+            if formula.output_evidence_id in formula_outputs:
+                raise ValueError("calculation evidence cannot have multiple formulas")
+            formula_outputs[formula.output_evidence_id] = formula.formula_id
+        calculation_ids = {
+            item.evidence_id for item in self.evidence if item.kind == "calculation"
+        }
+        if set(formula_outputs) != calculation_ids:
+            raise ValueError(
+                "calculation evidence and formula outputs must have one-to-one closure"
+            )
+        formula_by_output = {
+            formula.output_evidence_id: formula for formula in self.formulas
+        }
+        visiting: set[str] = set()
+        visited: set[str] = set()
+
+        def visit(output_id: str) -> None:
+            if output_id in visiting:
+                raise ValueError("formula dependency graph contains a cycle")
+            if output_id in visited:
+                return
+            visiting.add(output_id)
+            for input_id in formula_by_output[output_id].input_evidence_ids:
+                if input_id in formula_by_output:
+                    visit(input_id)
+            visiting.remove(output_id)
+            visited.add(output_id)
+
+        for output_id in formula_by_output:
+            visit(output_id)
+        return self
+
+
+TextMark = Literal["strong", "emphasis", "code", "strikethrough"]
+
+
+class TextInline(AttributionModel):
+    model_config = ConfigDict(
+        **{**ATTRIBUTION_MODEL_CONFIG, "str_strip_whitespace": False}
+    )
+
+    type: Literal["text"] = "text"
+    node_id: str = Field(min_length=1)
+    text: str
+    marks: tuple[TextMark, ...] = ()
+
+
+class LinkInline(AttributionModel):
+    model_config = ConfigDict(
+        **{**ATTRIBUTION_MODEL_CONFIG, "str_strip_whitespace": False}
+    )
+
+    type: Literal["link"] = "link"
+    node_id: str = Field(min_length=1)
+    href: str = Field(min_length=1)
+    text: str
+    title: str | None = None
+    marks: tuple[TextMark, ...] = ()
+
+
+class InlineMath(AttributionModel):
+    type: Literal["inline_math"] = "inline_math"
+    node_id: str = Field(min_length=1)
+    value: str
+
+
+class SoftBreakInline(AttributionModel):
+    type: Literal["soft_break"] = "soft_break"
+    node_id: str = Field(min_length=1)
+
+
+class HardBreakInline(AttributionModel):
+    type: Literal["hard_break"] = "hard_break"
+    node_id: str = Field(min_length=1)
+
+
+class EvidenceValueInline(AttributionModel):
+    type: Literal["evidence_value"] = "evidence_value"
+    node_id: str = Field(min_length=1)
+    mention_id: str = Field(min_length=1)
+    evidence_id: str = Field(min_length=1)
+    claim_id: str = Field(min_length=1)
+    edge_id: str = Field(min_length=1)
+    marks: tuple[TextMark, ...] = ()
+
+
+class TerminalCitationInline(AttributionModel):
+    type: Literal["terminal_citation"] = "terminal_citation"
+    node_id: str = Field(min_length=1)
+    citation_group_id: str = Field(min_length=1)
+
+
+InlineNode = Annotated[
+    TextInline
+    | LinkInline
+    | InlineMath
+    | SoftBreakInline
+    | HardBreakInline
+    | EvidenceValueInline
+    | TerminalCitationInline,
+    Field(discriminator="type"),
+]
+
+
+class ParagraphBlock(AttributionModel):
+    type: Literal["paragraph"] = "paragraph"
+    block_id: str = Field(min_length=1)
+    inlines: tuple[InlineNode, ...] = ()
+
+
+class HeadingBlock(AttributionModel):
+    type: Literal["heading"] = "heading"
+    block_id: str = Field(min_length=1)
+    level: int = Field(ge=1, le=6)
+    inlines: tuple[InlineNode, ...] = ()
+
+
+class CodeBlock(AttributionModel):
+    type: Literal["code_block"] = "code_block"
+    block_id: str = Field(min_length=1)
+    value: str
+    language: str | None = None
+
+
+class MathBlock(AttributionModel):
+    type: Literal["math_block"] = "math_block"
+    block_id: str = Field(min_length=1)
+    value: str
+
+
+class ThematicBreakBlock(AttributionModel):
+    type: Literal["thematic_break"] = "thematic_break"
+    block_id: str = Field(min_length=1)
+
+
+class NoticeBlock(AttributionModel):
+    type: Literal["notice"] = "notice"
+    block_id: str = Field(min_length=1)
+    tone: Literal["info", "warning", "error"] = "info"
+    inlines: tuple[InlineNode, ...] = ()
+
+
+class ArtifactRefBlock(AttributionModel):
+    type: Literal["artifact_ref"] = "artifact_ref"
+    block_id: str = Field(min_length=1)
+    artifact_id: str = Field(min_length=1)
+
+
+class ProposalRefBlock(AttributionModel):
+    type: Literal["proposal_ref"] = "proposal_ref"
+    block_id: str = Field(min_length=1)
+    group_id: str = Field(min_length=1)
+
+
+class TableCell(AttributionModel):
+    cell_id: str = Field(min_length=1)
+    inlines: tuple[InlineNode, ...] = ()
+
+
+class TableBlock(AttributionModel):
+    type: Literal["table"] = "table"
+    block_id: str = Field(min_length=1)
+    header: tuple[TableCell, ...] = ()
+    rows: tuple[tuple[TableCell, ...], ...] = ()
+
+
+class ListItem(AttributionModel):
+    item_id: str = Field(min_length=1)
+    blocks: tuple[AnswerBlock, ...] = ()
+
+
+class ListBlock(AttributionModel):
+    type: Literal["list"] = "list"
+    block_id: str = Field(min_length=1)
+    ordered: bool = False
+    start: int | None = Field(default=None, ge=1)
+    items: tuple[ListItem, ...] = ()
+
+
+class BlockquoteBlock(AttributionModel):
+    type: Literal["blockquote"] = "blockquote"
+    block_id: str = Field(min_length=1)
+    blocks: tuple[AnswerBlock, ...] = ()
+
+
+AnswerBlock = Annotated[
+    ParagraphBlock
+    | HeadingBlock
+    | CodeBlock
+    | MathBlock
+    | ThematicBreakBlock
+    | NoticeBlock
+    | ArtifactRefBlock
+    | ProposalRefBlock
+    | TableBlock
+    | ListBlock
+    | BlockquoteBlock,
+    Field(discriminator="type"),
+]
+
+
+def _hash_payload(payload: object) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+class AnswerDocument(AttributionModel):
+    schema_version: Literal[2] = 2
+    document_id: str = Field(min_length=1)
+    revision: int = Field(default=1, ge=1)
+    visibility: Literal["user", "transient"] = "user"
+    blocks: tuple[AnswerBlock, ...] = ()
+    plain_text: str
+    digest: str = Field(min_length=64, max_length=64)
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        document_id: str,
+        revision: int,
+        visibility: Literal["user", "transient"],
+        blocks: tuple[AnswerBlock, ...],
+        plain_text: str,
+    ) -> AnswerDocument:
+        # AttributionModel strips surrounding string whitespace during
+        # validation. Hash that same canonical value so documents ending in a
+        # Markdown hard break or table newline cannot invalidate themselves
+        # between construction and replay validation.
+        canonical_document_id = document_id.strip()
+        canonical_plain_text = plain_text.strip()
+        payload = {
+            "schema_version": 2,
+            "document_id": canonical_document_id,
+            "revision": revision,
+            "visibility": visibility,
+            "blocks": [block.model_dump(mode="json") for block in blocks],
+            "plain_text": canonical_plain_text,
+        }
+        return cls(
+            document_id=canonical_document_id,
+            revision=revision,
+            visibility=visibility,
+            blocks=blocks,
+            plain_text=canonical_plain_text,
+            digest=_hash_payload(payload),
+        )
+
+    @model_validator(mode="after")
+    def validate_digest(self) -> AnswerDocument:
+        payload = self.model_dump(mode="json", exclude={"digest"})
+        if self.digest != _hash_payload(payload):
+            raise ValueError(
+                "AnswerDocument digest does not match its canonical payload"
+            )
+        return self
+
+
+class DocPoint(AttributionModel):
+    block_id: str = Field(min_length=1)
+    container_id: str = Field(min_length=1)
+    leaf_id: str = Field(min_length=1)
+    utf8_offset: int = Field(ge=0)
+    affinity: Literal["before", "after"]
+
+
+class AnswerSpan(AttributionModel):
+    span_id: str = Field(min_length=1)
+    claim_id: str = Field(min_length=1)
+    start: DocPoint
+    end: DocPoint
+    quote: str = Field(min_length=1)
+    quote_hash: str = Field(min_length=64, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_quote_hash(self) -> AnswerSpan:
+        if self.quote_hash != hashlib.sha256(self.quote.encode("utf-8")).hexdigest():
+            raise ValueError("AnswerSpan quote_hash does not match quote")
+        if self.start.block_id != self.end.block_id:
+            raise ValueError("AnswerSpan must stay within one block")
+        if self.start.container_id != self.end.container_id:
+            raise ValueError("AnswerSpan must stay within one inline container")
+        return self
+
+
+class SentenceSpan(AttributionModel):
+    span_id: str = Field(min_length=1)
+    citation_group_id: str = Field(min_length=1)
+    start: DocPoint
+    end: DocPoint
+    quote: str = Field(min_length=1)
+    quote_hash: str = Field(min_length=64, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_quote_hash(self) -> SentenceSpan:
+        if self.quote_hash != hashlib.sha256(self.quote.encode("utf-8")).hexdigest():
+            raise ValueError("SentenceSpan quote_hash does not match quote")
+        if self.start.block_id != self.end.block_id:
+            raise ValueError("SentenceSpan must stay within one block")
+        if self.start.container_id != self.end.container_id:
+            raise ValueError("SentenceSpan must stay within one inline container")
+        return self
+
+
+class SentenceCitationGroup(AttributionModel):
+    citation_group_id: str = Field(min_length=1)
+    ordinal: int = Field(ge=0)
+    sentence_span_id: str = Field(min_length=1)
+    claim_ids: tuple[str, ...] = Field(min_length=1)
+    edge_ids: tuple[str, ...] = Field(min_length=1)
+
+
+ClaimType = Literal[
+    "numeric", "qualitative", "comparative", "derived", "recommendation"
+]
+ClaimVerifiability = Literal["verifiable", "interpretive", "normative"]
+
+
+class AtomicClaim(AttributionModel):
+    claim_id: str = Field(min_length=1)
+    ordinal: int = Field(ge=0)
+    claim_text: str = Field(min_length=1)
+    answer_span_id: str = Field(min_length=1)
+    claim_type: ClaimType
+    verifiability: ClaimVerifiability
+    entity_scope: str | None = None
+    temporal_scope: str | None = None
+    polarity: Literal["positive", "negative"] = "positive"
+
+
+class EvidenceBinding(AttributionModel):
+    evidence_id: str = Field(min_length=1)
+    value_mention_ids: tuple[str, ...] = ()
+    evidence_span_ids: tuple[str, ...] = Field(min_length=1)
+    role: Literal["premise", "context", "counterevidence"] = "premise"
+    necessity: Literal["necessary", "redundant", "unknown"] = "unknown"
+
+
+class ClaimEvidenceEdge(AttributionModel):
+    edge_id: str = Field(min_length=1)
+    claim_id: str = Field(min_length=1)
+    relation: Literal["supports", "contradicts", "insufficient"]
+    support_mode: Literal["direct", "derived", "joint"]
+    bindings: tuple[EvidenceBinding, ...] = ()
+    formula_id: str | None = None
+    confidence: float = Field(ge=0.0, le=1.0)
+    evaluator: str = Field(min_length=1)
+    explanation: str | None = None
+
+    @model_validator(mode="after")
+    def validate_support_shape(self) -> ClaimEvidenceEdge:
+        if self.relation != "insufficient" and not self.bindings:
+            raise ValueError("supporting and contradicting edges require evidence")
+        if self.support_mode == "joint" and len(self.bindings) < 2:
+            raise ValueError("joint support requires at least two evidence bindings")
+        if self.support_mode == "derived" and self.formula_id is None:
+            raise ValueError("derived support requires formula_id")
+        if self.support_mode != "derived" and self.formula_id is not None:
+            raise ValueError("formula_id is only valid for derived support")
+        return self
+
+
+ClaimStatus = Literal[
+    "verified_direct",
+    "verified_derived",
+    "supported_external",
+    "user_supplied",
+    "unsupported",
+    "contradicted",
+    "unverifiable",
+    "interpretive",
+]
+
+
+class ClaimAssessment(AttributionModel):
+    assessment_id: str = Field(min_length=1)
+    claim_id: str = Field(min_length=1)
+    status: ClaimStatus
+    edge_ids: tuple[str, ...] = ()
+    confidence: float = Field(ge=0.0, le=1.0)
+    reason_codes: tuple[str, ...] = ()
+    authoritative: bool = True
+
+
+class AttributionIssue(AttributionModel):
+    code: str = Field(min_length=1)
+    severity: Literal["info", "warning", "error"]
+    message: str = Field(min_length=1)
+    claim_id: str | None = None
+    evidence_id: str | None = None
+    mention_id: str | None = None
+    span_id: str | None = None
+
+
+class AttributionMetric(AttributionModel):
+    name: str = Field(min_length=1)
+    numerator: int = Field(ge=0)
+    denominator: int = Field(ge=0)
+    value: Decimal
+
+    @field_serializer("value", when_used="json")
+    def serialize_value(self, value: Decimal) -> str:
+        return format(value, "f")
+
+
+class AttributionGraphSnapshot(AttributionModel):
+    schema_version: Literal[2] = 2
+    graph_id: str = Field(min_length=1)
+    run_id: str = Field(min_length=1)
+    session_id: str = Field(min_length=1)
+    document_id: str = Field(min_length=1)
+    revision: int = Field(ge=1)
+    sources: tuple[SourceRecord, ...] = ()
+    evidence: tuple[EvidenceItem, ...] = ()
+    evidence_spans: tuple[EvidenceSpan, ...] = ()
+    claims: tuple[AtomicClaim, ...] = ()
+    answer_spans: tuple[AnswerSpan, ...] = ()
+    sentence_spans: tuple[SentenceSpan, ...] = ()
+    citation_groups: tuple[SentenceCitationGroup, ...] = ()
+    edges: tuple[ClaimEvidenceEdge, ...] = ()
+    assessments: tuple[ClaimAssessment, ...] = ()
+    formulas: tuple[FormulaRecord, ...] = ()
+    issues: tuple[AttributionIssue, ...] = ()
+    metrics: tuple[AttributionMetric, ...] = ()
+    graph_hash: str = Field(min_length=64, max_length=64)
+
+    @classmethod
+    def create(cls, **values: Any) -> AttributionGraphSnapshot:
+        payload = {"schema_version": 2, **values}
+        canonical = cls.model_construct(
+            **payload,
+            graph_hash="0" * 64,
+        ).model_dump(mode="json", exclude={"graph_hash"})
+        return cls(**payload, graph_hash=_hash_payload(canonical))
+
+    def with_issues(
+        self,
+        issues: tuple[AttributionIssue, ...],
+    ) -> AttributionGraphSnapshot:
+        """Rebuild the complete immutable graph with a new issue collection."""
+
+        if self.issues == issues:
+            return self
+        preserved = {
+            field_name: getattr(self, field_name)
+            for field_name in type(self).model_fields
+            if field_name not in {"schema_version", "graph_hash", "issues"}
+        }
+        return type(self).create(**preserved, issues=issues)
+
+    @model_validator(mode="after")
+    def validate_graph(self) -> AttributionGraphSnapshot:
+        payload = self.model_dump(mode="json", exclude={"graph_hash"})
+        if self.graph_hash != _hash_payload(payload):
+            raise ValueError("AttributionGraphSnapshot hash mismatch")
+
+        source_ids = _unique_ids(self.sources, "source_id", "source")
+        evidence_ids = _unique_ids(self.evidence, "evidence_id", "evidence")
+        evidence_span_ids = _unique_ids(self.evidence_spans, "span_id", "evidence span")
+        claim_ids = _unique_ids(self.claims, "claim_id", "claim")
+        span_ids = _unique_ids(self.answer_spans, "span_id", "answer span")
+        sentence_span_ids = _unique_ids(self.sentence_spans, "span_id", "sentence span")
+        citation_group_ids = _unique_ids(
+            self.citation_groups, "citation_group_id", "citation group"
+        )
+        edge_ids = _unique_ids(self.edges, "edge_id", "edge")
+        assessment_ids = _unique_ids(self.assessments, "assessment_id", "assessment")
+        del assessment_ids
+        formula_ids = _unique_ids(self.formulas, "formula_id", "formula")
+
+        for span in self.evidence_spans:
+            if span.source_id not in source_ids:
+                raise ValueError(
+                    f"Evidence span {span.span_id} references an unknown source"
+                )
+            source = next(
+                item for item in self.sources if item.source_id == span.source_id
+            )
+            if span.source_revision != source.source_revision:
+                raise ValueError(
+                    f"Evidence span {span.span_id} source revision mismatch"
+                )
+        for item in self.evidence:
+            if set(item.source_span_ids) - evidence_span_ids:
+                raise ValueError(
+                    f"Evidence {item.evidence_id} references unknown source spans"
+                )
+
+        for claim in self.claims:
+            if claim.answer_span_id not in span_ids:
+                raise ValueError(
+                    f"Claim {claim.claim_id} references an unknown answer span"
+                )
+        for span in self.answer_spans:
+            if span.claim_id not in claim_ids:
+                raise ValueError(
+                    f"Answer span {span.span_id} references an unknown claim"
+                )
+        for sentence_span in self.sentence_spans:
+            if sentence_span.citation_group_id not in citation_group_ids:
+                raise ValueError(
+                    f"Sentence span {sentence_span.span_id} references an unknown "
+                    "citation group"
+                )
+        for group in self.citation_groups:
+            if group.sentence_span_id not in sentence_span_ids:
+                raise ValueError(
+                    f"Citation group {group.citation_group_id} references an unknown "
+                    "sentence span"
+                )
+            if set(group.claim_ids) - claim_ids:
+                raise ValueError(
+                    "Citation group "
+                    f"{group.citation_group_id} references unknown claims"
+                )
+            if set(group.edge_ids) - edge_ids:
+                raise ValueError(
+                    f"Citation group {group.citation_group_id} references unknown edges"
+                )
+            group_edges = [
+                edge for edge in self.edges if edge.edge_id in group.edge_ids
+            ]
+            if {edge.claim_id for edge in group_edges} - set(group.claim_ids):
+                raise ValueError(
+                    "Citation group "
+                    f"{group.citation_group_id} claim/edge closure mismatch"
+                )
+        for edge in self.edges:
+            if edge.claim_id not in claim_ids:
+                raise ValueError(f"Edge {edge.edge_id} references an unknown claim")
+            if edge.formula_id is not None and edge.formula_id not in formula_ids:
+                raise ValueError(f"Edge {edge.edge_id} references an unknown formula")
+            for binding in edge.bindings:
+                if binding.evidence_id not in evidence_ids:
+                    raise ValueError(
+                        f"Edge {edge.edge_id} references unknown evidence "
+                        f"{binding.evidence_id}"
+                    )
+                evidence_item = next(
+                    item
+                    for item in self.evidence
+                    if item.evidence_id == binding.evidence_id
+                )
+                unknown_localizations = set(binding.evidence_span_ids) - set(
+                    evidence_item.source_span_ids
+                )
+                if unknown_localizations:
+                    raise ValueError(
+                        f"Edge {edge.edge_id} localizes outside evidence "
+                        f"{binding.evidence_id}"
+                    )
+        for assessment in self.assessments:
+            if assessment.claim_id not in claim_ids:
+                raise ValueError(
+                    f"Assessment {assessment.assessment_id} references an unknown claim"
+                )
+            unknown_edges = set(assessment.edge_ids) - edge_ids
+            if unknown_edges:
+                raise ValueError(
+                    f"Assessment {assessment.assessment_id} references unknown edges"
+                )
+        for formula in self.formulas:
+            if formula.output_evidence_id not in evidence_ids:
+                raise ValueError(f"Formula {formula.formula_id} has an unknown output")
+            if set(formula.input_evidence_ids) - evidence_ids:
+                raise ValueError(f"Formula {formula.formula_id} has unknown inputs")
+
+        assessed_claims = {
+            assessment.claim_id
+            for assessment in self.assessments
+            if assessment.authoritative
+        }
+        missing_assessments = {
+            claim.claim_id
+            for claim in self.claims
+            if claim.verifiability == "verifiable"
+            and claim.claim_id not in assessed_claims
+        }
+        if missing_assessments:
+            raise ValueError(
+                "Every verifiable claim requires an authoritative assessment"
+            )
+        return self
+
+
+class AttributedAnswer(AttributionModel):
+    document: AnswerDocument
+    attribution: AttributionGraphSnapshot
+
+    @model_validator(mode="after")
+    def validate_document_link(self) -> AttributedAnswer:
+        if self.document.document_id != self.attribution.document_id:
+            raise ValueError("Document and attribution document_id differ")
+        if self.document.revision != self.attribution.revision:
+            raise ValueError("Document and attribution revision differ")
+
+        block_ids: set[str] = set()
+        leaf_to_location: dict[str, tuple[str, str]] = {}
+        container_leaves: dict[str, list[tuple[str, str]]] = {}
+        mentions: dict[str, tuple[set[str], str, str]] = {}
+        terminal_citations: dict[str, str] = {}
+        evidence_index = {item.evidence_id: item for item in self.attribution.evidence}
+        for block in _walk_blocks(self.document.blocks):
+            if block.block_id in block_ids:
+                raise ValueError(f"Duplicate answer block id {block.block_id}")
+            block_ids.add(block.block_id)
+            for container_id, inlines in _block_inline_containers(block):
+                for inline in inlines:
+                    if inline.node_id in leaf_to_location:
+                        raise ValueError(f"Duplicate answer leaf id {inline.node_id}")
+                    leaf_to_location[inline.node_id] = (block.block_id, container_id)
+                    container_leaves.setdefault(container_id, []).append(
+                        (inline.node_id, _inline_text(inline, evidence_index))
+                    )
+                    if isinstance(inline, EvidenceValueInline):
+                        if inline.mention_id in mentions:
+                            raise ValueError(
+                                f"Duplicate mention id {inline.mention_id}"
+                            )
+                        mentions[inline.mention_id] = (
+                            {inline.evidence_id},
+                            inline.claim_id,
+                            inline.edge_id,
+                        )
+                    elif isinstance(inline, TerminalCitationInline):
+                        if inline.citation_group_id in terminal_citations:
+                            raise ValueError(
+                                "Duplicate terminal citation for "
+                                f"{inline.citation_group_id}"
+                            )
+                        terminal_citations[inline.citation_group_id] = inline.node_id
+
+        evidence_ids = {item.evidence_id for item in self.attribution.evidence}
+        claim_ids = {claim.claim_id for claim in self.attribution.claims}
+        edge_index = {edge.edge_id: edge for edge in self.attribution.edges}
+        for mention_id, (referenced_evidence, claim_id, edge_id) in mentions.items():
+            if referenced_evidence - evidence_ids:
+                raise ValueError(f"Mention {mention_id} references unknown evidence")
+            if claim_id not in claim_ids:
+                raise ValueError(f"Mention {mention_id} references an unknown claim")
+            edge = edge_index.get(edge_id)
+            if edge is None or edge.claim_id != claim_id:
+                raise ValueError(f"Mention {mention_id} references an invalid edge")
+            bound_mentions = {
+                bound_mention
+                for binding in edge.bindings
+                for bound_mention in binding.value_mention_ids
+            }
+            if mention_id not in bound_mentions:
+                raise ValueError(
+                    f"Mention {mention_id} is absent from its evidence edge"
+                )
+
+        for edge in self.attribution.edges:
+            for binding in edge.bindings:
+                for mention_id in binding.value_mention_ids:
+                    mention = mentions.get(mention_id)
+                    if mention is None:
+                        raise ValueError(
+                            f"Edge {edge.edge_id} references missing mention "
+                            f"{mention_id}"
+                        )
+                    mentioned_evidence, claim_id, edge_id = mention
+                    if (
+                        binding.evidence_id not in mentioned_evidence
+                        or claim_id != edge.claim_id
+                        or edge_id != edge.edge_id
+                    ):
+                        raise ValueError(
+                            f"Edge {edge.edge_id} and mention {mention_id} disagree"
+                        )
+
+        citation_groups = {
+            group.citation_group_id: group for group in self.attribution.citation_groups
+        }
+        if set(terminal_citations) != set(citation_groups):
+            raise ValueError("Terminal citation nodes and citation groups differ")
+
+        claim_index = {claim.claim_id: claim for claim in self.attribution.claims}
+        for span in self.attribution.answer_spans:
+            if leaf_to_location.get(span.start.leaf_id) != (
+                span.start.block_id,
+                span.start.container_id,
+            ) or leaf_to_location.get(span.end.leaf_id) != (
+                span.end.block_id,
+                span.end.container_id,
+            ):
+                raise ValueError(f"Answer span {span.span_id} points outside its block")
+            rendered_quote = _slice_doc_span(
+                container_leaves.get(span.start.container_id, []),
+                span.start,
+                span.end,
+            )
+            if rendered_quote != span.quote:
+                raise ValueError(
+                    f"Answer span {span.span_id} quote does not match document"
+                )
+            claim = claim_index[span.claim_id]
+            if claim.claim_text != span.quote:
+                raise ValueError(
+                    f"Claim {claim.claim_id} text differs from its answer span"
+                )
+        sentence_span_index = {
+            span.span_id: span for span in self.attribution.sentence_spans
+        }
+        for group in self.attribution.citation_groups:
+            span = sentence_span_index[group.sentence_span_id]
+            if leaf_to_location.get(span.start.leaf_id) != (
+                span.start.block_id,
+                span.start.container_id,
+            ) or leaf_to_location.get(span.end.leaf_id) != (
+                span.end.block_id,
+                span.end.container_id,
+            ):
+                raise ValueError(
+                    f"Sentence span {span.span_id} points outside its block"
+                )
+            rendered_quote = _slice_doc_span(
+                container_leaves.get(span.start.container_id, []), span.start, span.end
+            )
+            if rendered_quote != span.quote:
+                raise ValueError(
+                    f"Sentence span {span.span_id} quote does not match document"
+                )
+        return self
+
+
+def _jsonable(value: object) -> object:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if isinstance(value, tuple | list):
+        return [_jsonable(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _jsonable(item) for key, item in value.items()}
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    return value
+
+
+def _unique_ids(items: tuple[Any, ...], attribute: str, label: str) -> set[str]:
+    values = [str(getattr(item, attribute)) for item in items]
+    if len(values) != len(set(values)):
+        raise ValueError(f"Attribution graph contains duplicate {label} ids")
+    return set(values)
+
+
+def _walk_blocks(blocks: tuple[AnswerBlock, ...]):
+    for block in blocks:
+        yield block
+        if isinstance(block, ListBlock):
+            for item in block.items:
+                yield from _walk_blocks(item.blocks)
+        elif isinstance(block, BlockquoteBlock):
+            yield from _walk_blocks(block.blocks)
+
+
+def _block_inlines(block: AnswerBlock):
+    if isinstance(block, ParagraphBlock | HeadingBlock | NoticeBlock):
+        yield from block.inlines
+    elif isinstance(block, TableBlock):
+        for cell in (*block.header, *(cell for row in block.rows for cell in row)):
+            yield from cell.inlines
+
+
+def _block_inline_containers(
+    block: AnswerBlock,
+) -> tuple[tuple[str, tuple[InlineNode, ...]], ...]:
+    if isinstance(block, ParagraphBlock | HeadingBlock | NoticeBlock):
+        return ((block.block_id, block.inlines),)
+    if isinstance(block, TableBlock):
+        cells = (*block.header, *(cell for row in block.rows for cell in row))
+        return tuple((cell.cell_id, cell.inlines) for cell in cells)
+    return ()
+
+
+def _inline_text(
+    inline: InlineNode,
+    evidence: dict[str, EvidenceItem],
+) -> str:
+    if isinstance(inline, TextInline | LinkInline):
+        return inline.text
+    if isinstance(inline, EvidenceValueInline):
+        item = evidence.get(inline.evidence_id)
+        if item is None:
+            raise ValueError(f"Unknown evidence value {inline.evidence_id}")
+        return item.display_value
+    if isinstance(inline, InlineMath):
+        return inline.value
+    if isinstance(inline, SoftBreakInline | HardBreakInline):
+        return "\n"
+    return ""
+
+
+def _slice_doc_span(
+    leaves: list[tuple[str, str]],
+    start: DocPoint,
+    end: DocPoint,
+) -> str:
+    ids = [leaf_id for leaf_id, _ in leaves]
+    try:
+        start_index = ids.index(start.leaf_id)
+        end_index = ids.index(end.leaf_id)
+    except ValueError as exc:
+        raise ValueError("Answer span references a missing leaf") from exc
+    if end_index < start_index:
+        raise ValueError("Answer span end precedes start")
+
+    selected: list[str] = []
+    for index in range(start_index, end_index + 1):
+        text_value = leaves[index][1]
+        encoded = text_value.encode("utf-8")
+        left = start.utf8_offset if index == start_index else 0
+        right = end.utf8_offset if index == end_index else len(encoded)
+        if left > right or right > len(encoded):
+            raise ValueError("Answer span UTF-8 offset is outside its leaf")
+        try:
+            selected.append(encoded[left:right].decode("utf-8"))
+        except UnicodeDecodeError as exc:
+            raise ValueError("Answer span offset splits a UTF-8 code point") from exc
+    return "".join(selected)
+
+
+ListItem.model_rebuild(_types_namespace={"AnswerBlock": AnswerBlock})
+BlockquoteBlock.model_rebuild(_types_namespace={"AnswerBlock": AnswerBlock})
+
+
+_ID_SAFE_RE = re.compile(r"[^A-Za-z0-9_-]+")
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceIdentity:
+    """Deterministic, run-scoped identity for one evidence occurrence."""
+
+    evidence_id: str
+    origin_run_id: str
+    fingerprint: str
+
+    @classmethod
+    def from_parts(
+        cls,
+        *,
+        run_id: str,
+        call_id: str,
+        ordinal: int,
+    ) -> EvidenceIdentity:
+        if not run_id.strip():
+            raise ValueError("run_id must not be blank")
+        if not call_id.strip():
+            raise ValueError("call_id must not be blank")
+        if ordinal < 0:
+            raise ValueError("ordinal must be non-negative")
+
+        canonical = json.dumps(
+            {
+                "call_id": call_id,
+                "ordinal": ordinal,
+                "run_id": run_id,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        safe_run_id = _ID_SAFE_RE.sub("-", run_id.strip()).strip("-")
+        if not safe_run_id:
+            raise ValueError("run_id must contain an identifier character")
+        return cls(
+            evidence_id=f"ev_{safe_run_id}_{fingerprint[:20]}",
+            origin_run_id=run_id,
+            fingerprint=fingerprint,
+        )
+
+
+__all__ = [
+    "ATTRIBUTION_MODEL_CONFIG",
+    "DETERMINISTIC_FORMULA_TOOL_NAME",
+    "AnswerBlock",
+    "AnswerDocument",
+    "AnswerSpan",
+    "ArtifactRefBlock",
+    "AtomicClaim",
+    "AttributedAnswer",
+    "AttributionGraphSnapshot",
+    "AttributionIssue",
+    "AttributionMetric",
+    "AttributionModel",
+    "AttributionRunSnapshot",
+    "BlockquoteBlock",
+    "CanonicalQuantity",
+    "ClaimAssessment",
+    "ClaimEvidenceEdge",
+    "ClaimStatus",
+    "CodeBlock",
+    "DocPoint",
+    "EvidenceBinding",
+    "EvidenceDerivationDraft",
+    "EvidenceDerivationInput",
+    "EvidenceDraft",
+    "EvidenceHandle",
+    "EvidenceIdentity",
+    "EvidenceItem",
+    "EvidenceKind",
+    "EvidenceSource",
+    "EvidenceSpan",
+    "EvidenceValueInline",
+    "FormulaRecord",
+    "HardBreakInline",
+    "HeadingBlock",
+    "InlineMath",
+    "InlineNode",
+    "LinkInline",
+    "ListBlock",
+    "ListItem",
+    "MathBlock",
+    "NoticeBlock",
+    "ParagraphBlock",
+    "ProposalRefBlock",
+    "QuantityDimension",
+    "SentenceCitationGroup",
+    "SentenceSpan",
+    "SoftBreakInline",
+    "SourceRecord",
+    "StructuredEvidenceSpan",
+    "TableBlock",
+    "TableCell",
+    "TerminalCitationInline",
+    "TextEvidenceSpan",
+    "TextInline",
+    "TextMark",
+    "ThematicBreakBlock",
+]

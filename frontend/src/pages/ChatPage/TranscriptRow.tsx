@@ -1,20 +1,21 @@
+import { ArrowDown01Icon, ArrowUp01Icon } from '@/components/common/sharpArrowIcons'
 import {
   APP_SIDEBAR_RESIZE_END_EVENT,
   isAppSidebarResizing,
 } from '@/components/layout/appSidebarResizeLifecycle'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { cn } from '@/lib/utils'
-import {
-  CheckmarkCircle01Icon,
-  Copy01Icon,
-  PencilEdit01Icon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowDown01Icon,
-  ArrowUp01Icon,
-} from '@/components/common/sharpArrowIcons'
+import { CheckmarkCircle01Icon, Copy01Icon, PencilEdit01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  type ReactNode,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { toast } from 'sonner'
 import { copyTextToClipboard } from './clipboard'
 import { AccountMentionPill } from './mentions/AccountMentionPill'
@@ -187,7 +188,10 @@ function UserMessageContent({ msg }: { msg: ChatMessage }) {
   return <>{parts}</>
 }
 
-export const TranscriptRow = ({ msg, onEditMessage }: TranscriptRowProps) => {
+export const TranscriptRow = memo(function TranscriptRow({
+  msg,
+  onEditMessage,
+}: TranscriptRowProps) {
   const isUser = msg.role === 'user'
 
   // User message — bubble on the right; copy below bubble, aligned to bottom-right; hover / focus-within.
@@ -239,4 +243,4 @@ export const TranscriptRow = ({ msg, onEditMessage }: TranscriptRowProps) => {
       </div>
     </div>
   )
-}
+})

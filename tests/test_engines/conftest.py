@@ -119,7 +119,10 @@ def sample_net_worth_data() -> dict:
         "financial_structure": {
             "liquid_assets": 1700000.0,
             "operational_net_worth": 1200000.0,
-            "liquidity_coverage_months": 28.0,
+            "liquidity_coverage": {
+                "state": "available",
+                "months": 28.0,
+            },
             "debt_quality_score": 85.0,
             "diagnosis_tags": ["positive_cash_flow", "adequate_emergency_fund"],
         },
@@ -308,4 +311,3 @@ def sample_life_event_params():
             "expense_increase_pct": 0.1,
         },
     }
-

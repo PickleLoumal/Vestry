@@ -16,24 +16,28 @@ The verdict must state the financial reason, not just a mood label.
 
 When `travel_budget_affordability_table` has been called, the decision
 scorecard is the GenUI artifact returned by that tool. Place the returned
-`answer_token` exactly once in the final answer where the table should appear.
-Do not recreate the same scenario rows as a Markdown table.
+`answer_token` (shaped like `[artifact:<artifact_id>]`) exactly once in the
+final answer where the table should appear, on its own line as a standalone
+paragraph with a blank line before and after. Never embed it inside a
+sentence, list item, or table. Do not recreate the same scenario rows as a
+Markdown table.
 
 Only write a compact prose fallback if the table tool was unavailable or
 returned `missing_inputs`.
 
 Rules:
 
-- Every currency amount or months figure from tools must be cited with `[ref:...]`.
+- Every currency amount or duration from tools must be rendered with `[value:<current-turn-evidence-alias>]`.
+- Qualitative and comparative conclusions must use `[cite:<alias>[,<alias>...]]` when their support is not fully expressed by visible value slots.
 - If a scenario lacks a computed recovery plan, write `uncomputed` and explain the missing input.
-- Do not mix raw numbers and citations for the same metric.
+- Do not mix raw quantities and value markers for the same metric.
 - Do not output both a GenUI artifact table and a Markdown scenario table.
 
 ## Tested budget
 
 For a safe budget or cap, include:
 
-- **Recommended cap:** cited from a tested tool fact.
+- **Recommended cap:** rendered from tested simulation evidence.
 - **User-budget verdict:** whether the user's intended spend is below, within, or above the destination budget bands.
 - **Cheaper version:** usually the `minimum` scenario when it preserves the trip's core purpose.
 - **Do-not-book-above line:** the tested amount above which runway, debt, or recovery becomes unacceptable.

@@ -59,8 +59,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         id=account_data.get("id", ""),
         name=account_data.get("name", ""),
         type=account_data.get("type", ""),
-        subtype=account_data.get("subtype"),
-        currency_code=account_data.get("currency_code", "HKD"),
+        currency_code=account_data["currency_code"],
         current_balance=float(account_data.get("current_balance", 0) or 0),
         opening_balance_as_of=account_data.get("opening_balance_as_of"),
         current_balance_reporting=(
@@ -377,7 +376,7 @@ async def update_account(
             account_id=account_id,
             name=request.name,
             currency_code=request.currency_code,
-            account_role=request.account_role,
+            account_type=request.account_type,
             include_net_worth=request.include_net_worth,
             notes=request.notes,
             card_network=request.card_network,
@@ -385,9 +384,6 @@ async def update_account(
                 request.card_last4
                 if "card_last4" in request.model_fields_set
                 else _UNSET
-            ),
-            subtype=(
-                request.subtype if "subtype" in request.model_fields_set else _UNSET
             ),
             credit_card=(
                 request.credit_card.model_dump()
@@ -439,7 +435,7 @@ async def list_accounts(
             accounts = await repo.list_accounts(normalized)
         else:
             accounts = []
-            for acct_type in ["asset", "liability", "expense", "income"]:
+            for acct_type in ["asset", "liability"]:
                 accounts.extend(await repo.list_accounts(acct_type))
 
         return {
@@ -463,7 +459,6 @@ async def create_account(
         created = await repo.create_account(
             name=request.name,
             account_type=request.account_type,
-            subtype=request.subtype,
             currency_code=request.currency_code,
             opening_balance=request.opening_balance,
             opening_balance_as_of=request.opening_balance_as_of,

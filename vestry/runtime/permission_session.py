@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.logging import get_logger
-from vestry.orchestrator.langgraph.types import thaw_json_object
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
     PendingToolInvocation,
@@ -18,6 +20,7 @@ from vestry.runtime.contracts import (
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
 )
+from vestry.runtime.json_types import thaw_json_object
 
 logger = get_logger(__name__)
 
@@ -29,6 +32,29 @@ class DurableToolContinuationState:
     status: str
     recoverable: bool
     retry_after_seconds: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DurableToolContinuationClaim:
+    """Database-authoritative execution ownership for one resolved blocker."""
+
+    user_id: str
+    session_id: str
+    run_id: str
+    call_id: str
+    lease_id: str
+
+
+class DurableToolContinuationLeaseLost(RuntimeError):
+    """Another worker owns the resumable permission frontier."""
+
+    retryable = True
+
+
+class DurableToolContinuationCorruption(RuntimeError):
+    """A claimed private permission checkpoint is not executable."""
+
+    retryable = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +103,19 @@ class PermissionSession:
         return (actor, session_id, call_id)
 
     @staticmethod
+    def _intent_lease_from_pending(pending: PendingToolPermission | None) -> str | None:
+        if pending is None or not isinstance(pending.runtime_metadata, Mapping):
+            return None
+        raw_lease_id = pending.runtime_metadata.get("intent_lease_id")
+        if not isinstance(raw_lease_id, str) or not raw_lease_id.strip():
+            return None
+        try:
+            UUID(raw_lease_id)
+        except ValueError:
+            return None
+        return raw_lease_id
+
+    @staticmethod
     def _resolution_from_payload(
         payload: object,
     ) -> ToolPermissionResolution | None:
@@ -100,11 +139,24 @@ class PermissionSession:
 
     @staticmethod
     def serialize_pending(pending: PendingToolPermission) -> dict[str, Any]:
+        if pending.attribution_snapshot is None:
+            raise ValueError(
+                "Pending tool permission requires an attribution snapshot"
+            )
+        attribution_snapshot = AttributionRunSnapshot.model_validate_json(
+            json.dumps(
+                pending.attribution_snapshot,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        )
         payload = {
             "session_id": pending.session_id,
             "actor": pending.actor,
             "call_id": pending.call_id,
-            "tool_name": pending.tool_name,
+            "wire_tool_name": pending.wire_tool_name,
+            "effective_tool_name": pending.effective_tool_name,
+            "tool_ref": pending.tool_ref,
             "arguments": thaw_json_object(pending.arguments),
             "previous_response_id": pending.previous_response_id,
             "provider": pending.provider,
@@ -121,7 +173,9 @@ class PermissionSession:
                 {
                     "index": call.index,
                     "call_id": call.call_id,
-                    "tool_name": call.tool_name,
+                    "wire_tool_name": call.wire_tool_name,
+                    "effective_tool_name": call.effective_tool_name,
+                    "tool_ref": call.tool_ref,
                     "arguments": thaw_json_object(call.arguments),
                     **(
                         {"item_id": call.item_id}
@@ -146,9 +200,7 @@ class PermissionSession:
                 }
                 for call in pending.deferred_calls
             ],
-            "collected_facts": [
-                thaw_json_object(fact) for fact in pending.collected_facts
-            ],
+            "attribution_snapshot": attribution_snapshot.model_dump(mode="json"),
             "original_query": pending.original_query,
         }
         if pending.item_id is not None:
@@ -184,7 +236,9 @@ class PermissionSession:
             return None
         if payload.get("actor") != actor:
             return None
-        tool_name = payload.get("tool_name")
+        wire_tool_name = payload.get("wire_tool_name")
+        effective_tool_name = payload.get("effective_tool_name")
+        tool_ref = payload.get("tool_ref")
         arguments = payload.get("arguments")
         previous_response_id = payload.get("previous_response_id")
         provider = payload.get("provider")
@@ -192,7 +246,7 @@ class PermissionSession:
         continuation_state = payload.get("continuation_state")
         prepared_outputs = payload.get("prepared_outputs")
         deferred_calls = payload.get("deferred_calls")
-        collected_facts = payload.get("collected_facts")
+        attribution_snapshot = payload.get("attribution_snapshot")
         original_query = payload.get("original_query")
         run_id = payload.get("run_id")
         runtime_metadata = payload.get("runtime_metadata")
@@ -202,20 +256,37 @@ class PermissionSession:
         provider_turn = payload.get("provider_turn")
         raw_arguments = payload.get("raw_arguments")
         if not (
-            isinstance(tool_name, str)
-            and tool_name.strip()
+            isinstance(wire_tool_name, str)
+            and wire_tool_name.strip()
+            and isinstance(effective_tool_name, str)
+            and effective_tool_name.strip()
+            and isinstance(tool_ref, str)
+            and tool_ref.strip()
             and isinstance(arguments, Mapping)
             and isinstance(previous_response_id, str)
             and previous_response_id.strip()
             and isinstance(provider, str)
             and provider.strip()
+            and isinstance(attribution_snapshot, Mapping)
         ):
+            return None
+        try:
+            canonical_attribution_snapshot = AttributionRunSnapshot.model_validate_json(
+                json.dumps(
+                    attribution_snapshot,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            ).model_dump(mode="json")
+        except ValueError:
             return None
         return PendingToolPermission(
             session_id=session_id,
             actor=actor,
             call_id=call_id,
-            tool_name=tool_name,
+            wire_tool_name=wire_tool_name,
+            effective_tool_name=effective_tool_name,
+            tool_ref=tool_ref,
             arguments=thaw_json_object(arguments),
             previous_response_id=previous_response_id,
             provider=provider,
@@ -234,7 +305,9 @@ class PermissionSession:
                 PendingToolInvocation(
                     index=int(item.get("index", index)),
                     call_id=str(item.get("call_id", "")),
-                    tool_name=str(item.get("tool_name", "")),
+                    wire_tool_name=str(item.get("wire_tool_name", "")),
+                    effective_tool_name=str(item.get("effective_tool_name", "")),
+                    tool_ref=str(item.get("tool_ref", "")),
                     arguments=thaw_json_object(item.get("arguments", {})),
                     item_id=(
                         item.get("item_id")
@@ -267,14 +340,16 @@ class PermissionSession:
                 and isinstance(item, Mapping)
                 and isinstance(item.get("call_id"), str)
                 and item.get("call_id")
-                and isinstance(item.get("tool_name"), str)
-                and item.get("tool_name")
+                and isinstance(item.get("wire_tool_name"), str)
+                and item.get("wire_tool_name")
+                and isinstance(item.get("effective_tool_name"), str)
+                and item.get("effective_tool_name")
+                and isinstance(item.get("tool_ref"), str)
+                and item.get("tool_ref")
                 and isinstance(item.get("arguments", {}), Mapping)
             ),
-            collected_facts=(
-                tuple(thaw_json_object(item) for item in collected_facts)
-                if isinstance(collected_facts, list)
-                else ()
+            attribution_snapshot=(
+                canonical_attribution_snapshot
             ),
             original_query=original_query if isinstance(original_query, str) else None,
             run_id=run_id if isinstance(run_id, str) else None,
@@ -338,11 +413,21 @@ class PermissionSession:
                 payload = await durable_method(**kwargs)
             except Exception as exc:
                 logger.warning(
-                    "langgraph_private_continuation_restore_failed",
+                    "vestry_loop_private_continuation_restore_failed",
                     error=str(exc),
                     session_id=session_id,
                     call_id=call_id,
                 )
+                if claim:
+                    self._claims.pop(
+                        self._key(
+                            session_id=session_id,
+                            call_id=call_id,
+                            actor=actor,
+                        ),
+                        None,
+                    )
+                    raise
                 return None
             pending = self.pending_from_payload(
                 payload,
@@ -352,65 +437,63 @@ class PermissionSession:
             )
             if pending is not None and claim:
                 resolution = self._resolution_from_payload(payload)
-                if resolution is not None:
-                    self._claimed_resolutions[
-                        self._key(
+                if resolution is None:
+                    key = self._key(
+                        session_id=session_id,
+                        call_id=call_id,
+                        actor=actor,
+                    )
+                    lease_id = self._claims.get(key)
+                    release = getattr(
+                        self._memory_service,
+                        "release_tool_continuation",
+                        None,
+                    )
+                    if callable(release) and lease_id is not None:
+                        await release(
                             session_id=session_id,
                             call_id=call_id,
-                            actor=actor,
+                            user_id=owner,
+                            lease_id=lease_id,
                         )
-                    ] = resolution
-            if pending is None and claim:
-                self._claims.pop(
+                    self._claims.pop(key, None)
+                    raise DurableToolContinuationCorruption(
+                        "Claimed tool continuation is missing its resolution"
+                    )
+                self._claimed_resolutions[
                     self._key(
                         session_id=session_id,
                         call_id=call_id,
                         actor=actor,
-                    ),
-                    None,
-                )
-            return pending
-
-        # Backward-compatible restore for records created before the private
-        # continuation table existed. New checkpoints are never written into
-        # interaction metadata because that metadata is returned by history APIs.
-        retrieve_session_history = getattr(
-            self._memory_service,
-            "retrieve_session_history",
-            None,
-        )
-        if not callable(retrieve_session_history):
-            return None
-        try:
-            interactions = await retrieve_session_history(
-                session_id=session_id,
-                limit=25,
-                user_id=user_id or actor,
-            )
-        except Exception as exc:
-            logger.warning(
-                "langgraph_pending_permission_restore_failed",
-                error=str(exc),
-                session_id=session_id,
-                call_id=call_id,
-            )
-            return None
-        for interaction in interactions:
-            metadata = getattr(interaction, "interaction_metadata", None)
-            if not isinstance(metadata, Mapping):
-                continue
-            pending_items = metadata.get("pending_tool_permissions")
-            if not isinstance(pending_items, list):
-                continue
-            for item in pending_items:
-                pending = self.pending_from_payload(
-                    item,
+                    )
+                ] = resolution
+            if pending is None and claim:
+                key = self._key(
                     session_id=session_id,
                     call_id=call_id,
                     actor=actor,
                 )
-                if pending is not None:
-                    return pending
+                lease_id = self._claims.get(key)
+                if payload is not None:
+                    release = getattr(
+                        self._memory_service,
+                        "release_tool_continuation",
+                        None,
+                    )
+                    if callable(release) and lease_id is not None:
+                        await release(
+                            session_id=session_id,
+                            call_id=call_id,
+                            user_id=owner,
+                            lease_id=lease_id,
+                        )
+                    self._claims.pop(key, None)
+                    raise DurableToolContinuationCorruption(
+                        "Claimed tool continuation snapshot is invalid"
+                    )
+                self._claims.pop(key, None)
+            return pending
+
         return None
 
     async def get_or_restore_pending(
@@ -424,19 +507,20 @@ class PermissionSession:
         if self._store is None:
             raise RuntimeError("Tool permission session store is not configured")
         existing: PendingToolPermission | None = None
-        try:
+        with suppress(KeyError):
             existing = self._store.get(
                 session_id=session_id,
                 call_id=call_id,
                 actor=actor,
             )
-        except KeyError:
-            pass
 
         has_durable_claim = callable(
             getattr(self._memory_service, "claim_tool_continuation", None)
         )
-        if existing is not None and not has_durable_claim:
+        key = self._key(session_id=session_id, call_id=call_id, actor=actor)
+        if existing is not None and (
+            not has_durable_claim or key in self._claims
+        ):
             return existing
 
         restored_pending = await self.restore_pending(
@@ -449,6 +533,63 @@ class PermissionSession:
         if restored_pending is None:
             raise KeyError(f"Pending tool permission {call_id!r} was not found")
         return self._store.put(restored_pending)
+
+    async def claim_for_execution(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        actor: str,
+        user_id: str | None = None,
+    ) -> DurableToolContinuationClaim | None:
+        """Acquire and validate the permission frontier before opening a stream."""
+
+        if self._store is None:
+            raise RuntimeError("Tool permission session store is not configured")
+        owner = user_id or actor
+        key = self._key(session_id=session_id, call_id=call_id, actor=actor)
+        pending: PendingToolPermission | None = None
+        if key in self._claims:
+            with suppress(KeyError):
+                pending = self._store.get(
+                    session_id=session_id,
+                    call_id=call_id,
+                    actor=actor,
+                )
+        if pending is None:
+            pending = await self.restore_pending(
+                session_id=session_id,
+                call_id=call_id,
+                actor=actor,
+                user_id=owner,
+                claim=True,
+            )
+            if pending is None:
+                return None
+            self._store.put(pending)
+        lease_id = self._claims.get(key)
+        resolution = self._claimed_resolutions.get(key)
+        if lease_id is None:
+            raise DurableToolContinuationLeaseLost(
+                "Tool continuation was not durably claimed"
+            )
+        if resolution is None or pending.run_id is None:
+            await self.release_pending(
+                session_id=session_id,
+                call_id=call_id,
+                actor=actor,
+                user_id=owner,
+            )
+            raise DurableToolContinuationCorruption(
+                "Claimed tool continuation lacks a run identity or resolution"
+            )
+        return DurableToolContinuationClaim(
+            user_id=owner,
+            session_id=session_id,
+            run_id=pending.run_id,
+            call_id=call_id,
+            lease_id=lease_id,
+        )
 
     async def persist_pending_for_events(
         self,
@@ -475,14 +616,34 @@ class PermissionSession:
                 )
             except KeyError:
                 continue
-            await persist(
-                snapshot=self.serialize_pending(pending),
-                session_id=session_id,
-                call_id=event.call_id,
-                user_id=user_id or actor,
-                run_id=pending.run_id,
-            )
+            await self.persist_pending(pending, user_id=user_id or actor)
             seen.add(event.call_id)
+
+    async def persist_pending(
+        self,
+        pending: PendingToolPermission,
+        *,
+        user_id: str | None = None,
+    ) -> None:
+        """Commit one private continuation before its public blocker event.
+
+        The turn coordinator uses this checkpoint-first primitive when a
+        resumed parallel batch reaches its next permission boundary.  Keeping
+        persistence independent of public event construction lets the run
+        emitter remain the only event-envelope owner while preserving the
+        crash invariant: a blocker is never observable before it is durable.
+        """
+
+        persist = getattr(self._memory_service, "persist_tool_continuation", None)
+        if not callable(persist):
+            return
+        await persist(
+            snapshot=self.serialize_pending(pending),
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            user_id=user_id or pending.actor,
+            run_id=pending.run_id,
+        )
 
     async def list_durable_states(
         self,
@@ -542,15 +703,62 @@ class PermissionSession:
     ) -> None:
         complete = getattr(self._memory_service, "complete_tool_continuation", None)
         key = self._key(session_id=session_id, call_id=call_id, actor=actor)
-        lease_id = self._claims.pop(key, None)
-        self._claimed_resolutions.pop(key, None)
+        lease_id = self._claims.get(key)
         if callable(complete):
-            await complete(
+            if lease_id is None:
+                raise DurableToolContinuationLeaseLost(
+                    "Cannot complete a durable continuation without its lease"
+                )
+            completed = await complete(
                 session_id=session_id,
                 call_id=call_id,
                 user_id=user_id or actor,
                 lease_id=lease_id,
             )
+            if not completed:
+                raise DurableToolContinuationLeaseLost(
+                    "Tool continuation completion lost its execution lease"
+                )
+        self._claims.pop(key, None)
+        self._claimed_resolutions.pop(key, None)
+
+    async def repair_complete_pending(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        actor: str,
+        user_id: str | None = None,
+    ) -> bool:
+        """Retire stale private state after a canonical run terminal exists.
+
+        This is the only intentionally lease-less completion seam. It is
+        reserved for reconciliation, never execution.
+        """
+
+        complete = getattr(self._memory_service, "complete_tool_continuation", None)
+        completed = True
+        if callable(complete):
+            completed = bool(
+                await complete(
+                    session_id=session_id,
+                    call_id=call_id,
+                    user_id=user_id or actor,
+                    lease_id=None,
+                )
+            )
+        if completed:
+            key = self._key(session_id=session_id, call_id=call_id, actor=actor)
+            self._claims.pop(key, None)
+            self._claimed_resolutions.pop(key, None)
+            if self._store is not None:
+                with suppress(KeyError):
+                    self._store.pop(
+                        session_id=session_id,
+                        call_id=call_id,
+                        actor=actor,
+                    )
+        return completed
 
     async def release_pending(
         self,
@@ -561,16 +769,25 @@ class PermissionSession:
         user_id: str | None = None,
     ) -> None:
         key = self._key(session_id=session_id, call_id=call_id, actor=actor)
-        lease_id = self._claims.pop(key, None)
-        self._claimed_resolutions.pop(key, None)
+        lease_id = self._claims.get(key)
         release = getattr(self._memory_service, "release_tool_continuation", None)
-        if callable(release) and lease_id is not None:
-            await release(
+        if callable(release):
+            if lease_id is None:
+                raise DurableToolContinuationLeaseLost(
+                    "Cannot release a durable continuation without its lease"
+                )
+            released = await release(
                 session_id=session_id,
                 call_id=call_id,
                 user_id=user_id or actor,
                 lease_id=lease_id,
             )
+            if not released:
+                raise DurableToolContinuationLeaseLost(
+                    "Tool continuation release lost its execution lease"
+                )
+        self._claims.pop(key, None)
+        self._claimed_resolutions.pop(key, None)
 
     async def complete_resolved_for_events(
         self,
@@ -603,6 +820,17 @@ class PermissionSession:
         actor: str,
     ) -> ToolPermissionResolution | None:
         return self._claimed_resolutions.get(
+            self._key(session_id=session_id, call_id=call_id, actor=actor)
+        )
+
+    def claimed_lease_id(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        actor: str,
+    ) -> str | None:
+        return self._claims.get(
             self._key(session_id=session_id, call_id=call_id, actor=actor)
         )
 
@@ -666,6 +894,13 @@ class PermissionSession:
             answers=normalized_answers,
         )
         key = self._key(session_id=session_id, call_id=call_id, actor=actor)
+        local_pending: PendingToolPermission | None = None
+        with suppress(KeyError):
+            local_pending = self._store.get(
+                session_id=session_id,
+                call_id=call_id,
+                actor=actor,
+            )
         durable_resolve = getattr(
             self._memory_service,
             "resolve_tool_continuation",
@@ -692,7 +927,11 @@ class PermissionSession:
                 raise KeyError(f"Pending tool permission {call_id!r} was not found")
 
             already_owned_locally = key in self._claims
-            lease_id = self._claims.get(key) or str(uuid4())
+            lease_id = (
+                self._claims.get(key)
+                or self._intent_lease_from_pending(local_pending)
+                or str(uuid4())
+            )
             claimed_payload = await durable_claim(
                 session_id=session_id,
                 call_id=call_id,
@@ -772,4 +1011,11 @@ class PermissionSession:
         )
 
 
-__all__ = ["PermissionResolutionResult", "PermissionSession"]
+__all__ = [
+    "DurableToolContinuationClaim",
+    "DurableToolContinuationCorruption",
+    "DurableToolContinuationLeaseLost",
+    "DurableToolContinuationState",
+    "PermissionResolutionResult",
+    "PermissionSession",
+]

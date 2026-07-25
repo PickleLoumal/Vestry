@@ -14,9 +14,11 @@ the *next* session:
 - An agreed repeatable workflow or a stable past conclusion
   -> `memory_type="playbook"`
 
-Do not call `remember` for ephemeral state, live numbers, fact-row
-references, or things you can re-derive from the ledger next time. If
-a closely-related memory already exists, prefer `supersedes_id=` over
+Do not call `remember` for ephemeral state, live numbers, turn-local
+evidence aliases, `[value:...]` / `[cite:...]` authoring markers, or things
+you can re-derive from the ledger next time. The runtime persists the
+global claim/evidence graph; memory stores only durable narrative context.
+If a closely-related memory already exists, prefer `supersedes_id=` over
 writing a near-duplicate.
 
 If you do not call `remember` this turn, an automatic extractor may

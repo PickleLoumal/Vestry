@@ -11,9 +11,4 @@ import type { TriggerCompileRequestTriggers } from './triggerCompileRequestTrigg
 export interface TriggerCompileRequest {
   description?: TriggerCompileRequestDescription
   triggers?: TriggerCompileRequestTriggers
-  /**
-   * @minLength 1
-   * @maxLength 128
-   */
-  timezone?: string
 }

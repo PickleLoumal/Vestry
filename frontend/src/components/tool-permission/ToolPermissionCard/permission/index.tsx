@@ -3,10 +3,18 @@ import { useState } from 'react'
 import { normalizeMemoryMarkdown } from '@/components/memory/memoryMarkdown'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
+import {
+  VESTRY_DECISION_VISIBLE_MS,
+  type VestryDecisionOutcome,
+  type VestryDecisionPendingAction,
+  VestryDecisionPill,
+  VestryDecisionRequest,
+} from '@/components/ui/VestryDecisionBar'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
-import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
+import { BookOpen02Icon, Tick02Icon, WorkflowCircle06Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -16,7 +24,11 @@ import { formatCellValue, humanizeKey } from '../shared/formatters'
 import { permissionStatusBadgeClass, permissionStatusLabel } from '../shared/statusLabels'
 import type { PermissionCardProps } from '../types'
 
-type PendingAction = 'approve' | 'reject' | null
+export type CompactDecisionPendingAction = VestryDecisionPendingAction
+export type PermissionDecisionOutcome = VestryDecisionOutcome
+export const PERMISSION_DECISION_VISIBLE_MS = VESTRY_DECISION_VISIBLE_MS
+export const CompactDecisionRequestRow = VestryDecisionRequest
+export const PermissionDecisionPill = VestryDecisionPill
 
 const PERMISSION_FIELD_ORDER = [
   'type',
@@ -80,6 +92,9 @@ const isRememberPermission = (permission: ToolPermissionState): boolean => {
 const isAutomationPermission = (permission: ToolPermissionState): boolean =>
   permission.toolName === 'automation_manage'
 
+const isDreamProfilePermission = (permission: ToolPermissionState): boolean =>
+  permission.toolName === 'dream_profile_commit'
+
 const automationActionTitle = (action: unknown) => {
   const value = textValue(action) ?? 'change'
   const labels: Record<string, string> = {
@@ -95,16 +110,31 @@ const automationActionTitle = (action: unknown) => {
   return labels[value] ?? 'Change Automation'
 }
 
-const formatAutomationTime = (value: unknown) => {
+const automationActionDescription = (action: unknown): string => {
+  const value = textValue(action) ?? 'change'
+  const descriptions: Record<string, string> = {
+    create: 'create an automation',
+    update: 'update an automation',
+    pause: 'pause an automation',
+    resume: 'resume an automation',
+    run_now: 'run an automation now',
+    delete: 'delete an automation',
+    mark_reviewed: 'mark an automation as reviewed',
+    reset_memory: 'reset an automation',
+  }
+  return descriptions[value] ?? 'change an automation'
+}
+
+const formatAutomationTime = (value: unknown, timezone: string) => {
   const raw = textValue(value)
   if (!raw) return null
   const date = new Date(raw)
   return Number.isNaN(date.getTime())
     ? raw
-    : `${date.toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' })} · ${raw}`
+    : `${date.toLocaleString('en-HK', { timeZone: timezone })} · ${raw}`
 }
 
-const formatAutomationTrigger = (value: unknown): string | null => {
+const formatAutomationTrigger = (value: unknown, timezone: string): string | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const expression = value as Record<string, unknown>
   const describe = (raw: unknown): string => {
@@ -113,9 +143,9 @@ const formatAutomationTrigger = (value: unknown): string | null => {
     if (node.kind === 'schedule') {
       const schedule = node.schedule as Record<string, unknown> | undefined
       if (schedule?.kind === 'once') {
-        return `Once at ${String(schedule.run_at || '—')} · ${String(schedule.timezone || 'UTC')}`
+        return `Once at ${String(schedule.run_at || '—')} · ${timezone}`
       }
-      return `Cron ${String(schedule?.expression || '—')} · ${String(schedule?.timezone || 'UTC')}`
+      return `Cron ${String(schedule?.expression || '—')} · ${timezone}`
     }
     if (node.kind === 'event') {
       const condition = node.condition as Record<string, unknown> | undefined
@@ -134,6 +164,7 @@ const formatAutomationTrigger = (value: unknown): string | null => {
 }
 
 const AutomationPermissionPreview = ({ permission }: { permission: ToolPermissionState }) => {
+  const timezone = getActiveProfileTimezone()
   const args = permission.arguments ?? {}
   const capabilities = Array.isArray(args.enabled_tool_names)
     ? args.enabled_tool_names.filter((value): value is string => typeof value === 'string')
@@ -141,14 +172,14 @@ const AutomationPermissionPreview = ({ permission }: { permission: ToolPermissio
   const skills = Array.isArray(args.skill_ids)
     ? args.skill_ids.filter((value): value is string => typeof value === 'string')
     : []
-  const trigger = formatAutomationTrigger(args.triggers)
+  const trigger = formatAutomationTrigger(args.triggers, timezone)
   const grants = capabilities.map((capability) => `${capability} · invoke · current user`)
   const rows = [
     ['Name', args.name],
     ['Automation ID', args.automation_id],
     ['Instruction', args.instruction],
     ['Trigger', trigger],
-    ['First run', formatAutomationTime(args.first_run_at)],
+    ['First run', formatAutomationTime(args.first_run_at, timezone)],
     ['Model', [args.provider, args.model].filter(Boolean).join(' · ') || null],
     ['Skills', skills.length ? skills.join(', ') : null],
     ['Capabilities', capabilities.length ? capabilities.join(', ') : null],
@@ -319,30 +350,28 @@ const PermissionFooter = ({
     <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
       <Button
         type="button"
-        variant="ghost"
+        variant="outline"
         size="sm"
-        className="h-8 w-full gap-1.5 px-2 text-[12px] font-normal text-zinc-500 hover:text-zinc-800 sm:w-auto"
+        className="w-full sm:w-auto"
         disabled={pendingAction !== null}
         aria-busy={pendingAction === 'reject'}
         onClick={() => {
           onDecision(false)
         }}
       >
-        <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
         {pendingAction === 'reject' ? 'Declining…' : 'Decline'}
       </Button>
       <Button
         type="button"
         variant="default"
         size="sm"
-        className="h-8 w-full gap-1.5 rounded-md px-3 text-[12px] font-medium sm:w-auto"
+        className="w-full sm:w-auto"
         disabled={pendingAction !== null}
         aria-busy={pendingAction === 'approve'}
         onClick={() => {
           onDecision(true)
         }}
       >
-        <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.8} aria-hidden />
         {pendingAction === 'approve' ? 'Authorizing…' : 'Authorize'}
       </Button>
     </div>
@@ -351,10 +380,11 @@ const PermissionFooter = ({
 
 export const PermissionRequestCard = ({ permission, onDecision }: PermissionCardProps) => {
   const argumentEntries = displayArgumentEntries(permission)
-  const [pendingAction, setPendingAction] = useState<PendingAction>(null)
+  const [pendingAction, setPendingAction] = useState<CompactDecisionPendingAction>(null)
   const isPending = permission.status === 'pending'
   const isRemember = isRememberPermission(permission)
   const isAutomation = isAutomationPermission(permission)
+  const isDreamProfile = isDreamProfilePermission(permission)
   const args = permission.arguments ?? {}
   const headerTitle = isRemember
     ? (textValue(args.title) ?? 'Memory update')
@@ -383,6 +413,53 @@ export const PermissionRequestCard = ({ permission, onDecision }: PermissionCard
     } finally {
       setPendingAction(null)
     }
+  }
+
+  if (isDreamProfile && isPending && onDecision) {
+    return (
+      <VestryDecisionRequest
+        icon={BookOpen02Icon}
+        iconLabel="Dream"
+        message="Vestry Agent would like to update your personal profile."
+        pendingAction={pendingAction}
+        onDecision={(approved) => {
+          void handleDecision(approved)
+        }}
+      />
+    )
+  }
+
+  if (isRemember && isPending && onDecision) {
+    return (
+      <VestryDecisionRequest
+        icon={BookOpen02Icon}
+        iconLabel="Memory"
+        message="Vestry Agent would like to update your memory."
+        pendingAction={pendingAction}
+        onDecision={(approved) => {
+          void handleDecision(approved)
+        }}
+      />
+    )
+  }
+
+  if (isAutomation && isPending && onDecision) {
+    return (
+      <VestryDecisionRequest
+        icon={WorkflowCircle06Icon}
+        iconLabel="Automation"
+        message={`Vestry would like to ${automationActionDescription(args.action)}.`}
+        secondaryText={textValue(args.name)}
+        pendingAction={pendingAction}
+        onDecision={(approved) => {
+          void handleDecision(approved)
+        }}
+      />
+    )
+  }
+
+  if ((isRemember || isAutomation) && !isPending) {
+    return null
   }
 
   return (

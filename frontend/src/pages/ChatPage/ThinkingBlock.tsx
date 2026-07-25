@@ -1,20 +1,15 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { ChevronRightIcon } from '@/components/ui/Icons'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
-import type {
-  FactRow,
-  LogChunk,
-  NormalizedToolDisplay,
-  UsageSummary,
-  VerifiedClaim,
-} from '@/shared/api/streaming'
+import type { LogChunk, NormalizedToolDisplay, UsageSummary } from '@/shared/api/streaming'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { RunActivityTimeline } from './RunActivityTimeline'
+import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
+import { RunActivityTimeline, hasActiveRunTimelineCandidate } from './RunActivityTimeline'
 import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
 import type { ReasoningDeltaEvent, RunTimelineItem, ThinkingTimelineEvent } from './types'
-import { syncAnchorTailSpacerDom } from './useChatScroll'
 
 type MetadataValue = Record<string, unknown>
 
@@ -30,7 +25,7 @@ type IndicatorValueItem = {
   indicator: string
   value?: number | string | null
   currency?: string | null
-  /** FactRow.group from evidence; contiguous runs shape section breaks in the UI */
+  /** Evidence group; contiguous runs shape section breaks in the UI. */
   group?: string | null
   metadata?: Record<string, unknown> | null
 }
@@ -53,52 +48,6 @@ type ExpenseTableData = {
 type AskedQuestionDisplayItem = {
   question: string
   answer: string | null
-}
-
-const readPixelHeight = (element: HTMLElement | null): number => {
-  const raw = element?.style.height ?? ''
-  const value = Number.parseFloat(raw)
-  return Number.isFinite(value) ? value : 0
-}
-
-type ThinkingToggleMetrics = {
-  scroller: HTMLElement
-  reserve: HTMLElement | null
-  beforeScrollTop: number
-}
-
-const captureThinkingToggleMetrics = (button: HTMLElement): ThinkingToggleMetrics | null => {
-  const thinkingPanel = button.closest('[data-thinking-panel]')
-  const scroller = thinkingPanel?.closest('[data-chat-scroll-container]') as HTMLElement | null
-  const reserve = scroller?.querySelector('[data-chat-collapse-reserve]') as HTMLElement | null
-  if (!scroller) {
-    return null
-  }
-
-  return {
-    scroller,
-    reserve,
-    beforeScrollTop: scroller.scrollTop,
-  }
-}
-
-/**
- * Toggle compensation runs synchronously (layout effect) so a collapse near the
- * max scroll position cannot clamp scrollTop before the spacer is fixed up. The
- * spacer itself is recomputed with the shared absolute anchor formula — the old
- * incremental (before − delta) math drifted and silently ate the anchor scroll
- * bound whenever it clamped at 0 or a stream resize landed inside the window.
- */
-const adjustThinkingToggleSpacer = (metrics: ThinkingToggleMetrics | null) => {
-  if (!metrics) {
-    return
-  }
-  const { scroller, reserve, beforeScrollTop } = metrics
-  if (reserve) {
-    reserve.style.height = '0px'
-  }
-  syncAnchorTailSpacerDom(scroller)
-  scroller.scrollTop = beforeScrollTop
 }
 
 type ToolDisplayMetadata = NormalizedToolDisplay
@@ -720,7 +669,11 @@ const toBookkeepingMatchItems = (value: unknown): BookkeepingMatchItem[] => {
     .filter((item): item is BookkeepingMatchItem => item !== null)
 }
 
-const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): ToolDisplayData => {
+const extractToolDisplayData = (
+  toolName: string | null,
+  meta: MetadataValue,
+  reportingCurrency: string
+): ToolDisplayData => {
   const out: ToolDisplayData = { indicatorValues: [], tickerValues: [], reasoning: null }
   if (!toolName) return out
   const prefix = toolName.split('.').pop() ?? toolName
@@ -739,14 +692,37 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
 
   const fmtCur = (currency: string) => (v: number) =>
     `${currency} ${formatNumber(v, { maximumFractionDigits: 0 })}`
-  const fmtRunwayMo = (v: number) =>
-    v >= 9999 ? 'not depleting' : `${formatNumber(v, { maximumFractionDigits: 1 })} months`
+  const fmtRunwayMo = (v: number) => `${formatNumber(v, { maximumFractionDigits: 1 })} months`
+
+  const pushRunway = (
+    obj: Record<string, unknown>,
+    monthsKey: string,
+    stateKey: string,
+    label: string,
+    horizonKey = 'projection_horizon_months'
+  ) => {
+    const state = obj[stateKey]
+    if (state === 'not_depleting') {
+      out.indicatorValues.push({ indicator: label, value: 'not depleting' })
+      return
+    }
+    if (state === 'beyond_horizon') {
+      const horizon = obj[horizonKey]
+      const value =
+        typeof horizon === 'number' && Number.isFinite(horizon)
+          ? `more than ${formatNumber(horizon, { maximumFractionDigits: 0 })} months`
+          : 'beyond projection horizon'
+      out.indicatorValues.push({ indicator: label, value })
+      return
+    }
+    pushNum(obj, monthsKey, label, fmtRunwayMo)
+  }
 
   // ── quant_get_balance ──
   if (prefix === 'quant_get_balance') {
     const b = asRecord(meta.balance)
     if (b) {
-      const cur = typeof b.currency === 'string' ? b.currency : 'HKD'
+      const cur = typeof b.currency === 'string' ? b.currency : reportingCurrency
       const f = fmtCur(cur)
       pushNum(b, 'net_worth', 'Net Worth', f)
       pushNum(b, 'liquid_assets', 'Liquid Assets', f)
@@ -759,7 +735,7 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
   if (prefix === 'quant_get_income') {
     const b = asRecord(meta.income_breakdown)
     if (b) {
-      const cur = typeof b.currency === 'string' ? b.currency : 'HKD'
+      const cur = typeof b.currency === 'string' ? b.currency : reportingCurrency
       const period = typeof b.period === 'string' ? b.period : ''
       const f = fmtCur(cur)
       pushNum(b, 'total_income', `Total Income${period ? ` (${period})` : ''}`, f)
@@ -841,7 +817,7 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
     // `summary` is a lightweight extract that survives _HEAVY_KEYS stripping
     const s = asRecord(meta.summary)
     if (s) {
-      const f = fmtCur('HKD')
+      const f = fmtCur(reportingCurrency)
       pushNum(s, 'net_worth', 'Net Worth', f)
       pushNum(s, 'total_assets', 'Total Assets', f)
       pushNum(s, 'total_liabilities', 'Liabilities', f)
@@ -862,13 +838,19 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
       const runwayMonths =
         typeof s.net_burn_runway_months === 'number' ? s.net_burn_runway_months : s.runway_months
       const mo = typeof runwayMonths === 'number' ? runwayMonths : null
-      if (mo != null && Number.isFinite(mo)) {
+      const runwayState =
+        typeof s.net_burn_runway_state === 'string' ? s.net_burn_runway_state : null
+      if (runwayState === 'not_depleting') {
+        out.indicatorValues.push({ indicator: 'Net-Burn Runway', value: 'not depleting' })
+      } else if (runwayState === 'beyond_horizon') {
         out.indicatorValues.push({
           indicator: 'Net-Burn Runway',
-          value:
-            mo >= 9999
-              ? 'not depleting'
-              : `${formatNumber(mo, { maximumFractionDigits: 0 })} months`,
+          value: 'beyond projection horizon',
+        })
+      } else if (mo != null && Number.isFinite(mo)) {
+        out.indicatorValues.push({
+          indicator: 'Net-Burn Runway',
+          value: `${formatNumber(mo, { maximumFractionDigits: 0 })} months`,
         })
       }
       const runwayStatus =
@@ -876,10 +858,11 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
       if (typeof runwayStatus === 'string') {
         out.indicatorValues.push({ indicator: 'Net-Burn Status', value: runwayStatus })
       }
-      if (typeof s.savings_rate === 'number' && Number.isFinite(s.savings_rate as number)) {
+      const savingsRate = s.savings_rate_percent
+      if (typeof savingsRate === 'number' && Number.isFinite(savingsRate)) {
         out.indicatorValues.push({
           indicator: 'Savings Rate',
-          value: `${formatNumber(s.savings_rate as number, { maximumFractionDigits: 1 })}%`,
+          value: `${formatNumber(savingsRate, { maximumFractionDigits: 1 })}%`,
         })
       }
       pushNum(s, 'shock_net', 'Shock Net', f)
@@ -919,20 +902,25 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
     const report = asRecord(meta.report)
     const sim = asRecord(meta.simulation) ?? asRecord(report?.simulation)
     if (sim) {
-      pushNum(
+      pushRunway(
         sim,
         'emergency_coverage_post_months',
-        'Zero-Income Coverage After Spend',
-        fmtRunwayMo
+        'emergency_coverage_post_state',
+        'Zero-Income Coverage After Spend'
       )
-      pushNum(sim, 'net_burn_runway_post_months', 'Net-Burn Runway After Spend', fmtRunwayMo)
+      pushRunway(
+        sim,
+        'net_burn_runway_post_months',
+        'net_burn_runway_post_state',
+        'Net-Burn Runway After Spend'
+      )
       pushNum(sim, 'recovery_months_to_restore_spend', 'Recovery To Restore Spend', fmtRunwayMo)
     }
   }
 
   // ── cashflow_project_runway ──
   if (prefix === 'cashflow_project_runway') {
-    pushNum(meta, 'base_scenario_months', 'Income-Stable Runway', fmtRunwayMo)
+    pushRunway(meta, 'base_scenario_months', 'base_scenario_state', 'Income-Stable Runway')
     const bp = meta.bankruptcy_probability
     if (typeof bp === 'number' && Number.isFinite(bp)) {
       out.indicatorValues.push({
@@ -980,22 +968,24 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
 
   // ── Scout tools + market_snapshot: extracted_price + market_data → ticker_values ──
   if (prefix === 'market_snapshot' || prefix.startsWith('scout_')) {
+    const scoutPriceCurrency =
+      typeof meta.price_currency === 'string' ? meta.price_currency.trim().toUpperCase() : ''
     // extracted_price → single indicator
     const ep = meta.extracted_price
-    if (typeof ep === 'number' && Number.isFinite(ep)) {
+    if (typeof ep === 'number' && Number.isFinite(ep) && scoutPriceCurrency) {
       out.indicatorValues.push({
         indicator: 'Extracted Price',
-        value: `HKD ${formatNumber(ep, { maximumFractionDigits: 0 })}`,
+        value: `${scoutPriceCurrency} ${formatNumber(ep, { maximumFractionDigits: 0 })}`,
       })
     }
     // price_breakdown → indicators
     const pb = asRecord(meta.price_breakdown)
-    if (pb) {
+    if (pb && scoutPriceCurrency) {
       for (const [label, amount] of Object.entries(pb)) {
         if (typeof amount === 'number' && Number.isFinite(amount)) {
           out.indicatorValues.push({
             indicator: label,
-            value: `HKD ${formatNumber(amount, { maximumFractionDigits: 0 })}`,
+            value: `${scoutPriceCurrency} ${formatNumber(amount, { maximumFractionDigits: 0 })}`,
           })
         }
       }
@@ -1024,8 +1014,10 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
 const META_ROW_GAP_CLASS = 'gap-3'
 const META_LABEL_COL_CLASS = 'w-14 shrink-0'
 /** Tool headers stay inline: verb + name with CSS gap (flex collapses bare whitespace). */
-const TOOL_HEADER_VERB_CLASS = 'shrink-0 text-[13px] font-normal text-zinc-400 py-0.5'
+const TOOL_HEADER_VERB_CLASS = 'shrink-0 font-normal text-zinc-400'
 const TOOL_HEADER_ROW_CLASS = 'inline-flex min-w-0 max-w-full items-baseline gap-1.5'
+const THINKING_SUMMARY_CLASS =
+  'vestry-type-normal inline-flex items-baseline text-zinc-500 transition-colors'
 
 /** Fade in/out for timeline rows — matches expand/collapse easing in this file */
 const THINKING_TIMELINE_EASE = [0.23, 1, 0.32, 1] as const
@@ -1182,7 +1174,6 @@ const TOOL_DEFAULT_SUMMARY_LABELS = new Set(
     'Prepay vs invest comparison',
     'Anomaly detection',
     'Burn rate statistics',
-    'Researching destination costs',
     'Building travel budget',
     'Comparing travel scenarios',
     'Calculating travel recovery plan',
@@ -1295,7 +1286,7 @@ const renderStepAction = (action: string) => {
         <>
           <span className="text-zinc-400 font-normal">Failed</span>{' '}
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>{' '}
-          <span className="text-zinc-400 text-[11px] truncate max-w-[200px]">{m[2]}</span>
+          <span className="vestry-type-small text-zinc-400 truncate max-w-[200px]">{m[2]}</span>
         </>
       ),
     ],
@@ -1641,10 +1632,8 @@ const renderAlignedToolHeaderAction = (
   if (completed) {
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
-        <span className="shrink-0 text-[13px] font-normal text-zinc-700 py-0.5">
-          {TOOL_FINISHED_VERB}
-        </span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="shrink-0 font-normal text-zinc-700">{TOOL_FINISHED_VERB}</span>{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span className="font-mono text-[12px] text-zinc-500 tracking-tight">{completed[1]}</span>
           {chevron}
         </span>
@@ -1656,7 +1645,7 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Calling', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{calling[1]}</span>
           {chevron}
         </span>
@@ -1668,7 +1657,7 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Executing', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{executing[1]}</span>
           {chevron}
         </span>
@@ -1681,7 +1670,7 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Asking', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           {count ? <span>{count}</span> : null}
           {count ? ' ' : null}
           <span className={count ? 'text-zinc-500' : undefined}>
@@ -1696,8 +1685,8 @@ const renderAlignedToolHeaderAction = (
   if (askedQuestion) {
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
-        <span className="shrink-0 text-[13px] font-normal text-zinc-700 py-0.5">Asked</span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="shrink-0 font-normal text-zinc-700">Asked</span>{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span>{askedQuestion[1]}</span>{' '}
           <span className="text-zinc-500">
             {askedQuestion[1] === '1' ? 'question' : 'questions'}
@@ -1712,7 +1701,7 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText(matchedSkills[1], isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span>{matchedSkills[2]}</span>{' '}
           <span className="text-zinc-500">{matchedSkills[2] === '1' ? 'skill' : 'skills'}</span>
           {chevron}
@@ -1725,9 +1714,11 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         <span className={TOOL_HEADER_VERB_CLASS}>Failed</span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{failed[1]}</span>
-          <span className="text-zinc-400 text-[11px] truncate max-w-[200px]">{failed[2]}</span>
+          <span className="vestry-type-small text-zinc-400 truncate max-w-[200px]">
+            {failed[2]}
+          </span>
           {chevron}
         </span>
       </div>
@@ -1737,17 +1728,17 @@ const renderAlignedToolHeaderAction = (
     const [verb, ...detailParts] = action.split(/\s+/)
     const detail = detailParts.join(' ')
     return (
-      <div className={TOOL_HEADER_ROW_CLASS}>
-        {renderStatusText(verb, true, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <span className="inline-flex items-baseline gap-1.5 text-zinc-700">
+        {renderStatusText(verb, true, 'shrink-0 font-normal text-zinc-400')}
+        <span className="min-w-0 flex items-baseline gap-1.5">
           {detail}
           {chevron}
         </span>
-      </div>
+      </span>
     )
   }
   return (
-    <span className="inline-flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+    <span className="inline-flex items-baseline gap-1.5 text-zinc-700">
       {renderStepAction(action)}
       {chevron}
     </span>
@@ -1768,8 +1759,6 @@ const structuredToolVerb = (display: ToolDisplayMetadata, isActive = false): str
         return 'Running'
       case 'analysis':
         return 'Loading'
-      case 'legacy_unknown':
-        return 'Calling'
     }
   }
   if (display.state === 'success') {
@@ -1786,8 +1775,6 @@ const structuredToolVerb = (display: ToolDisplayMetadata, isActive = false): str
         return 'Loaded'
       case 'action':
         return 'Completed'
-      case 'legacy_unknown':
-        return TOOL_FINISHED_VERB
     }
   }
   if (display.state === 'error') return 'Failed'
@@ -1814,7 +1801,7 @@ const renderStructuredToolHeaderAction = (
 
   if (display.transparent_wrapper && label) {
     return (
-      <span className="flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <span className="flex items-baseline gap-1.5 text-zinc-700">
         {renderStatusText(label, isActive, '')}
         {chevron}
       </span>
@@ -1840,10 +1827,12 @@ const renderStructuredToolHeaderAction = (
   return (
     <div className={TOOL_HEADER_ROW_CLASS}>
       {renderStatusText(verb, isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-      <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
-        <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{name}</span>
+      <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
+        <span className="text-zinc-400 underline decoration-1 decoration-dotted decoration-zinc-400 underline-offset-2">
+          {name}
+        </span>
         {detail ? (
-          <span className="text-zinc-400 text-[11px] truncate max-w-[240px]">{detail}</span>
+          <span className="vestry-type-small text-zinc-400 truncate max-w-[240px]">{detail}</span>
         ) : null}
         {chevron}
       </span>
@@ -1857,8 +1846,10 @@ export const ToolActivityRow = ({
   isActive = false,
 }: { step: LogChunk; isActive?: boolean }) => {
   const [isExpanded, setIsExpanded] = useState(false)
+  const prepareLayoutChange = useChatScrollLayoutChange(isExpanded)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
+  const { currency: reportingCurrency } = useReportingCurrency()
 
   const metadata = (step.metadata ?? {}) as MetadataValue
   const metadataKeys = Object.keys(metadata).sort()
@@ -1868,12 +1859,15 @@ export const ToolActivityRow = ({
     display?.state !== 'error' &&
     !/^(Failed|Question cancelled|Denied|Rejected|Expired)\b/.test(step.action)
   const displayAction = shouldShimmer ? toInProgressAction(step.action) : step.action
-  const toolDisplay = extractToolDisplayData(toStringValue(metadata.tool), metadata)
+  const toolDisplay = extractToolDisplayData(
+    toStringValue(metadata.tool),
+    metadata,
+    reportingCurrency ?? ''
+  )
   const provider = toStringValue(metadata.provider)
   const sources = uniqueStrings(toStringArray(metadata.sources))
-  const sourceUrls = uniqueStrings(toStringArray(metadata.source_urls))
-  const sourcesTotal = toNumberValue(metadata.sources_total) || 0
-  const sourceUrlsTotal = toNumberValue(metadata.source_urls_total) || 0
+  const sourceUris = uniqueStrings(toStringArray(metadata.source_uris))
+  const sourceCount = toNumberValue(metadata.source_count) || 0
   const tickers = uniqueStrings(toStringArray(metadata.tickers))
   const indicators = uniqueStrings(toStringArray(metadata.indicators))
   const matchedSkills = uniqueStrings(
@@ -1921,8 +1915,8 @@ export const ToolActivityRow = ({
     .join(' · ')
 
   const sourceItems =
-    sourceUrls.length > 0
-      ? sourceUrls.map((url: string) => ({ label: toSourceLabel(url), href: toSourceHref(url) }))
+    sourceUris.length > 0
+      ? sourceUris.map((uri: string) => ({ label: toSourceLabel(uri), href: toSourceHref(uri) }))
       : sources.map((s: string) => ({ label: s, href: undefined as string | undefined }))
   const foundSourcesMatch = step.action.match(/Found\s+\d+\s+results\s+from\s+(\d+)\s+sources/)
   const synthesizingMatch = step.action.match(/Synthesizing\s+(\d+)\s+sources/)
@@ -1931,8 +1925,7 @@ export const ToolActivityRow = ({
     : synthesizingMatch
       ? Number.parseInt(synthesizingMatch[1], 10)
       : 0
-  const metadataTotal = Math.max(sourceUrlsTotal, sourcesTotal)
-  const totalSourceCount = actionCount > 0 ? actionCount : metadataTotal
+  const totalSourceCount = actionCount > 0 ? actionCount : sourceCount
   const sourceOverflowCount =
     totalSourceCount > sourceItems.length ? totalSourceCount - sourceItems.length : 0
 
@@ -1976,7 +1969,7 @@ export const ToolActivityRow = ({
     headerMeta,
     sourceItems,
     sources,
-    sourceUrls,
+    sourceUris,
   ])
 
   const chevronControl = (
@@ -2227,24 +2220,32 @@ export const ToolActivityRow = ({
       {hasMetadata ? (
         <button
           type="button"
-          onClick={() => setIsExpanded((v) => !v)}
+          onClick={() => {
+            const nextExpanded = !isExpanded
+            prepareLayoutChange(nextExpanded)
+            setIsExpanded(nextExpanded)
+          }}
           aria-expanded={isExpanded}
           aria-controls={panelId}
           aria-label={askedQuestionItems.length > 0 ? displayAction : undefined}
-          className="group flex w-full items-baseline justify-between gap-4 text-left focus-visible:outline-none cursor-pointer"
+          data-work-status-text
+          className="vestry-type-normal group flex w-full items-baseline justify-between gap-4 text-left focus-visible:outline-none cursor-pointer"
         >
           <div className="min-w-0 flex-1">{header}</div>
           {headerMeta && (
-            <span className="shrink-0 text-[11px] text-zinc-400 select-none whitespace-nowrap">
+            <span className="vestry-type-small shrink-0 text-zinc-400 select-none whitespace-nowrap">
               {headerMeta}
             </span>
           )}
         </button>
       ) : (
-        <div className="flex items-baseline justify-between gap-4 text-[13px] text-zinc-700 leading-relaxed">
+        <div
+          className="vestry-type-normal flex items-baseline justify-between gap-4 text-zinc-700"
+          data-work-status-text
+        >
           <div className="min-w-0 flex-1">{staticHeader}</div>
           {headerMeta && (
-            <span className="text-[11px] text-zinc-400 select-none whitespace-nowrap">
+            <span className="vestry-type-small text-zinc-400 select-none whitespace-nowrap">
               {headerMeta}
             </span>
           )}
@@ -2325,6 +2326,12 @@ const thinkingDurationMsFromTimestamps = (
   return span
 }
 
+const liveThinkingDurationMs = (thinkingStartMs: number, nowMs = Date.now()): number => {
+  if (!Number.isFinite(thinkingStartMs) || thinkingStartMs < 1_000_000_000_000) return 0
+  if (!Number.isFinite(nowMs) || nowMs <= thinkingStartMs) return 0
+  return nowMs - thinkingStartMs
+}
+
 /** RAG "Retrieved … context" rows — hidden from the timeline (older sessions may still have them). */
 const RETRIEVED_CONTEXT_ACTION_RE = /^Retrieved [\w_]+ context$/
 
@@ -2341,11 +2348,6 @@ interface ThinkingBlockProps {
   usage?: UsageSummary | null
   /** Model id used to price the run (from run_completed.provider_model). */
   pricingModelId?: string | null
-  /** Facts referenced by ordered commentary entries. */
-  facts?: FactRow[]
-  verifiedClaims?: VerifiedClaim[]
-  selectedFactId?: string | null
-  onFactSelect?: (factId: string) => void
   /** Rich renderer used by the ordered runtime timeline (permissions, proposals, etc.). */
   renderRunItem?: (
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
@@ -2364,10 +2366,6 @@ const ThinkingBlockComponent = ({
   completedDurationMs,
   usage,
   pricingModelId,
-  facts,
-  verifiedClaims,
-  selectedFactId,
-  onFactSelect,
   renderRunItem,
   collapseOnComplete = true,
 }: ThinkingBlockProps) => {
@@ -2375,32 +2373,15 @@ const ThinkingBlockComponent = ({
   const [elapsed, setElapsed] = useState(0)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  const latestReserveRef = useRef<HTMLElement | null>(null)
-  const pendingToggleMetricsRef = useRef<ThinkingToggleMetrics | null>(null)
+  const prepareLayoutChange = useChatScrollLayoutChange(isExpanded)
+  const isExpandedRef = useRef(isExpanded)
+  isExpandedRef.current = isExpanded
   useLayoutEffect(() => {
-    if (isComplete && collapseOnComplete) {
+    if (isComplete && collapseOnComplete && isExpandedRef.current) {
+      prepareLayoutChange(false)
       setIsExpanded(false)
     }
-  }, [collapseOnComplete, isComplete])
-  useLayoutEffect(() => {
-    const metrics = pendingToggleMetricsRef.current
-    if (!metrics) {
-      return
-    }
-    pendingToggleMetricsRef.current = null
-    adjustThinkingToggleSpacer(metrics)
-  }, [isExpanded])
-  useEffect(
-    () => () => {
-      const reserve = latestReserveRef.current
-      const reserveHeightBefore = readPixelHeight(reserve)
-      if (reserve && reserveHeightBefore > 0) {
-        reserve.style.height = '0px'
-      }
-    },
-    []
-  )
+  }, [collapseOnComplete, isComplete, prepareLayoutChange])
   useEffect(() => {
     if (!isComplete) {
       return
@@ -2436,6 +2417,15 @@ const ThinkingBlockComponent = ({
     }
     setElapsed(resolved)
   }, [isComplete, steps, completedDurationMs, startTime])
+  useEffect(() => {
+    if (isComplete) {
+      return
+    }
+    const updateElapsed = () => setElapsed(liveThinkingDurationMs(startTime))
+    updateElapsed()
+    const timer = window.setInterval(updateElapsed, 1000)
+    return () => window.clearInterval(timer)
+  }, [isComplete, startTime])
 
   const interleaved = useMemo(() => {
     const logSteps = steps.filter(isLogChunk)
@@ -2463,13 +2453,7 @@ const ThinkingBlockComponent = ({
         .map((s) => getCallId(s) as string)
     )
 
-    const isGraphInfraNoise = (step: LogChunk): boolean => {
-      const meta = (step.metadata ?? {}) as Record<string, unknown>
-      if (meta.phase && meta.status) return true
-      if (meta.graph) return true
-      if (step.action === 'Response ready') return true
-      return false
-    }
+    const isRuntimeInfraNoise = (step: LogChunk): boolean => step.action === 'Response ready'
 
     const segments: InterleavedSegment[] = []
     for (const event of steps) {
@@ -2477,7 +2461,7 @@ const ThinkingBlockComponent = ({
       if (!isLogChunk(event)) continue
 
       if (event.action === 'Model reasoning') continue
-      if (isGraphInfraNoise(event)) continue
+      if (isRuntimeInfraNoise(event)) continue
       if (isUserHiddenRuntimeSkillStep(event)) continue
       if (RETRIEVED_CONTEXT_ACTION_RE.test(event.action.trim())) continue
       if (event.action.startsWith('Calling ')) {
@@ -2514,18 +2498,12 @@ const ThinkingBlockComponent = ({
   }, [steps])
 
   const hasContent = interleaved.length > 0 || runTimeline.length > 0
-  const hasActiveRunTimelineItem = runTimeline.some(
-    (item) =>
-      item.kind === 'activity' ||
-      item.kind === 'tool' ||
-      item.kind === 'ask_question' ||
-      item.kind === 'proposal' ||
-      item.kind === 'verification'
-  )
+  const hasActiveRunTimelineItem = hasActiveRunTimelineCandidate(runTimeline)
   const activeInterleavedIndex =
     !isComplete && !hasActiveRunTimelineItem ? interleaved.length - 1 : -1
 
   const elapsedDuration = formatElapsedDuration(elapsed)
+  const workingDurationLabel = `Working for ${elapsedDuration}`
 
   const runCostLabel = useMemo(
     () => formatRunCostSummary(usage, pricingModelId),
@@ -2550,13 +2528,6 @@ const ThinkingBlockComponent = ({
     ].join('\n')
   }, [usage, pricingModelId, runCostLabel])
 
-  useLayoutEffect(() => {
-    const root = rootRef.current
-    const scroller = root?.closest('[data-chat-scroll-container]') as HTMLElement | null
-    const reserve = scroller?.querySelector('[data-chat-collapse-reserve]') as HTMLElement | null
-    latestReserveRef.current = reserve
-  })
-
   const timelineFadeTransition = shouldReduceMotion
     ? { duration: 0 }
     : { duration: THINKING_TIMELINE_FADE_SEC, ease: THINKING_TIMELINE_EASE }
@@ -2564,7 +2535,7 @@ const ThinkingBlockComponent = ({
   const timeline = (
     <div>
       {interleaved.length > 0 ? (
-        <div className="space-y-3 py-0.5">
+        <div className="space-y-1.5 py-0.5">
           <AnimatePresence mode="popLayout">
             {interleaved.map((seg, i) => {
               const step = seg.step
@@ -2588,10 +2559,6 @@ const ThinkingBlockComponent = ({
         items={runTimeline}
         active={!isComplete}
         messageScopeId={messageScopeId}
-        facts={facts}
-        verifiedClaims={verifiedClaims}
-        selectedFactId={selectedFactId}
-        onFactSelect={onFactSelect}
         renderItem={
           renderRunItem ??
           ((item, context) =>
@@ -2611,76 +2578,46 @@ const ThinkingBlockComponent = ({
 
   if (!hasContent && !isComplete) {
     return (
-      <div ref={rootRef} className="my-4" data-thinking-panel>
-        <span className="flex items-center text-left">
-          <span className="inline-flex items-baseline gap-1 text-sm text-zinc-800">
-            <span className="inline-flex items-baseline">
-              <Shimmer as="span">Working</Shimmer>
-            </span>
-          </span>
+      <div className="vestry-chat-working my-4" data-thinking-panel>
+        <span data-thinking-summary className={THINKING_SUMMARY_CLASS}>
+          <Shimmer as="span" textSwapOnChange={false}>
+            {workingDurationLabel}
+          </Shimmer>
         </span>
       </div>
     )
   }
 
   return (
-    <div ref={rootRef} className="my-4" data-thinking-panel>
-      {isComplete ? (
-        <>
-          <button
-            type="button"
-            onClick={(event) => {
-              pendingToggleMetricsRef.current = captureThinkingToggleMetrics(event.currentTarget)
-              setIsExpanded((value) => !value)
-            }}
-            aria-expanded={isExpanded}
-            aria-controls={panelId}
-            className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
-          >
-            <span
-              className="py-0 text-sm text-zinc-500 group-hover:text-zinc-800 transition-colors"
-              title={runCostTitle}
-            >
-              Worked for {elapsedDuration}
-            </span>
-            <motion.span
-              aria-hidden="true"
-              animate={{ rotate: isExpanded ? 90 : 0 }}
-              transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
-              className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity"
-            >
-              <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
-            </motion.span>
-          </button>
-          {previewWindow}
-        </>
-      ) : (
-        <>
-          <button
-            type="button"
-            onClick={(event) => {
-              pendingToggleMetricsRef.current = captureThinkingToggleMetrics(event.currentTarget)
-              setIsExpanded((v) => !v)
-            }}
-            aria-expanded={isExpanded}
-            aria-controls={panelId}
-            className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
-          >
-            <span className="text-sm text-zinc-800 inline-flex items-baseline gap-1">
-              <span className="inline-flex items-baseline">Working</span>
-            </span>
-            <motion.span
-              aria-hidden="true"
-              animate={{ rotate: isExpanded ? 90 : 0 }}
-              transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
-              className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity"
-            >
-              <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
-            </motion.span>
-          </button>
-          {previewWindow}
-        </>
-      )}
+    <div className="vestry-chat-working my-4" data-thinking-panel>
+      <button
+        type="button"
+        onClick={() => {
+          const nextExpanded = !isExpanded
+          prepareLayoutChange(nextExpanded)
+          setIsExpanded(nextExpanded)
+        }}
+        aria-expanded={isExpanded}
+        aria-controls={panelId}
+        className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
+      >
+        <span
+          data-thinking-summary
+          className={`${THINKING_SUMMARY_CLASS} group-hover:text-zinc-800`}
+          title={isComplete ? runCostTitle : undefined}
+        >
+          {isComplete ? `Worked for ${elapsedDuration}` : workingDurationLabel}
+        </span>
+        <motion.span
+          aria-hidden="true"
+          animate={{ rotate: isExpanded ? 90 : 0 }}
+          transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
+          className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity"
+        >
+          <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
+        </motion.span>
+      </button>
+      {previewWindow}
     </div>
   )
 }
@@ -2695,10 +2632,6 @@ const areThinkingBlockPropsEqual = (prev: ThinkingBlockProps, next: ThinkingBloc
   prev.completedDurationMs === next.completedDurationMs &&
   prev.usage === next.usage &&
   prev.pricingModelId === next.pricingModelId &&
-  prev.facts === next.facts &&
-  prev.verifiedClaims === next.verifiedClaims &&
-  prev.selectedFactId === next.selectedFactId &&
-  prev.onFactSelect === next.onFactSelect &&
   prev.renderRunItem === next.renderRunItem &&
   prev.collapseOnComplete === next.collapseOnComplete
 

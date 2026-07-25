@@ -37,13 +37,13 @@ import {
   useUpdateAutomation,
 } from '@/features/automations/hooks'
 import type { AutomationRun, AutomationUpsertInput } from '@/features/automations/types'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import {
   CHAT_MODEL_PROVIDERS,
   chatModelIdForEffort,
   getModelById,
   providerForChatModel,
-  providerOptionsForChatModel,
 } from '@/pages/ChatPage/chatModelSelection'
 import {
   Cancel01Icon,
@@ -61,7 +61,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 
-function formatDate(value: string | null) {
+function formatDate(value: string | null, timezone: string) {
   if (!value) return '—'
   const date = new Date(value)
   return Number.isNaN(date.getTime())
@@ -71,6 +71,7 @@ function formatDate(value: string | null) {
         day: 'numeric',
         hour: 'numeric',
         minute: '2-digit',
+        timeZone: timezone,
       }).format(date)
 }
 
@@ -100,6 +101,7 @@ function cronParts(expression: string) {
 }
 
 export function AutomationDetailPage() {
+  const profileTimezone = useProfileTimezone()
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const automation = useAutomation(id)
@@ -209,10 +211,7 @@ export function AutomationDetailPage() {
   }
 
   const configuredMode = item.execution_config.options.mode
-  const provider = selectedProvider(
-    item.execution_config.model,
-    configuredMode
-  )
+  const provider = selectedProvider(item.execution_config.model, configuredMode)
   const modeId =
     typeof configuredMode === 'string'
       ? getModelById(configuredMode).id
@@ -458,17 +457,12 @@ export function AutomationDetailPage() {
             <AutomationModelRows
               modeId={modeId}
               onModeChange={(nextMode) => {
-                const nextSelection = getModelById(nextMode)
-                const providerOptions = providerOptionsForChatModel(nextSelection.id)
                 void updateInline({
                   execution_config: {
                     ...item.execution_config,
-                    provider: nextSelection.provider,
-                    model: nextSelection.providerModel,
-                    options: {
-                      mode: nextSelection.id,
-                      ...(providerOptions ?? {}),
-                    },
+                    provider: null,
+                    model: null,
+                    options: { mode: nextMode },
                   },
                 })
               }}
@@ -501,7 +495,7 @@ export function AutomationDetailPage() {
                             schedule: {
                               kind: 'cron',
                               expression: event.target.value,
-                              timezone: primarySchedule?.timezone ?? 'Asia/Hong_Kong',
+                              timezone: profileTimezone,
                             },
                           },
                         },
@@ -520,7 +514,7 @@ export function AutomationDetailPage() {
                       '0 20 * * 0',
                     ].includes(primarySchedule.expression) ? (
                       <option value={primarySchedule.expression}>
-                        {automationScheduleLabel(item)}
+                        {automationScheduleLabel(item, profileTimezone)}
                       </option>
                     ) : null}
                     {primarySchedule?.kind === 'once' ? (
@@ -552,7 +546,7 @@ export function AutomationDetailPage() {
                             schedule: {
                               kind: 'cron',
                               expression: [minute, hour, ...scheduleFields.slice(2)].join(' '),
-                              timezone: primarySchedule?.timezone ?? 'Asia/Hong_Kong',
+                              timezone: profileTimezone,
                             },
                           },
                         },
@@ -565,7 +559,9 @@ export function AutomationDetailPage() {
               ) : null}
               <div className="flex h-[46px] items-center justify-between border-t border-zinc-100 px-4 text-[12px]">
                 <span className="text-zinc-700">Next run</span>
-                <span className="text-zinc-900">{formatDate(item.next_run_at)}</span>
+                <span className="text-zinc-900">
+                  {formatDate(item.next_run_at, profileTimezone)}
+                </span>
               </div>
             </div>
           </section>

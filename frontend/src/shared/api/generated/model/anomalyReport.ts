@@ -5,9 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { Anomaly } from './anomaly'
+import type { ExpenseSpike } from './expenseSpike'
+import type { DuplicateReviewGroup } from './duplicateReviewGroup'
 
 export interface AnomalyReport {
-  monthly_expense_spikes: Anomaly[]
-  duplicate_transactions: Anomaly[]
+  monthly_expense_spikes: ExpenseSpike[]
+  duplicate_review_groups: DuplicateReviewGroup[]
 }

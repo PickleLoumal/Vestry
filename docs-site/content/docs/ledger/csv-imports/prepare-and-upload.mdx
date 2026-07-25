@@ -1,0 +1,71 @@
+---
+title: Prepare and upload
+description: Prepare a source export, understand supported file shapes, and begin a durable CSV import session.
+---
+
+Keep the original bank, card, or system export unchanged. If you need to clean a copy, preserve the original for comparison after import.
+
+## Choose one coherent export
+
+Prefer a file in which every transaction row follows the same column meanings. Useful fields include:
+
+- date;
+- description or merchant;
+- a signed amount, or separate debit and credit amounts;
+- currency;
+- account label;
+- category path;
+- transaction or reference ID;
+- settled amount and currency for foreign-currency activity.
+
+You can import several real accounts from one file when a column identifies the account on every relevant row. Do not combine files whose identical-looking columns use different sign, date, or currency conventions.
+
+## Supported file structure
+
+Vestry can read:
+
+- UTF-8, including a byte-order mark;
+- UTF-16 little-endian or big-endian;
+- GB18030 when the file is not valid under the earlier encodings;
+- comma, semicolon, tab, or pipe delimiters;
+- quoted fields;
+- a header that appears after introductory rows.
+
+Detection is still an interpretation. Confirm the chosen header and mapping before importing.
+
+Remove statement totals, page labels, and balance-only summaries when practical. If they remain, exclude any non-transaction rows during review.
+
+## Upload the file
+
+In **Settings → CSV imports**:
+
+1. select **Choose a CSV file**, or drag a `.csv` file into the upload area;
+2. confirm the filename and size;
+3. start the upload;
+4. keep the resulting import session.
+
+The session is queued for analysis as soon as the upload is accepted. If task dispatch fails, Vestry records a durable **Failed** state instead of leaving the import indefinitely queued.
+
+## What analysis does
+
+Analysis:
+
+1. detects encoding, delimiter, header, and row shape;
+2. profiles the columns and builds a structural fingerprint;
+3. infers a mapping using deterministic rules;
+4. considers a previously confirmed mapping for the same file structure, user, and ledger;
+5. normalizes staged rows;
+6. compares source labels with accounts and categories;
+7. detects relationships, recurring candidates, and duplicate signals;
+8. performs currency and ledger prechecks;
+9. decides which questions or row reviews remain.
+
+A learned mapping is scoped to the same user and ledger. A similar export elsewhere does not become a global mapping rule.
+
+## When analysis stops
+
+Analysis can stop at **Needs input** when Vestry cannot establish required meaning, such as the date or amount field. Correct the file interpretation rather than excluding all affected rows.
+
+A parser or analysis error moves the session to **Failed**. Read the error before selecting **Retry**. Uploading the same file again can create a second session and does not resolve the first one.
+
+Next, [confirm the column mapping](/docs/ledger/csv-imports/map-columns).

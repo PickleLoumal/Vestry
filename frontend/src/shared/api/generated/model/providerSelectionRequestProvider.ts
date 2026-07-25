@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ProviderSelectionRequestProvider = 'xai' | 'gemini' | null
+export type ProviderSelectionRequestProvider = 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen' | null

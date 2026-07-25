@@ -19,6 +19,7 @@ PaymentMode = Literal["minimum", "full", "custom"]
 PaymentClassification = Literal["under", "exact", "over"]
 PaymentProgressKind = Literal["paid", "overpaid"]
 
+
 @dataclass(frozen=True)
 class CardCycle:
     cycle_start: date
@@ -51,7 +52,7 @@ class PaymentProgress:
 def _money(
     value: Decimal | float | int | str | None,
     *,
-    currency: str = "HKD",
+    currency: str,
 ) -> Decimal:
     if value is None:
         value = Decimal("0")
@@ -100,9 +101,7 @@ def _next_closing_after(cycle_start: date, statement_day: int) -> date:
 def compute_due_date(closing_date: date, payment_due_day: int) -> date:
     due_date = _day_in_month(closing_date.year, closing_date.month, payment_due_day)
     if due_date <= closing_date:
-        due_year, due_month = _month_with_delta(
-            due_date.year, due_date.month, 1
-        )
+        due_year, due_month = _month_with_delta(due_date.year, due_date.month, 1)
         due_date = _day_in_month(due_year, due_month, payment_due_day)
     return due_date
 
@@ -183,7 +182,7 @@ def compute_minimum_payment(
     minimum_payment_fixed_amount: Decimal | None,
     minimum_payment_rule: str | None = None,
     *,
-    currency: str = "HKD",
+    currency: str,
 ) -> Decimal:
     balance = max(_money(statement_balance, currency=currency), Decimal("0"))
     if minimum_payment_rule == "fixed_amount":
@@ -210,7 +209,7 @@ def remaining_statement_due(
     *,
     statement_balance: Decimal,
     paid_amount: Decimal,
-    currency: str = "HKD",
+    currency: str,
 ) -> Decimal:
     return _money(
         max(
@@ -229,7 +228,7 @@ def resolve_payment_amount(
     minimum_due: Decimal,
     statement_balance: Decimal,
     paid_amount: Decimal = Decimal("0.00"),
-    currency: str = "HKD",
+    currency: str,
 ) -> Decimal:
     remaining_due = remaining_statement_due(
         statement_balance=statement_balance,
@@ -262,7 +261,7 @@ def classify_payment(
     *,
     paid_amount: Decimal,
     statement_balance: Decimal,
-    currency: str = "HKD",
+    currency: str,
 ) -> PaymentClassification:
     paid = _money(paid_amount, currency=currency)
     balance = _money(statement_balance, currency=currency)
@@ -277,7 +276,7 @@ def payment_progress(
     *,
     paid_amount: Decimal,
     statement_balance: Decimal,
-    currency: str = "HKD",
+    currency: str,
 ) -> PaymentProgress:
     paid = max(_money(paid_amount, currency=currency), Decimal("0"))
     balance = max(_money(statement_balance, currency=currency), Decimal("0"))
@@ -320,7 +319,7 @@ def payment_progress_label(
     *,
     paid_amount: Decimal,
     statement_balance: Decimal,
-    currency: str = "HKD",
+    currency: str,
 ) -> str:
     return payment_progress(
         paid_amount=paid_amount,
@@ -342,7 +341,7 @@ def build_statement_drafts(
     minimum_payment_rule: str | None = None,
     carry_forward_disabled_closing_dates: set[date] | None = None,
     manual_close_dates_by_closing_date: dict[date, date] | None = None,
-    currency: str = "HKD",
+    currency: str,
 ) -> list[DraftStatement]:
     closed_cycles = enumerate_closed_cycles(
         statement_day=statement_day,
@@ -527,10 +526,7 @@ def build_statement_drafts(
                 currency=currency,
             ),
             is_open=cycle.closing_date > as_of
-            and (
-                manual_close_date(cycle) is None
-                or manual_close_date(cycle) > as_of
-            ),
+            and (manual_close_date(cycle) is None or manual_close_date(cycle) > as_of),
             paid_amount=_money(cash_payments, currency=currency),
             cash_payments=_money(cash_payments, currency=currency),
             statement_credits=_money(statement_credits, currency=currency),

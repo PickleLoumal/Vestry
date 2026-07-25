@@ -596,7 +596,6 @@ class V05ContextBuilder:
             {
                 "name": name,
                 "type": data.get("type"),
-                "subtype": data.get("subtype"),
                 "currency": data.get("currency"),
                 "role": data.get("role"),
                 "balance_hkd": round(float(self.ledger.balances_hkd.get(name, 0.0)), 2),

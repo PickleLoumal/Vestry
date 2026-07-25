@@ -14,9 +14,7 @@ import {
   BUDGET_STATS_FOOTER,
   BUDGET_STAT_ROWS,
   DEMO_APPROVAL_PACE_PLAN,
-  DEMO_BUDGET_FACTS,
   DEMO_BUDGET_GROUP,
-  DEMO_BUDGET_VERIFICATIONS,
 } from '../demo-data/budget'
 
 const noop = () => undefined
@@ -209,8 +207,6 @@ export function BudgetSection() {
               messageId={4}
               canAct
               hideActions
-              facts={DEMO_BUDGET_FACTS}
-              verifiedClaims={DEMO_BUDGET_VERIFICATIONS}
               onApproveProposalGroup={noop}
               onApproveProposalGroupItem={noop}
               onRejectProposalGroup={noop}

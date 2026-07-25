@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import math
+import re
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
@@ -7,183 +10,264 @@ from typing import Any
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
 from vestry.orchestrator.tool_pool import ToolRegistry
 
-TOOL_SEARCH_DESCRIPTION_BUDGET_CHARS = 1200
+SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        # Skill-gated proposal tools: their calling contract already requires a
+        # Skill load first (unified prompt rules 17-19), so the schema resolves
+        # via tool_search (exact-name lookup) instead of riding in every turn.
+        # propose_transaction / propose_transactions stay direct: cold-start
+        # daily bookkeeping is the hot path.
+        "propose_goal_change",
+        "propose_goal_funds_transfer",
+        "propose_budget_plan",
+        "propose_installment",
+        "propose_subscription_change",
+        "dream_profile_snapshot_read",
+        "dream_profile_commit",
+        "quant_deep_scan",
+        "quant_get_accounts",
+        "quant_get_budget_diagnostics",
+        "quant_simulate_spending",
+        "quant_analyze_drawdown",
+        "quant_eval_formula",
+        "cashflow_project_runway",
+        "cashflow_simulate_life_event",
+        "cashflow_bankruptcy_prob",
+        "risk_portfolio_analysis",
+        "risk_optimize_allocation",
+        "risk_stress_test",
+        "risk_analyze_drawdown",
+        "valuation_debt_score",
+        "valuation_prepay_vs_invest",
+        "market_quote_history",
+        "market_snapshot",
+        "market_fx_rates",
+        "market_macro_indicators",
+        "market_historical_returns",
+        "scoring_anomaly_detection",
+        "scoring_burn_stats",
+        "travel_budget_builder",
+        "travel_scenario_compare",
+        "travel_budget_affordability_table",
+        "travel_recovery_plan",
+    }
+)
 
-DEFERRED_TOOL_CANDIDATE_NAMES: frozenset[str] = frozenset()
+_TOKEN_RE = re.compile(r"[\w.-]+", re.UNICODE)
 
 
-def apply_deferred_tool_semantics(
-    tool_defs: Iterable[ToolDef],
-    *,
-    budget_chars: int = TOOL_SEARCH_DESCRIPTION_BUDGET_CHARS,
-) -> tuple[ToolDef, ...]:
-    resolved_defs = tuple(tool_defs)
-    candidate_defs = tuple(
-        tool_def
-        for tool_def in resolved_defs
-        if tool_def.name in DEFERRED_TOOL_CANDIDATE_NAMES
-    )
-    total_chars = sum(
-        len(tool_def.render_description()) + len(tool_def.display.search_hint or "")
-        for tool_def in candidate_defs
-    )
-    if total_chars <= budget_chars:
-        return resolved_defs
-
-    updated_defs: list[ToolDef] = []
-    for tool_def in resolved_defs:
-        if tool_def.name not in DEFERRED_TOOL_CANDIDATE_NAMES:
-            updated_defs.append(tool_def)
-            continue
-        updated_defs.append(
+def apply_catalog_exposure_policy(tool_defs: Iterable[ToolDef]) -> tuple[ToolDef, ...]:
+    """Assign the production direct/searchable boundary in the catalog itself."""
+    updated: list[ToolDef] = []
+    for tool_def in tool_defs:
+        exposure = (
+            "searchable"
+            if tool_def.name in SEARCHABLE_TOOL_NAMES
+            else tool_def.catalog.exposure
+        )
+        namespace = (
+            tool_def.display.group
+            if tool_def.catalog.namespace == "vestry" and tool_def.display.group
+            else tool_def.catalog.namespace
+        )
+        updated.append(
             replace(
                 tool_def,
-                semantics=replace(tool_def.semantics, should_defer=True),
+                catalog=replace(
+                    tool_def.catalog,
+                    namespace=namespace,
+                    exposure=exposure,
+                ),
             )
         )
-    return tuple(updated_defs)
+    return tuple(updated)
+
+
+class CapabilitySearchIndex:
+    """Small, in-process BM25 index over the immutable capability catalog."""
+
+    def __init__(self, registry: ToolRegistry) -> None:
+        self.registry = registry
+        self._documents = tuple(
+            tool_def
+            for tool_def in registry.tool_defs
+            if tool_def.catalog.exposure == "searchable"
+        )
+        self._weighted_terms = {
+            tool_def.tool_ref: _weighted_terms(tool_def) for tool_def in self._documents
+        }
+        self._document_frequency: Counter[str] = Counter()
+        for terms in self._weighted_terms.values():
+            self._document_frequency.update(set(terms))
+        lengths = [sum(terms.values()) for terms in self._weighted_terms.values()]
+        self._average_length = sum(lengths) / len(lengths) if lengths else 1.0
+
+    def search(
+        self,
+        *,
+        query: str,
+        namespace: str | None,
+        exact: str | None,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[tuple[float, ToolDef]], str]:
+        candidates = [
+            tool_def
+            for tool_def in self._documents
+            if namespace is None or tool_def.catalog.namespace == namespace
+        ]
+        if exact:
+            exact_match = self.registry.resolve_ref(exact) or self.registry.get(exact)
+            if exact_match is None or exact_match not in candidates:
+                return [], "none"
+            return [(1.0, exact_match)], "exact"
+        query_terms = _tokens(query)
+        if not query_terms:
+            page = sorted(
+                candidates, key=lambda item: (item.catalog.namespace, item.name)
+            )
+            return [(1.0, item) for item in page[offset : offset + limit]], "browse"
+
+        scored = [
+            (self._bm25(tool_def, query_terms), tool_def) for tool_def in candidates
+        ]
+        scored.sort(key=lambda item: (-item[0], item[1].name))
+        positive = [item for item in scored if item[0] > 0]
+        confidence = "high" if positive and positive[0][0] >= 4.0 else "low"
+        # Low-confidence searches expand the candidate set instead of silently
+        # returning an empty result. The score remains explicit to the model.
+        selected = positive if positive else scored
+        return selected[offset : offset + limit], confidence if selected else "none"
+
+    def _bm25(self, tool_def: ToolDef, query_terms: list[str]) -> float:
+        frequencies = self._weighted_terms[tool_def.tool_ref]
+        document_length = max(1.0, float(sum(frequencies.values())))
+        document_count = max(1, len(self._documents))
+        score = 0.0
+        for term in query_terms:
+            frequency = frequencies.get(term, 0)
+            if frequency <= 0:
+                continue
+            document_frequency = self._document_frequency.get(term, 0)
+            inverse_frequency = math.log(
+                1
+                + (document_count - document_frequency + 0.5)
+                / (document_frequency + 0.5)
+            )
+            denominator = frequency + 1.2 * (
+                1 - 0.75 + 0.75 * document_length / self._average_length
+            )
+            score += inverse_frequency * (frequency * 2.2) / denominator
+        return score
 
 
 def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
+    index = CapabilitySearchIndex(registry)
+
     async def _tool_search(arguments: dict[str, Any]) -> dict[str, Any]:
         query = str(arguments.get("query") or "").strip()
-        limit = _normalize_limit(arguments.get("limit"))
-        matches = _search_deferred_tools(registry, query=query, limit=limit)
-        discovered_tool_names = _canonicalize_selected_names(
-            registry,
-            arguments.get("select_names"),
+        namespace = _optional_string(arguments.get("namespace"))
+        exact = _optional_string(arguments.get("exact"))
+        limit = _bounded_int(arguments.get("limit"), default=5, minimum=1, maximum=20)
+        offset = _bounded_int(
+            arguments.get("offset"), default=0, minimum=0, maximum=10_000
         )
-
-        summary_parts: list[str] = []
-        if matches:
-            noun = "tool" if len(matches) == 1 else "tools"
-            summary_parts.append(f"Found {len(matches)} deferred {noun}.")
-        else:
-            summary_parts.append("No deferred tools matched that query.")
-        if discovered_tool_names:
-            noun = "tool" if len(discovered_tool_names) == 1 else "tools"
-            summary_parts.append(
-                f"Discovered {len(discovered_tool_names)} deferred {noun}."
-            )
-
+        matches, confidence = index.search(
+            query=query,
+            namespace=namespace,
+            exact=exact,
+            offset=offset,
+            limit=limit,
+        )
+        results = [_result_payload(score, tool_def) for score, tool_def in matches]
+        grants = [
+            {
+                "tool_ref": tool_def.tool_ref,
+                "schema_digest": tool_def.schema_digest,
+                "catalog_revision": registry.catalog_revision,
+                "source": "bm25"
+                if confidence not in {"exact", "browse"}
+                else confidence,
+            }
+            for _, tool_def in matches
+        ]
+        status = (
+            "partial"
+            if any(tool_def.catalog.readiness != "ready" for _, tool_def in matches)
+            else "ready"
+        )
         return {
-            "summary": " ".join(summary_parts),
+            "summary": f"Found {len(results)} callable capabilities.",
             "query": query,
-            "matches": matches,
-            "discovered_tool_names": discovered_tool_names,
+            "namespace": namespace,
+            "results": results,
+            "discovery_grants": grants,
+            "catalog_revision": registry.catalog_revision,
+            "confidence": confidence,
+            "status": status,
+            "next_offset": offset + len(results) if len(results) == limit else None,
         }
 
     return _tool_search
 
 
-def _normalize_limit(value: object) -> int:
-    try:
-        limit = int(value) if value is not None else 5
-    except (TypeError, ValueError):
-        limit = 5
-    return max(1, min(limit, 10))
-
-
-def _search_deferred_tools(
-    registry: ToolRegistry,
-    *,
-    query: str,
-    limit: int,
-) -> list[dict[str, Any]]:
-    normalized_query = query.strip().lower()
-    ranked_matches: list[tuple[int, ToolDef]] = []
-    for tool_def in registry.tool_defs:
-        if not _is_deferred_search_candidate(tool_def):
-            continue
-        score = _match_score(tool_def, normalized_query)
-        if score <= 0:
-            continue
-        ranked_matches.append((score, tool_def))
-
-    ranked_matches.sort(
-        key=lambda item: (-item[0], item[1].display.user_facing_name or item[1].name)
-    )
-    return [_match_payload(tool_def) for _, tool_def in ranked_matches[:limit]]
-
-
-def _canonicalize_selected_names(
-    registry: ToolRegistry,
-    raw_names: object,
-) -> list[str]:
-    if not isinstance(raw_names, list):
-        return []
-
-    canonical_names: list[str] = []
-    seen_names: set[str] = set()
-    for raw_name in raw_names:
-        if not isinstance(raw_name, str) or not raw_name.strip():
-            continue
-        tool_def = registry.get(raw_name.strip())
-        if tool_def is None or not _is_deferred_search_candidate(tool_def):
-            continue
-        if tool_def.name in seen_names:
-            continue
-        seen_names.add(tool_def.name)
-        canonical_names.append(tool_def.name)
-    return canonical_names
-
-
-def _is_deferred_search_candidate(tool_def: ToolDef) -> bool:
-    return tool_def.semantics.should_defer and not tool_def.semantics.always_load
-
-
-def _match_score(tool_def: ToolDef, query: str) -> int:
-    if not query:
-        return 1
-
-    tokens = [token for token in query.split() if token]
-    if not tokens:
-        return 1
-
-    searchable_values = [
-        tool_def.name.lower(),
-        *(alias.lower() for alias in tool_def.semantics.aliases),
-        tool_def.display.user_facing_name.lower(),
-        (tool_def.display.search_hint or "").lower(),
-        tool_def.render_description().lower(),
-    ]
-    score = 0
-
-    for value in searchable_values:
-        if not value:
-            continue
-        if query == value:
-            score = max(score, 100)
-        elif query in value:
-            score = max(score, 60)
-        for token in tokens:
-            if token in value:
-                score += 10
-    return score
-
-
-def _match_payload(tool_def: ToolDef) -> dict[str, Any]:
-    input_schema = tool_def.input_schema or {}
-    properties = input_schema.get("properties")
-    property_names = sorted(properties.keys()) if isinstance(properties, dict) else []
-    required = input_schema.get("required")
+def _result_payload(score: float, tool_def: ToolDef) -> dict[str, Any]:
     return {
+        "tool_ref": tool_def.tool_ref,
         "name": tool_def.name,
-        "user_facing_name": tool_def.display.user_facing_name or tool_def.name,
+        "namespace": tool_def.catalog.namespace,
         "description": tool_def.render_description(),
-        "group": tool_def.display.group,
+        "input_schema": tool_def.input_schema or {"type": "object", "properties": {}},
+        "schema_digest": tool_def.schema_digest,
+        "readiness": tool_def.catalog.readiness,
+        "permission_class": tool_def.catalog.permission_class,
         "aliases": list(tool_def.semantics.aliases),
-        "schema_preview": {
-            "type": input_schema.get("type", "object"),
-            "property_names": property_names,
-            "required": list(required) if isinstance(required, list) else [],
-        },
+        "score": round(score, 6),
     }
 
 
+def _weighted_terms(tool_def: ToolDef) -> Counter[str]:
+    weighted = Counter()
+    fields = (
+        (tool_def.name, 8),
+        (tool_def.catalog.namespace, 6),
+        (" ".join(tool_def.semantics.aliases), 7),
+        (tool_def.display.user_facing_name, 5),
+        (tool_def.display.search_hint, 4),
+        (tool_def.render_description(), 3),
+        (" ".join(_schema_property_names(tool_def.input_schema)), 2),
+    )
+    for text, weight in fields:
+        for token in _tokens(text):
+            weighted[token] += weight
+    return weighted
+
+
+def _schema_property_names(schema: dict[str, Any] | None) -> list[str]:
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    return list(properties) if isinstance(properties, dict) else []
+
+
+def _tokens(value: str) -> list[str]:
+    normalized = value.lower().replace("_", " ").replace("/", " ")
+    return _TOKEN_RE.findall(normalized)
+
+
+def _optional_string(value: object) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _bounded_int(value: object, *, default: int, minimum: int, maximum: int) -> int:
+    try:
+        parsed = int(value) if value is not None else default
+    except (TypeError, ValueError):
+        parsed = default
+    return max(minimum, min(parsed, maximum))
+
+
 __all__ = [
-    "DEFERRED_TOOL_CANDIDATE_NAMES",
-    "TOOL_SEARCH_DESCRIPTION_BUDGET_CHARS",
-    "apply_deferred_tool_semantics",
+    "SEARCHABLE_TOOL_NAMES",
+    "CapabilitySearchIndex",
+    "apply_catalog_exposure_policy",
     "build_tool_search_handler",
 ]

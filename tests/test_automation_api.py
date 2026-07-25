@@ -82,7 +82,7 @@ def test_create_automation_uses_authenticated_owner_and_validates_response() -> 
                     "schedule": {
                         "kind": "cron",
                         "expression": "0 9 * * *",
-                        "timezone": "Asia/Hong_Kong",
+                        "timezone": "America/New_York",
                     },
                 },
             },
@@ -96,6 +96,12 @@ def test_create_automation_uses_authenticated_owner_and_validates_response() -> 
     assert response.json()["triggers"]["root"]["kind"] == "schedule"
     assert all("session" not in key for key in response.json())
     assert service.create_automation.await_args.kwargs["user_id"] == str(user_id)
+    assert (
+        service.create_automation.await_args.kwargs["triggers"]["root"]["schedule"][
+            "timezone"
+        ]
+        == "Asia/Hong_Kong"
+    )
 
 
 def test_automation_router_exposes_crud_actions_and_review_contract() -> None:
@@ -212,7 +218,7 @@ def test_create_rejects_grants_without_the_invoke_action() -> None:
             },
             "grants": [
                 {
-                    "tool_name": "dream_profile_write",
+                    "tool_name": "dream_profile_commit",
                     "actions": [],
                     "scope": {},
                 }
@@ -240,7 +246,6 @@ def test_trigger_compile_returns_validated_ast_and_preview() -> None:
         "/automations/triggers/compile",
         json={
             "description": "当出现 Apple transaction 之后运行",
-            "timezone": "Asia/Hong_Kong",
         },
     )
 
@@ -266,6 +271,7 @@ def test_tool_catalog_projects_domain_capabilities_without_internal_controls() -
                 display=ToolDisplaySpec(
                     user_facing_name="Net worth",
                     group="ledger",
+                    capability_kind="read",
                 ),
             ),
             ToolDef(
@@ -306,6 +312,10 @@ def test_tool_catalog_projects_domain_capabilities_without_internal_controls() -
                 "is_read_only": True,
                 "requires_user_interaction": False,
                 "is_executable": True,
+                "capability_kind": "read",
+                "interaction_kind": "none",
+                "activity_surface": "work",
+                "result_surface": "work",
             }
         ],
         "total": 1,

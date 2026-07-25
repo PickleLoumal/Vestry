@@ -1,0 +1,15 @@
+{
+  "contract_version": 1,
+  "execution_audit_observer_sha": "sha256:14e4cf09488fa74b34cd1f6271ca3d17a50284c9cae07b81e1019185499eae01",
+  "composition": {
+    "audit_contract.sql": "449557c6fd2498b00a0d2f84ee5df7ab3b33a11d4c1178158f1c91c4afa4fabe",
+    "durable_intent.py": "47781554af5fdb53cc5dd81b8347bcf33efae67ee8d17cc7f4d984dbfd3ac9db",
+    "tool_runtime_handlers.py": "e4ce669bdc36f7e0b6e092fe0c09dc27dffc1f6bda3a8d29a8299c568e5e4e8f"
+  },
+  "composition_algorithm": "sha256(canonical_json_utf8(composition, ensure_ascii=false, sort_keys=true, separators=(',',':')))",
+  "source_paths": {
+    "audit_contract.sql": "supabase/migrations/20260722050000_tool_execution_attempt_audit.sql",
+    "durable_intent.py": "vestry/runtime/durable_intent.py",
+    "tool_runtime_handlers.py": "vestry/orchestrator/tool_runtime_handlers.py"
+  }
+}

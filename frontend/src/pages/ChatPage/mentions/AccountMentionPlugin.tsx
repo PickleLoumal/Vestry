@@ -1,4 +1,10 @@
+import { AccountPreviewCard } from '@/components/accounts/AccountPreviewCard'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
+import {
+  accountPreviewQueryKey,
+  fetchAccountPreview,
+  useAccountPreview,
+} from '@/components/accounts/accountPreviewApi'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuShell,
@@ -19,8 +25,6 @@ import {
 } from 'lexical'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { $createAccountMentionNode } from './AccountMentionNode'
-import { AccountPreviewCard } from './AccountPreviewCard'
-import { accountPreviewQueryKey, fetchAccountPreview, useAccountPreview } from './accountPreviewApi'
 import { type ChatMention, mentionFromAccount } from './types'
 
 type TriggerState = {
@@ -120,7 +124,11 @@ export function AccountMentionPlugin({
         const byActivity = compareLastActivityDesc(a, b)
         if (byActivity !== 0) return byActivity
         const rank = (account: AccountResponse) =>
-          account.type === 'asset' || account.type === 'liability' ? 0 : 1
+          account.type === 'asset' ||
+          account.type === 'liability' ||
+          account.type === 'credit_card'
+            ? 0
+            : 1
         return rank(a) - rank(b) || a.name.localeCompare(b.name)
       })
       .slice(0, MENTION_LIST_LIMIT)
@@ -321,8 +329,7 @@ export function AccountMentionPlugin({
   const previewFetching =
     Boolean(previewTargetId) && previewQuery.isFetching && previewQuery.data == null
 
-  const cascadeTopPx =
-    CASCADE_TOP_PAD_PX + Math.max(0, previewRowIndex) * CASCADE_OPTION_ROW_PX
+  const cascadeTopPx = CASCADE_TOP_PAD_PX + Math.max(0, previewRowIndex) * CASCADE_OPTION_ROW_PX
 
   return (
     <VestrySelectionMenuShell

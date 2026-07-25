@@ -1,13 +1,14 @@
 import { Button } from '@/components/ui/Button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import {
+  VestrySelectionMenuContent,
+  VestrySelectionMenuOption,
+} from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
-import {
-  PlusSignIcon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowDown01Icon,
-} from '@/components/common/sharpArrowIcons'
+import { Edit02Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { useState } from 'react'
 
 const DEFAULT_AI_PREFILL =
   'Help me create an Automation. Ask for any missing schedule or capability details.'
@@ -31,8 +32,10 @@ export function AutomationCreateMenu({
   triggerClassName,
   align = 'end',
 }: AutomationCreateMenuProps) {
+  const [open, setOpen] = useState(false)
+
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -47,29 +50,34 @@ export function AutomationCreateMenu({
           <HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={1.8} />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align={align} sideOffset={5} className={cn('w-48 rounded-xl p-1.5', className)}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onCreateWithAI}
-          className="w-full justify-start rounded-lg text-[12px]"
+      <VestrySelectionMenuContent
+        align={align}
+        sideOffset={5}
+        className={cn('w-48 pt-1 pb-1', className)}
+      >
+        <VestrySelectionMenuOption
+          label="Create with AI"
+          selected={false}
+          showCheck={false}
+          icon={<HugeiconsIcon icon={PlusSignIcon} size={13} strokeWidth={1.8} />}
+          onSelect={() => {
+            setOpen(false)
+            onCreateWithAI()
+          }}
           data-testid="automation-create-open"
-        >
-          <HugeiconsIcon icon={PlusSignIcon} size={13} strokeWidth={1.8} />
-          Create with AI
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onManualSetup}
-          className="w-full justify-start rounded-lg text-[12px]"
+        />
+        <VestrySelectionMenuOption
+          label="Manual setup"
+          selected={false}
+          showCheck={false}
+          icon={<HugeiconsIcon icon={Edit02Icon} size={13} strokeWidth={1.8} />}
+          onSelect={() => {
+            setOpen(false)
+            onManualSetup()
+          }}
           data-testid="automation-manual-create-open"
-        >
-          Manual setup
-        </Button>
-      </PopoverContent>
+        />
+      </VestrySelectionMenuContent>
     </Popover>
   )
 }

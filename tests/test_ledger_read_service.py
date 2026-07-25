@@ -8,6 +8,13 @@ import pytest
 
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.ledger.transaction_query import (
+    LedgerTransactionQueryPage,
+    select_transaction_query_page,
+)
+from vestry.presentation.schemas.ledger_reads import (
+    LedgerUpcomingPaymentsReadResponse,
+)
 
 
 def _tx(
@@ -43,6 +50,7 @@ class _TransactionRepo:
     def __init__(self, rows: list[Transaction]) -> None:
         self.rows = rows
         self.date_calls: list[dict[str, Any]] = []
+        self.query_calls: list[Any] = []
 
     async def get_by_date_range(self, **kwargs):
         self.date_calls.append(kwargs)
@@ -50,6 +58,25 @@ class _TransactionRepo:
 
     async def get_all(self, **_kwargs):
         return self.rows
+
+    async def resolved_ledger_id(self) -> str:
+        return "ledger-test"
+
+    async def query_transactions(self, request: Any) -> LedgerTransactionQueryPage:
+        self.query_calls.append(request)
+        selection = select_transaction_query_page(self.rows, request)
+        row_by_id = {row.id: row for row in self.rows}
+        return LedgerTransactionQueryPage(
+            ledger_id="ledger-test",
+            rows=tuple(
+                row_by_id[record_key]
+                for record_key in selection.selected_record_keys
+            ),
+            record_keys=selection.record_keys,
+            source_revision=selection.source_revision,
+            start_index=selection.start_index,
+            next_record_id=selection.next_record_id,
+        )
 
 
 class _AccountRepo:
@@ -60,11 +87,24 @@ class _AccountRepo:
         return [
             row
             for row in self.rows
-            if account_type is None or row["type"] == account_type
+            if account_type is None
+            or row["type"] == account_type
+            or (account_type == "liability" and row["type"] == "credit_card")
         ]
 
     def _coerce_uuid(self, _account_id: str):
         return None
+
+    async def resolved_ledger_id(self) -> str:
+        return "ledger-test"
+
+
+class _CategoryRepo:
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self.rows = rows
+
+    async def list_categories(self):
+        return self.rows
 
 
 class _SubscriptionRepo:
@@ -87,18 +127,31 @@ class _InstallmentRepo:
         return self.rows
 
 
+class _StatementRepo:
+    def __init__(self, rows_by_account: dict[str, list[dict[str, Any]]]) -> None:
+        self.rows_by_account = rows_by_account
+
+    async def list_statements(self, account_id: str, *, as_of: date | None = None):
+        del as_of
+        return self.rows_by_account.get(account_id, [])
+
+
 def _service(
     *,
     transactions: list[Transaction] | None = None,
     accounts: list[dict[str, Any]] | None = None,
+    categories: list[dict[str, Any]] | None = None,
     subscriptions: list[dict[str, Any]] | None = None,
     installments: list[dict[str, Any]] | None = None,
+    statements_by_account: dict[str, list[dict[str, Any]]] | None = None,
 ) -> LedgerReadService:
     return LedgerReadService(
         transaction_repo=_TransactionRepo(transactions or []),
         account_repo=_AccountRepo(accounts or []),
+        category_repo=_CategoryRepo(categories or []),
         subscription_repo=_SubscriptionRepo(subscriptions or []),
         installment_repo=_InstallmentRepo(installments or []),
+        statement_repo=_StatementRepo(statements_by_account or {}),
         today_provider=lambda: date(2026, 6, 10),
     )
 
@@ -111,7 +164,17 @@ async def test_recent_spending_defaults_to_this_week_and_expenses_only() -> None
     ])
     svc = LedgerReadService(
         transaction_repo=repo,
-        account_repo=_AccountRepo([]),
+        account_repo=_AccountRepo(
+            [
+                {
+                    "id": "acc-card",
+                    "name": "HSBC Signature",
+                    "type": "credit_card",
+                    "card_network": "visa",
+                    "card_last4": "1234",
+                }
+            ]
+        ),
         subscription_repo=_SubscriptionRepo([]),
         installment_repo=_InstallmentRepo([]),
         today_provider=lambda: date(2026, 6, 10),
@@ -119,11 +182,92 @@ async def test_recent_spending_defaults_to_this_week_and_expenses_only() -> None
 
     out = await svc.recent_spending()
 
-    assert repo.date_calls[0]["start_date"] == date(2026, 6, 8)
-    assert repo.date_calls[0]["end_date"] == date(2026, 6, 10)
+    assert repo.query_calls[0].start_date == date(2026, 6, 8)
+    assert repo.query_calls[0].end_date == date(2026, 6, 10)
     assert out["total"] == 1
     assert out["items"][0]["id"] == "expense-1"
+    assert {
+        key: out["items"][0][key]
+        for key in ("account_id", "account_name", "card_network", "card_last4")
+    } == {
+        "account_id": "acc-card",
+        "account_name": "HSBC Signature",
+        "card_network": "visa",
+        "card_last4": "1234",
+    }
     assert out["currency_totals"] == [{"currency": "HKD", "amount": 10.0, "count": 1}]
+
+
+@pytest.mark.asyncio
+async def test_recent_spending_is_adapter_over_canonical_transaction_query() -> None:
+    class _CanonicalService(LedgerReadService):
+        def __init__(self) -> None:
+            super().__init__(today_provider=lambda: date(2026, 6, 10))
+            self.query_calls: list[dict[str, Any]] = []
+
+        async def query_transactions(self, **kwargs: Any) -> dict[str, Any]:
+            self.query_calls.append(kwargs)
+            return {
+                "availability": "available",
+                "summary_text": "Transaction detail query completed.",
+                "items": [
+                    {
+                        "transaction_id": "expense-1",
+                        "transaction_type": "expense",
+                        "amount": "10.00",
+                        "currency": "HKD",
+                        "transaction_date": "2026-06-08",
+                        "description": "Coffee",
+                        "source_account_id": "acc-card",
+                        "source_account": "Card",
+                        "destination_account_id": None,
+                        "destination_account": None,
+                        "account_id": "acc-card",
+                        "account_name": "Card",
+                        "card_network": "visa",
+                        "card_last4": "1234",
+                        "category_id": "cat-food",
+                        "category": "Dining",
+                        "tags": ["Daily Expenses"],
+                    }
+                ],
+                "matched_count": 1,
+                "returned_count": 1,
+                "has_more": False,
+                "next_cursor": None,
+                "query_scope": {
+                    "text_query": "Coffee",
+                    "text_match": "fuzzy",
+                    "start_date": "2026-06-08",
+                    "end_date": "2026-06-10",
+                    "timezone": "Asia/Hong_Kong",
+                },
+            }
+
+    service = _CanonicalService()
+
+    output = await service.recent_spending(match_query="Coffee")
+
+    assert service.query_calls == [
+        {
+            "as_of": date(2026, 6, 10),
+            "start_date": date(2026, 6, 8),
+            "end_date": date(2026, 6, 10),
+            "transaction_types": ["expense"],
+            "text_query": "Coffee",
+            "text_match": "fuzzy",
+            "account_ids_any": None,
+            "category_ids_any": None,
+            "sort_by": "relevance",
+            "sort_direction": "desc",
+            "limit": 20,
+        }
+    ]
+    assert output["items"][0]["id"] == "expense-1"
+    assert output["match"]["matched_count"] == 1
+    assert output["currency_totals"] == [
+        {"currency": "HKD", "amount": 10.0, "count": 1}
+    ]
 
 
 @pytest.mark.asyncio
@@ -132,7 +276,7 @@ async def test_recent_spending_recent_mode_uses_latest_limit() -> None:
 
     out = await _service(transactions=rows).recent_spending(limit=2, period="recent")
 
-    assert [item["id"] for item in out["items"]] == ["expense-0", "expense-1"]
+    assert [item["id"] for item in out["items"]] == ["expense-4", "expense-3"]
     assert out["period"]["mode"] == "recent"
 
 
@@ -159,27 +303,35 @@ async def test_recent_spending_match_query_reuses_bookkeeping_matcher() -> None:
     ]
     assert out["match"] == {
         "query": "麦当劳",
-        "strategy": "bookkeeping_defaults_text_similarity",
+        "strategy": "canonical_transaction_query_fuzzy",
         "matched_count": 2,
-        "matched_terms": ["当劳", "麦当", "麦当劳"],
-        "candidate_source": "ledger_recent_spending_rows",
+        "matched_terms": [],
+        "candidate_source": "ledger_transactions_query",
     }
 
 
 @pytest.mark.asyncio
 async def test_recent_spending_filters_by_category_names_for_food_samples() -> None:
     rows = [
-        _tx("lunch", amount="96.00", description="Pret lunch", category_name="Dining"),
+        _tx(
+            "lunch",
+            amount="96.00",
+            description="Pret lunch",
+            category_id="cat-dining",
+            category_name="Dining",
+        ),
         _tx(
             "coffee",
             amount="36.00",
             description="Office coffee",
+            category_id="cat-coffee",
             category_name="Coffee",
         ),
         _tx(
             "grocery",
             amount="365.00",
             description="Meal prep groceries",
+            category_id="cat-groceries",
             category_name="Groceries",
         ),
         _tx(
@@ -191,14 +343,26 @@ async def test_recent_spending_filters_by_category_names_for_food_samples() -> N
         ),
     ]
 
-    out = await _service(transactions=rows).recent_spending(
+    out = await _service(
+        transactions=rows,
+        categories=[
+            {"id": "cat-dining", "name": "Dining", "full_path": "Dining"},
+            {"id": "cat-coffee", "name": "Coffee", "full_path": "Coffee"},
+            {
+                "id": "cat-groceries",
+                "name": "Groceries",
+                "full_path": "Groceries",
+            },
+            {"id": "cat-transport", "name": "Transport", "full_path": "Transport"},
+        ],
+    ).recent_spending(
         start_date=date(2026, 5, 10),
         end_date=date(2026, 6, 10),
         limit=100,
         category_names=["Dining", "Groceries", "Coffee"],
     )
 
-    assert [item["id"] for item in out["items"]] == ["lunch", "coffee", "grocery"]
+    assert [item["id"] for item in out["items"]] == ["lunch", "grocery", "coffee"]
     assert out["total"] == 3
     assert out["currency_totals"] == [
         {"currency": "HKD", "amount": 497.0, "count": 3}
@@ -212,10 +376,11 @@ async def test_accounts_summary_includes_credit_card_repayment_forecast() -> Non
             {
                 "id": "card-1",
                 "name": "Visa",
-                "type": "liability",
-                "subtype": "credit_card",
+                "type": "credit_card",
                 "currency_code": "HKD",
                 "current_balance": -1200.0,
+                "opening_balance_as_of": date(2026, 5, 4),
+                "last_activity_date": date(2026, 6, 9),
                 "account_role": "liability",
                 "include_net_worth": True,
                 "card_network": "visa",
@@ -231,6 +396,11 @@ async def test_accounts_summary_includes_credit_card_repayment_forecast() -> Non
     summary = out["credit_card_repayment_summaries"][0]
     assert summary["due_date"] == "2026-06-25"
     assert summary["source"] == "profile_forecast"
+    assert summary["amount_kind"] == "open_cycle_forecast"
+    assert summary["recommendation_allowed"] is False
+    account = out["accounts"][0]
+    assert account["opening_balance_as_of"] == "2026-05-04"
+    assert account["last_activity_date"] == "2026-06-09"
 
 
 @pytest.mark.asyncio
@@ -245,6 +415,7 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
                 "currency": "HKD",
                 "frequency": "monthly",
                 "active": True,
+                "account_id": "card-1",
             },
             {
                 "id": "sub-2",
@@ -254,6 +425,7 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
                 "currency": "HKD",
                 "frequency": "monthly",
                 "active": True,
+                "account_id": "card-1",
             },
             {
                 "id": "sub-3",
@@ -263,14 +435,40 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
                 "currency": "USD",
                 "frequency": "monthly",
                 "active": True,
+                "account_id": "card-1",
             },
-        ]
+        ],
+        accounts=[
+            {
+                "id": "card-1",
+                "name": "Citi PremierMiles",
+                "type": "credit_card",
+                "card_network": "mastercard",
+                "card_last4": "5678",
+            }
+        ],
     ).subscriptions_summary()
 
     assert len(out["duplicate_groups"]) == 1
     assert [row["id"] for row in out["duplicate_groups"][0]["subscriptions"]] == [
         "sub-1",
         "sub-2",
+    ]
+    assert out["subscriptions"][0]["card_network"] == "mastercard"
+    assert out["subscriptions"][0]["card_last4"] == "5678"
+    assert out["frequency_currency_totals"] == [
+        {
+            "frequency": "monthly",
+            "currency": "HKD",
+            "amount": 177.0,
+            "count": 2,
+        },
+        {
+            "frequency": "monthly",
+            "currency": "USD",
+            "amount": 89.0,
+            "count": 1,
+        },
     ]
 
 
@@ -281,13 +479,13 @@ async def test_card_statement_preview_uses_pure_forecast() -> None:
             {
                 "id": "card-1",
                 "name": "Visa",
-                "type": "liability",
-                "subtype": "credit_card",
+                "type": "credit_card",
                 "currency_code": "HKD",
                 "current_balance": -1200.0,
                 "account_role": "liability",
                 "include_net_worth": True,
                 "card_network": "visa",
+                "card_last4": "4242",
                 "credit_card": {
                     "payment_due_day": 25,
                     "next_statement_amount": 1200.0,
@@ -301,6 +499,8 @@ async def test_card_statement_preview_uses_pure_forecast() -> None:
 
     assert out["cards"][0]["forecast"]["statement_amount"] == 1200.0
     assert out["cards"][0]["pending_statement"] is None
+    assert out["cards"][0]["card_network"] == "visa"
+    assert out["cards"][0]["card_last4"] == "4242"
 
 
 @pytest.mark.asyncio
@@ -312,6 +512,205 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
                 "name": "iCloud",
                 "amount": 28.0,
                 "currency": "HKD",
+                "frequency": "monthly",
+                "billing_anchor_date": "2026-01-12",
+                "next_due_date": "2026-06-12",
+                "account_id": "card-1",
+                "category_id": "cat-cloud",
+                "tags": ["Fixed Expenses"],
+                "auto_post": True,
+                "active": True,
+            }
+        ],
+        installments=[
+            {
+                "id": "ins-1",
+                "name": "Phone IPP",
+                "installment_amount": 500.0,
+                "currency": "HKD",
+                "frequency": "monthly",
+                "installments_total": 12,
+                "installments_paid": 4,
+                "total_amount": 6000.0,
+                "original_amount": 5940.0,
+                "fee_per_period": 5.0,
+                "start_date": "2026-02-09",
+                "next_due_date": "2026-06-09",
+                "account_id": "card-1",
+                "status": "active",
+            }
+        ],
+        accounts=[
+            {
+                "id": "card-1",
+                "name": "Visa",
+                "type": "credit_card",
+                "currency_code": "HKD",
+                "card_network": "visa",
+                "card_last4": "9876",
+            }
+        ],
+        categories=[
+            {
+                "id": "cat-cloud",
+                "name": "Cloud services",
+                "full_path": "Expense / Cloud services",
+            }
+        ],
+    ).upcoming_payments(horizon_days=40, include_overdue=True)
+
+    assert [item["source_type"] for item in out["obligations"]] == [
+        "installment",
+        "subscription",
+        "installment",
+        "subscription",
+    ]
+    assert out["summary"] == [
+        {"source_type": "installment", "currency": "HKD", "amount": 1000.0, "count": 2},
+        {"source_type": "subscription", "currency": "HKD", "amount": 56.0, "count": 2},
+    ]
+    assert out["query_scope"] == {
+        "entity_scope": "ledger:ledger-test",
+        "as_of": "2026-06-10",
+        "horizon_start": "2026-06-10",
+        "horizon_date": "2026-07-20",
+        "timezone": "Asia/Hong_Kong",
+        "include_overdue": True,
+        "source_types": ["card_statement", "installment", "subscription"],
+        "scope_fingerprint": out["scope_fingerprint"],
+    }
+    installment, subscription, second_installment, second_subscription = out[
+        "obligations"
+    ]
+    assert installment["occurrence_key"] == "installment:ins-1:5:2026-06-09"
+    assert installment["status"] == "overdue"
+    assert installment["account_name"] == "Visa"
+    assert installment["card_network"] == "visa"
+    assert installment["card_last4"] == "9876"
+    assert installment["detail_snapshot"]["remaining_payments"] == 8
+    assert installment["detail_snapshot"]["source_transaction_id"] is None
+    assert subscription["occurrence_key"] == "subscription:sub-1:2026-06-12"
+    assert subscription["status"] == "upcoming"
+    assert subscription["detail_snapshot"]["billing_anchor_date"] == "2026-01-12"
+    assert subscription["detail_snapshot"]["tags"] == ["Fixed Expenses"]
+    assert subscription["detail_snapshot"]["category_name"] == "Cloud services"
+    assert subscription["detail_snapshot"]["category_path"] == (
+        "Expense / Cloud services"
+    )
+    assert second_installment["occurrence_key"] == (
+        "installment:ins-1:6:2026-07-09"
+    )
+    assert second_subscription["occurrence_key"] == (
+        "subscription:sub-1:2026-07-12"
+    )
+    assert all(
+        item["scope_fingerprint"] == out["scope_fingerprint"]
+        for item in out["obligations"]
+    )
+    response = LedgerUpcomingPaymentsReadResponse.model_validate(out)
+    assert response.obligations[0].detail_snapshot.payment_number == 5
+    assert response.availability.state == "available"
+
+
+@pytest.mark.asyncio
+async def test_upcoming_installment_uses_contract_remainder_for_final_period() -> None:
+    out = await _service(
+        installments=[
+            {
+                "id": "ins-rounding",
+                "name": "JPY plan",
+                "installment_amount": 334,
+                "currency": "JPY",
+                "frequency": "monthly",
+                "installments_total": 3,
+                "installments_paid": 0,
+                "total_amount": 1001,
+                "original_amount": 1000,
+                "fee_per_period": 0,
+                "start_date": "2026-06-10",
+                "next_due_date": "2026-06-10",
+                "account_id": "card-jpy",
+                "status": "active",
+            }
+        ],
+        accounts=[
+            {
+                "id": "card-jpy",
+                "name": "JPY card",
+                "type": "credit_card",
+                "currency_code": "JPY",
+            }
+        ],
+    ).upcoming_payments(horizon_days=80, include_overdue=True)
+
+    assert [item["amount"] for item in out["obligations"]] == [334.0, 334.0, 333.0]
+    assert out["summary"] == [
+        {
+            "source_type": "installment",
+            "currency": "JPY",
+            "amount": 1001.0,
+            "count": 3,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_upcoming_payments_rejects_incomplete_source_snapshots() -> None:
+    out = await _service(
+        subscriptions=[
+            {
+                "id": "sub-missing-amount",
+                "name": "Broken subscription",
+                "currency": "HKD",
+                "next_due_date": "2026-06-12",
+                "active": True,
+            }
+        ],
+        installments=[
+            {
+                "id": "ins-missing-tenor",
+                "name": "Broken installment",
+                "installment_amount": 500.0,
+                "currency": "HKD",
+                "next_due_date": "2026-06-12",
+                "status": "active",
+            }
+        ],
+    ).upcoming_payments()
+
+    assert out["obligations"] == []
+    assert out["summary"] == []
+    assert out["availability"]["state"] == "unavailable"
+    assert {issue["source_id"] for issue in out["availability"]["issues"]} == {
+        "sub-missing-amount",
+        "ins-missing-tenor",
+    }
+    assert all(
+        issue["code"] == "invalid_source_snapshot"
+        for issue in out["availability"]["issues"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_upcoming_payments_applies_source_filter_to_scope_and_projection(
+) -> None:
+    out = await _service(
+        accounts=[
+            {
+                "id": "card-1",
+                "name": "Visa",
+                "type": "credit_card",
+                "currency_code": "HKD",
+            }
+        ],
+        subscriptions=[
+            {
+                "id": "sub-1",
+                "name": "iCloud",
+                "amount": 28.0,
+                "currency": "HKD",
+                "frequency": "monthly",
+                "billing_anchor_date": "2026-01-12",
                 "next_due_date": "2026-06-12",
                 "account_id": "card-1",
                 "active": True,
@@ -323,21 +722,138 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
                 "name": "Phone IPP",
                 "installment_amount": 500.0,
                 "currency": "HKD",
-                "next_due_date": "2026-06-09",
+                "installments_total": 12,
+                "installments_paid": 4,
+                "next_due_date": "2026-06-12",
                 "account_id": "card-1",
                 "status": "active",
             }
         ],
+    ).upcoming_payments(source_types=["subscription"])
+
+    assert [item["source_type"] for item in out["obligations"]] == ["subscription"]
+    assert out["source_types"] == ["subscription"]
+    assert out["query_scope"]["source_types"] == ["subscription"]
+    assert out["availability"]["state"] == "available"
+
+
+@pytest.mark.asyncio
+async def test_upcoming_payments_excludes_suppressed_and_open_card_statements() -> None:
+    out = await _service(
+        accounts=[
+            {
+                "id": "card-1",
+                "name": "Pulse CNY",
+                "type": "credit_card",
+                "currency_code": "CNY",
+            }
+        ],
+        statements_by_account={
+            "card-1": [
+                {
+                    "id": "forecast-930",
+                    "due_date": "2026-07-18",
+                    "settlement_remaining_due": 930.0,
+                    "reminder_state": "not_eligible",
+                    "recommendation_allowed": False,
+                },
+                {
+                    "id": "closed-282",
+                    "due_date": "2026-07-03",
+                    "settlement_remaining_due": 282.0,
+                    "reminder_state": "suppressed",
+                    "recommendation_allowed": False,
+                },
+            ]
+        },
+    ).upcoming_payments(horizon_days=40, include_overdue=True)
+
+    assert out["obligations"] == []
+    assert out["summary"] == []
+
+
+@pytest.mark.asyncio
+async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> None:
+    out = await _service(
+        accounts=[
+            {
+                "id": "card-1",
+                "name": "Pulse CNY",
+                "type": "credit_card",
+                "currency_code": "CNY",
+            }
+        ],
+        statements_by_account={
+            "card-1": [
+                {
+                    "id": "closed-282",
+                    "closing_date": "2026-05-18",
+                    "due_date": "2026-06-08",
+                    "statement_balance": 282.0,
+                    "minimum_payment_due": 282.0,
+                    "effective_paid_amount": 0.0,
+                    "settlement_remaining_due": 282.0,
+                    "source": "derived",
+                    "is_confirmed": False,
+                    "cycle_state": "naturally_closed",
+                    "obligation_state": "unpaid",
+                    "payment_attribution_basis": "effective_fifo_allocated",
+                    "reminder_state": "overdue",
+                    "reminder_reason": "positive_remaining_after_due_date",
+                    "recommendation_allowed": True,
+                },
+                {
+                    "id": "closed-100",
+                    "closing_date": "2026-05-25",
+                    "due_date": "2026-06-15",
+                    "statement_balance": 100.0,
+                    "minimum_payment_due": 20.0,
+                    "effective_paid_amount": 0.0,
+                    "settlement_remaining_due": 100.0,
+                    "source": "derived",
+                    "is_confirmed": True,
+                    "cycle_state": "naturally_closed",
+                    "obligation_state": "unpaid",
+                    "payment_attribution_basis": "effective_fifo_allocated",
+                    "reminder_state": "upcoming",
+                    "reminder_reason": "positive_remaining_before_due_date",
+                    "recommendation_allowed": True,
+                }
+            ]
+        },
     ).upcoming_payments(horizon_days=7, include_overdue=True)
 
-    assert [item["source_type"] for item in out["obligations"]] == [
-        "installment",
-        "subscription",
-    ]
-    assert out["summary"] == [
-        {"source_type": "installment", "currency": "HKD", "amount": 500.0, "count": 1},
-        {"source_type": "subscription", "currency": "HKD", "amount": 28.0, "count": 1},
-    ]
+    obligation = out["obligations"][0]
+    assert obligation["source_type"] == "card_statement"
+    assert obligation["source_id"] == "closed-282"
+    assert obligation["occurrence_key"] == (
+        "card_statement:closed-282:2026-06-08"
+    )
+    assert obligation["name"] == "Pulse CNY statement"
+    assert obligation["amount"] == 282.0
+    assert obligation["account_name"] == "Pulse CNY"
+    assert obligation["status"] == "overdue"
+    assert obligation["detail_snapshot"] == {
+        "source_status": "overdue",
+        "statement_id": "closed-282",
+        "settlement_remaining_due": 282.0,
+        "remaining_due": 282.0,
+        "statement_balance": 282.0,
+        "minimum_payment_due": 282.0,
+        "paid_amount": 0.0,
+        "closing_date": "2026-05-18",
+        "is_confirmed": False,
+        "cycle_state": "naturally_closed",
+        "obligation_state": "unpaid",
+        "reminder_reason": "positive_remaining_after_due_date",
+        "amount_kind": "settlement_remaining_due",
+    }
+    second = out["obligations"][1]
+    assert second["occurrence_key"] == (
+        "card_statement:closed-100:2026-06-15"
+    )
+    assert second["status"] == "upcoming"
+    assert second["amount"] == 100.0
 
 
 @pytest.mark.asyncio

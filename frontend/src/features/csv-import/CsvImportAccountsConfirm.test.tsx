@@ -126,6 +126,36 @@ describe('CsvImportAccountsConfirm', () => {
     ])
   })
 
+  it.each([
+    ['liability', 'liability'],
+    ['credit_card', 'credit_card'],
+  ] as const)('preserves the detected %s primary account type', (entityType, accountType) => {
+    const onConfirm = vi.fn()
+    render(
+      <CsvImportAccountsConfirm
+        session={makeSession({
+          account_matches: [
+            {
+              source_value: 'Imported account',
+              entity_name: 'Imported account',
+              entity_type: entityType,
+              resolution: 'create',
+              proposal_key: 'account:imported',
+              confidence: 0.9,
+            },
+          ],
+        })}
+        pending={false}
+        error={null}
+        onConfirm={onConfirm}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm accounts' }))
+
+    expect(onConfirm).toHaveBeenCalledWith([expect.objectContaining({ account_type: accountType })])
+  })
+
   it('shows linked ledger accounts as read-only cards', () => {
     render(
       <CsvImportAccountsConfirm

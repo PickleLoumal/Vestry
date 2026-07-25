@@ -22,7 +22,12 @@ from prompt_toolkit.formatted_text import FormattedText
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import Layout
-from prompt_toolkit.layout.containers import ConditionalContainer, HSplit, VSplit, Window
+from prompt_toolkit.layout.containers import (
+    ConditionalContainer,
+    HSplit,
+    VSplit,
+    Window,
+)
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.layout.processors import Processor, Transformation
 from prompt_toolkit.styles import Style
@@ -67,7 +72,10 @@ class _InlineSuggest(AutoSuggest):
             # Exact match first, then substring
             self.default = next(
                 (opt for opt in options if opt.lower() == default_text.lower()),
-                next((opt for opt in options if default_text.lower() in opt.lower()), None),
+                next(
+                    (opt for opt in options if default_text.lower() in opt.lower()),
+                    None,
+                ),
             )
         else:
             self.default = None
@@ -84,7 +92,7 @@ class _InlineSuggest(AutoSuggest):
         # 1. Prefix match
         for opt in self.options:
             if opt.lower().startswith(text) and opt.lower() != text:
-                return Suggestion(opt[len(text):])
+                return Suggestion(opt[len(text) :])
 
         # 2. Substring match
         for opt in self.options:
@@ -97,34 +105,38 @@ class _InlineSuggest(AutoSuggest):
                 return Suggestion(f" → {full_name}")
 
         return None
+
+
 from vestry.ledger.db import initialize_ledger_engine
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
 # ── Constants ──────────────────────────────────────────────────────────
 
 _COMMANDS: list[tuple[str, str, str]] = [
-    ("/book",   "/book <desc> [amount]",     "Quick-add transaction"),
-    ("/query",  "/query [today|week|month]", "Query transactions"),
-    ("/memory", "/memory [type]",            "List curated memories"),
-    ("/forget", "/forget <id> [--force]",    "Delete a curated memory"),
-    ("/help",   "/help",                     "Show help"),
-    ("/exit",   "/exit",                     "Quit"),
+    ("/book", "/book <desc> [amount]", "Quick-add transaction"),
+    ("/query", "/query [today|week|month]", "Query transactions"),
+    ("/memory", "/memory [type]", "List curated memories"),
+    ("/forget", "/forget <id> [--force]", "Delete a curated memory"),
+    ("/help", "/help", "Show help"),
+    ("/exit", "/exit", "Quit"),
 ]
 
-_STYLE = Style.from_dict({
-    "prompt":           "#ffb000",  # Bloomberg Amber
-    "frame.border":     "#3f3f46",
-    "slash.sel":        "bg:#ffb000 #000000 bold",
-    "slash.dim":        "#71717a",
-    "slash.desc":       "#52525b",
-    "success":          "#00ff00",
-    "error":            "#ff0000",
-    "dim":              "#52525b",
-    "header":           "#ffb000 bold",
-    "meta":             "#71717a",
-    "placeholder":      "#52525b",         # Ghost placeholder text
-    "auto-suggestion":  "#52525b",         # Ghost auto-suggest text
-})
+_STYLE = Style.from_dict(
+    {
+        "prompt": "#ffb000",  # Bloomberg Amber
+        "frame.border": "#3f3f46",
+        "slash.sel": "bg:#ffb000 #000000 bold",
+        "slash.dim": "#71717a",
+        "slash.desc": "#52525b",
+        "success": "#00ff00",
+        "error": "#ff0000",
+        "dim": "#52525b",
+        "header": "#ffb000 bold",
+        "meta": "#71717a",
+        "placeholder": "#52525b",  # Ghost placeholder text
+        "auto-suggestion": "#52525b",  # Ghost auto-suggest text
+    }
+)
 
 console = Console()
 
@@ -143,6 +155,7 @@ def _match(buf: str) -> list[tuple[str, str, str]]:
 
 
 # ── Commands ───────────────────────────────────────────────────────────
+
 
 def _help_text() -> str:
     lines = [f"  {sig:<28} {desc}" for _, sig, desc in _COMMANDS]
@@ -261,7 +274,10 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
             match = next((l for l in ledgers if l.get("name") == res), None)
             if not match:
                 # Fuzzy fallback
-                match = next((l for l in ledgers if res.lower() in l.get("name", "").lower()), None)
+                match = next(
+                    (l for l in ledgers if res.lower() in l.get("name", "").lower()),
+                    None,
+                )
             if match:
                 effective_ledger_id = match.get("id")
             else:
@@ -282,14 +298,12 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
     cat_name = p.get("category_name")
 
     # ── Step 3: Fill missing fields interactively ───────────────────────
-    ledger_ccy = next(
-        (
-            l.get("reporting_currency") or l.get("base_currency", "HKD")
-            for l in ledgers
-            if l.get("id") == effective_ledger_id
-        ),
-        "HKD",
+    selected_ledger = next(
+        (l for l in ledgers if l.get("id") == effective_ledger_id), None
     )
+    if not selected_ledger or not selected_ledger.get("reporting_currency"):
+        raise RuntimeError("Selected ledger Settings currency is missing")
+    ledger_ccy = str(selected_ledger["reporting_currency"])
     # Amount
     while amount <= 0:
         res = await _ask_input(f"Amount ({ledger_ccy}):", history)
@@ -322,14 +336,21 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
             acc_aliases[name.lower()] = name
             # Extract content in parentheses as alias: "汇丰ONE(3197)" → "3197"
             import re as _re
+
             paren = _re.search(r"\(([^)]+)\)", name)
             if paren:
                 acc_aliases[paren.group(1).lower()] = name
             # Common bank abbreviations
             _bank_map = {
-                "hsbc": "汇丰", "boc": "中银", "icbc": "工商",
-                "ccb": "建设", "cmb": "招商", "citi": "花旗",
-                "sc": "渣打", "hang seng": "恒生", "dbs": "星展",
+                "hsbc": "汇丰",
+                "boc": "中银",
+                "icbc": "工商",
+                "ccb": "建设",
+                "cmb": "招商",
+                "citi": "花旗",
+                "sc": "渣打",
+                "hang seng": "恒生",
+                "dbs": "星展",
             }
             for abbr, cn in _bank_map.items():
                 if cn in name.lower() or abbr in name.lower():
@@ -362,7 +383,9 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
         cat_name = res
     else:
         # Validate AI's category against real DB
-        cat_match = next((c for c in cats if c.get("name", "").lower() == cat_name.lower()), None)
+        cat_match = next(
+            (c for c in cats if c.get("name", "").lower() == cat_name.lower()), None
+        )
         if cat_match:
             cat_name = cat_match.get("name")
         # else: keep AI's name, repo will create it if needed
@@ -374,11 +397,14 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
         tx_date = ledger_business_date()
 
     acc_name = next((a.get("name") for a in accs if a.get("id") == src_id), "Unknown")
-    acc_ccy = next(
-        (a.get("currency_code", "HKD") for a in accs if a.get("id") == src_id),
-        "HKD",
+    selected_account = next((a for a in accs if a.get("id") == src_id), None)
+    if not selected_account or not selected_account.get("currency_code"):
+        raise RuntimeError("Selected account currency is missing")
+    acc_ccy = str(selected_account["currency_code"])
+    ledger_name = next(
+        (l.get("name") for l in ledgers if l.get("id") == effective_ledger_id),
+        "Default",
     )
-    ledger_name = next((l.get("name") for l in ledgers if l.get("id") == effective_ledger_id), "Default")
 
     confirm_table = Table(box=None, show_header=False, padding=(0, 2))
     confirm_table.add_column(style="#71717a", width=15)
@@ -392,13 +418,15 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
     confirm_table.add_row("Date", tx_date.isoformat())
 
     console.print("\n")
-    console.print(Panel(
-        confirm_table,
-        title="[bold #ffb000] Transaction preview [/]",
-        border_style="#3f3f46",
-        padding=(1, 2),
-        width=60,
-    ))
+    console.print(
+        Panel(
+            confirm_table,
+            title="[bold #ffb000] Transaction preview [/]",
+            border_style="#3f3f46",
+            padding=(1, 2),
+            width=60,
+        )
+    )
     console.print("\n")
 
     # ── Step 5: Confirm & Execute ───────────────────────────────────────
@@ -407,9 +435,15 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
         return "  [red]Transaction cancelled[/]"
 
     ok = await repo.create_transaction(
-        transaction_type=tx_type, amount=amount, description=desc,
-        tx_date=tx_date, source_id=src_id, destination_id=None,
-        category_name=cat_name, tags=None, notes=None,
+        transaction_type=tx_type,
+        amount=amount,
+        description=desc,
+        tx_date=tx_date,
+        source_id=src_id,
+        destination_id=None,
+        category_name=cat_name,
+        tags=None,
+        notes=None,
     )
     if ok is None:
         return "  [red]Create failed[/]"
@@ -422,11 +456,16 @@ async def _cmd_query(scope: str, ledger_id: str | None) -> str:
     today = ledger_business_date()
     lo = scope.lower() if scope else ""
     if lo == "today":
-        s = e = today; title = "Today"
+        s = e = today
+        title = "Today"
     elif lo == "week":
-        s = today - timedelta(days=today.weekday()); e = today; title = "This week"
+        s = today - timedelta(days=today.weekday())
+        e = today
+        title = "This week"
     else:
-        s = today.replace(day=1); e = today; title = "This month"
+        s = today.replace(day=1)
+        e = today
+        title = "This month"
 
     await initialize_ledger_engine()
     repo = LedgerTransactionRepository(ledger_id=ledger_id)
@@ -435,16 +474,7 @@ async def _cmd_query(scope: str, ledger_id: str | None) -> str:
         return f"No transactions for {title}"
 
     # Inner table: no box, Bloomberg data density
-    HEADER_LINE = box.Box(
-        "    \n"
-        "    \n"
-        "────\n"
-        "    \n"
-        "    \n"
-        "    \n"
-        "    \n"
-        "    \n"
-    )
+    HEADER_LINE = box.Box("    \n    \n────\n    \n    \n    \n    \n    \n")
     tbl = Table(
         show_header=True,
         header_style="bold #ffb000",
@@ -484,12 +514,14 @@ async def _cmd_query(scope: str, ledger_id: str | None) -> str:
 
     # Panel with data table
     console.print("")
-    console.print(Panel(
-        tbl,
-        title=f"[bold #ffb000] {title} · {len(items)} transactions [/]",
-        border_style="#3f3f46",
-        padding=(1, 2),
-    ))
+    console.print(
+        Panel(
+            tbl,
+            title=f"[bold #ffb000] {title} · {len(items)} transactions [/]",
+            border_style="#3f3f46",
+            padding=(1, 2),
+        )
+    )
 
     # Summary bar below panel — right-aligned to match AMOUNT column
     n = ti - te
@@ -502,7 +534,9 @@ async def _cmd_query(scope: str, ledger_id: str | None) -> str:
     return ""
 
 
-async def _dispatch(line: str, ledger_id: str | None, history: FileHistory) -> str | None:
+async def _dispatch(
+    line: str, ledger_id: str | None, history: FileHistory
+) -> str | None:
     """None → exit, str → response."""
     raw = line.strip()
     if not raw:
@@ -554,13 +588,9 @@ async def _cmd_memory_dispatch(cmd: str, args: str) -> str:
     user_id = getattr(memory_service, "_default_user_id", "default")
 
     if cmd == "/memory":
-        result = await cmd_memory(
-            user_id=user_id, curated=curated, args=args
-        )
+        result = await cmd_memory(user_id=user_id, curated=curated, args=args)
     elif cmd == "/forget":
-        result = await cmd_forget(
-            user_id=user_id, curated=curated, args=args
-        )
+        result = await cmd_forget(user_id=user_id, curated=curated, args=args)
     else:
         raise AssertionError(f"unsupported memory command: {cmd}")
 
@@ -575,9 +605,12 @@ async def _cmd_memory_dispatch(cmd: str, args: str) -> str:
 
 # ── One-shot input app (input + slash panel, no gap) ────────────────────
 
+
 async def _run_input_app(history: FileHistory) -> str | None:
     """Run mini app: bordered input + slash panel directly below. Returns text or None."""
-    buf = Buffer(multiline=False, history=history, auto_suggest=AutoSuggestFromHistory())
+    buf = Buffer(
+        multiline=False, history=history, auto_suggest=AutoSuggestFromHistory()
+    )
     sel = {"i": 0}
     show_slash = Condition(lambda: buf.text.strip().startswith("/"))
 
@@ -680,12 +713,18 @@ async def _run_input_app(history: FileHistory) -> str | None:
 
     # Layout: Frame(input) + slash panel — directly stacked, no gap
     # Use VSplit for precise "px-like" padding instead of spaces
-    input_content = VSplit([
-        Window(width=1, char=" "),  # Reduced inner padding
-        Window(width=1, content=FormattedTextControl([("class:prompt", "→")])),
-        Window(width=1, char=" "),  # Gap after arrow
-        Window(content=BufferControl(buf, input_processors=[_DimSlashProcessor()]), height=1),
-    ], height=1)
+    input_content = VSplit(
+        [
+            Window(width=1, char=" "),  # Reduced inner padding
+            Window(width=1, content=FormattedTextControl([("class:prompt", "→")])),
+            Window(width=1, char=" "),  # Gap after arrow
+            Window(
+                content=BufferControl(buf, input_processors=[_DimSlashProcessor()]),
+                height=1,
+            ),
+        ],
+        height=1,
+    )
 
     slash_win = Window(
         FormattedTextControl(_slash_text),
@@ -695,16 +734,22 @@ async def _run_input_app(history: FileHistory) -> str | None:
 
     # Align slash panel with the arrow inside the frame
     # Frame border (1) + Inner padding (1) = 2 spaces offset
-    root = HSplit([
-        Frame(input_content, height=3),  # Fixed height for input box (1 line + 2 borders)
-        ConditionalContainer(
-            VSplit([
-                Window(width=2, char=" "),
-                slash_win,
-            ]),
-            filter=show_slash
-        ),
-    ])
+    root = HSplit(
+        [
+            Frame(
+                input_content, height=3
+            ),  # Fixed height for input box (1 line + 2 borders)
+            ConditionalContainer(
+                VSplit(
+                    [
+                        Window(width=2, char=" "),
+                        slash_win,
+                    ]
+                ),
+                filter=show_slash,
+            ),
+        ]
+    )
 
     app: Application[str | None] = Application(
         layout=Layout(container=root, focused_element=buf),
@@ -718,18 +763,25 @@ async def _run_input_app(history: FileHistory) -> str | None:
 
 # ── REPL loop ──────────────────────────────────────────────────────────
 
+
 async def _repl(ledger_id: str | None) -> None:
     history = FileHistory(str(Path.home() / ".vestry_cli_history"))
 
     # Header (printed once)
     cwd = Path.cwd()
     git = "Git" if (cwd / ".git").exists() else "No-git"
-    
+
     # Bloomberg-style top bar
-    console.print(f"\n\n[bg:#ffb000] [#000000] Vestry Terminal v0.1.0 [/] [/] [bg:#3f3f46] [#ffffff] {cwd} [/] [/] [bg:#52525b] [#ffffff] {git} [/] [/]\n")
+    from vestry._version import __version__
+
+    console.print(
+        f"\n\n[bg:#ffb000] [#000000] Vestry Terminal v{__version__} [/] [/] [bg:#3f3f46] [#ffffff] {cwd} [/] [/] [bg:#52525b] [#ffffff] {git} [/] [/]\n"
+    )
 
     console.print(" [yellow]>[/] [bold]Ready for financial operations[/]\n\n")
-    console.print(" [dim]Help: type / for command list · Ctrl-D to terminate session[/]\n")
+    console.print(
+        " [dim]Help: type / for command list · Ctrl-D to terminate session[/]\n"
+    )
 
     while True:
         try:
@@ -772,14 +824,17 @@ async def _repl(ledger_id: str | None) -> None:
 
 # ── Public API ─────────────────────────────────────────────────────────
 
+
 def run_repl(ledger_id: str | None = None) -> None:
     asyncio.run(_repl(ledger_id))
 
 
 def run_slash_command(line: str, ledger_id: str | None = None) -> None:
     history = FileHistory(str(Path.home() / ".vestry_cli_history"))
+
     async def _once() -> None:
         r = await _dispatch(line, ledger_id, history)
         if r:
             console.print(r)
+
     asyncio.run(_once())

@@ -29,7 +29,20 @@ def open_llm(
     binding = resolve(slot, prefs=prefs)
     if not binding.enabled:
         raise RuntimeError(f"Model slot {binding.slot.value} is disabled")
-    client = AsyncLLMClient(provider=binding.provider, timeout=timeout)
+    provider_options = None
+    if binding.mode is not None:
+        from vestry.orchestrator.chat_model_modes import (
+            provider_options_for_chat_model_mode,
+        )
+
+        provider_options = provider_options_for_chat_model_mode(binding.mode)
+    client_kwargs: dict[str, Any] = {
+        "provider": binding.provider,
+        "timeout": timeout,
+    }
+    if provider_options is not None:
+        client_kwargs["provider_options"] = provider_options
+    client = AsyncLLMClient(**client_kwargs)
     return client, binding
 
 
@@ -39,9 +52,9 @@ def resolve_provider_client(
     provider_registry: Any,
     prefs: UserModelPreferences | None = None,
 ) -> tuple[Any, ResolvedModelBinding]:
-    """Resolve a LangGraph provider-registry client for ``slot``."""
+    """Resolve a runtime provider-registry client for ``slot``."""
 
-    from vestry.orchestrator.langgraph.types import ProviderName
+    from vestry.runtime.providers.contracts import ProviderName
 
     binding = resolve(slot, prefs=prefs)
     if not binding.enabled:

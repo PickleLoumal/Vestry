@@ -1,0 +1,628 @@
+{
+  "benchmark_name": "vestry-loop-offline-native_vestry_loop",
+  "claims_boundary": {
+    "database_calls": 0,
+    "end_to_end_latency_measured": false,
+    "live_provider_calls": 0,
+    "network_calls": 0,
+    "prohibited_claim": "Do not use this artifact alone to claim a 5-20% cost or latency improvement. Pair it with the live baseline in README.md.",
+    "real_cost_measured": false,
+    "real_provider_usage_measured": false,
+    "synthetic_only": true
+  },
+  "environment": {
+    "benchmark_runner": {
+      "bytes": 45418,
+      "path": "/Volumes/Pickle Samsung SSD/on-going Projects/006_Vestry/benchmarks/vestry_loop/benchmark.py",
+      "sha256": "321e5b0565129f53739db3f1d20fa961922976705336ed79370ca64883730a2d"
+    },
+    "captured_at_utc": "2026-07-22T14:57:09.989925+00:00",
+    "git": {
+      "branch": "main",
+      "commit": "2808954332c863f26e2659bf3dc83b1d4b0f29ce",
+      "dirty_excluding_benchmark_artifact": true,
+      "reproducibility_note": "When dirty is true, commit alone cannot reproduce this snapshot; use the source and payload SHA-256 fingerprints below.",
+      "status_entry_count_excluding_benchmark_artifact": 801,
+      "status_porcelain_sha256_excluding_benchmark_artifact": "b620089b7b00bb51a124ff85f76c115cbfd8a244ec08ffd2a578e6ce7eb685ae"
+    },
+    "packages": {
+      "langchain-core": "1.2.7",
+      "langgraph": "1.0.7",
+      "pydantic": "2.12.5"
+    },
+    "platform": {
+      "machine": "arm64",
+      "processor": "arm",
+      "release": "25.5.0",
+      "system": "Darwin"
+    },
+    "python": {
+      "executable": "/Volumes/Pickle Samsung SSD/on-going Projects/006_Vestry/venv/bin/python",
+      "implementation": "CPython",
+      "version": "3.13.12"
+    },
+    "repository_root": "/Volumes/Pickle Samsung SSD/on-going Projects/006_Vestry",
+    "source_arm": "native_vestry_loop",
+    "source_fingerprints": {
+      "files": {
+        "vestry/orchestrator/tool_pool.py": {
+          "bytes": 6359,
+          "present": true,
+          "sha256": "38c148fa69e375ba1592943214a7b23bebf83607186f4b3592075a7763119ee9"
+        },
+        "vestry/orchestrator/tools/registry.py": {
+          "bytes": 12249,
+          "present": true,
+          "sha256": "d06524fec4097f5d0f600b4cc19bbf034771f2f001ab8d884d67aca053d7af52"
+        },
+        "vestry/prompts/agents/strategist/unified-system-v1.md": {
+          "bytes": 22518,
+          "present": true,
+          "sha256": "1f1a9adc9d157f6bfe3d28025d3cf1634e4b90f92a43cde4fc346fdd55cdae54"
+        },
+        "vestry/runtime/loop/engine.py": {
+          "bytes": 19177,
+          "present": true,
+          "sha256": "8a0eec3144289954cde73df0f09aa02f342876b57cb6828350a222204e4039dd"
+        },
+        "vestry/runtime/loop/event_stream.py": {
+          "bytes": 6865,
+          "present": true,
+          "sha256": "738ccc051fa671113fc483d1e1910da3d5e36547a1d08db773258b4ad6b94781"
+        },
+        "vestry/runtime/loop/model_loop.py": {
+          "bytes": 126938,
+          "present": true,
+          "sha256": "a2e4426e329010698ae48addcbf9c87a86f08338b4ffbdbed9db530660877a82"
+        },
+        "vestry/runtime/loop/models.py": {
+          "bytes": 10840,
+          "present": true,
+          "sha256": "c6fe94a4220c157b32a9b388f37933f07e7bf6db74a12ba6d4a86c4c3c9fc011"
+        },
+        "vestry/runtime/loop/prefetch.py": {
+          "bytes": 10563,
+          "present": true,
+          "sha256": "304dad4a00c08595f61d4aa8717c62a8116ff047462ac7ec4606300f85b9e3e1"
+        },
+        "vestry/runtime/skills/catalog_formatter.py": {
+          "bytes": 9446,
+          "present": true,
+          "sha256": "1584007984b89b0917a91c85dd45ca22507e06219b96ed2e05dccfe083761ae1"
+        },
+        "vestry/runtime/skills/library/fact-citation/SKILL.md": {
+          "bytes": 12333,
+          "present": true,
+          "sha256": "775dcf051e624a98ba536ef44b36753b0634499258b916201cd6697c06992355"
+        }
+      },
+      "selection_rule": "native requires engine.py + event_stream.py + models.py; otherwise a complete archived StateGraph runtime is required",
+      "source_arm": "native_vestry_loop"
+    },
+    "source_mode": "working_tree"
+  },
+  "measurements": {
+    "direct_route_provider_request": {
+      "agentic_control": {
+        "admitted_tool_schema_count": 27,
+        "capture_path": "AgentTurnExecutor.__call__",
+        "emitted_runtime_event_types": {
+          "AnswerPreviewDeltaEvent": 1,
+          "WorkActivityEvent": 6
+        },
+        "opening_route": "agentic",
+        "synthetic_client_create_call_count": 1,
+        "tool_schema_count": 27,
+        "tool_schema_serialized": {
+          "chars": 32845,
+          "lines": 1,
+          "sha256": "f4b73bd11a2b3131bfe5abfd1e91aa0f219db139d320f714d87d7cefc000da1a",
+          "utf8_bytes": 32929
+        },
+        "tools_equal_admitted_catalog": true,
+        "tools_equal_input_catalog": true,
+        "tools_field_present": true
+      },
+      "direct": {
+        "admitted_tool_schema_count": 0,
+        "capture_path": "AgentTurnExecutor.__call__",
+        "emitted_runtime_event_types": {
+          "AnswerPreviewDeltaEvent": 1,
+          "WorkActivityEvent": 6
+        },
+        "opening_route": "direct",
+        "synthetic_client_create_call_count": 1,
+        "tool_schema_count": 0,
+        "tool_schema_serialized": {
+          "chars": 2,
+          "lines": 1,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "utf8_bytes": 2
+        },
+        "tools_equal_admitted_catalog": true,
+        "tools_equal_input_catalog": false,
+        "tools_field_present": false
+      },
+      "direct_and_agentic_tool_payloads_equal": false,
+      "live_provider_called": false,
+      "native_admission_invariants": {
+        "agentic_tool_schema_count_expected": 27,
+        "direct_tool_schema_count_expected": 0,
+        "passed": true
+      },
+      "native_loop_source": true,
+      "scope": "The generation-appropriate model/tool loop request boundary was captured with an in-memory transport. Native direct turns receive the executor's empty admitted registry. No provider was called.",
+      "source_arm": "native_vestry_loop",
+      "usage_or_cost_measured": false
+    },
+    "prompt_payloads": {
+      "chars_are_provider_tokens": false,
+      "fixed_system_prompt_default": {
+        "chars": 43681,
+        "lines": 445,
+        "sha256": "59bc47397385477eaff3e20a6a7b7301bc87be7a076cdb00ea96a6837357038e",
+        "utf8_bytes": 44410
+      },
+      "fixed_system_prompt_representative_recommendation": {
+        "chars": 44045,
+        "lines": 449,
+        "recommended_ids": [
+          "travel-budget"
+        ],
+        "sha256": "97897d57bbd7299fa1a781d291891cdde7415cdd54e408e9b59000d18c9532e3",
+        "utf8_bytes": 44774
+      },
+      "identity_static_prompt": {
+        "chars": 22004,
+        "lines": 83,
+        "sha256": "74ae90308164d07305a567ce88c072570db424029096a5e9ac5c7409503cbb7e",
+        "utf8_bytes": 22517
+      },
+      "scope": "Exact current fixed prompt payloads assembled without a live user, session history, retrieval results, goals, permissions, account schema, or user instructions.",
+      "skill_catalog": {
+        "always_loaded_skill_ids": [
+          "fact-citation"
+        ],
+        "chars": 7968,
+        "discoverable_skill_count": 97,
+        "lines": 97,
+        "sha256": "6f12302f7f5f2f488f5941e60a5a90b1d458b2fbd45d6d4da6a5d7276b4ae60c",
+        "utf8_bytes": 8172,
+        "visible_skill_count": 98
+      },
+      "skill_discovery_classifier_user_prompt": {
+        "candidate_count": 97,
+        "canonical_query": "你好",
+        "chars": 16330,
+        "lines": 101,
+        "sha256": "6b941e723a3dea1d3f3c6f1d24a711b5c0752afb0d75c3dafc8553655cc5a6ce",
+        "source": "vestry_loop_turn_prefetch",
+        "utf8_bytes": 17136
+      },
+      "skill_runtime_section_default": {
+        "chars": 21657,
+        "lines": 359,
+        "sha256": "6f441e06371b8802dc94ce62af4c50c1890dbb82242a55052bd224ea5ff93b6f",
+        "utf8_bytes": 21873
+      }
+    },
+    "runtime_control": {
+      "database_calls": 0,
+      "interpretation_guardrail": "These local timings prove the native control path is executable; they are not provider latency and cannot establish a 5-20% gain.",
+      "is_end_to_end_latency": false,
+      "iterations": 250,
+      "measurement_order": "rotated each iteration to reduce order bias",
+      "modes": {
+        "run_event_emitter": {
+          "duration": {
+            "count": 250,
+            "max_ms": 0.065167,
+            "mean_ms": 0.023298,
+            "min_ms": 0.019875,
+            "p50_ms": 0.022625,
+            "p90_ms": 0.025722,
+            "p95_ms": 0.028384,
+            "stdev_ms": 0.003698
+          },
+          "observed_results": [
+            {
+              "event_count": 8,
+              "first_sequence": 0
+            }
+          ]
+        },
+        "turn_request_contract": {
+          "duration": {
+            "count": 250,
+            "max_ms": 0.062875,
+            "mean_ms": 0.005019,
+            "min_ms": 0.003292,
+            "p50_ms": 0.004625,
+            "p90_ms": 0.0055,
+            "p95_ms": 0.006304,
+            "stdev_ms": 0.004378
+          },
+          "observed_results": [
+            {
+              "constructed_request_count": 1,
+              "frozen_metadata_key_count": 1
+            }
+          ]
+        },
+        "vestry_loop_direct_local": {
+          "duration": {
+            "count": 250,
+            "max_ms": 0.614417,
+            "mean_ms": 0.269474,
+            "min_ms": 0.246958,
+            "p50_ms": 0.259896,
+            "p90_ms": 0.301346,
+            "p95_ms": 0.310192,
+            "stdev_ms": 0.033345
+          },
+          "observed_results": [
+            {
+              "event_count": 6,
+              "first_sequence": 0
+            }
+          ]
+        }
+      },
+      "network_calls": 0,
+      "phase_count": 7,
+      "scope": "Synthetic in-process timing of native immutable TurnRequest construction, canonical RunEventEmitter validation/ordering, and one complete closed-set direct VestryLoop turn. The provider and retrieval services are fail-if-called controls.",
+      "source_arm": "native_vestry_loop",
+      "warmups": 25
+    },
+    "tool_catalog": {
+      "catalog_revision": "sha256:7ceb570fd65b83ebbc42e403b35137c2bee0184d31a823bc8b7d46ae2459a52f",
+      "chars_are_provider_tokens": false,
+      "exposure_counts": {
+        "direct": 38,
+        "searchable": 33
+      },
+      "provider_pools": {
+        "gemini": {
+          "model": "gemini-3.5-flash",
+          "native_web_search_off": {
+            "largest_tools_by_serialized_chars": [
+              {
+                "chars": 4311,
+                "name": "remember"
+              },
+              {
+                "chars": 3050,
+                "name": "ask_user_question"
+              },
+              {
+                "chars": 2586,
+                "name": "quant_get_expenses"
+              },
+              {
+                "chars": 2472,
+                "name": "propose_transactions"
+              },
+              {
+                "chars": 2429,
+                "name": "propose_transaction"
+              },
+              {
+                "chars": 1910,
+                "name": "quant_get_income"
+              },
+              {
+                "chars": 1519,
+                "name": "ledger_recent_spending_read"
+              },
+              {
+                "chars": 1480,
+                "name": "bookkeeping_suggest_defaults"
+              },
+              {
+                "chars": 1366,
+                "name": "budget_analyze_execution"
+              },
+              {
+                "chars": 1120,
+                "name": "automation_manage"
+              }
+            ],
+            "serialized": {
+              "chars": 32845,
+              "lines": 1,
+              "sha256": "f4b73bd11a2b3131bfe5abfd1e91aa0f219db139d320f714d87d7cefc000da1a",
+              "utf8_bytes": 32929
+            },
+            "tool_count": 27,
+            "tool_names": [
+              "code_interpreter",
+              "tool_result_fetch",
+              "Skill",
+              "budget_get_plan",
+              "budget_analyze_execution",
+              "quant_get_balance",
+              "quant_get_expenses",
+              "quant_get_income",
+              "quant_get_cashflow",
+              "quant_account_snapshot",
+              "quant_get_goals",
+              "travel_destination_cost_search",
+              "bookkeeping_suggest_defaults",
+              "propose_transactions",
+              "propose_transaction",
+              "subscription_search",
+              "ledger_recent_spending_read",
+              "ledger_accounts_read",
+              "ledger_subscriptions_read",
+              "ledger_card_statement_read",
+              "ledger_upcoming_payments_read",
+              "ask_user_question",
+              "remember",
+              "automation_query",
+              "automation_manage",
+              "tool_search",
+              "use_tool"
+            ]
+          },
+          "native_web_search_on": {
+            "largest_tools_by_serialized_chars": [
+              {
+                "chars": 4311,
+                "name": "remember"
+              },
+              {
+                "chars": 3050,
+                "name": "ask_user_question"
+              },
+              {
+                "chars": 2586,
+                "name": "quant_get_expenses"
+              },
+              {
+                "chars": 2472,
+                "name": "propose_transactions"
+              },
+              {
+                "chars": 2429,
+                "name": "propose_transaction"
+              },
+              {
+                "chars": 1910,
+                "name": "quant_get_income"
+              },
+              {
+                "chars": 1519,
+                "name": "ledger_recent_spending_read"
+              },
+              {
+                "chars": 1480,
+                "name": "bookkeeping_suggest_defaults"
+              },
+              {
+                "chars": 1366,
+                "name": "budget_analyze_execution"
+              },
+              {
+                "chars": 1120,
+                "name": "automation_manage"
+              }
+            ],
+            "serialized": {
+              "chars": 32887,
+              "lines": 1,
+              "sha256": "d6ce89b5dfa699ba58ee945607d9c20a872786e3ddb45d509efedc9870711768",
+              "utf8_bytes": 32971
+            },
+            "tool_count": 29,
+            "tool_names": [
+              "web_search",
+              "x_search",
+              "code_interpreter",
+              "tool_result_fetch",
+              "Skill",
+              "budget_get_plan",
+              "budget_analyze_execution",
+              "quant_get_balance",
+              "quant_get_expenses",
+              "quant_get_income",
+              "quant_get_cashflow",
+              "quant_account_snapshot",
+              "quant_get_goals",
+              "travel_destination_cost_search",
+              "bookkeeping_suggest_defaults",
+              "propose_transactions",
+              "propose_transaction",
+              "subscription_search",
+              "ledger_recent_spending_read",
+              "ledger_accounts_read",
+              "ledger_subscriptions_read",
+              "ledger_card_statement_read",
+              "ledger_upcoming_payments_read",
+              "ask_user_question",
+              "remember",
+              "automation_query",
+              "automation_manage",
+              "tool_search",
+              "use_tool"
+            ]
+          }
+        },
+        "glm": {
+          "model": "glm-5.2",
+          "native_web_search_off": {
+            "largest_tools_by_serialized_chars": [
+              {
+                "chars": 4311,
+                "name": "remember"
+              },
+              {
+                "chars": 3050,
+                "name": "ask_user_question"
+              },
+              {
+                "chars": 2586,
+                "name": "quant_get_expenses"
+              },
+              {
+                "chars": 2472,
+                "name": "propose_transactions"
+              },
+              {
+                "chars": 2429,
+                "name": "propose_transaction"
+              },
+              {
+                "chars": 1910,
+                "name": "quant_get_income"
+              },
+              {
+                "chars": 1519,
+                "name": "ledger_recent_spending_read"
+              },
+              {
+                "chars": 1480,
+                "name": "bookkeeping_suggest_defaults"
+              },
+              {
+                "chars": 1366,
+                "name": "budget_analyze_execution"
+              },
+              {
+                "chars": 1120,
+                "name": "automation_manage"
+              }
+            ],
+            "serialized": {
+              "chars": 32845,
+              "lines": 1,
+              "sha256": "f4b73bd11a2b3131bfe5abfd1e91aa0f219db139d320f714d87d7cefc000da1a",
+              "utf8_bytes": 32929
+            },
+            "tool_count": 27,
+            "tool_names": [
+              "code_interpreter",
+              "tool_result_fetch",
+              "Skill",
+              "budget_get_plan",
+              "budget_analyze_execution",
+              "quant_get_balance",
+              "quant_get_expenses",
+              "quant_get_income",
+              "quant_get_cashflow",
+              "quant_account_snapshot",
+              "quant_get_goals",
+              "travel_destination_cost_search",
+              "bookkeeping_suggest_defaults",
+              "propose_transactions",
+              "propose_transaction",
+              "subscription_search",
+              "ledger_recent_spending_read",
+              "ledger_accounts_read",
+              "ledger_subscriptions_read",
+              "ledger_card_statement_read",
+              "ledger_upcoming_payments_read",
+              "ask_user_question",
+              "remember",
+              "automation_query",
+              "automation_manage",
+              "tool_search",
+              "use_tool"
+            ]
+          },
+          "native_web_search_on": {
+            "largest_tools_by_serialized_chars": [
+              {
+                "chars": 4311,
+                "name": "remember"
+              },
+              {
+                "chars": 3050,
+                "name": "ask_user_question"
+              },
+              {
+                "chars": 2586,
+                "name": "quant_get_expenses"
+              },
+              {
+                "chars": 2472,
+                "name": "propose_transactions"
+              },
+              {
+                "chars": 2429,
+                "name": "propose_transaction"
+              },
+              {
+                "chars": 1910,
+                "name": "quant_get_income"
+              },
+              {
+                "chars": 1519,
+                "name": "ledger_recent_spending_read"
+              },
+              {
+                "chars": 1480,
+                "name": "bookkeeping_suggest_defaults"
+              },
+              {
+                "chars": 1366,
+                "name": "budget_analyze_execution"
+              },
+              {
+                "chars": 1120,
+                "name": "automation_manage"
+              }
+            ],
+            "serialized": {
+              "chars": 32887,
+              "lines": 1,
+              "sha256": "d6ce89b5dfa699ba58ee945607d9c20a872786e3ddb45d509efedc9870711768",
+              "utf8_bytes": 32971
+            },
+            "tool_count": 29,
+            "tool_names": [
+              "web_search",
+              "x_search",
+              "code_interpreter",
+              "tool_result_fetch",
+              "Skill",
+              "budget_get_plan",
+              "budget_analyze_execution",
+              "quant_get_balance",
+              "quant_get_expenses",
+              "quant_get_income",
+              "quant_get_cashflow",
+              "quant_account_snapshot",
+              "quant_get_goals",
+              "travel_destination_cost_search",
+              "bookkeeping_suggest_defaults",
+              "propose_transactions",
+              "propose_transaction",
+              "subscription_search",
+              "ledger_recent_spending_read",
+              "ledger_accounts_read",
+              "ledger_subscriptions_read",
+              "ledger_card_statement_read",
+              "ledger_upcoming_payments_read",
+              "ask_user_question",
+              "remember",
+              "automation_query",
+              "automation_manage",
+              "tool_search",
+              "use_tool"
+            ]
+          }
+        }
+      },
+      "registered_tool_def_count": 71,
+      "registry_source": "production_dependency_provider",
+      "scope": "Exact current request-scoped rendered tool schemas."
+    }
+  },
+  "parameters": {
+    "iterations": 250,
+    "phase_count": 7,
+    "warmups": 25
+  },
+  "schema_version": "vestry-loop-offline.v2",
+  "source_arm": "native_vestry_loop"
+}

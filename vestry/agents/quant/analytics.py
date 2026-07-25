@@ -14,8 +14,9 @@ from vestry.agents.quant.engines.scoring import (
     liquidity_score_sigmoid,
     liquidity_tier_from_score,
 )
-from vestry.config import settings
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 
 
 def _generate_diagnosis_tags(
@@ -65,7 +66,7 @@ def _generate_diagnosis_tags(
 
 
 async def detect_primary_currency(
-    fallback_currency: str = "HKD",
+    fallback_currency: str | None = None,
     rates: dict[str, float] | None = None,
 ) -> str:
     """
@@ -78,12 +79,20 @@ async def detect_primary_currency(
         currency = summary.get("currency")
         if isinstance(currency, str) and currency.strip():
             return currency.strip().upper()
-    except Exception:
-        pass
-    return fallback_currency
+    except Exception as exc:
+        if fallback_currency:
+            return fallback_currency.strip().upper()
+        raise RuntimeError(
+            "canonical ledger reporting currency is unavailable"
+        ) from exc
+    if fallback_currency:
+        return fallback_currency.strip().upper()
+    raise RuntimeError("canonical ledger reporting currency is missing")
 
 
-def _amount_to_float_base(value: Any, rates: dict[str, float] | None = None, base_currency: str = "HKD") -> float:
+def _amount_to_float_base(
+    value: Any, rates: dict[str, float] | None = None, base_currency: str | None = None
+) -> float:
     """
     Best-effort converter preserved for backward compatibility.
     """
@@ -100,7 +109,12 @@ def _amount_to_float_base(value: Any, rates: dict[str, float] | None = None, bas
     return 0.0
 
 
-def query_expenses(entries, options_map, rates: dict[str, float] | None = None, base_currency: str = "HKD") -> list[tuple[str, str]]:
+def query_expenses(
+    entries,
+    options_map,
+    rates: dict[str, float] | None = None,
+    base_currency: str | None = None,
+) -> list[tuple[str, str]]:
     """
     Deprecated sync helper retained for import compatibility.
     """
@@ -108,7 +122,12 @@ def query_expenses(entries, options_map, rates: dict[str, float] | None = None, 
     return []
 
 
-def query_income(entries, options_map, rates: dict[str, float] | None = None, base_currency: str = "HKD") -> list[tuple[str, str]]:
+def query_income(
+    entries,
+    options_map,
+    rates: dict[str, float] | None = None,
+    base_currency: str | None = None,
+) -> list[tuple[str, str]]:
     """
     Deprecated sync helper retained for import compatibility.
     """
@@ -121,7 +140,7 @@ def monthly_cash_flow(
     options_map,
     months: int = 12,
     rates: dict[str, float] | None = None,
-    base_currency: str = "HKD",
+    base_currency: str | None = None,
 ) -> list[dict[str, float]]:
     """
     Deprecated sync helper retained for import compatibility.
@@ -130,7 +149,12 @@ def monthly_cash_flow(
     return []
 
 
-def sum_assets(entries, options_map, rates: dict[str, float] | None = None, base_currency: str = "HKD") -> float:
+def sum_assets(
+    entries,
+    options_map,
+    rates: dict[str, float] | None = None,
+    base_currency: str | None = None,
+) -> float:
     _ = entries, options_map, rates, base_currency
     return 0.0
 
@@ -139,7 +163,9 @@ def calculate_burn_stats(burn_series: list[float]) -> dict[str, float | str]:
     return ScoringEngine.calculate_burn_stats(burn_series)
 
 
-def detect_monthly_anomalies(cash_flow: list[dict[str, float]]) -> list[dict[str, str | float]]:
+def detect_monthly_anomalies(
+    cash_flow: list[dict[str, float]],
+) -> list[dict[str, str | float]]:
     if not cash_flow:
         return []
     expenses = [cf.get("expense", 0.0) for cf in cash_flow]
@@ -162,7 +188,7 @@ def detect_monthly_anomalies(cash_flow: list[dict[str, float]]) -> list[dict[str
 def detect_duplicate_transactions(
     entries: list[Any],
     rates: dict[str, float] | None = None,
-    base_currency: str = "HKD",
+    base_currency: str | None = None,
 ) -> list[dict[str, str | float | None]]:
     """
     Deprecated duplicate detector retained as a no-op.
@@ -175,7 +201,7 @@ async def query_net_worth(
     entries,
     options_map,
     rates: dict[str, float] | None = None,
-    avg_monthly_expense: float = 0.0,
+    avg_monthly_expense: float | None = None,
     base_currency: str | None = None,
 ) -> dict[str, Any]:
     _ = entries, options_map, rates, base_currency
@@ -191,7 +217,7 @@ async def query_liquid_assets(
 ) -> dict[str, float]:
     _ = entries, options_map, rates, base_currency
     repo = LedgerAnalyticsRepository()
-    net_worth = await repo.get_net_worth(avg_monthly_expense=0.0)
+    net_worth = await repo.get_net_worth()
     financial_structure = net_worth.get("financial_structure", {})
     liquid_assets = float(financial_structure.get("liquid_assets", 0.0))
     total_assets = float(net_worth.get("total_assets", 0.0))
@@ -199,9 +225,7 @@ async def query_liquid_assets(
         "liquid_assets": liquid_assets,
         "illiquid_assets": max(0.0, total_assets - liquid_assets),
         "total_assets": total_assets,
-        "reporting_currency": str(
-            net_worth.get("reporting_currency", settings.default_reporting_currency)
-        ),
+        "reporting_currency": str(net_worth.get("reporting_currency") or ""),
     }
 
 
@@ -211,11 +235,20 @@ async def get_financial_snapshot(
 ) -> dict[str, float | dict | list]:
     _ = rates
     repo = LedgerAnalyticsRepository()
-    cash_flow_list = await repo.get_monthly_cashflow(months=months)
+    window = CashFlowWindow.resolve(
+        mode=CashFlowWindowMode.COMPLETE_MONTHS,
+        months=months,
+        as_of=ledger_business_date(),
+    )
+    cash_flow_list = await repo.get_monthly_cashflow(window=window)
 
     if cash_flow_list:
-        avg_expense = sum(cf.get("expense", 0.0) for cf in cash_flow_list) / len(cash_flow_list)
-        avg_income = sum(cf.get("income", 0.0) for cf in cash_flow_list) / len(cash_flow_list)
+        avg_expense = sum(cf.get("expense", 0.0) for cf in cash_flow_list) / len(
+            cash_flow_list
+        )
+        avg_income = sum(cf.get("income", 0.0) for cf in cash_flow_list) / len(
+            cash_flow_list
+        )
         avg_net = avg_income - avg_expense
     else:
         avg_expense = 0.0
@@ -228,9 +261,11 @@ async def get_financial_snapshot(
     if liquid_assets == 0:
         liquid_assets = float(net_worth_data.get("total_assets", 0.0))
 
-    reporting_currency = str(
-        net_worth_data.get("reporting_currency", settings.default_reporting_currency)
+    reporting_currency = (
+        str(net_worth_data.get("reporting_currency") or "").strip().upper()
     )
+    if not reporting_currency:
+        raise RuntimeError("canonical ledger reporting currency is missing")
     return {
         "net_worth_data": net_worth_data,
         "cash_flow": cash_flow_list,
@@ -239,6 +274,7 @@ async def get_financial_snapshot(
         "avg_net": avg_net,
         "liquid_assets": liquid_assets,
         "reporting_currency": reporting_currency,
+        "cash_flow_window": window.metadata(),
     }
 
 
@@ -250,15 +286,23 @@ def calculate_rebalancing(
 
     def classify_account(name: str) -> str:
         name_lower = name.lower()
-        if any(kw in name_lower for kw in ["credit", "amex", "visa", "mastercard", "card"]):
+        if any(
+            kw in name_lower for kw in ["credit", "amex", "visa", "mastercard", "card"]
+        ):
             return "exclude"
         if any(kw in name_lower for kw in ["wallet", "checking", "current"]):
             return "cash"
-        if any(kw in name_lower for kw in ["brokerage", "ibkr", "stock", "etf", "fund"]):
+        if any(
+            kw in name_lower for kw in ["brokerage", "ibkr", "stock", "etf", "fund"]
+        ):
             return "stocks"
-        if any(kw in name_lower for kw in ["mpf", "retirement", "401k", "ira", "pension"]):
+        if any(
+            kw in name_lower for kw in ["mpf", "retirement", "401k", "ira", "pension"]
+        ):
             return "retirement"
-        if any(kw in name_lower for kw in ["btc", "crypto", "ledger", "bitcoin", "eth"]):
+        if any(
+            kw in name_lower for kw in ["btc", "crypto", "ledger", "bitcoin", "eth"]
+        ):
             return "crypto"
         if any(kw in name_lower for kw in ["deposit", "savings", "td"]):
             return "fixed_income"
@@ -279,7 +323,9 @@ def calculate_rebalancing(
         category = classify_account(name)
         if category in {"stocks", "retirement", "crypto", "fixed_income"}:
             value = float(asset["value"])
-            investment_accounts.append({"name": name, "value": value, "category": category})
+            investment_accounts.append(
+                {"name": name, "value": value, "category": category}
+            )
             investment_total += value
 
     if investment_total == 0:

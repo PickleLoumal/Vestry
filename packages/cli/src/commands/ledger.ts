@@ -28,10 +28,14 @@ export function registerLedgerCommands(yargs: Argv): Argv {
         }
         if (action === "create") {
           const name = requireValue(argv.name as string | undefined, "Missing required option: --name");
+          const reportingCurrency = requireValue(
+            argv.reportingCurrency as string | undefined,
+            "Missing required option: --reporting-currency"
+          );
           const res = await api.post("/ledgers", {
             body: {
               name,
-              reporting_currency: argv.reportingCurrency ?? "HKD"
+              reporting_currency: reportingCurrency
             }
           });
           output(argv, res);

@@ -13,4 +13,7 @@ export type ProviderSelectionResponseProvider =
 export const ProviderSelectionResponseProvider = {
   xai: 'xai',
   gemini: 'gemini',
+  glm: 'glm',
+  deepseek: 'deepseek',
+  qwen: 'qwen',
 } as const

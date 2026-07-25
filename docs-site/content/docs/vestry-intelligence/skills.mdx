@@ -1,0 +1,197 @@
+---
+title: Skills
+description: Understand the specialized operating methods Vestry loads for complex financial, reasoning, and planning work.
+---
+
+Skills give Vestry a reliable way to approach specialized work.
+
+A skill is an operating method: a set of instructions, checks, reference material, and output requirements for a particular class of task. Vestry loads the method when it is relevant, follows it while working, and leaves the underlying permissions and financial controls unchanged.
+
+Skills are useful when the quality of an answer depends on more than choosing a tool. They help Vestry decide what information to collect, which assumptions to separate, what calculations to perform, what must be verified, and how the result should be presented.
+
+## What a skill changes
+
+A skill can guide:
+
+- the questions Vestry asks before starting;
+- the order in which a task is completed;
+- the distinctions and assumptions that must be preserved;
+- the calculations, comparisons, or checks that should be performed;
+- the evidence expected for factual and numerical claims;
+- the structure and level of detail of the final answer;
+- the conditions under which Vestry should stop or ask for clarification.
+
+For example, a travel-planning skill can keep destination-cost assumptions separate from your ledger, compare scenarios on the same basis, and show the effect on your financial plan. A goal-building skill can test whether a target is affordable before preparing any ledger change.
+
+A skill does not add a new data source or grant Vestry access to a tool. It improves the method Vestry uses with the information and capabilities already available.
+
+## How Vestry loads skills
+
+Vestry uses progressive loading so specialized instructions do not fill every conversation with unnecessary context.
+
+Before a skill is needed, Vestry sees a compact catalog entry containing its name, purpose, and when it should be used. When your request matches that entry, Vestry loads the complete skill protocol for the current turn.
+
+Some skills include additional files such as:
+
+- workflow guidance;
+- output contracts;
+- validation checklists;
+- evidence requirements;
+- calculation or domain references.
+
+These files are available from the skill's directory and are read only when the task requires them. Vestry does not load every supporting file merely because the skill was selected.
+
+The resulting flow is:
+
+- your request is compared with the available skill descriptions;
+- Vestry identifies the most relevant operating method;
+- the complete skill protocol is loaded;
+- supporting files are consulted when needed;
+- Vestry follows the protocol while reasoning and using tools;
+- the normal Evidence, permission, and approval systems validate the resulting work.
+
+The loaded skill applies to the current run. It does not become a permanent instruction for every future conversation.
+
+## Automatic and explicit use
+
+Vestry can use a skill automatically or in response to an explicit request.
+
+### Automatic use
+
+Describe the outcome you need in ordinary language. If the request clearly matches a skill, Vestry can load it before producing a conclusion.
+
+For example:
+
+> Compare two ways to fund this trip, including the effect on my emergency reserve and monthly cash flow.
+
+You do not need to know the catalog name. A clear objective, relevant constraints, and the decision you are trying to make are usually more useful than naming a skill.
+
+### Explicit use
+
+Name a skill when you want Vestry to follow a particular method.
+
+For example:
+
+> Use the travel-budget skill to compare Hong Kong and Tokyo. Keep destination-cost assumptions separate from my ledger values and do not create a goal yet.
+
+Naming a skill does not force it to operate outside its purpose. Vestry should explain the mismatch or choose a more appropriate method when the requested skill does not fit the task.
+
+## Inspect the catalog
+
+Open **Settings → Skills** to browse the built-in catalog.
+
+Use search to find a skill by name or purpose. Domain filters group related entries for browsing; they do not change which tools Vestry can use or create a permission boundary.
+
+Select a skill to inspect:
+
+- its name and purpose;
+- when Vestry should use it;
+- the main `SKILL.md` protocol;
+- any supporting Markdown files;
+- capabilities associated with the workflow.
+
+The file tree shows how the method is assembled. The main protocol establishes the workflow and hard requirements. Supporting files hold detail that can be read on demand without making every invocation unnecessarily large.
+
+The catalog is currently a built-in Vestry library. **Settings → Skills** is for discovery and inspection; it is not a global enable-and-disable screen, and the product does not currently install or edit skills from this page.
+
+## Skills and other Vestry capabilities
+
+These parts of Vestry work together but have different responsibilities.
+
+| Part of Vestry | What it provides | What it does not provide |
+| --- | --- | --- |
+| **Skill** | A just-in-time method, workflow, and quality standard | New data access, permanent memory, or permission |
+| **Capability or tool** | An operation such as reading ledger data, calculating, researching, or preparing a change | The complete method for solving a specialized task |
+| **Memory** | User facts and preferences that remain useful across conversations | A task-specific workflow |
+| **DREAM** | Ongoing context for detecting, reviewing, anticipating, and monitoring meaningful changes | A replacement for a skill or a scheduled run |
+| **Automation** | A repeatable instruction, trigger, schedule, and run history | The specialized method used inside the run |
+| **Evidence** | Inspectable support for claims, values, calculations, and sources | The choice of workflow or permission to change financial data |
+
+A capability tells Vestry what operation is available. A skill tells Vestry how to use relevant operations as part of a coherent job.
+
+Memory and DREAM provide context about you and your financial life. Skills provide the method applied to that context. Automations decide when a repeatable task runs; a selected skill can define how that task should be performed.
+
+## Use skills in automations
+
+When creating or editing an automation, open the **Skills** section and select the methods that are directly relevant to the job.
+
+A selected skill becomes part of the automation's configuration. Its metadata can help Vestry suggest related capabilities, but those capabilities must still be enabled separately. Selecting a skill does not grant tool access or approve future financial changes.
+
+Write the automation instructions so they match the skill's purpose. Include:
+
+- the intended outcome;
+- the information or period to review;
+- the boundaries Vestry must preserve;
+- the expected output;
+- what should happen when information is missing.
+
+Use **Run now** before relying on the schedule. Review the run conversation to confirm that Vestry used the intended method, had the necessary capabilities, and produced an output suitable for repeated use.
+
+Avoid selecting several vaguely related skills. A smaller set of directly relevant methods gives Vestry clearer instructions and makes the run easier to inspect.
+
+## Permissions, Evidence, and proposals
+
+Skills do not bypass Vestry's control systems.
+
+A skill may recommend using a capability, but actual tool availability is determined by the current chat or automation configuration. If a tool requires permission, Vestry must still request it.
+
+A skill may instruct Vestry to prepare a financial change, but the resulting proposal remains reviewable. It is not applied until the required approval is completed.
+
+Evidence remains responsible for connecting claims and exact values to their supporting records, calculations, or sources. A skill can require stronger evidence practices for a task, but it cannot mark unsupported information as verified.
+
+The **Allowed tools** or capability information shown with a skill describes tools associated with that workflow. It is guidance and catalog metadata, not a runtime restriction or an authorization grant.
+
+## When to use a skill
+
+Skills are most useful when:
+
+- the task has a recognized professional workflow;
+- several checks must happen in a reliable order;
+- assumptions must be separated from ledger facts;
+- the answer needs a specific output contract;
+- calculations or recommendations require consistent validation;
+- the same quality standard should be reused in an automation.
+
+Typical examples include travel affordability, goal planning, portfolio analysis, debt decisions, financial scenario comparison, and structured reasoning.
+
+## When a skill is unnecessary
+
+You usually do not need to choose a skill for:
+
+- a simple lookup already answered by a dedicated product page;
+- a direct ledger action whose form already defines the required fields;
+- a one-off conversational question with no specialized workflow;
+- a permanent personal preference, which belongs in Memory;
+- ongoing contextual monitoring, which belongs in DREAM;
+- timing and repetition alone, which belong in Automation.
+
+A skill should make the work more reliable. It should not add ceremony to a task that is already clear and deterministic.
+
+## Confirm which skill Vestry used
+
+When Vestry loads a user-visible skill, the run may show an activity such as **Learning _skill name_ skill**. The final answer should also reflect the method's expected checks and output.
+
+For an automation, open the run conversation and compare the result with the selected skill's preview. Confirm that:
+
+- the request actually matched the skill's purpose;
+- required supporting information was available;
+- relevant capabilities were enabled;
+- assumptions and ledger facts remained distinct;
+- required Evidence and approvals were preserved.
+
+Not every internal protocol is presented as a user-selected catalog item, so the absence of a visible activity row does not by itself mean that Vestry skipped all internal safeguards.
+
+## If a skill does not load
+
+Check that the request clearly expresses the job to be done. A broad instruction such as “analyze this” may not provide enough information to select a specialized method.
+
+Then check:
+
+- the skill appears in the current catalog;
+- its stated purpose matches the request;
+- the automation includes the intended skill;
+- the necessary capabilities are available separately;
+- supporting information required by the workflow is accessible;
+- the request does not ask the skill to operate beyond its documented scope.
+
+If automatic matching remains ambiguous, name the skill and state the outcome you expect. If the task still does not fit, use a more appropriate skill or continue without one.

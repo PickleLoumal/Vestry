@@ -16,6 +16,6 @@ export interface UserMeResponse {
   display_name?: UserMeResponseDisplayName
   avatar_url?: UserMeResponseAvatarUrl
   is_admin: boolean
-  timezone?: string
+  timezone: string
   expires_in_seconds?: UserMeResponseExpiresInSeconds
 }

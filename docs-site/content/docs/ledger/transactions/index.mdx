@@ -1,0 +1,82 @@
+---
+title: Transactions
+description: Read the activity behind balances, cash flow, budgets, and financial analysis.
+---
+
+Transactions are the dated financial events that move your accounts. They provide the activity record behind income, expenses, transfers, budgets, subscriptions, installments, and Vestry Intelligence analysis.
+
+Open **Transactions** from Core ledger.
+
+## Read the workspace
+
+The workspace combines a period summary with the activity included in that period.
+
+At the top, Vestry shows:
+
+- **Expense** — expense transactions in the selected period;
+- **Income** — income transactions in the selected period;
+- **Balance** — selected-period income minus selected-period expense;
+- **Entries** — the income and expense records included in the summary.
+
+**Balance** here is a cash-flow result for the period. It is not the combined balance of your accounts.
+
+Expense and Income compare the selected period with the immediately preceding period of equal length. Balance does not show that comparison.
+
+Amounts in the summary use your reporting currency. A transaction row can also show its original amount and currency.
+
+## Choose a period
+
+Use a preset such as **30d**, **MTD**, **Last month**, **3M**, **6M**, or **YTD**, or enter a custom range.
+
+Date boundaries follow the timezone shown in the workspace. A transaction close to midnight can move to another day or month when the profile timezone changes.
+
+Short periods load the available activity directly. Longer custom periods are paginated, so move through the pages when the visible list does not contain the entire range.
+
+## Read the activity
+
+Transactions are grouped by date. Each date group shows its daily income and expense totals.
+
+A row can include:
+
+- description and transaction type;
+- category path;
+- source account or transfer direction;
+- ledger tags;
+- original and reporting amounts;
+- a subscription, installment, transfer, or reconciliation indicator.
+
+Select an ordinary transaction row to open its edit form. Reconciliation entries are read-only because they belong to the account reconciliation workflow.
+
+## Filter the list
+
+Filter by one or more categories or ledger tags.
+
+- **is any of** includes a transaction when it matches at least one selected value;
+- **is not** excludes transactions that match the selected values.
+
+Selecting a parent category also includes transactions assigned to its descendants. Remove the active filter chips to return to the complete selected period.
+
+## Understand transaction types
+
+### Expense
+
+Use an Expense when value was spent or a liability was incurred. Paying from an asset account reduces that account. Recording a purchase on a credit card increases the amount owed.
+
+### Income
+
+Use Income for salary, interest, business revenue, or another event that is economically income. Do not use Income merely because money entered an account.
+
+### Transfer
+
+Use a Transfer when value moves between two accounts you track. It decreases the source account and increases the destination account without inflating income or expense.
+
+Credit-card repayments, Goal funding, subscription charges, installment activity, and reconciliations can be governed by their owning feature. Use that feature when the movement belongs to its lifecycle.
+
+## Continue
+
+- [Create and classify transactions](/docs/ledger/transactions/create-and-classify)
+- [Transfers and settlement](/docs/ledger/transactions/transfers-and-settlement)
+- [Matching and Quick suggestions](/docs/ledger/transactions/matching-and-suggestions)
+- [Correct and protect transaction history](/docs/ledger/transactions/correct-and-protect)
+- [Transactions with Vestry Intelligence](/docs/ledger/transactions/vestry-intelligence)
+- [Troubleshoot transactions](/docs/ledger/transactions/troubleshooting)

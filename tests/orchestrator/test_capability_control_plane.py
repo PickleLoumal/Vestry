@@ -1,0 +1,401 @@
+from __future__ import annotations
+
+import pytest
+
+from vestry.infrastructure.clients.responses_types import (
+    ResponseCompleted,
+    ResponseTextDelta,
+    ResponseToolCall,
+)
+from vestry.orchestrator.tool_contract import (
+    ToolCatalogSpec,
+    ToolDef,
+    ToolPermissionSpec,
+    ToolSemanticsSpec,
+)
+from vestry.orchestrator.tool_invocation import (
+    ToolInvocationResolutionError,
+    resolve_effective_tool_call,
+)
+from vestry.orchestrator.tool_policy import PermissionDecision
+from vestry.orchestrator.tool_pool import ToolRegistry
+from vestry.orchestrator.tool_runtime_state import (
+    DiscoveredCapability,
+    ToolRuntimeState,
+)
+from vestry.orchestrator.tool_search import build_tool_search_handler
+
+
+async def _handler(arguments: dict[str, object]) -> dict[str, object]:
+    return {"arguments": arguments}
+
+
+def test_catalog_exposes_versioned_refs_and_stable_schema_digests() -> None:
+    tool = ToolDef(
+        name="travel_scenario_compare",
+        input_schema={
+            "type": "object",
+            "properties": {"budget": {"type": "number"}},
+            "required": ["budget"],
+        },
+        handler=_handler,
+        description_builder="Compare travel scenarios.",
+        catalog=ToolCatalogSpec(
+            namespace="travel",
+            contract_version="3",
+            exposure="searchable",
+        ),
+        semantics=ToolSemanticsSpec(aliases=("trip_compare",)),
+    )
+    registry = ToolRegistry(tool_defs=(tool,))
+
+    assert tool.tool_ref == "travel_scenario_compare@3"
+    assert tool.schema_digest.startswith("sha256:")
+    assert registry.resolve_ref(tool.tool_ref) is tool
+    assert registry.get("trip_compare") is tool
+    assert registry.catalog_revision.startswith("sha256:")
+
+
+async def test_bm25_search_returns_full_schema_and_namespace_browse() -> None:
+    travel = ToolDef(
+        name="travel_scenario_compare",
+        input_schema={
+            "type": "object",
+            "properties": {"budget": {"type": "number"}},
+            "required": ["budget"],
+        },
+        handler=_handler,
+        description_builder="Compare a destination trip budget.",
+        catalog=ToolCatalogSpec(
+            namespace="travel",
+            contract_version="3",
+            exposure="searchable",
+        ),
+        semantics=ToolSemanticsSpec(aliases=("trip_compare",)),
+    )
+    risk = ToolDef(
+        name="risk_stress_test",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Stress a portfolio drawdown.",
+        catalog=ToolCatalogSpec(namespace="risk", exposure="searchable"),
+    )
+    registry = ToolRegistry((travel, risk))
+    search = build_tool_search_handler(registry)
+
+    result = await search({"query": "destination trip", "namespace": "travel"})
+    assert result["status"] == "ready"
+    assert result["results"][0] == {
+        "tool_ref": travel.tool_ref,
+        "name": travel.name,
+        "namespace": "travel",
+        "description": "Compare a destination trip budget.",
+        "input_schema": travel.input_schema,
+        "schema_digest": travel.schema_digest,
+        "readiness": "ready",
+        "permission_class": "read",
+        "aliases": ["trip_compare"],
+        "score": result["results"][0]["score"],
+    }
+    assert result["discovery_grants"] == [
+        {
+            "tool_ref": travel.tool_ref,
+            "schema_digest": travel.schema_digest,
+            "catalog_revision": registry.catalog_revision,
+            "source": "bm25",
+        }
+    ]
+
+    browse = await search({"query": "", "namespace": "risk"})
+    assert [item["tool_ref"] for item in browse["results"]] == [risk.tool_ref]
+    assert browse["confidence"] == "browse"
+
+
+def test_use_tool_resolves_to_granted_target_and_validates_target_schema() -> None:
+    target = ToolDef(
+        name="travel_scenario_compare",
+        input_schema={
+            "type": "object",
+            "properties": {"budget": {"type": "number"}},
+            "required": ["budget"],
+            "additionalProperties": False,
+        },
+        handler=_handler,
+        description_builder="Compare travel scenarios.",
+        catalog=ToolCatalogSpec(
+            namespace="travel",
+            contract_version="3",
+            exposure="searchable",
+        ),
+    )
+    registry = ToolRegistry(tool_defs=(target,))
+    state = ToolRuntimeState()
+    state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest=target.schema_digest,
+            catalog_revision=registry.catalog_revision,
+            discovered_at_turn=2,
+            source="bm25",
+        )
+    )
+
+    resolved = resolve_effective_tool_call(
+        call_id="call-1",
+        wire_tool_name="use_tool",
+        wire_arguments={"tool_ref": target.tool_ref, "arguments": {"budget": 5000}},
+        registry=registry,
+        runtime_state=state,
+        provider="glm",
+    )
+
+    assert resolved.wire_tool_name == "use_tool"
+    assert resolved.effective_tool_name == target.name
+    assert resolved.tool_ref == target.tool_ref
+    assert resolved.arguments == {"budget": 5000}
+    assert resolved.tool_def is target
+
+
+def test_direct_tool_outside_durable_admission_is_rejected() -> None:
+    admitted = ToolDef(
+        name="quant_get_balance",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Get balance.",
+    )
+    hidden = ToolDef(
+        name="quant_get_expenses",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Get expenses.",
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-hidden",
+            wire_tool_name="quant_get_expenses",
+            wire_arguments={},
+            registry=ToolRegistry((admitted, hidden)),
+            runtime_state=ToolRuntimeState(),
+            provider="xai",
+            enabled_tool_names=frozenset({"quant_get_balance"}),
+        )
+
+    assert raised.value.code == "capability_not_admitted"
+
+
+async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
+    from vestry.orchestrator.tool_search import build_tool_search_handler
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
+
+    executions: list[dict[str, object]] = []
+
+    async def target_handler(
+        arguments: dict[str, object],
+        *,
+        call_id: str,
+    ) -> dict[str, object]:
+        assert call_id == "use-1"
+        executions.append(dict(arguments))
+        return {"summary": "compared", "value": 42}
+
+    target = ToolDef(
+        name="travel_scenario_compare",
+        input_schema={
+            "type": "object",
+            "properties": {"budget": {"type": "number"}},
+            "required": ["budget"],
+            "additionalProperties": False,
+        },
+        handler=target_handler,
+        description_builder="Compare travel scenarios.",
+        catalog=ToolCatalogSpec(namespace="travel", exposure="searchable"),
+    )
+    base_catalog = ToolRegistry(tool_defs=(target,))
+    search = _tool_search_def(handler=build_tool_search_handler(base_catalog))
+    use_tool = _use_tool_def()
+    all_defs = (target, search, use_tool)
+
+    async def search_handler(
+        arguments: dict[str, object],
+        *,
+        call_id: str,
+    ) -> dict[str, object]:
+        assert call_id == "search-1"
+        assert search.custom_handler is not None
+        return await search.custom_handler(arguments)
+
+    class Client:
+        def __init__(self) -> None:
+            self.turn = 0
+            self.create_calls: list[dict[str, object]] = []
+
+        async def create(self, **kwargs: object):
+            self.create_calls.append(kwargs)
+            self.turn += 1
+
+            async def stream():
+                if self.turn == 1:
+                    yield ResponseToolCall(
+                        call_id="search-1",
+                        tool_name="tool_search",
+                        arguments='{"exact":"travel_scenario_compare"}',
+                    )
+                elif self.turn == 2:
+                    yield ResponseToolCall(
+                        call_id="use-1",
+                        tool_name="use_tool",
+                        arguments=(
+                            '{"tool_ref":"travel_scenario_compare@1",'
+                            '"arguments":{"budget":5000}}'
+                        ),
+                    )
+                else:
+                    yield ResponseTextDelta(text="done")
+                yield ResponseCompleted(
+                    response_id=f"response-{self.turn}", usage={}, sources=[]
+                )
+
+            return stream()
+
+    client = Client()
+    registry = ResponseToolRegistry(
+        tools=[search.render_tool(), use_tool.render_tool()],
+        custom_tool_handlers={
+            "tool_search": search_handler,
+            target.name: target_handler,
+        },
+        tool_defs=all_defs,
+    )
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client, tool_registry=registry
+        ).run(
+            model="glm-test",
+            input=[{"role": "user", "content": "compare a trip"}],
+            tools=registry.tools,
+        )
+    ]
+
+    assert executions == [{"budget": 5000}]
+    target_end = next(
+        event
+        for event in events
+        if isinstance(event, RuntimeToolEnd)
+        and event.tool_name == "travel_scenario_compare"
+    )
+    assert target_end.call_id == "use-1"
+    tool_names_by_turn = [
+        [tool["name"] for tool in call["tools"] if tool.get("type") == "function"]
+        for call in client.create_calls
+    ]
+    assert tool_names_by_turn == [
+        ["tool_search", "use_tool"],
+        ["tool_search", "use_tool"],
+        ["tool_search", "use_tool"],
+    ]
+
+
+def test_direct_and_use_tool_apply_the_same_target_permission_policy() -> None:
+    from dataclasses import replace
+
+    from vestry.infrastructure.clients.responses_types import ResponseToolCall
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    target = ToolDef(
+        name="sensitive_analysis",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        permissions=ToolPermissionSpec(
+            check_permissions=lambda _context: PermissionDecision.ask(
+                reason="Approval required.", rule_id="sensitive"
+            )
+        ),
+    )
+
+    def buffered(tool_def: ToolDef, state: ToolRuntimeState, item: ResponseToolCall):
+        registry = ResponseToolRegistry(
+            tools=[],
+            custom_tool_handlers={tool_def.name: _handler},
+            tool_defs=(tool_def,),
+        )
+        return ModelToolLoop(
+            client=object(),
+            tool_registry=registry,
+            tool_runtime_state=state,
+        )._buffer_tool_call(item, metadata=None, index=0, provider_turn=0)
+
+    direct = buffered(
+        target,
+        ToolRuntimeState(),
+        ResponseToolCall(
+            call_id="direct",
+            tool_name=target.name,
+            arguments="{}",
+        ),
+    )
+    searchable = replace(
+        target,
+        catalog=replace(target.catalog, exposure="searchable"),
+    )
+    state = ToolRuntimeState()
+    state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=searchable.tool_ref,
+            schema_digest=searchable.schema_digest,
+            catalog_revision=ToolRegistry((searchable,)).catalog_revision,
+            discovered_at_turn=1,
+            source="bm25",
+        )
+    )
+    dispatched = buffered(
+        searchable,
+        state,
+        ResponseToolCall(
+            call_id="dispatched",
+            tool_name="use_tool",
+            arguments=(
+                f'{{"tool_ref":"{searchable.tool_ref}","arguments":{{}}}}'
+            ),
+        ),
+    )
+
+    assert direct.permission == dispatched.permission
+    assert dispatched.effective_tool_name == target.name
+    assert dispatched.wire_tool_name == "use_tool"
+
+
+def test_incompatible_grant_requires_a_fresh_search() -> None:
+    target = ToolDef(
+        name="versioned_analysis",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        catalog=ToolCatalogSpec(exposure="searchable"),
+    )
+    state = ToolRuntimeState()
+    state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest="sha256:stale",
+            catalog_revision="sha256:old",
+            discovered_at_turn=1,
+            source="bm25",
+        )
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-stale",
+            wire_tool_name="use_tool",
+            wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+            registry=ToolRegistry((target,)),
+            runtime_state=state,
+            provider="glm",
+        )
+
+    assert raised.value.code == "schema_changed"
+    assert raised.value.details["input_schema"] == target.input_schema

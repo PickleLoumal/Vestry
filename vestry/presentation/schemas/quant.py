@@ -6,7 +6,12 @@ Pydantic models for quantitative analysis results.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
+
+from vestry.agents.quant.engines.models import RunwayState
+from vestry.domain.financial_metrics import MetricAvailability
 
 
 class AssetClass(BaseModel):
@@ -24,6 +29,18 @@ class AssetClass(BaseModel):
     )
 
 
+class LiquidityCoverageMetric(BaseModel):
+    """Availability-aware zero-income expense coverage."""
+
+    model_config = ConfigDict(strict=True)
+
+    state: MetricAvailability
+    months: float | None
+    liquid_assets: float
+    average_monthly_expense: float | None
+    reason: str | None = None
+
+
 class FinancialStructure(BaseModel):
     """Financial structure analysis from ledger-derived metrics."""
 
@@ -32,9 +49,7 @@ class FinancialStructure(BaseModel):
     operational_net_worth: float = Field(
         ..., description="Net worth excluding mortgage debt (operational capital)"
     )
-    liquidity_coverage_months: float = Field(
-        ..., description="Months of expenses covered by liquid assets"
-    )
+    liquidity_coverage: LiquidityCoverageMetric
     debt_quality_score: float = Field(
         ...,
         ge=0,
@@ -172,12 +187,15 @@ class SurvivalRunway(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
-    months: float = Field(
+    months: float | None = Field(
         ...,
         description=(
-            "Estimated income-stable net-burn runway in months; 9999.0 means "
-            "average income covers expenses."
+            "Finite income-stable net-burn runway; null for non-finite states."
         ),
+    )
+    state: RunwayState = Field(..., description="Typed runway depletion state")
+    horizon_months: int | None = Field(
+        default=None, description="Proven lower bound for beyond_horizon"
     )
     status: str = Field(
         ...,
@@ -202,6 +220,9 @@ class CashFlowItem(BaseModel):
     income: float = Field(..., description="Total income for period")
     expense: float = Field(..., description="Total expenses for period")
     net: float = Field(..., description="Net cash flow (income - expense)")
+    is_partial: bool = Field(
+        default=False, description="Whether this calendar month is incomplete"
+    )
 
 
 class ShockCase(BaseModel):
@@ -236,14 +257,23 @@ class ExpenseSpike(BaseModel):
     zscore: float = Field(..., description="Z-score (standard deviations from mean)")
 
 
-class DuplicateTransaction(BaseModel):
-    """Potential duplicate transaction."""
+class DuplicateReviewGroup(BaseModel):
+    """Non-overlapping transaction duplicate review unit."""
 
     model_config = ConfigDict(strict=True)
 
-    date: str = Field(..., description="Transaction date")
-    description: str = Field(..., description="Transaction description")
-    amount: float = Field(..., description="Transaction amount")
+    group_id: str
+    canonical_transaction_id: str
+    member_transaction_ids: list[str]
+    strongest_match_kind: str
+    confidence_tier: Literal["high", "review_only"]
+    confidence: float = Field(ge=0.0, le=1.0)
+    disposition: Literal["manual_review", "suppressed_recurring_pattern"]
+    representative_date: str
+    representative_description: str
+    representative_amount: float
+    currency: str
+    evidence_codes: list[str]
 
 
 class Anomalies(BaseModel):
@@ -255,9 +285,9 @@ class Anomalies(BaseModel):
         default_factory=list,
         description="Months with unusually high expenses",
     )
-    duplicate_transactions: list[DuplicateTransaction] = Field(
+    duplicate_review_groups: list[DuplicateReviewGroup] = Field(
         default_factory=list,
-        description="Potential duplicate transactions",
+        description="Grouped duplicate candidates without pairwise over-counting",
     )
 
 
@@ -294,6 +324,20 @@ class ResilienceFloor(BaseModel):
     method: str = Field(..., description="Human-readable calculation method")
 
 
+class CategorySummary(BaseModel):
+    """One explicitly scoped category aggregation row."""
+
+    model_config = ConfigDict(strict=True)
+
+    category_id: str | None = None
+    root_category_id: str | None = None
+    name: str
+    path: str
+    amount: float
+    currency: str
+    category_view: Literal["root", "leaf", "full_path"]
+
+
 class QuantMetrics(BaseModel):
     """Complete quantitative analysis metrics."""
 
@@ -309,13 +353,13 @@ class QuantMetrics(BaseModel):
         description="Historical cash flow data",
     )
     shock_case: ShockCase = Field(..., description="Stress test results")
-    top_expenses: list[tuple[str, str]] = Field(
+    top_expenses: list[CategorySummary] = Field(
         default_factory=list,
-        description="Top expense categories [(category, amount)]",
+        description="Top expense categories in the declared category view",
     )
-    income_summary: list[tuple[str, str]] = Field(
+    income_summary: list[CategorySummary] = Field(
         default_factory=list,
-        description="Income sources [(source, amount)]",
+        description="Income sources in the declared category view",
     )
     anomalies: Anomalies = Field(..., description="Detected anomalies")
     net_worth: NetWorth | None = Field(
@@ -352,9 +396,13 @@ class QuantMetrics(BaseModel):
         default=None,
         description="Safety floor / resilience floor calculation",
     )
-    savings_rate: float | None = Field(
+    savings_rate_ratio: float | None = Field(
         default=None,
-        description="Savings rate as percentage (avg_net_flow / avg_income * 100)",
+        description="Savings divided by income as a ratio",
+    )
+    savings_rate_percent: float | None = Field(
+        default=None,
+        description="Savings divided by income in percentage points",
     )
 
 

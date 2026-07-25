@@ -42,7 +42,7 @@ DEMO_USERNAME = "demo"
 DEMO_PASSWORD = "Demo123456!"
 DEMO_LEDGER_NAME = "Demo Ledger"
 START_DATE = date(2025, 11, 1)
-END_DATE = date(2026, 7, 12)
+END_DATE = date(2026, 7, 21)
 SEED = 20260504
 REF_PREFIX = "demo-daily"
 
@@ -51,7 +51,6 @@ REF_PREFIX = "demo-daily"
 class AccountSpec:
     name: str
     type: str
-    subtype: str | None
     currency: str
     opening_balance: Decimal
     display_order: int
@@ -82,25 +81,20 @@ class SubscriptionSpec:
 
 
 ACCOUNT_SPECS = (
-    AccountSpec("HSBC One", "asset", "checking", "HKD", Decimal("88000.00"), 0),
-    AccountSpec("Cash Wallet", "asset", "cash", "HKD", Decimal("3200.00"), 1),
-    AccountSpec("Octopus", "asset", "cash", "HKD", Decimal("450.00"), 2),
-    AccountSpec("WeChat Pay", "asset", "cash", "CNY", Decimal("1800.00"), 3),
-    AccountSpec("Suica", "asset", "cash", "JPY", Decimal("12000.00"), 4),
-    AccountSpec(
-        "Emergency Savings", "asset", "savings", "HKD", Decimal("62000.00"), 5
-    ),
-    AccountSpec(
-        "Investment Account", "asset", "savings", "HKD", Decimal("138000.00"), 6
-    ),
+    AccountSpec("HSBC One", "asset", "HKD", Decimal("88000.00"), 0),
+    AccountSpec("Cash Wallet", "asset", "HKD", Decimal("3200.00"), 1),
+    AccountSpec("Octopus", "asset", "HKD", Decimal("450.00"), 2),
+    AccountSpec("WeChat Pay", "asset", "CNY", Decimal("1800.00"), 3),
+    AccountSpec("Suica", "asset", "JPY", Decimal("12000.00"), 4),
+    AccountSpec("Emergency Savings", "asset", "HKD", Decimal("62000.00"), 5),
+    AccountSpec("Investment Account", "asset", "HKD", Decimal("138000.00"), 6),
     AccountSpec(
         "Amex Platinum",
-        "liability",
         "credit_card",
         "HKD",
         Decimal("-6200.00"),
         7,
-        "visa",
+        "amex",
         {
             "issuer": "American Express",
             "credit_limit": Decimal("80000.00"),
@@ -111,9 +105,7 @@ ACCOUNT_SPECS = (
             "minimum_payment_rule": "issuer_default",
         },
     ),
-    AccountSpec(
-        "Education Loan", "liability", "loan", "HKD", Decimal("-42000.00"), 8
-    ),
+    AccountSpec("Education Loan", "liability", "HKD", Decimal("-42000.00"), 8),
 )
 
 CATEGORY_SPECS = (
@@ -394,7 +386,7 @@ MONTHS = tuple(
 
 RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
     {
-        "ref": f"{REF_PREFIX}:20260609:coffee",
+        "ref": f"{REF_PREFIX}:recent:20260609:coffee",
         "account": "Amex Platinum",
         "amount": 42,
         "type": "expense",
@@ -404,7 +396,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260609:lunch",
+        "ref": f"{REF_PREFIX}:recent:20260609:lunch",
         "account": "Amex Platinum",
         "amount": 108,
         "type": "expense",
@@ -414,7 +406,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260609:mtr",
+        "ref": f"{REF_PREFIX}:recent:20260609:mtr",
         "account": "Octopus",
         "amount": 32,
         "type": "expense",
@@ -424,7 +416,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260609:groceries",
+        "ref": f"{REF_PREFIX}:recent:20260609:groceries",
         "account": "HSBC One",
         "amount": 286,
         "type": "expense",
@@ -434,7 +426,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260609:dinner",
+        "ref": f"{REF_PREFIX}:recent:20260609:dinner",
         "account": "Amex Platinum",
         "amount": 168,
         "type": "expense",
@@ -444,7 +436,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260610:coffee",
+        "ref": f"{REF_PREFIX}:recent:20260610:coffee",
         "account": "Amex Platinum",
         "amount": 39,
         "type": "expense",
@@ -454,7 +446,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260610:lunch",
+        "ref": f"{REF_PREFIX}:recent:20260610:lunch",
         "account": "Amex Platinum",
         "amount": 96,
         "type": "expense",
@@ -464,7 +456,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260610:mtr",
+        "ref": f"{REF_PREFIX}:recent:20260610:mtr",
         "account": "Octopus",
         "amount": 28,
         "type": "expense",
@@ -474,7 +466,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260610:groceries",
+        "ref": f"{REF_PREFIX}:recent:20260610:groceries",
         "account": "HSBC One",
         "amount": 318,
         "type": "expense",
@@ -484,7 +476,7 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["daily", "demo-daily"],
     },
     {
-        "ref": f"{REF_PREFIX}:20260610:movie",
+        "ref": f"{REF_PREFIX}:recent:20260610:movie",
         "account": "Amex Platinum",
         "amount": 218,
         "type": "expense",
@@ -494,6 +486,47 @@ RECENT_TOP_UP_ROWS: tuple[dict[str, object], ...] = (
         "tags": ["exceptional", "demo-daily"],
     },
 )
+
+
+def build_subscription_payment_rows() -> list[dict[str, object]]:
+    """Return every monthly subscription charge due through ``END_DATE``."""
+    rows = [dict(row) for row in SUBSCRIPTION_PAYMENT_ROWS]
+    covered = {
+        (str(row["subscription"]), row["date"])
+        for row in rows
+        if row.get("subscription") and isinstance(row.get("date"), date)
+    }
+
+    for spec in SUBSCRIPTION_SPECS:
+        charge_date = spec.billing_anchor_date
+        while charge_date <= END_DATE:
+            key = (spec.name, charge_date)
+            if key not in covered:
+                day_key = charge_date.strftime("%Y%m%d")
+                slug = "-".join(spec.name.casefold().replace("+", " plus ").split())
+                rows.append(
+                    {
+                        "ref": f"{REF_PREFIX}:subscription:{day_key}:{slug}",
+                        "account": spec.account,
+                        "amount": spec.amount,
+                        "type": "expense",
+                        "date": charge_date,
+                        "category": spec.category,
+                        "description": spec.name,
+                        "subscription": spec.name,
+                        "tags": ["subscription", "auto_post", "demo-daily"],
+                    }
+                )
+                covered.add(key)
+
+            next_month = charge_date.month + 1
+            next_year = charge_date.year
+            if next_month == 13:
+                next_month = 1
+                next_year += 1
+            charge_date = charge_date.replace(year=next_year, month=next_month)
+
+    return rows
 
 
 def money(value: float) -> Decimal:
@@ -533,7 +566,7 @@ async def ensure_ledger(session, user_id: str) -> LedgerModel:
         return ledger
     ledger = LedgerModel(
         name=DEMO_LEDGER_NAME,
-        base_currency="HKD",
+        reporting_currency="HKD",
         owner_user_id=user_id,
     )
     session.add(ledger)
@@ -604,9 +637,11 @@ async def ensure_accounts(session, ledger_id: UUID) -> dict[str, UUID]:
                 ledger_id=ledger_id,
                 name=spec.name,
                 type=spec.type,
-                subtype=spec.subtype,
                 currency=spec.currency,
                 opening_balance=spec.opening_balance,
+                opening_balance_as_of=(
+                    START_DATE if spec.opening_balance != Decimal("0") else None
+                ),
                 include_in_net_worth=True,
                 display_order=spec.display_order,
                 card_network=spec.card_network,
@@ -1143,7 +1178,7 @@ def build_rows() -> list[dict[str, object]]:
                 tags=["exceptional", "demo-daily"],
             )
 
-    for row in SUBSCRIPTION_PAYMENT_ROWS:
+    for row in build_subscription_payment_rows():
         add_row(rows, **row)
 
     for row in RECENT_TOP_UP_ROWS:

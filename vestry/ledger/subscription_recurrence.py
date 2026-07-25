@@ -88,6 +88,59 @@ def occurrences_through(
     return occurrences
 
 
+def occurrences_between(
+    *,
+    billing_anchor_date: date,
+    frequency: str,
+    start: date,
+    end: date,
+) -> list[date]:
+    """Return canonical schedule slots inside an inclusive date window."""
+
+    if end < start:
+        return []
+    current = next_occurrence_on_or_after(
+        billing_anchor_date=billing_anchor_date,
+        frequency=frequency,
+        start=start,
+    )
+    occurrences: list[date] = []
+    while current <= end:
+        occurrences.append(current)
+        current = _advance(current, billing_anchor_date, frequency)
+    return occurrences
+
+
+def paid_occurrence_slots(
+    *,
+    paid_dates: Iterable[date],
+    billing_anchor_date: date,
+    frequency: str,
+    schedule_start: date,
+    schedule_end: date,
+) -> set[date]:
+    """Map recorded payment dates onto canonical recurrence slots."""
+
+    recorded = set(paid_dates)
+    if not recorded:
+        return set()
+    schedule = occurrences_between(
+        billing_anchor_date=billing_anchor_date,
+        frequency=frequency,
+        start=schedule_start,
+        end=max(schedule_end, max(recorded)),
+    )
+    if not schedule:
+        return set()
+    tolerance_days = 3 if _normalize_frequency(frequency) == "weekly" else 7
+    matched: set[date] = set()
+    for paid_date in recorded:
+        slot = min(schedule, key=lambda item: (abs((item - paid_date).days), item))
+        if abs((slot - paid_date).days) <= tolerance_days:
+            matched.add(slot)
+    return matched
+
+
 def effective_schedule_start_date(
     *,
     billing_anchor_date: date,

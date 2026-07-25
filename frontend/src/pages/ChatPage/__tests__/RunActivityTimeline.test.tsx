@@ -1,16 +1,8 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { RunActivityTimeline } from '../RunActivityTimeline'
 import type { RunTimelineItem } from '../types'
-
-vi.mock('@/components/widgets', () => ({
-  StructuredDocumentRenderer: ({
-    parts,
-  }: {
-    parts: Array<{ type: string; text?: string }>
-  }) => <div>{parts.map((part) => (part.type === 'text' ? part.text : null))}</div>,
-}))
 
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
 
@@ -79,40 +71,160 @@ const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' 
     </div>
   ) : null
 
-describe('RunActivityTimeline parallel tool groups', () => {
-  it('marks only the latest visible tool as active while the run is live', () => {
-    const activityByCallId = new Map<string, boolean>()
-    const first = tool({
-      callId: 'first',
-      label: 'First tool',
+describe('RunActivityTimeline tool groups', () => {
+  it('centers the collapsed group chevron against the summary line', () => {
+    render(
+      <RunActivityTimeline
+        messageScopeId="message-centered-summary"
+        renderItem={renderTimelineItem}
+        items={[
+          tool({
+            callId: 'analysis-1',
+            label: 'Loaded first tool',
+            collapseKind: 'default',
+          }),
+          tool({
+            callId: 'analysis-2',
+            label: 'Loaded second tool',
+            collapseKind: 'default',
+          }),
+        ]}
+      />
+    )
+
+    const toggle = screen.getByRole('button', { name: /Loaded 2 tools/i })
+    expect(toggle).toHaveClass('items-center')
+    expect(toggle.querySelector('[data-tool-group-summary]')).toHaveClass('items-center')
+  })
+
+  it('collapses adjacent completed tools into one expandable group', async () => {
+    const user = userEvent.setup()
+    render(
+      <RunActivityTimeline
+        messageScopeId="message-consecutive-tools"
+        renderItem={renderTimelineItem}
+        items={[
+          tool({
+            callId: 'command-1',
+            label: 'Ran first command',
+            collapseKind: 'default',
+            capabilityKind: 'command',
+          }),
+          tool({
+            callId: 'command-2',
+            label: 'Ran second command',
+            collapseKind: 'default',
+            capabilityKind: 'command',
+          }),
+          tool({
+            callId: 'read-1',
+            label: 'Read ledger',
+            collapseKind: 'read',
+            capabilityKind: 'read',
+          }),
+        ]}
+      />
+    )
+
+    const toggle = screen.getByRole('button', { name: /Ran 2 commands, read 1 book/i })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    const group = screen.getByTestId('consecutive-tool-group-command-1')
+    expect(group).toHaveAttribute('data-run-timeline-item', 'tool_group')
+
+    await user.click(toggle)
+
+    const panelId = toggle.getAttribute('aria-controls')
+    const panel = panelId ? document.getElementById(panelId) : null
+    if (!panel) {
+      throw new Error('Expected the consecutive tool group panel')
+    }
+    expect(panel).not.toHaveAttribute('hidden')
+    expect(
+      within(panel)
+        .getAllByTestId(/^tool-row-/)
+        .map((row) => row.dataset.testid)
+    ).toEqual(['tool-row-command-1', 'tool-row-command-2', 'tool-row-read-1'])
+  })
+
+  it('marks only the latest running item active and ignores stale or terminal rows', () => {
+    const activityById = new Map<string, boolean>()
+    const preparing: RunTimelineItem = {
+      kind: 'work_activity',
+      itemId: 'work:run-1:preparing',
+      activityKey: 'preparing',
+      status: 'started',
+      durationMs: null,
+      metadata: {},
+    }
+    const completedTool = tool({
+      callId: 'completed',
+      label: 'Completed tool',
       collapseKind: 'default',
     })
-    const latest = tool({
-      callId: 'latest',
-      label: 'Latest tool',
-      collapseKind: 'default',
-    })
+    const thinking: RunTimelineItem = {
+      kind: 'thinking',
+      itemId: 'thinking-1',
+      text: '',
+      status: 'streaming',
+    }
 
     render(
       <RunActivityTimeline
         active
-        messageScopeId="message-active-tool"
-        items={[first, latest]}
+        messageScopeId="message-active-item"
+        items={[preparing, completedTool, thinking]}
         renderItem={(item, context) => {
-          if (item.kind === 'tool') {
-            activityByCallId.set(item.callId, context.isActive)
-          }
+          const id = item.kind === 'tool' ? item.callId : 'itemId' in item ? item.itemId : item.kind
+          activityById.set(id, context.isActive)
           return null
         }}
       />
     )
 
-    expect(activityByCallId).toEqual(
+    expect(activityById).toEqual(
       new Map([
-        ['first', false],
-        ['latest', true],
+        ['work:run-1:preparing', false],
+        ['completed', false],
+        ['thinking-1', true],
       ])
     )
+  })
+
+  it('moves activity past a completed parallel group to the latest streaming thought', () => {
+    const activityById = new Map<string, boolean>()
+    const first = tool({
+      callId: 'parallel-first',
+      label: 'First parallel tool',
+      collapseKind: 'default',
+      executionGroup: { id: 'group-1', mode: 'parallel', size: 2, index: 0 },
+    })
+    const second = tool({
+      callId: 'parallel-second',
+      label: 'Second parallel tool',
+      collapseKind: 'default',
+      executionGroup: { id: 'group-1', mode: 'parallel', size: 2, index: 1 },
+    })
+    const thinking: RunTimelineItem = {
+      kind: 'thinking',
+      itemId: 'thinking-after-tools',
+      text: '',
+      status: 'streaming',
+    }
+
+    render(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-completed-parallel-tools"
+        items={[first, second, thinking]}
+        renderItem={(item, context) => {
+          const id = item.kind === 'tool' ? item.callId : 'itemId' in item ? item.itemId : item.kind
+          activityById.set(id, context.isActive)
+          return null
+        }}
+      />
+    )
+
+    expect(activityById.get('thinking-after-tools')).toBe(true)
   })
 
   it('renders a homogeneous typed skill batch as learned skills even when legacy presentation hints disagree', async () => {
@@ -248,6 +360,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
         collapseKind: 'read',
         capabilityKind: 'read',
         state: 'running',
+        userFacingName: 'Ledger',
         executionGroup: { id: 'parallel-mixed', mode: 'parallel', index: 0, size: 2 },
       }),
       tool({
@@ -268,10 +381,10 @@ describe('RunActivityTimeline parallel tool groups', () => {
     )
 
     const toggle = screen.getByRole('button', {
-      name: /Reading 1 book, searching 1 source/i,
+      name: /Reading Ledger/i,
     })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-active]')).toBeInTheDocument()
     expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
     const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
     expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeNull()
@@ -316,6 +429,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
       collapseKind: 'search',
       capabilityKind: 'search',
       state: 'running',
+      userFacingName: 'Account Search',
       executionGroup: { id: 'parallel-auto', mode: 'parallel', index: 0, size: 2 },
     })
     const { rerender } = render(
@@ -325,9 +439,10 @@ describe('RunActivityTimeline parallel tool groups', () => {
         items={[active]}
       />
     )
-    expect(
-      screen.getByRole('button', { name: /Searching 1 source, running 1 tool/i })
-    ).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /Searching Account Search/i })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
 
     rerender(
       <RunActivityTimeline

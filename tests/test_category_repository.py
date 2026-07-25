@@ -77,6 +77,28 @@ async def test_category_repository_normalizes_name_before_persisting(
 
 
 @pytest.mark.asyncio
+async def test_category_repository_rejects_malformed_hex_color(monkeypatch) -> None:
+    ledger_id = uuid4()
+    session = _Session(ledger_id=ledger_id, categories=[])
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerCategoryRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.category.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    with pytest.raises(ValueError, match="#RRGGBB"):
+        await repo.create(name="Food", color="#12#456")
+
+    assert session.categories == {}
+
+
+@pytest.mark.asyncio
 async def test_create_rejects_casefold_duplicate_within_same_parent(
     monkeypatch,
 ) -> None:

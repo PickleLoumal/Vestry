@@ -2,7 +2,23 @@ import fs from "node:fs";
 import createClient from "openapi-fetch";
 
 import type { CliConfig } from "../config";
+import type {
+  AnswerDocument,
+  ArtifactPayload,
+  AttributionGraphSnapshot,
+  RunOutput,
+  RuntimeStreamEvent,
+} from "./runtime-contracts";
 import type { paths } from "./schema";
+
+export type {
+  AnswerDocument,
+  ArtifactPayload,
+  AttributionGraphSnapshot,
+  JsonValue,
+  RunOutput,
+  RuntimeStreamEvent,
+} from "./runtime-contracts";
 
 export interface RequestOptions {
   query?: Record<string, unknown>;
@@ -10,188 +26,16 @@ export interface RequestOptions {
   body?: unknown;
 }
 
-type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+type AnalysisSseEnvelope<Payload extends RuntimeStreamEvent> =
+  Payload extends RuntimeStreamEvent
+    ? { event: Payload["event"]; data: Payload }
+    : never;
 
-export interface TokenUsage {
-  input_tokens: number;
-  output_tokens: number;
-  reasoning_tokens: number;
-}
+export type AnalysisSseEvent = AnalysisSseEnvelope<RuntimeStreamEvent>;
 
-export interface ProvenanceLocator {
-  uri?: string | null;
-  path?: string | null;
-  record_key?: string | null;
-  start_char?: number | null;
-  end_char?: number | null;
-}
-
-export interface ProvenanceRecord {
-  provenance_id: string;
-  source_kind: string;
-  title: string;
-  snippet?: string | null;
-  locator?: ProvenanceLocator | null;
-  metadata?: Record<string, JsonValue>;
-}
-
-export interface EvidenceRecord {
-  record_id: string;
-  kind: string;
-  label: string;
-  summary: string;
-  value?: JsonValue | null;
-  confidence?: number | null;
-  provenance_ids?: string[];
-  metadata?: Record<string, JsonValue>;
-}
-
-export interface ArtifactPayload {
-  artifact_id: string;
-  kind: string;
-  title?: string | null;
-  mime_type: string;
-  data: JsonValue;
-  provenance_ids?: string[];
-  metadata?: Record<string, JsonValue>;
-}
-
-export interface RuntimeEventBase {
-  event: string;
-  run_id: string;
-  sequence: number;
-  node: string | null;
-}
-
-export interface RunStartedPayload extends RuntimeEventBase {
-  event: "run_started";
-  graph: string;
-  input: string;
-  thread_id?: string | null;
-  assistant_id?: string | null;
-  metadata?: Record<string, JsonValue>;
-}
-
-export interface PhasePayload extends RuntimeEventBase {
-  event: "phase";
-  phase: string;
-  status: "started" | "completed" | "failed";
-  message?: string | null;
-  metadata?: Record<string, JsonValue>;
-}
-
-export interface RetrievalPayload extends RuntimeEventBase {
-  event: "retrieval";
-  source: string;
-  query: string;
-  items: Array<{
-    provenance: ProvenanceRecord;
-    score?: number | null;
-  }>;
-  duration_ms?: number | null;
-}
-
-export interface ToolCallPayload extends RuntimeEventBase {
-  event: "tool_call";
-  call_id: string;
-  tool_name: string;
-  arguments: Record<string, JsonValue>;
-}
-
-export interface ToolResultPayload extends RuntimeEventBase {
-  event: "tool_result";
-  call_id: string;
-  tool_name: string;
-  status: "success" | "error";
-  summary?: string | null;
-  output?: JsonValue | null;
-  provenance: ProvenanceRecord[];
-  evidence: EvidenceRecord[];
-  artifacts: ArtifactPayload[];
-  duration_ms?: number | null;
-}
-
-export interface VerificationIssue {
-  severity: "info" | "warning" | "error";
-  message: string;
-  evidence_id?: string | null;
-}
-
-export interface VerificationPayload extends RuntimeEventBase {
-  event: "verification";
-  verifier: string;
-  status: "passed" | "flagged" | "failed";
-  summary: string;
-  provenance: ProvenanceRecord[];
-  issues: VerificationIssue[];
-  evidence: EvidenceRecord[];
-}
-
-export interface AnswerDeltaPayload extends RuntimeEventBase {
-  event: "answer_delta";
-  format: "markdown" | "text";
-  delta: string;
-}
-
-export interface ArtifactEventPayload extends RuntimeEventBase {
-  event: "artifact";
-  provenance: ProvenanceRecord[];
-  artifact: ArtifactPayload;
-}
-
-export interface RunOutput {
-  answer: {
-    format: "markdown" | "text";
-    text: string;
-  };
-  evidence: {
-    records: EvidenceRecord[];
-    provenance: ProvenanceRecord[];
-  };
-  artifacts: ArtifactPayload[];
-  usage: TokenUsage | null;
-  duration_ms: number | null;
-}
-
-export interface RunCompletedPayload extends RuntimeEventBase {
-  event: "run_completed";
-  output: RunOutput;
-}
-
-export interface RunError {
-  code?: string | null;
-  message: string;
-  retryable: boolean;
-  details?: Record<string, JsonValue>;
-}
-
-export interface RunFailedPayload extends RuntimeEventBase {
-  event: "run_failed";
-  error: RunError;
-}
-
-type AnalysisSseEnvelope<EventName extends string, Payload> = {
-  event: EventName;
-  data: Payload;
-};
-
-export type AnalysisSseEvent =
-  | AnalysisSseEnvelope<"run_started", RunStartedPayload>
-  | AnalysisSseEnvelope<"phase", PhasePayload>
-  | AnalysisSseEnvelope<"retrieval", RetrievalPayload>
-  | AnalysisSseEnvelope<"tool_call", ToolCallPayload>
-  | AnalysisSseEnvelope<"tool_result", ToolResultPayload>
-  | AnalysisSseEnvelope<"verification", VerificationPayload>
-  | AnalysisSseEnvelope<"answer_delta", AnswerDeltaPayload>
-  | AnalysisSseEnvelope<"artifact", ArtifactEventPayload>
-  | AnalysisSseEnvelope<"run_completed", RunCompletedPayload>
-  | AnalysisSseEnvelope<"run_failed", RunFailedPayload>;
+/** Terminal-friendly rendering keeps the server-authored attributed document intact. */
+export const renderAnswerDocument = (document: AnswerDocument): string =>
+  document.plain_text;
 
 interface ParsedSseFrame {
   event: string;
@@ -235,11 +79,61 @@ const requireEnum = <T extends string>(
 const optionalString = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
 
-const optionalNumber = (value: unknown): number | null =>
-  typeof value === "number" ? value : null;
+const requireNumber = (value: unknown, field: string, event: string): number => {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`SSE ${event} payload missing ${field}`);
+  }
+  return value;
+};
 
-const toJsonObject = (value: unknown): Record<string, JsonValue> =>
-  isRecord(value) ? (value as Record<string, JsonValue>) : {};
+const requireInteger = (value: unknown, field: string, event: string): number => {
+  const parsed = requireNumber(value, field, event);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new Error(`SSE ${event} payload has invalid ${field}`);
+  }
+  return parsed;
+};
+
+const requireBoolean = (value: unknown, field: string, event: string): boolean => {
+  if (typeof value !== "boolean") {
+    throw new Error(`SSE ${event} payload missing ${field}`);
+  }
+  return value;
+};
+
+const requireArray = (value: unknown, field: string, event: string): unknown[] => {
+  if (!Array.isArray(value)) {
+    throw new Error(`SSE ${event} payload missing ${field}`);
+  }
+  return value;
+};
+
+const requireHash = (value: unknown, field: string, event: string): string => {
+  const hash = requireString(value, field, event);
+  if (!/^[a-f0-9]{64}$/.test(hash)) {
+    throw new Error(`SSE ${event} payload has invalid ${field}`);
+  }
+  return hash;
+};
+
+const requireStringArray = (
+  value: unknown,
+  field: string,
+  event: string,
+): string[] =>
+  requireArray(value, field, event).map((entry, index) =>
+    requireString(entry, `${field}[${index}]`, event)
+  );
+
+const rejectField = (
+  record: Record<string, unknown>,
+  field: string,
+  event: string,
+): void => {
+  if (field in record) {
+    throw new Error(`SSE ${event} payload contains removed field ${field}`);
+  }
+};
 
 const splitSseFrames = (buffer: string): { frames: string[]; remaining: string } => {
   const frames: string[] = [];
@@ -286,321 +180,431 @@ const parseSseFrame = (rawFrame: string): ParsedSseFrame | null => {
   return { event, data: dataLines.join("\n") };
 };
 
-const toRuntimeBase = <TEvent extends string>(
+const validateRuntimeBase = (
   record: Record<string, unknown>,
-  event: TEvent,
-): RuntimeEventBase & { event: TEvent } => ({
-  event,
-  run_id: requireString(record.run_id, "run_id", event),
-  sequence: typeof record.sequence === "number" ? record.sequence : 0,
-  node: typeof record.node === "string" ? record.node : null,
-});
-
-const toTokenUsage = (value: unknown): TokenUsage | null => {
-  if (!isRecord(value)) {
-    return null;
+  event: string,
+): void => {
+  if (record.event !== event) {
+    throw new Error(`SSE ${event} payload event mismatch`);
   }
-
-  return {
-    input_tokens: typeof value.input_tokens === "number" ? value.input_tokens : 0,
-    output_tokens: typeof value.output_tokens === "number" ? value.output_tokens : 0,
-    reasoning_tokens:
-      typeof value.reasoning_tokens === "number" ? value.reasoning_tokens : 0,
-  };
+  requireString(record.run_id, "run_id", event);
+  requireInteger(record.sequence, "sequence", event);
+  if (record.node !== null && typeof record.node !== "string") {
+    throw new Error(`SSE ${event} payload has invalid node`);
+  }
 };
 
-const toProvenanceLocator = (value: unknown): ProvenanceLocator | null => {
-  if (!isRecord(value)) {
-    return null;
-  }
+const validateInline = (value: unknown, event: string): void => {
+  const inline = requireRecord(value, event);
+  requireString(inline.node_id, "document.blocks[].inlines[].node_id", event);
+  const type = requireEnum(
+    inline.type,
+    [
+      "text",
+      "link",
+      "inline_math",
+      "soft_break",
+      "hard_break",
+      "evidence_value",
+      "citation",
+    ],
+    "document.blocks[].inlines[].type",
+    event,
+  );
 
-  return {
-    uri: optionalString(value.uri),
-    path: optionalString(value.path),
-    record_key: optionalString(value.record_key),
-    start_char: optionalNumber(value.start_char),
-    end_char: optionalNumber(value.end_char),
-  };
+  if (type === "text" || type === "link") {
+    requireString(inline.text, "document.blocks[].inlines[].text", event, true);
+    requireArray(inline.marks, "document.blocks[].inlines[].marks", event);
+  }
+  if (type === "link") {
+    requireString(inline.href, "document.blocks[].inlines[].href", event);
+  }
+  if (type === "inline_math") {
+    requireString(inline.value, "document.blocks[].inlines[].value", event, true);
+  }
+  if (type === "evidence_value") {
+    requireString(inline.mention_id, "document evidence mention_id", event);
+    requireString(inline.evidence_id, "document evidence evidence_id", event);
+    requireString(inline.claim_id, "document evidence claim_id", event);
+    requireString(inline.edge_id, "document evidence edge_id", event);
+    requireArray(inline.marks, "document evidence marks", event);
+  }
+  if (type === "citation") {
+    requireString(inline.mention_id, "document citation mention_id", event);
+    requireStringArray(inline.evidence_ids, "document citation evidence_ids", event);
+    requireString(inline.claim_id, "document citation claim_id", event);
+    requireString(inline.edge_id, "document citation edge_id", event);
+  }
 };
 
-const toProvenanceRecord = (value: unknown): ProvenanceRecord | null => {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  return {
-    provenance_id: requireString(value.provenance_id, "provenance_id", "provenance"),
-    source_kind: requireString(value.source_kind, "source_kind", "provenance"),
-    title: requireString(value.title, "title", "provenance"),
-    snippet: optionalString(value.snippet),
-    locator: toProvenanceLocator(value.locator),
-    metadata: toJsonObject(value.metadata),
-  };
+const validateTableCell = (value: unknown, event: string): void => {
+  const cell = requireRecord(value, event);
+  requireString(cell.cell_id, "document table cell_id", event);
+  requireArray(cell.inlines, "document table inlines", event).forEach((inline) =>
+    validateInline(inline, event)
+  );
 };
 
-const toProvenanceRecords = (value: unknown): ProvenanceRecord[] =>
-  Array.isArray(value)
-    ? value.flatMap((entry) => {
-        try {
-          const record = toProvenanceRecord(entry);
-          return record ? [record] : [];
-        } catch {
-          return [];
-        }
-      })
-    : [];
+const validateAnswerBlock = (value: unknown, event: string): void => {
+  const block = requireRecord(value, event);
+  requireString(block.block_id, "document.blocks[].block_id", event);
+  const type = requireEnum(
+    block.type,
+    [
+      "paragraph",
+      "heading",
+      "code_block",
+      "math_block",
+      "thematic_break",
+      "notice",
+      "artifact_ref",
+      "proposal_ref",
+      "table",
+      "list",
+      "blockquote",
+    ],
+    "document.blocks[].type",
+    event,
+  );
 
-const toEvidenceRecord = (value: unknown): EvidenceRecord | null => {
-  if (!isRecord(value)) {
-    return null;
+  if (type === "paragraph" || type === "heading" || type === "notice") {
+    requireArray(block.inlines, "document.blocks[].inlines", event).forEach((inline) =>
+      validateInline(inline, event)
+    );
   }
-
-  return {
-    record_id: requireString(value.record_id, "record_id", "evidence"),
-    kind: requireString(value.kind, "kind", "evidence"),
-    label: requireString(value.label, "label", "evidence"),
-    summary: requireString(value.summary, "summary", "evidence"),
-    value: (value.value as JsonValue | undefined) ?? null,
-    confidence: optionalNumber(value.confidence),
-    provenance_ids: Array.isArray(value.provenance_ids)
-      ? value.provenance_ids.filter((entry): entry is string => typeof entry === "string")
-      : [],
-    metadata: toJsonObject(value.metadata),
-  };
+  if (type === "heading") {
+    const level = requireInteger(block.level, "document heading level", event);
+    if (level < 1 || level > 6) {
+      throw new Error(`SSE ${event} payload has invalid document heading level`);
+    }
+  }
+  if (type === "code_block" || type === "math_block") {
+    requireString(block.value, "document block value", event, true);
+  }
+  if (type === "artifact_ref") {
+    requireString(block.artifact_id, "document artifact_id", event);
+  }
+  if (type === "proposal_ref") {
+    requireString(block.group_id, "document group_id", event);
+  }
+  if (type === "table") {
+    requireArray(block.header, "document table header", event).forEach((cell) =>
+      validateTableCell(cell, event)
+    );
+    requireArray(block.rows, "document table rows", event).forEach((row) =>
+      requireArray(row, "document table row", event).forEach((cell) =>
+        validateTableCell(cell, event)
+      )
+    );
+  }
+  if (type === "list") {
+    requireBoolean(block.ordered, "document list ordered", event);
+    requireArray(block.items, "document list items", event).forEach((value) => {
+      const item = requireRecord(value, event);
+      requireString(item.item_id, "document list item_id", event);
+      requireArray(item.blocks, "document list blocks", event).forEach((child) =>
+        validateAnswerBlock(child, event)
+      );
+    });
+  }
+  if (type === "blockquote") {
+    requireArray(block.blocks, "document blockquote blocks", event).forEach((child) =>
+      validateAnswerBlock(child, event)
+    );
+  }
 };
 
-const toEvidenceRecords = (value: unknown): EvidenceRecord[] =>
-  Array.isArray(value)
-    ? value.flatMap((entry) => {
-        try {
-          const record = toEvidenceRecord(entry);
-          return record ? [record] : [];
-        } catch {
-          return [];
-        }
-      })
-    : [];
-
-const toArtifactPayload = (value: unknown): ArtifactPayload | null => {
-  if (!isRecord(value)) {
-    return null;
+const toAnswerDocument = (value: unknown, event: string): AnswerDocument => {
+  const document = requireRecord(value, event);
+  if (document.schema_version !== 1) {
+    throw new Error(`SSE ${event} payload has unsupported document schema_version`);
   }
-
-  return {
-    artifact_id: requireString(value.artifact_id, "artifact_id", "artifact"),
-    kind: requireString(value.kind, "kind", "artifact"),
-    title: optionalString(value.title),
-    mime_type: requireString(value.mime_type, "mime_type", "artifact"),
-    data: (value.data as JsonValue | undefined) ?? null,
-    provenance_ids: Array.isArray(value.provenance_ids)
-      ? value.provenance_ids.filter((entry): entry is string => typeof entry === "string")
-      : [],
-    metadata: toJsonObject(value.metadata),
-  };
+  requireString(document.document_id, "document.document_id", event);
+  const revision = requireInteger(document.revision, "document.revision", event);
+  if (revision < 1) {
+    throw new Error(`SSE ${event} payload has invalid document.revision`);
+  }
+  requireEnum(document.visibility, ["user", "transient"], "document.visibility", event);
+  requireArray(document.blocks, "document.blocks", event).forEach((block) =>
+    validateAnswerBlock(block, event)
+  );
+  requireString(document.plain_text, "document.plain_text", event, true);
+  requireHash(document.digest, "document.digest", event);
+  return document as unknown as AnswerDocument;
 };
 
-const toArtifactPayloads = (value: unknown): ArtifactPayload[] =>
-  Array.isArray(value)
-    ? value.flatMap((entry) => {
-        try {
-          const payload = toArtifactPayload(entry);
-          return payload ? [payload] : [];
-        } catch {
-          return [];
-        }
-      })
-    : [];
+const toAttributionGraph = (
+  value: unknown,
+  event: string,
+): AttributionGraphSnapshot => {
+  const graph = requireRecord(value, event);
+  if (graph.schema_version !== 1) {
+    throw new Error(`SSE ${event} payload has unsupported attribution schema_version`);
+  }
+  requireString(graph.graph_id, "attribution.graph_id", event);
+  requireString(graph.run_id, "attribution.run_id", event);
+  requireString(graph.session_id, "attribution.session_id", event);
+  requireString(graph.document_id, "attribution.document_id", event);
+  const revision = requireInteger(graph.revision, "attribution.revision", event);
+  if (revision < 1) {
+    throw new Error(`SSE ${event} payload has invalid attribution.revision`);
+  }
+  for (const field of [
+    "sources",
+    "evidence",
+    "evidence_spans",
+    "claims",
+    "answer_spans",
+    "edges",
+    "assessments",
+    "formulas",
+    "issues",
+    "metrics",
+  ]) {
+    requireArray(graph[field], `attribution.${field}`, event);
+  }
+  requireHash(graph.graph_hash, "attribution.graph_hash", event);
+  return graph as unknown as AttributionGraphSnapshot;
+};
 
-const toVerificationIssues = (value: unknown): VerificationIssue[] =>
-  Array.isArray(value)
-    ? value.flatMap((entry) => {
-        if (!isRecord(entry)) {
-          return [];
-        }
+const validateAttributedAnswer = (
+  document: AnswerDocument,
+  attribution: AttributionGraphSnapshot,
+  runId: string,
+  event: string,
+): void => {
+  if (document.document_id !== attribution.document_id) {
+    throw new Error(`SSE ${event} document and attribution ids differ`);
+  }
+  if (document.revision !== attribution.revision) {
+    throw new Error(`SSE ${event} document and attribution revisions differ`);
+  }
+  if (runId !== attribution.run_id) {
+    throw new Error(`SSE ${event} run_id and attribution.run_id differ`);
+  }
+};
 
-        try {
-          return [
-            {
-              severity:
-                entry.severity === "warning" || entry.severity === "error"
-                  ? entry.severity
-                  : "info",
-              message: requireString(entry.message, "message", "verification"),
-              evidence_id: optionalString(entry.evidence_id),
-            },
-          ];
-        } catch {
-          return [];
-        }
-      })
-    : [];
+const toArtifactPayload = (value: unknown, event: string): ArtifactPayload => {
+  const artifact = requireRecord(value, event);
+  requireString(artifact.artifact_id, "artifact.artifact_id", event);
+  requireEnum(
+    artifact.kind,
+    ["table", "chart", "json", "markdown", "text", "formula", "timeseries", "other"],
+    "artifact.kind",
+    event,
+  );
+  requireString(artifact.mime_type, "artifact.mime_type", event);
+  if (!("data" in artifact)) {
+    throw new Error(`SSE ${event} payload missing artifact.data`);
+  }
+  requireStringArray(artifact.source_ids, "artifact.source_ids", event);
+  requireRecord(artifact.metadata, event);
+  return artifact as unknown as ArtifactPayload;
+};
 
-const toRunOutput = (value: unknown): RunOutput => {
-  const record = requireRecord(value, "run_completed");
-  const answer = requireRecord(record.answer, "run_completed");
-  const evidence = isRecord(record.evidence) ? record.evidence : {};
+const toRunOutput = (value: unknown, runId: string): RunOutput => {
+  const event = "run_completed";
+  const output = requireRecord(value, event);
+  const document = toAnswerDocument(output.document, event);
+  const attribution = toAttributionGraph(output.attribution, event);
+  validateAttributedAnswer(document, attribution, runId, event);
+  requireArray(output.artifacts, "output.artifacts", event).forEach((artifact) =>
+    toArtifactPayload(artifact, event)
+  );
+  if (output.usage !== null) {
+    const usage = requireRecord(output.usage, event);
+    requireInteger(usage.input_tokens, "output.usage.input_tokens", event);
+    requireInteger(usage.cached_input_tokens, "output.usage.cached_input_tokens", event);
+    requireInteger(usage.output_tokens, "output.usage.output_tokens", event);
+    requireInteger(usage.reasoning_tokens, "output.usage.reasoning_tokens", event);
+  }
+  if (output.duration_ms !== null) {
+    requireInteger(output.duration_ms, "output.duration_ms", event);
+  }
+  if (output.provider_model !== null) {
+    requireString(output.provider_model, "output.provider_model", event);
+  }
+  return output as unknown as RunOutput;
+};
 
-  return {
-    answer: {
-      format: answer.format === "text" ? "text" : "markdown",
-      text: requireString(answer.text, "output.answer.text", "run_completed", true),
-    },
-    evidence: {
-      records: toEvidenceRecords(evidence.records),
-      provenance: toProvenanceRecords(evidence.provenance),
-    },
-    artifacts: toArtifactPayloads(record.artifacts),
-    usage: toTokenUsage(record.usage),
-    duration_ms: optionalNumber(record.duration_ms),
-  };
+const validateToolDisplay = (value: unknown, event: string): void => {
+  if (value === null) return;
+  const display = requireRecord(value, event);
+  if (display.schema_version !== 2) {
+    throw new Error(`SSE ${event} payload has unsupported display schema_version`);
+  }
+  requireString(display.user_facing_name, "display.user_facing_name", event);
+  requireString(display.group, "display.group", event);
+  requireEnum(
+    display.capability_kind,
+    ["skill", "read", "search", "command", "analysis", "action"],
+    "display.capability_kind",
+    event,
+  );
+  requireEnum(
+    display.interaction_kind,
+    ["none", "question", "permission", "proposal"],
+    "display.interaction_kind",
+    event,
+  );
+  requireEnum(
+    display.activity_surface,
+    ["work", "interaction", "answer_body"],
+    "display.activity_surface",
+    event,
+  );
+  requireEnum(
+    display.result_surface,
+    ["work", "interaction", "answer_body"],
+    "display.result_surface",
+    event,
+  );
 };
 
 const toAnalysisSseEvent = (event: string, payload: unknown): AnalysisSseEvent | null => {
   const record = requireRecord(payload, event);
+  validateRuntimeBase(record, event);
+
+  const envelope = (): AnalysisSseEvent => ({
+    event: record.event,
+    data: record,
+  } as unknown as AnalysisSseEvent);
 
   switch (event) {
     case "run_started":
-      return {
-        event: "run_started",
-        data: {
-          ...toRuntimeBase(record, event),
-          graph: requireString(record.graph, "graph", event),
-          input: requireString(record.input, "input", event),
-          thread_id: optionalString(record.thread_id),
-          assistant_id: optionalString(record.assistant_id),
-          metadata: toJsonObject(record.metadata),
-        },
-      };
-    case "phase":
-      return {
-        event: "phase",
-        data: {
-          ...toRuntimeBase(record, event),
-          phase: requireString(record.phase, "phase", event),
-          status: requireEnum(record.status, ["started", "completed", "failed"], "status", event),
-          message: optionalString(record.message),
-          metadata: toJsonObject(record.metadata),
-        },
-      };
-    case "retrieval":
-      return {
-        event: "retrieval",
-        data: {
-          ...toRuntimeBase(record, event),
-          source: requireString(record.source, "source", event),
-          query: requireString(record.query, "query", event),
-          items: Array.isArray(record.items)
-            ? record.items.flatMap((entry) => {
-                if (!isRecord(entry)) {
-                  return [];
-                }
-                try {
-                  const provenance = toProvenanceRecord(entry.provenance);
-                  return provenance
-                    ? [
-                        {
-                          provenance,
-                          score: optionalNumber(entry.score),
-                        },
-                      ]
-                    : [];
-                } catch {
-                  return [];
-                }
-              })
-            : [],
-          duration_ms: optionalNumber(record.duration_ms),
-        },
-      };
-    case "tool_call":
-      return {
-        event: "tool_call",
-        data: {
-          ...toRuntimeBase(record, event),
-          call_id: requireString(record.call_id, "call_id", event),
-          tool_name: requireString(record.tool_name, "tool_name", event),
-          arguments: toJsonObject(record.arguments),
-        },
-      };
-    case "tool_result":
-      return {
-        event: "tool_result",
-        data: {
-          ...toRuntimeBase(record, event),
-          call_id: requireString(record.call_id, "call_id", event),
-          tool_name: requireString(record.tool_name, "tool_name", event),
-          status: requireEnum(record.status, ["success", "error"], "status", event),
-          summary: optionalString(record.summary),
-          output: (record.output as JsonValue | undefined) ?? null,
-          provenance: toProvenanceRecords(record.provenance),
-          evidence: toEvidenceRecords(record.evidence),
-          artifacts: toArtifactPayloads(record.artifacts),
-          duration_ms: optionalNumber(record.duration_ms),
-        },
-      };
-    case "verification":
-      return {
-        event: "verification",
-        data: {
-          ...toRuntimeBase(record, event),
-          verifier: requireString(record.verifier, "verifier", event),
-          status: requireEnum(record.status, ["passed", "flagged", "failed"], "status", event),
-          summary: requireString(record.summary, "summary", event),
-          provenance: toProvenanceRecords(record.provenance),
-          issues: toVerificationIssues(record.issues),
-          evidence: toEvidenceRecords(record.evidence),
-        },
-      };
-    case "answer_delta":
-      return {
-        event: "answer_delta",
-        data: {
-          ...toRuntimeBase(record, event),
-          format: requireEnum(record.format, ["markdown", "text"], "format", event),
-          delta: requireString(record.delta, "delta", event, true),
-        },
-      };
-    case "artifact": {
-      const artifact = toArtifactPayload(record.artifact);
-      if (!artifact) {
-        throw new Error("SSE artifact payload missing artifact");
+      rejectField(record, "graph", event);
+      requireString(record.input, "input", event);
+      requireRecord(record.metadata, event);
+      return envelope();
+    case "work_update":
+      requireString(record.item_id, "item_id", event);
+      requireInteger(record.provider_turn, "provider_turn", event);
+      requireEnum(record.state, ["working"], "state", event);
+      requireEnum(record.label_key, ["working"], "label_key", event);
+      requireStringArray(record.related_call_ids, "related_call_ids", event);
+      requireEnum(record.source, ["runtime_policy"], "source", event);
+      return envelope();
+    case "work_activity":
+      requireString(record.item_id, "item_id", event);
+      requireEnum(
+        record.activity_key,
+        [
+          "preparing",
+          "reviewing_context",
+          "matching_capabilities",
+          "assembling_context",
+          "preparing_verification",
+          "starting_analysis",
+        ],
+        "activity_key",
+        event,
+      );
+      requireEnum(record.status, ["started", "completed"], "status", event);
+      if (record.duration_ms !== null) {
+        requireInteger(record.duration_ms, "duration_ms", event);
       }
-      return {
-        event: "artifact",
-        data: {
-          ...toRuntimeBase(record, event),
-          provenance: toProvenanceRecords(record.provenance),
-          artifact,
-        },
-      };
+      requireRecord(record.metadata, event);
+      requireEnum(record.source, ["orchestrator"], "source", event);
+      return envelope();
+    case "retrieval":
+      requireEnum(
+        record.source,
+        ["memory", "knowledge", "success_cases", "domain_knowledge", "web", "market", "ledger", "skill", "other"],
+        "source",
+        event,
+      );
+      requireString(record.query, "query", event);
+      requireArray(record.items, "items", event);
+      return envelope();
+    case "tool_call":
+      requireString(record.call_id, "call_id", event);
+      requireString(record.tool_name, "tool_name", event);
+      requireRecord(record.arguments, event);
+      validateToolDisplay(record.display, event);
+      return envelope();
+    case "tool_permission_request":
+      requireString(record.call_id, "call_id", event);
+      requireString(record.tool_name, "tool_name", event);
+      requireRecord(record.arguments, event);
+      validateToolDisplay(record.display, event);
+      return envelope();
+    case "tool_permission_resolved":
+      requireString(record.call_id, "call_id", event);
+      requireString(record.tool_name, "tool_name", event);
+      requireEnum(record.decision, ["allow", "ask", "deny", "passthrough"], "decision", event);
+      validateToolDisplay(record.display, event);
+      return envelope();
+    case "tool_result":
+      rejectField(record, "provenance", event);
+      rejectField(record, "evidence", event);
+      requireString(record.call_id, "call_id", event);
+      requireString(record.tool_name, "tool_name", event);
+      requireEnum(record.status, ["success", "error"], "status", event);
+      requireArray(record.artifacts, "artifacts", event).forEach((artifact) =>
+        toArtifactPayload(artifact, event)
+      );
+      validateToolDisplay(record.display, event);
+      return envelope();
+    case "verification":
+      rejectField(record, "provenance", event);
+      rejectField(record, "evidence", event);
+      requireString(record.verifier, "verifier", event);
+      requireEnum(record.status, ["passed", "flagged", "failed"], "status", event);
+      requireString(record.summary, "summary", event);
+      requireHash(record.graph_hash, "graph_hash", event);
+      requireArray(record.issues, "issues", event);
+      requireInteger(record.checked_claim_count, "checked_claim_count", event);
+      requireInteger(record.checked_mention_count, "checked_mention_count", event);
+      requireInteger(record.checked_formula_count, "checked_formula_count", event);
+      return envelope();
+    case "reasoning_delta":
+      requireString(record.delta, "delta", event, true);
+      return envelope();
+    case "reasoning":
+      requireInteger(record.reasoning_tokens, "reasoning_tokens", event);
+      return envelope();
+    case "assistant_message_started":
+      requireString(record.item_id, "item_id", event);
+      requireEnum(record.phase, ["commentary"], "phase", event);
+      requireInteger(record.output_index, "output_index", event);
+      return envelope();
+    case "assistant_message_delta":
+      requireString(record.item_id, "item_id", event);
+      requireEnum(record.phase, ["commentary"], "phase", event);
+      requireInteger(record.output_index, "output_index", event);
+      requireString(record.delta, "delta", event, true);
+      return envelope();
+    case "assistant_message":
+      requireString(record.item_id, "item_id", event);
+      requireEnum(record.phase, ["commentary"], "phase", event);
+      requireInteger(record.output_index, "output_index", event);
+      requireString(record.text, "text", event);
+      return envelope();
+    case "answer_document": {
+      const document = toAnswerDocument(record.document, event);
+      const attribution = toAttributionGraph(record.attribution, event);
+      validateAttributedAnswer(
+        document,
+        attribution,
+        requireString(record.run_id, "run_id", event),
+        event,
+      );
+      return envelope();
     }
+    case "artifact":
+      rejectField(record, "provenance", event);
+      toArtifactPayload(record.artifact, event);
+      return envelope();
     case "run_completed":
-      return {
-        event: "run_completed",
-        data: {
-          ...toRuntimeBase(record, event),
-          output: toRunOutput(record.output),
-        },
-      };
-    case "run_failed":
-      return {
-        event: "run_failed",
-        data: {
-          ...toRuntimeBase(record, event),
-          error: (() => {
-            const errorRecord = requireRecord(record.error, event);
-            return {
-              code: optionalString(errorRecord.code),
-              message: requireString(errorRecord.message, "message", event),
-              retryable:
-                typeof errorRecord.retryable === "boolean"
-                  ? errorRecord.retryable
-                  : false,
-              details: toJsonObject(errorRecord.details),
-            };
-          })(),
-        },
-      };
+      toRunOutput(record.output, requireString(record.run_id, "run_id", event));
+      return envelope();
+    case "run_failed": {
+      const errorRecord = requireRecord(record.error, event);
+      requireString(errorRecord.message, "error.message", event);
+      requireBoolean(errorRecord.retryable, "error.retryable", event);
+      requireRecord(errorRecord.details, event);
+      return envelope();
+    }
     default:
       return null;
   }

@@ -67,11 +67,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
   const [diagnosticPreview, setDiagnosticPreview] = useState<Record<string, unknown> | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [privacyOpen, setPrivacyOpen] = useState(false)
-  const [privacyPreferences, setPrivacyPreferences] = useState(() => ({
-    ...getTelemetryPreferences(),
-    productAnalytics: true,
-    crashReports: true,
-  }))
+  const [privacyPreferences, setPrivacyPreferences] = useState(getTelemetryPreferences)
   const [privacySaving, setPrivacySaving] = useState(false)
 
   useEffect(() => {
@@ -202,6 +198,11 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               <DialogTitle className="text-xl font-medium tracking-[-0.025em]">
                 Privacy and diagnostics
               </DialogTitle>
+              <DialogDescription className="mt-2 leading-6">
+                Your ledger is stored on this Mac. When you use AI, search, or market-data features,
+                Vestry sends the prompt and context needed for that request to your selected
+                provider. The two optional diagnostics below start off.
+              </DialogDescription>
             </DialogHeader>
             <div className="mt-6">
               <PreferenceRow
@@ -214,7 +215,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               />
               <PreferenceRow
                 title="Send crash reports"
-                description="Share technical details when Vestry crashes so we can find and fix the problem. Your financial data and conversations are never included."
+                description="Share scrubbed technical details when Vestry crashes. Screenshots, minidumps, local file paths, conversations, and free-form financial values are excluded."
                 checked={privacyPreferences.crashReports}
                 onCheckedChange={(checked) =>
                   setPrivacyPreferences((current) => ({ ...current, crashReports: checked }))
@@ -246,7 +247,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                 Send feedback
               </DialogTitle>
               <DialogDescription id="beta-feedback-description" className="mt-2 leading-6">
-                Feedback is stored in our Singapore beta service. Avoid including account numbers,
+                Feedback is stored in the Vestry beta service. Avoid including account numbers,
                 credentials, or other sensitive information.
               </DialogDescription>
             </DialogHeader>

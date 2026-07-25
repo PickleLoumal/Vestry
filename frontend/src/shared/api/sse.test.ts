@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { ToolDisplayPayloadSchema, normalizeToolDisplay, parseSseResponse } from './sse'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
+import {
+  ToolDisplayPayloadSchema,
+  normalizeToolDisplay,
+  parseSseResponse,
+  safeParseRuntimeStreamEvent,
+} from './sse'
 
 const encoder = new TextEncoder()
 
@@ -28,7 +34,20 @@ const splitEncoded = (input: string, splitAt: number): Uint8Array[] => {
 }
 
 describe('stream parsers', () => {
-  it('preserves strict v2 tool semantics and explicitly adapts legacy v1 displays', () => {
+  it('rejects the removed run execution identity field', () => {
+    const parsed = safeParseRuntimeStreamEvent({
+      event: 'run_started',
+      run_id: 'run-legacy',
+      sequence: 0,
+      graph: 'removed-runtime-identity',
+      input: 'legacy',
+      metadata: {},
+    })
+
+    expect(parsed.success).toBe(false)
+  })
+
+  it('accepts only the current typed tool display contract', () => {
     const v2 = ToolDisplayPayloadSchema.parse({
       schema_version: 2,
       user_facing_name: 'Ledger recent spending',
@@ -58,52 +77,15 @@ describe('stream parsers', () => {
       }).success
     ).toBe(false)
 
-    const legacy = normalizeToolDisplay({
-      user_facing_name: 'Legacy tool',
-      group: 'legacy',
-      collapse_kind: 'default',
-      result_kind: 'text',
-      state: 'success',
-    })
-    expect(legacy).toMatchObject({
-      schema_version: 1,
-      user_facing_name: 'Legacy tool',
-      group: 'legacy',
-      capability_kind: 'legacy_unknown',
-      interaction_kind: 'none',
-      activity_surface: 'work',
-      result_surface: 'work',
-    })
     expect(
       normalizeToolDisplay({
-        user_facing_name: 'Legacy ledger read',
-        group: 'ledger',
-        collapse_kind: 'read',
+        user_facing_name: 'Untyped tool',
+        group: 'legacy',
+        collapse_kind: 'default',
         result_kind: 'text',
         state: 'success',
       })
-    ).toMatchObject({
-      schema_version: 1,
-      capability_kind: 'read',
-      interaction_kind: 'none',
-      activity_surface: 'work',
-      result_surface: 'work',
-    })
-    expect(
-      normalizeToolDisplay({
-        user_facing_name: 'Legacy proposal',
-        group: 'proposal',
-        collapse_kind: 'default',
-        result_kind: 'approval',
-        state: 'success',
-      })
-    ).toMatchObject({
-      schema_version: 1,
-      capability_kind: 'action',
-      interaction_kind: 'proposal',
-      activity_surface: 'work',
-      result_surface: 'interaction',
-    })
+    ).toBeNull()
     expect(normalizeToolDisplay({ schema_version: 2, state: 'success' })).toBeNull()
   })
 
@@ -118,7 +100,7 @@ describe('stream parsers', () => {
           'data: {"event":"tool_call","run_id":"run_parallel","sequence":1,"node":"tools","call_id":"call_1","tool_name":"ledger_read","arguments":{},"execution_group":{"id":"parallel_1","mode":"parallel","index":0,"size":2}}',
           '',
           'event: tool_result',
-          'data: {"event":"tool_result","run_id":"run_parallel","sequence":2,"node":"tools","call_id":"call_1","tool_name":"ledger_read","status":"success","summary":"Ledger loaded.","output":{},"provenance":[],"evidence":[],"artifacts":[],"duration_ms":12,"execution_group":{"id":"parallel_1","mode":"parallel","index":0,"size":2}}',
+          'data: {"event":"tool_result","run_id":"run_parallel","sequence":2,"node":"tools","call_id":"call_1","tool_name":"ledger_read","status":"success","summary":"Ledger loaded.","output":{},"artifacts":[],"duration_ms":12,"execution_group":{"id":"parallel_1","mode":"parallel","index":0,"size":2}}',
           '',
         ].join('\n'),
         {
@@ -199,6 +181,7 @@ describe('stream parsers', () => {
   })
 
   it('parses runtime SSE frames and preserves the completed output envelope', async () => {
+    const attributed = attributedAnswerFixture('Healthy.', { runId: 'run_123' })
     const seenEvents: string[] = []
     let completedPayload: Record<string, unknown> | null = null
     let toolResultDisplay: Record<string, unknown> | null = null
@@ -207,10 +190,10 @@ describe('stream parsers', () => {
       new Response(
         [
           'event: run_started',
-          'data: {"event":"run_started","run_id":"run_123","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"How is my runway?","thread_id":"session-1","assistant_id":null,"metadata":{"surface":"chat"}}',
+          'data: {"event":"run_started","run_id":"run_123","sequence":0,"node":"session","input":"How is my runway?","thread_id":"session-1","assistant_id":null,"metadata":{"surface":"chat"}}',
           '',
-          'event: phase',
-          'data: {"event":"phase","run_id":"run_123","sequence":1,"node":"planning","phase":"planning","status":"completed","message":"Prepared retrieval-first execution plan.","metadata":{"strategy":"retrieval_first"}}',
+          'event: work_activity',
+          'data: {"event":"work_activity","run_id":"run_123","sequence":1,"node":"retrieval","item_id":"run_123:reviewing_context","activity_key":"reviewing_context","status":"completed","duration_ms":12,"metadata":{"selected_item_count":1},"source":"orchestrator"}',
           '',
           'event: retrieval',
           'data: {"event":"retrieval","run_id":"run_123","sequence":2,"node":"retrieval","source":"web","query":"runway context","items":[{"provenance":{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}},"score":0.82}],"duration_ms":14}',
@@ -219,19 +202,19 @@ describe('stream parsers', () => {
           'data: {"event":"assistant_message","run_id":"run_123","sequence":3,"node":"synthesis","item_id":"msg_1","phase":"commentary","text":"I’ll check the ledger before calculating runway."}',
           '',
           'event: tool_call',
-          'data: {"event":"tool_call","run_id":"run_123","sequence":4,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","arguments":{"selected_context_items":1},"display":{"user_facing_name":"Context Preflight","group":"runtime","collapse_kind":"default","result_kind":"text","transparent_wrapper":false,"render_grouped":false,"state":"running","label":"Calling Context Preflight"}}',
+          'data: {"event":"tool_call","run_id":"run_123","sequence":4,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","arguments":{"selected_context_items":1},"display":{"schema_version":2,"user_facing_name":"Context Preflight","group":"runtime","capability_kind":"read","interaction_kind":"none","activity_surface":"work","result_surface":"work","collapse_kind":"default","result_kind":"text","transparent_wrapper":false,"render_grouped":false,"state":"running","label":"Calling Context Preflight"}}',
           '',
           'event: tool_result',
-          'data: {"event":"tool_result","run_id":"run_123","sequence":5,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","status":"success","summary":"Prepared retrieved context for synthesis.","display":{"user_facing_name":"Context Preflight","group":"runtime","collapse_kind":"default","result_kind":"text","transparent_wrapper":false,"render_grouped":false,"state":"success","label":"Prepared retrieved context for synthesis."},"output":{"selected_context_items":1},"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"artifacts":[],"duration_ms":42}',
+          'data: {"event":"tool_result","run_id":"run_123","sequence":5,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","status":"success","summary":"Prepared retrieved context for synthesis.","display":{"schema_version":2,"user_facing_name":"Context Preflight","group":"runtime","capability_kind":"read","interaction_kind":"none","activity_surface":"work","result_surface":"work","collapse_kind":"default","result_kind":"text","transparent_wrapper":false,"render_grouped":false,"state":"success","label":"Prepared retrieved context for synthesis."},"output":{"selected_context_items":1},"artifacts":[],"duration_ms":42}',
           '',
-          'event: answer_delta',
-          'data: {"event":"answer_delta","run_id":"run_123","sequence":6,"node":"synthesis","format":"markdown","delta":"## Runway\\n\\nHealthy."}',
+          'event: answer_document',
+          `data: ${JSON.stringify({ event: 'answer_document', run_id: 'run_123', sequence: 6, node: 'finalize', ...attributed })}`,
           '',
           'event: verification',
-          'data: {"event":"verification","run_id":"run_123","sequence":7,"node":"verification","verifier":"guardian","status":"flagged","summary":"Deterministic post-answer verification is not yet implemented.","provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}],"issues":[{"severity":"info","message":"Verification remains advisory for now.","evidence_id":"evidence_runway"}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}]}',
+          `data: ${JSON.stringify({ event: 'verification', run_id: 'run_123', sequence: 7, node: 'verification', verifier: 'guardian', status: 'passed', summary: 'Attribution graph verified.', graph_hash: attributed.attribution.graph_hash, issues: [], checked_claim_count: 0, checked_mention_count: 0, checked_formula_count: 0 })}`,
           '',
           'event: run_completed',
-          'data: {"event":"run_completed","run_id":"run_123","sequence":8,"node":null,"output":{"answer":{"format":"markdown","text":"## Runway\\n\\nHealthy."},"evidence":{"records":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}]},"artifacts":[],"usage":{"input_tokens":12,"output_tokens":8,"reasoning_tokens":3},"duration_ms":250}}',
+          `data: ${JSON.stringify({ event: 'run_completed', run_id: 'run_123', sequence: 8, node: null, output: { ...attributed, artifacts: [], usage: { input_tokens: 12, output_tokens: 8, reasoning_tokens: 3 }, duration_ms: 250, provider_model: null } })}`,
           '',
         ].join('\n'),
         {
@@ -256,20 +239,19 @@ describe('stream parsers', () => {
 
     expect(seenEvents).toEqual([
       'run_started',
-      'phase',
+      'work_activity',
       'retrieval',
       'assistant_message',
       'tool_call',
       'tool_result',
-      'answer_delta',
+      'answer_document',
       'verification',
       'run_completed',
     ])
     expect(completedPayload).toMatchObject({
       output: {
-        answer: {
-          text: '## Runway\n\nHealthy.',
-        },
+        document: { plain_text: 'Healthy.' },
+        attribution: { document_id: attributed.document.document_id },
         duration_ms: 250,
       },
     })
@@ -282,17 +264,17 @@ describe('stream parsers', () => {
     })
   })
 
-  it('processes an unterminated final answer_delta SSE frame at EOF without losing utf-8 text', async () => {
+  it('processes an unterminated final answer_document SSE frame at EOF without losing utf-8 text', async () => {
     const payloadText = 'tail €'
-    const frame = `event: answer_delta\ndata: {"event":"answer_delta","run_id":"run_123","sequence":4,"node":"synthesis","format":"markdown","delta":"${payloadText}"}`
-    const prefix =
-      'event: answer_delta\ndata: {"event":"answer_delta","run_id":"run_123","sequence":4,"node":"synthesis","format":"markdown","delta":"tail '
-    const chunks = splitEncoded(frame, encoder.encode(prefix).length + 1)
+    const attributed = attributedAnswerFixture(payloadText, { runId: 'run_123' })
+    const frame = `event: answer_document\ndata: ${JSON.stringify({ event: 'answer_document', run_id: 'run_123', sequence: 4, node: 'finalize', ...attributed })}`
+    const euroIndex = encoder.encode(frame.slice(0, frame.indexOf('€'))).length
+    const chunks = splitEncoded(frame, euroIndex + 1)
     const seenEvents: string[] = []
 
     await parseSseResponse(buildResponseFromChunks(chunks, 'text/event-stream'), {
-      onAnswerDelta: (event) => {
-        seenEvents.push(event.delta)
+      onAnswerDocument: (event) => {
+        seenEvents.push(event.document.plain_text)
       },
     })
 
@@ -306,7 +288,7 @@ describe('stream parsers', () => {
       new Response(
         [
           'event: run_failed',
-          'data: {"event":"run_failed","run_id":"run_123","sequence":8,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"Synthesis returned no answer text.","retryable":false,"details":{"phase":"synthesis"}}}',
+          'data: {"event":"run_failed","run_id":"run_123","sequence":8,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"Synthesis returned no answer text.","retryable":false,"details":{"phase":"synthesis"}},"usage":{"input_tokens":120,"cached_input_tokens":80,"output_tokens":40,"reasoning_tokens":10},"provider_model":"glm-5.2"}',
           '',
         ].join('\n'),
         {
@@ -328,6 +310,13 @@ describe('stream parsers', () => {
         message: 'Synthesis returned no answer text.',
         retryable: false,
       },
+      usage: {
+        input_tokens: 120,
+        cached_input_tokens: 80,
+        output_tokens: 40,
+        reasoning_tokens: 10,
+      },
+      provider_model: 'glm-5.2',
     })
   })
 
@@ -341,7 +330,7 @@ describe('stream parsers', () => {
           'data: {"event":"answer_delta","run_id":"run_123","sequence":4,"node":"synthesis","format":"markdown","delta":"unterminated"',
           '',
           'event: artifact',
-          'data: {"event":"artifact","run_id":"run_123","sequence":5,"node":"tool_execution","provenance":[],"artifact":{"artifact_id":"artifact_1","kind":"json","title":"Selected context","mime_type":"application/json","data":{"selected_context_items":1},"provenance_ids":[],"metadata":{}}}',
+          'data: {"event":"artifact","run_id":"run_123","sequence":5,"node":"tool_execution","artifact":{"artifact_id":"artifact_1","kind":"json","title":"Selected context","mime_type":"application/json","data":{"selected_context_items":1},"source_ids":[],"metadata":{}}}',
           '',
           'event: run_failed',
           'data: {"event":"run_failed","run_id":"run_123","sequence":6,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
@@ -370,7 +359,7 @@ describe('stream parsers', () => {
       new Response(
         [
           'event: run_started',
-          'data: {"event":"run_started","run_id":"","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"bad"}',
+          'data: {"event":"run_started","run_id":"","sequence":0,"node":"session","input":"bad"}',
           '',
           'event: run_failed',
           'data: {"event":"run_failed","run_id":"run_123","sequence":1,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
@@ -401,7 +390,7 @@ describe('stream parsers', () => {
       new Response(
         [
           'event: run_started',
-          'data: {"event":"run_started","run_id":"run_123","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"   "}',
+          'data: {"event":"run_started","run_id":"run_123","sequence":0,"node":"session","input":"   "}',
           '',
           'event: run_completed',
           'data: {"event":"run_completed","run_id":"run_123","sequence":1,"node":null,"output":{"answer":{"format":"markdown","text":"   "},"evidence":{"records":[],"provenance":[]},"artifacts":[],"usage":null,"duration_ms":10}}',
@@ -427,15 +416,36 @@ describe('stream parsers', () => {
     expect(seenEvents).toEqual(['run_failed'])
   })
 
-  it('rejects duplicate evidence ids and unknown provenance links in runtime envelopes', async () => {
+  it('rejects terminal artifacts that reference sources outside the attribution graph', async () => {
     const onValidationError = vi.fn()
     const seenEvents: string[] = []
+    const attributed = attributedAnswerFixture('Done.', { runId: 'run_123' })
+    const invalidCompletion = {
+      event: 'run_completed',
+      run_id: 'run_123',
+      sequence: 1,
+      node: null,
+      output: {
+        ...attributed,
+        artifacts: [
+          {
+            artifact_id: 'artifact_1',
+            kind: 'json',
+            title: 'Result',
+            mime_type: 'application/json',
+            data: {},
+            source_ids: ['source_missing'],
+            metadata: {},
+          },
+        ],
+      },
+    }
 
     await parseSseResponse(
       new Response(
         [
-          'event: tool_result',
-          'data: {"event":"tool_result","run_id":"run_123","sequence":1,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","status":"success","summary":"bad linkage","output":null,"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":null,"locator":{"uri":"https://example.com/report"},"metadata":{}}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_missing"],"metadata":{"unit":"months"}},{"record_id":"evidence_runway","kind":"metric","label":"Runway duplicate","summary":"Duplicate id.","value":{"months":7.1},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"artifacts":[],"duration_ms":42}',
+          'event: run_completed',
+          `data: ${JSON.stringify(invalidCompletion)}`,
           '',
           'event: run_failed',
           'data: {"event":"run_failed","run_id":"run_123","sequence":2,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
@@ -455,23 +465,20 @@ describe('stream parsers', () => {
     )
 
     expect(onValidationError).toHaveBeenCalledOnce()
-    const [error] = onValidationError.mock.calls[0] ?? []
-    expect(error?.issues?.map((issue: { message: string }) => issue.message)).toEqual(
-      expect.arrayContaining([
-        'Evidence record "evidence_runway" references unknown provenance "prov_missing"',
-        'Duplicate record_id "evidence_runway"',
-      ])
+    expect(onValidationError.mock.calls[0]?.[0]?.issues[0]?.message).toBe(
+      'Artifact "artifact_1" references unknown source "source_missing"'
     )
     expect(seenEvents).toEqual(['run_failed'])
   })
 
-  it('throws on referential validation failures when fail-closed parsing is enabled', async () => {
+  it('throws on run/attribution identity mismatch when fail-closed parsing is enabled', async () => {
+    const attributed = attributedAnswerFixture('Done.', { runId: 'different_run' })
     await expect(
       parseSseResponse(
         new Response(
           [
-            'event: verification',
-            'data: {"event":"verification","run_id":"run_123","sequence":1,"node":"verification","verifier":"guardian","status":"flagged","summary":"bad linkage","provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":null,"locator":{"uri":"https://example.com/report"},"metadata":{}}],"issues":[{"severity":"warning","message":"Unknown evidence link.","evidence_id":"missing-evidence"}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}]}',
+            'event: answer_document',
+            `data: ${JSON.stringify({ event: 'answer_document', run_id: 'run_123', sequence: 1, node: 'finalize', ...attributed })}`,
             '',
           ].join('\n'),
           {
@@ -483,7 +490,7 @@ describe('stream parsers', () => {
           throwOnValidationError: true,
         }
       )
-    ).rejects.toThrow(/unknown evidence/i)
+    ).rejects.toThrow(/run_id differs/i)
   })
 
   it('parses reasoning_delta events and delivers delta text to onReasoningDelta', async () => {
@@ -494,10 +501,10 @@ describe('stream parsers', () => {
       new Response(
         [
           'event: reasoning_delta',
-          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":1,"node":"synthesis","delta":"I need to check"}',
+          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":1,"node":"synthesis","window_id":"run_123:reasoning:0","provider_turn":0,"chunk_seq":0,"delta":"I need to check"}',
           '',
           'event: reasoning_delta',
-          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":2,"node":"synthesis","delta":" the ledger first."}',
+          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":2,"node":"synthesis","window_id":"run_123:reasoning:0","provider_turn":0,"chunk_seq":1,"delta":" the ledger first."}',
           '',
           'event: run_failed',
           'data: {"event":"run_failed","run_id":"run_123","sequence":3,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
@@ -522,15 +529,15 @@ describe('stream parsers', () => {
     expect(deltas).toEqual(['I need to check', ' the ledger first.'])
   })
 
-  it('parses reasoning events and delivers token count to onReasoning', async () => {
+  it('parses reasoning completion with duration, status, and token count', async () => {
     let tokenCount = 0
     const seenEvents: string[] = []
 
     await parseSseResponse(
       new Response(
         [
-          'event: reasoning',
-          'data: {"event":"reasoning","run_id":"run_123","sequence":1,"node":"synthesis","reasoning_tokens":512}',
+          'event: reasoning_window_completed',
+          'data: {"event":"reasoning_window_completed","run_id":"run_123","sequence":1,"node":"synthesis","window_id":"run_123:reasoning:0","provider_turn":0,"provider_response_id":"resp_1","duration_ms":420,"reasoning_tokens":512,"finish_reason":"stop","status":"completed"}',
           '',
           'event: run_failed',
           'data: {"event":"run_failed","run_id":"run_123","sequence":2,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
@@ -542,7 +549,7 @@ describe('stream parsers', () => {
         }
       ),
       {
-        onReasoning: (payload) => {
+        onReasoningWindowCompleted: (payload) => {
           tokenCount = payload.reasoning_tokens
         },
         onEvent: (event) => {
@@ -551,7 +558,7 @@ describe('stream parsers', () => {
       }
     )
 
-    expect(seenEvents).toEqual(['reasoning', 'run_failed'])
+    expect(seenEvents).toEqual(['reasoning_window_completed', 'run_failed'])
     expect(tokenCount).toBe(512)
   })
 

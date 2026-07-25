@@ -12,13 +12,12 @@ import {
 import { customFetch } from '@/shared/api'
 import { AiBrowserIcon } from '@hugeicons/core-free-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 type ModelSlotApi = {
   slot: string
-  provider: 'xai' | 'gemini' | 'glm'
+  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen'
   model: string
   enabled: boolean
   has_enable_flag: boolean
@@ -36,7 +35,7 @@ type ModelPreferencesResponse = {
 
 type DraftSlot = {
   slot: string
-  provider: 'xai' | 'gemini' | 'glm'
+  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen'
   model: string
   modeId: string
   enabled: boolean
@@ -52,19 +51,28 @@ const QUERY_KEY = ['agents', 'model-preferences'] as const
 function modeIdForSlot(slot: Pick<ModelSlotApi, 'provider' | 'model' | 'mode'>): string {
   if (typeof slot.mode === 'string' && slot.mode.trim()) {
     const resolved = getModelById(slot.mode.trim())
-    if (resolved.providerModel === slot.model || slot.provider === 'glm') {
+    if (resolved.provider === slot.provider && resolved.providerModel === slot.model) {
       return resolved.id
     }
   }
   if (slot.provider === 'glm' && slot.model === 'glm-5.1') return 'glm-5.1'
   if (slot.provider === 'glm' && slot.model === 'glm-5.2') return DEFAULT_CHAT_MODEL_ID
   if (
+    slot.provider === 'deepseek' &&
+    (slot.model === 'deepseek-v4-flash' || slot.model === 'deepseek-v4-pro')
+  ) {
+    return `${slot.model}-effort-high`
+  }
+  if (slot.provider === 'qwen' && slot.model === 'Qwen3.6-27B') {
+    return 'qwen3.6-27b-thinking'
+  }
+  if (
     slot.provider === 'glm' &&
     (slot.model === 'glm-4.7-flash' || slot.model === 'glm-4.7-flashx')
   ) {
     return slot.model
   }
-  // Legacy non-GLM bindings coerce onto the chat GLM ladder.
+  // Legacy bindings outside the connected picker catalog use the default.
   return DEFAULT_CHAT_MODEL_ID
 }
 
@@ -88,10 +96,9 @@ async function saveModelPreferences(slots: DraftSlot[]): Promise<ModelPreference
 }
 
 function toDraft(slots: ModelSlotApi[]): DraftSlot[] {
-  // Chat turns and the admin-only AI critic are not user settings. Keep the
-  // client fail-closed if it is temporarily paired with an older API build.
+  // Chat turns are selected in the chat composer, not on this settings page.
   return slots
-    .filter((slot) => slot.slot !== 'chat_default' && slot.slot !== 'ai_critic')
+    .filter((slot) => slot.slot !== 'chat_default')
     .map((slot) => {
       const modeId = modeIdForSlot(slot)
       const selection = getModelById(modeId)
@@ -206,8 +213,9 @@ export function AiModelsPage() {
                       className="grid min-h-20 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8"
                     >
                       <div>
-                        <SettingsRowTitle as="h3">{slot.title}</SettingsRowTitle>
-                        <p className="mt-1 text-sm leading-6 text-zinc-500">{slot.description}</p>
+                        <SettingsRowTitle as="h3" description={slot.description}>
+                          {slot.title}
+                        </SettingsRowTitle>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-3">
                         {slot.hasEnableFlag ? (
@@ -229,6 +237,8 @@ export function AiModelsPage() {
                             model={slot.modeId}
                             providers={SETTINGS_MODEL_PROVIDERS}
                             ariaLabel={`Model for ${slot.title}`}
+                            disabled={disabled}
+                            className="max-w-[280px]"
                             onModelChange={(modeId) => {
                               const selection = getModelById(modeId)
                               setDraft((current) =>
@@ -244,42 +254,6 @@ export function AiModelsPage() {
                                 )
                               )
                             }}
-                            trigger={({ open, providerLabel, effortLabel, showEffortBadge }) => (
-                              <button
-                                type="button"
-                                disabled={disabled}
-                                aria-label={`Model for ${slot.title}: ${providerLabel}${
-                                  showEffortBadge ? ` ${effortLabel}` : ''
-                                }`}
-                                className={cn(
-                                  'group inline-flex h-8 max-w-[280px] items-center justify-end text-[12px] font-medium tracking-[-0.01em] text-zinc-700 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40'
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    'flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 transition-colors group-hover:bg-zinc-100',
-                                    open && 'bg-zinc-100'
-                                  )}
-                                >
-                                  <span className="min-w-0 truncate text-zinc-600">
-                                    {providerLabel}
-                                  </span>
-                                  {showEffortBadge ? (
-                                    <span className="shrink-0 font-normal text-zinc-400">
-                                      {effortLabel}
-                                    </span>
-                                  ) : null}
-                                  <ChevronDown
-                                    size={12}
-                                    strokeWidth={1.5}
-                                    className={cn(
-                                      'shrink-0 text-zinc-600 opacity-50 transition-opacity transition-transform duration-150 group-hover:opacity-100',
-                                      open && 'rotate-180 opacity-100'
-                                    )}
-                                  />
-                                </span>
-                              </button>
-                            )}
                           />
                         </div>
                       </div>
@@ -296,6 +270,7 @@ export function AiModelsPage() {
         <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
           <Button
             type="button"
+            size="sm"
             disabled={!changed || mutation.isPending || query.isLoading}
             onClick={() => mutation.mutate()}
           >

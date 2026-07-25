@@ -1,0 +1,76 @@
+---
+title: Accounts and categories
+description: Confirm the ledger identities and category structure that imported rows will use.
+---
+
+Account and category confirmation establishes ledger structure before individual rows are approved. Both stages are hard gates: the final import cannot begin while either remains unconfirmed.
+
+## Confirm accounts
+
+Vestry groups the account labels detected in the CSV and separates them by the account kind they would create: asset, liability, or credit card.
+
+For each source label, choose one structural outcome:
+
+- **Link an existing account** when the source label refers to the same real account already in Vestry.
+- **Create an account** when the file represents a distinct real account that does not yet exist.
+- **Merge source labels** when several labels in this file are aliases for one real account.
+
+### Link versus merge
+
+Linking answers “which existing Vestry account is this?” Merging answers “which CSV labels should share one destination in this import?”
+
+For example, `Everyday account`, `HSBC current`, and a masked account label may be merge candidates only if the export proves that they identify the same real account. Similar names are not enough.
+
+When you merge selected labels, one card becomes the surviving destination and the source labels share a merge identity. You can use **Undo merge** before confirmation.
+
+Do not merge:
+
+- two separate accounts at the same bank;
+- two cards issued under one product name;
+- accounts in different native currencies;
+- a card and the bank account used to repay it;
+- an asset and a liability merely to reduce the number of rows.
+
+### Check fields before confirmation
+
+For accounts that will be created, verify the name, account type, currency, and any displayed card details. A source value already matched to an existing account creates nothing new.
+
+Account confirmation does not resolve every transfer. A transfer row can still need a distinct destination account during row review.
+
+## Confirm categories
+
+Vestry uses one of two starting points.
+
+### When the CSV contains categories
+
+Vestry builds a proposed tree from the category column or path. Before confirmation, you can:
+
+- rename categories;
+- recolor them;
+- move leaf categories between groups;
+- reorder leaves;
+- delete unwanted nodes;
+- apply group changes or deletion to a selection.
+
+Expense and income trees remain distinct. A leaf can move only within a compatible type, and a group is not nested beneath another group in this editor.
+
+Review full paths, not just leaf names. `Home / Utilities` and `Business / Utilities` represent different economic structure.
+
+### When the CSV has no category column
+
+The file arrives uncategorized. Vestry asks you to choose a category setup:
+
+| Preset | Intended use |
+| --- | --- |
+| Essentials | Compact, low-maintenance groups with basic income sources |
+| Detailed lifestyle | A fuller starter tree with subcategories for housing, food, household care, education, and fees |
+
+You can preview a preset and rename or restructure it before confirming. Selecting a preset creates a starting category tree; it does not claim to have classified every transaction.
+
+### Category confirmation is not row categorization
+
+Confirmation establishes the allowed tree. Individual expense and income rows still need a compatible leaf category. Transfer rows use a destination account instead of an income or expense category.
+
+If a row is marked Income but carries an Expense category, its status checklist remains incomplete until you change the type, change the category, or exclude the row.
+
+Next, use the [review workspace](/docs/ledger/csv-imports/review-workspace).

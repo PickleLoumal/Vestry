@@ -12,8 +12,24 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import text
 
-from vestry.infrastructure.ai_pricing import estimate_ai_cost_usd_ticks
-from vestry.ledger.db import session_scope
+from vestry.infrastructure.ai_pricing import (
+    USD_TICKS_PER_DOLLAR,
+    estimate_ai_cost_usd_ticks,
+    provider_pricing_version,
+    safe_ai_telemetry_dimensions,
+)
+from vestry.infrastructure.credit_costs import (
+    CreditCostReceipt,
+    CreditCostReceiptDraft,
+    CreditInputType,
+    CreditUsageKind,
+    ProviderUsageAttempt,
+    finalize_provider_usage_attempt,
+    persist_credit_cost_receipt,
+)
+from vestry.infrastructure.telemetry_consent import product_analytics_enabled
+from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.db import ledger_database_role_scope, session_scope
 from vestry.ledger.tenancy import get_ledger_owner_user_id, ledger_owner_scope
 from vestry.logging import get_logger
 
@@ -24,13 +40,16 @@ AiUsageRange = Literal["7d", "30d", "90d", "all"]
 AI_USAGE_SCENARIOS = frozenset(
     {
         "chat",
+        "turn_opening_policy",
+        "turn_prefetch",
         "skill_discovery",
         "transaction_suggestions",
         "transaction_parse",
         "session_title",
         "context_compaction",
-        "ai_critic",
+        "attribution_evaluator",
         "memory_extractor",
+        "voyage_embedding",
         "csv_import",
         "scout",
         "onboarding",
@@ -77,6 +96,12 @@ _usage_context: ContextVar[AiUsageContext | None] = ContextVar(
 )
 
 
+def current_ai_usage_context() -> AiUsageContext:
+    """Return the immutable accounting labels bound to the current task."""
+
+    return _usage_context.get() or AiUsageContext()
+
+
 def _positive_int(value: object) -> int:
     if isinstance(value, bool):
         return 0
@@ -116,9 +141,7 @@ def resolve_reasoning_effort(
     if (normalized := normalize_reasoning_effort(explicit)) is not None:
         return normalized
     request_metadata = metadata or {}
-    from_metadata = normalize_reasoning_effort(
-        request_metadata.get("reasoning_effort")
-    )
+    from_metadata = normalize_reasoning_effort(request_metadata.get("reasoning_effort"))
     if from_metadata is not None:
         return from_metadata
     options = request_metadata.get("provider_options")
@@ -143,11 +166,7 @@ def normalize_usage_page(
     page_size: int,
     total: int,
 ) -> tuple[int, int]:
-    size = (
-        page_size
-        if page_size in AI_USAGE_PAGE_SIZES
-        else AI_USAGE_DEFAULT_PAGE_SIZE
-    )
+    size = page_size if page_size in AI_USAGE_PAGE_SIZES else AI_USAGE_DEFAULT_PAGE_SIZE
     total_pages = max(1, (max(0, total) + size - 1) // size)
     return max(1, min(int(page or 1), total_pages)), size
 
@@ -170,6 +189,7 @@ def normalize_ai_usage(raw: object) -> NormalizedAiUsage:
     cached_input_tokens = _positive_int(
         usage.get("cached_input_tokens")
         or usage.get("cached_tokens")
+        or usage.get("prompt_cache_hit_tokens")
         or usage.get("cached_prompt_text_tokens")
         or usage.get("cachedContentTokenCount")
         or input_details.get("cached_tokens")
@@ -204,6 +224,82 @@ def normalized_usage_dict(raw: object) -> dict[str, int]:
     }
 
 
+def _capture_ai_usage_metrics(
+    *,
+    provider: str,
+    model: str,
+    scenario: str,
+    reasoning_effort: str | None,
+    usage_kind: CreditUsageKind,
+    input_type: CreditInputType | None,
+    usage: NormalizedAiUsage,
+    total_tokens: int,
+    duration_ms: int | None,
+    cost_usd_ticks: int | None,
+    cost_source: str | None,
+) -> None:
+    """Emit privacy-safe aggregates after the durable usage fact commits."""
+
+    if not product_analytics_enabled():
+        return
+    safe_provider, safe_model = safe_ai_telemetry_dimensions(
+        provider=provider,
+        model=model,
+    )
+    try:
+        import sentry_sdk
+
+        attributes = {
+            "provider": safe_provider,
+            "model": safe_model,
+            "scenario": scenario,
+            "reasoning_effort": reasoning_effort or "unspecified",
+            "usage_kind": usage_kind,
+            "input_type": input_type or "unspecified",
+            "cost_source": cost_source or "unavailable",
+        }
+        sentry_sdk.metrics.count(
+            "vestry.ai.request",
+            1,
+            attributes=attributes,
+        )
+        for name, value in (
+            ("vestry.ai.request.input_tokens", usage.input_tokens),
+            ("vestry.ai.request.cached_input_tokens", usage.cached_input_tokens),
+            ("vestry.ai.request.output_tokens", usage.output_tokens),
+            ("vestry.ai.request.reasoning_tokens", usage.reasoning_tokens),
+            ("vestry.ai.request.total_tokens", total_tokens),
+        ):
+            sentry_sdk.metrics.distribution(
+                name,
+                value,
+                unit="none",
+                attributes=attributes,
+            )
+        if duration_ms is not None:
+            sentry_sdk.metrics.distribution(
+                "vestry.ai.request.duration",
+                max(0, duration_ms),
+                unit="millisecond",
+                attributes=attributes,
+            )
+        if cost_usd_ticks is not None:
+            sentry_sdk.metrics.distribution(
+                "vestry.ai.request.cost",
+                max(0, cost_usd_ticks) / USD_TICKS_PER_DOLLAR,
+                unit="dollar",
+                attributes=attributes,
+            )
+    except Exception:
+        # Telemetry must never affect durable usage accounting or provider responses.
+        logger.debug(
+            "ai_usage_metric_capture_failed",
+            provider=safe_provider,
+            model=safe_model,
+            scenario=scenario,
+        )
+
+
 def _resolve_total_tokens(
     *,
     provider: str,
@@ -214,9 +310,7 @@ def _resolve_total_tokens(
         raw_usage.get("total_tokens") or raw_usage.get("totalTokenCount")
     )
     component_total = (
-        normalized.input_tokens
-        + normalized.output_tokens
-        + normalized.reasoning_tokens
+        normalized.input_tokens + normalized.output_tokens + normalized.reasoning_tokens
     )
     if explicit is not None and (explicit > 0 or component_total == 0):
         return explicit
@@ -306,6 +400,27 @@ def _resolve_scenario(metadata: Mapping[str, Any], context: AiUsageContext) -> s
     return "other"
 
 
+def resolve_ai_usage_context(
+    metadata: Mapping[str, Any] | None = None,
+) -> AiUsageContext:
+    """Resolve the durable ownership labels shared by attempts and receipts."""
+
+    request_metadata = metadata or {}
+    context = _usage_context.get() or AiUsageContext()
+    return AiUsageContext(
+        user_id=(
+            _metadata_text(request_metadata, "user_id", "actor")
+            or context.user_id
+            or get_ledger_owner_user_id()
+        ),
+        scenario=_resolve_scenario(request_metadata, context),
+        run_id=_metadata_text(request_metadata, "run_id") or context.run_id,
+        session_id=(
+            _metadata_text(request_metadata, "session_id") or context.session_id
+        ),
+    )
+
+
 async def record_ai_usage(
     *,
     provider: str,
@@ -315,24 +430,32 @@ async def record_ai_usage(
     duration_ms: int | None = None,
     cost_usd_ticks: int | None = None,
     reasoning_effort: str | None = None,
-) -> None:
-    """Persist one successful provider request; accounting failures never fail AI."""
+    provider_request_id: str | None = None,
+    provider_account_id: str | None = None,
+    provider_occurred_at: datetime | None = None,
+    provider_attempt: ProviderUsageAttempt | None = None,
+    usage_kind: CreditUsageKind = "inference",
+    input_type: CreditInputType | None = None,
+    strict_credit_receipt: bool = False,
+) -> CreditCostReceipt | None:
+    """Persist one successful provider request and, when strict, its Credit receipt.
+
+    Ordinary analytics remain best-effort. GLM, Voyage, and DeepSeek calls opt
+    into strict receipts: their observation row and immutable Credit fact commit
+    atomically, and any accounting failure propagates to the caller.
+    """
 
     request_metadata = metadata or {}
-    context = _usage_context.get() or AiUsageContext()
-    user_id = (
-        _metadata_text(request_metadata, "user_id", "actor")
-        or context.user_id
-        or get_ledger_owner_user_id()
-    )
-    if not user_id:
+    resolved_context = resolve_ai_usage_context(request_metadata)
+    user_id = resolved_context.user_id
+    if not user_id and not strict_credit_receipt:
         logger.debug(
             "ai_usage_skipped",
             provider=provider,
             model=model,
             reason="missing_user_id",
         )
-        return
+        return None
 
     provider_id = provider.strip().lower() or "unknown"
     model_id = model.strip() or "unknown"
@@ -350,85 +473,236 @@ async def record_ai_usage(
         normalized=normalized,
         explicit_cost_usd_ticks=cost_usd_ticks,
     )
-    scenario = _resolve_scenario(request_metadata, context)
-    run_id = _metadata_text(request_metadata, "run_id") or context.run_id
-    session_id = _metadata_text(request_metadata, "session_id") or context.session_id
+    scenario = resolved_context.scenario or "other"
+    run_id = resolved_context.run_id
+    session_id = resolved_context.session_id
     effort = resolve_reasoning_effort(
         explicit=reasoning_effort,
         metadata=request_metadata,
     )
-    try:
-        with ledger_owner_scope(user_id):
+
+    request_id = provider_request_id.strip() if provider_request_id else None
+    account_id = (
+        provider_account_id.strip()
+        if provider_account_id and provider_account_id.strip()
+        else f"{provider_id}-analytics"
+    )
+    if provider_occurred_at is not None and (
+        provider_occurred_at.tzinfo is None or provider_occurred_at.utcoffset() is None
+    ):
+        raise ValueError("provider_occurred_at must be timezone-aware")
+    occurred_at = (
+        provider_occurred_at.astimezone(timezone.utc)
+        if provider_occurred_at is not None
+        else datetime.now(timezone.utc)
+    )
+    pricing_version = provider_pricing_version(provider=provider_id, model=model_id)
+    if strict_credit_receipt:
+        if provider_attempt is None:
+            raise ValueError("strict Credit accounting requires provider_attempt")
+        if not request_id:
+            raise ValueError("strict Credit accounting requires provider_request_id")
+        if resolved_cost_ticks is None:
+            raise ValueError(
+                "strict Credit accounting has no pinned price for "
+                f"{provider_id}/{model_id}"
+            )
+        if pricing_version is None:
+            raise ValueError(
+                f"strict Credit accounting has no pricing version for "
+                f"{provider_id}/{model_id}"
+            )
+        if provider_attempt.provider != provider_id:
+            raise ValueError("provider attempt does not match usage provider")
+        if provider_attempt.provider_account_id != account_id:
+            raise ValueError("provider attempt does not match provider account")
+        if provider_attempt.model != model_id:
+            raise ValueError("provider attempt does not match usage model")
+        if provider_attempt.usage_kind != usage_kind:
+            raise ValueError("provider attempt does not match usage kind")
+        if provider_attempt.input_type != input_type:
+            raise ValueError("provider attempt does not match input type")
+        if provider_attempt.user_id != user_id:
+            raise ValueError("provider attempt does not match usage owner")
+        if provider_attempt.scenario != scenario:
+            raise ValueError("provider attempt does not match usage scenario")
+        if (
+            provider_attempt.run_id != run_id
+            or provider_attempt.session_id != session_id
+        ):
+            raise ValueError("provider attempt does not match run/session labels")
+        if provider_attempt.provider_pricing_version != pricing_version:
+            raise ValueError("provider attempt does not match pricing version")
+
+    usage_was_inserted = False
+
+    async def persist() -> CreditCostReceipt | None:
+        nonlocal usage_was_inserted
+        usage_event_id = str(uuid4())
+        with (
+            ledger_owner_scope(user_id),
+            ledger_database_role_scope("credit_runtime"),
+        ):
             async with session_scope() as session:
-                await session.execute(
-                    text(
-                        """
-                        INSERT INTO ai_usage_events (
-                            id,
-                            user_id,
-                            scenario,
-                            provider,
-                            model,
-                            reasoning_effort,
-                            input_tokens,
-                            cached_input_tokens,
-                            output_tokens,
-                            reasoning_tokens,
-                            total_tokens,
-                            cost_usd_ticks,
-                            cost_source,
-                            duration_ms,
-                            run_id,
-                            session_id
-                        ) VALUES (
-                            :id,
-                            :user_id,
-                            :scenario,
-                            :provider,
-                            :model,
-                            :reasoning_effort,
-                            :input_tokens,
-                            :cached_input_tokens,
-                            :output_tokens,
-                            :reasoning_tokens,
-                            :total_tokens,
-                            :cost_usd_ticks,
-                            :cost_source,
-                            :duration_ms,
-                            :run_id,
-                            :session_id
+                usage_row = (
+                    (
+                        await session.execute(
+                            text(
+                                """
+                                INSERT INTO ai_usage_events (
+                                    id,
+                                    user_id,
+                                    scenario,
+                                    provider,
+                                    provider_account_id,
+                                    provider_request_id,
+                                    provider_occurred_at,
+                                    model,
+                                    reasoning_effort,
+                                    input_tokens,
+                                    cached_input_tokens,
+                                    output_tokens,
+                                    reasoning_tokens,
+                                    total_tokens,
+                                    cost_usd_ticks,
+                                    cost_source,
+                                    duration_ms,
+                                    run_id,
+                                    session_id
+                                ) VALUES (
+                                    :id,
+                                    :user_id,
+                                    :scenario,
+                                    :provider,
+                                    :provider_account_id,
+                                    :provider_request_id,
+                                    :provider_occurred_at,
+                                    :model,
+                                    :reasoning_effort,
+                                    :input_tokens,
+                                    :cached_input_tokens,
+                                    :output_tokens,
+                                    :reasoning_tokens,
+                                    :total_tokens,
+                                    :cost_usd_ticks,
+                                    :cost_source,
+                                    :duration_ms,
+                                    :run_id,
+                                    :session_id
+                                )
+                                ON CONFLICT (
+                                    provider,
+                                    provider_account_id,
+                                    provider_request_id
+                                )
+                                    WHERE provider_request_id IS NOT NULL
+                                DO UPDATE SET
+                                    provider_request_id =
+                                        EXCLUDED.provider_request_id
+                                RETURNING id, provider_occurred_at
+                                """
+                            ),
+                            {
+                                "id": usage_event_id,
+                                "user_id": user_id,
+                                "scenario": scenario,
+                                "provider": provider_id,
+                                "provider_account_id": account_id,
+                                "provider_request_id": request_id,
+                                "provider_occurred_at": occurred_at,
+                                "model": model_id,
+                                "reasoning_effort": effort,
+                                "input_tokens": normalized.input_tokens,
+                                "cached_input_tokens": normalized.cached_input_tokens,
+                                "output_tokens": normalized.output_tokens,
+                                "reasoning_tokens": normalized.reasoning_tokens,
+                                "total_tokens": total_tokens,
+                                "cost_usd_ticks": resolved_cost_ticks,
+                                "cost_source": cost_source,
+                                "duration_ms": (
+                                    max(0, duration_ms)
+                                    if duration_ms is not None
+                                    else None
+                                ),
+                                "run_id": run_id,
+                                "session_id": session_id,
+                            },
                         )
-                        """
-                    ),
-                    {
-                        "id": str(uuid4()),
-                        "user_id": user_id,
-                        "scenario": scenario,
-                        "provider": provider_id,
-                        "model": model_id,
-                        "reasoning_effort": effort,
-                        "input_tokens": normalized.input_tokens,
-                        "cached_input_tokens": normalized.cached_input_tokens,
-                        "output_tokens": normalized.output_tokens,
-                        "reasoning_tokens": normalized.reasoning_tokens,
-                        "total_tokens": total_tokens,
-                        "cost_usd_ticks": resolved_cost_ticks,
-                        "cost_source": cost_source,
-                        "duration_ms": (
-                            max(0, duration_ms) if duration_ms is not None else None
-                        ),
-                        "run_id": run_id,
-                        "session_id": session_id,
-                    },
+                    )
+                    .mappings()
+                    .one()
                 )
-    except Exception as exc:
-        logger.warning(
-            "ai_usage_record_failed",
-            provider=provider,
-            model=model,
+                persisted_usage_event_id = str(usage_row["id"])
+                usage_was_inserted = persisted_usage_event_id == usage_event_id
+                persisted_occurred_at = usage_row["provider_occurred_at"]
+                if not isinstance(persisted_occurred_at, datetime):
+                    raise RuntimeError(
+                        "persisted AI usage provider_occurred_at is invalid"
+                    )
+                if not strict_credit_receipt:
+                    return None
+                assert request_id is not None
+                assert resolved_cost_ticks is not None
+                assert pricing_version is not None
+                assert provider_attempt is not None
+                draft = CreditCostReceiptDraft.create(
+                    provider=provider_id,
+                    provider_account_id=account_id,
+                    provider_request_id=request_id,
+                    provider_occurred_at=persisted_occurred_at,
+                    attempt_id=provider_attempt.id,
+                    model=model_id,
+                    usage_kind=usage_kind,
+                    input_type=input_type,
+                    total_tokens=total_tokens,
+                    cost_usd_ticks=resolved_cost_ticks,
+                    provider_pricing_version=pricing_version,
+                    user_id=user_id,
+                    scenario=scenario,
+                    run_id=run_id,
+                    session_id=session_id,
+                    ai_usage_event_id=persisted_usage_event_id,
+                )
+                receipt = await persist_credit_cost_receipt(session, draft)
+                await finalize_provider_usage_attempt(
+                    session,
+                    attempt=provider_attempt,
+                    receipt=receipt,
+                    provider_request_id=request_id,
+                    provider_occurred_at=persisted_occurred_at,
+                )
+                return receipt
+
+    if strict_credit_receipt:
+        receipt = await persist()
+    else:
+        try:
+            receipt = await persist()
+        except Exception as exc:
+            logger.warning(
+                "ai_usage_record_failed",
+                provider=provider,
+                model=model,
+                scenario=scenario,
+                error=str(exc),
+            )
+            return None
+
+    if usage_was_inserted:
+        _capture_ai_usage_metrics(
+            provider=provider_id,
+            model=model_id,
             scenario=scenario,
-            error=str(exc),
+            reasoning_effort=effort,
+            usage_kind=usage_kind,
+            input_type=input_type,
+            usage=normalized,
+            total_tokens=total_tokens,
+            duration_ms=duration_ms,
+            cost_usd_ticks=resolved_cost_ticks,
+            cost_source=cost_source,
         )
+    return receipt
 
 
 def range_start(
@@ -438,7 +712,7 @@ def range_start(
 ) -> date | None:
     if selected_range == "all":
         return None
-    anchor = today or datetime.now(timezone.utc).date()
+    anchor = today or ledger_business_date()
     days = {"7d": 7, "30d": 30, "90d": 90}[selected_range]
     return anchor - timedelta(days=days - 1)
 
@@ -456,7 +730,7 @@ def resolve_usage_date_bounds(
     fallback for older clients.
     """
 
-    anchor = today or datetime.now(timezone.utc).date()
+    anchor = today or ledger_business_date()
     if start_date is not None or end_date is not None:
         start = start_date
         end = end_date
@@ -491,55 +765,101 @@ async def load_ai_usage_summary(
         "start_date": start,
         "end_date": end,
     }
-    where = "user_id = :user_id"
+    where = "usage.user_id = :user_id"
     if start is not None:
-        where += " AND created_at::date >= :start_date"
+        where += " AND usage.created_at::date >= :start_date"
     if end is not None:
-        where += " AND created_at::date <= :end_date"
+        where += " AND usage.created_at::date <= :end_date"
 
-    with ledger_owner_scope(user_id):
+    with (
+        ledger_owner_scope(user_id),
+        ledger_database_role_scope("credit_runtime"),
+    ):
         async with session_scope() as session:
             totals_row = (
-                await session.execute(
-                    text(
-                        f"""
+                (
+                    await session.execute(
+                        text(
+                            f"""
                         SELECT
-                            COUNT(*)::bigint AS requests,
-                            COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
-                            COALESCE(SUM(cached_input_tokens), 0)::bigint
+                            COUNT(usage.id)::bigint AS requests,
+                            COALESCE(SUM(usage.input_tokens), 0)::bigint
+                                AS input_tokens,
+                            COALESCE(SUM(usage.cached_input_tokens), 0)::bigint
                                 AS cached_input_tokens,
-                            COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
-                            COALESCE(SUM(reasoning_tokens), 0)::bigint
+                            COALESCE(SUM(usage.output_tokens), 0)::bigint
+                                AS output_tokens,
+                            COALESCE(SUM(usage.reasoning_tokens), 0)::bigint
                                 AS reasoning_tokens,
-                            COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens
-                        FROM ai_usage_events
+                            COALESCE(SUM(usage.total_tokens), 0)::bigint
+                                AS total_tokens,
+                            COALESCE(SUM(receipt.credit_microcredits), 0)::bigint
+                                AS shadow_credit_microcredits,
+                            COALESCE(SUM(receipt.cost_usd_ticks), 0)::bigint
+                                AS shadow_cost_usd_ticks,
+                            COALESCE(SUM(receipt.credit_microcredits)
+                                FILTER (WHERE receipt.provider = 'glm'), 0)::bigint
+                                AS glm_credit_microcredits,
+                            COALESCE(SUM(receipt.credit_microcredits)
+                                FILTER (WHERE receipt.provider = 'voyage'), 0)::bigint
+                                AS voyage_credit_microcredits,
+                            COALESCE(SUM(receipt.credit_microcredits)
+                                FILTER (WHERE receipt.provider = 'deepseek'), 0)::bigint
+                                AS deepseek_credit_microcredits
+                        FROM ai_usage_events AS usage
+                        LEFT JOIN credit_cost_receipts AS receipt
+                          ON receipt.ai_usage_event_id = usage.id
                         WHERE {where}
                         """
-                    ),
-                    params,
+                        ),
+                        params,
+                    )
                 )
-            ).mappings().one()
+                .mappings()
+                .one()
+            )
             daily_rows = (
-                await session.execute(
-                    text(
-                        f"""
+                (
+                    await session.execute(
+                        text(
+                            f"""
                         SELECT
-                            created_at::date AS date,
-                            COUNT(*)::bigint AS requests,
-                            SUM(input_tokens)::bigint AS input_tokens,
-                            SUM(cached_input_tokens)::bigint AS cached_input_tokens,
-                            SUM(output_tokens)::bigint AS output_tokens,
-                            SUM(reasoning_tokens)::bigint AS reasoning_tokens,
-                            SUM(total_tokens)::bigint AS total_tokens
-                        FROM ai_usage_events
+                            usage.created_at::date AS date,
+                            COUNT(usage.id)::bigint AS requests,
+                            SUM(usage.input_tokens)::bigint AS input_tokens,
+                            SUM(usage.cached_input_tokens)::bigint
+                                AS cached_input_tokens,
+                            SUM(usage.output_tokens)::bigint AS output_tokens,
+                            SUM(usage.reasoning_tokens)::bigint
+                                AS reasoning_tokens,
+                            SUM(usage.total_tokens)::bigint AS total_tokens,
+                            COALESCE(SUM(receipt.credit_microcredits), 0)::bigint
+                                AS shadow_credit_microcredits,
+                            COALESCE(SUM(receipt.cost_usd_ticks), 0)::bigint
+                                AS shadow_cost_usd_ticks,
+                            COALESCE(SUM(receipt.credit_microcredits)
+                                FILTER (WHERE receipt.provider = 'glm'), 0)::bigint
+                                AS glm_credit_microcredits,
+                            COALESCE(SUM(receipt.credit_microcredits)
+                                FILTER (WHERE receipt.provider = 'voyage'), 0)::bigint
+                                AS voyage_credit_microcredits,
+                            COALESCE(SUM(receipt.credit_microcredits)
+                                FILTER (WHERE receipt.provider = 'deepseek'), 0)::bigint
+                                AS deepseek_credit_microcredits
+                        FROM ai_usage_events AS usage
+                        LEFT JOIN credit_cost_receipts AS receipt
+                          ON receipt.ai_usage_event_id = usage.id
                         WHERE {where}
-                        GROUP BY created_at::date
-                        ORDER BY created_at::date
+                        GROUP BY usage.created_at::date
+                        ORDER BY usage.created_at::date
                         """
-                    ),
-                    params,
+                        ),
+                        params,
+                    )
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
             recent_total = int(totals_row["requests"] or 0)
             resolved_page, resolved_page_size = normalize_usage_page(
                 page=page,
@@ -552,34 +872,50 @@ async def load_ai_usage_summary(
                 "recent_offset": (resolved_page - 1) * resolved_page_size,
             }
             recent_rows = (
-                await session.execute(
-                    text(
-                        f"""
+                (
+                    await session.execute(
+                        text(
+                            f"""
                         SELECT
-                            id,
-                            created_at,
-                            scenario,
-                            provider,
-                            model,
-                            reasoning_effort,
-                            input_tokens,
-                            cached_input_tokens,
-                            output_tokens,
-                            reasoning_tokens,
-                            total_tokens,
-                            cost_usd_ticks,
-                            cost_source,
-                            duration_ms
-                        FROM ai_usage_events
+                            usage.id,
+                            usage.created_at,
+                            usage.scenario,
+                            usage.provider,
+                            usage.provider_request_id,
+                            usage.model,
+                            usage.reasoning_effort,
+                            usage.input_tokens,
+                            usage.cached_input_tokens,
+                            usage.output_tokens,
+                            usage.reasoning_tokens,
+                            usage.total_tokens,
+                            usage.cost_usd_ticks,
+                            usage.cost_source,
+                            usage.duration_ms,
+                            usage.run_id,
+                            usage.session_id,
+                            receipt.id AS credit_receipt_id,
+                            receipt.credit_microcredits,
+                            receipt.usage_kind,
+                            receipt.input_type,
+                            receipt.credit_pricing_version,
+                            receipt.provider_pricing_version,
+                            receipt.billing_scope
+                        FROM ai_usage_events AS usage
+                        LEFT JOIN credit_cost_receipts AS receipt
+                          ON receipt.ai_usage_event_id = usage.id
                         WHERE {where}
-                        ORDER BY created_at DESC
+                        ORDER BY usage.created_at DESC
                         LIMIT :recent_limit
                         OFFSET :recent_offset
                         """
-                    ),
-                    recent_params,
+                        ),
+                        recent_params,
+                    )
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
 
     _int_keys = frozenset(
         {
@@ -591,6 +927,12 @@ async def load_ai_usage_summary(
             "total_tokens",
             "cost_usd_ticks",
             "duration_ms",
+            "shadow_credit_microcredits",
+            "shadow_cost_usd_ticks",
+            "glm_credit_microcredits",
+            "voyage_credit_microcredits",
+            "deepseek_credit_microcredits",
+            "credit_microcredits",
         }
     )
 

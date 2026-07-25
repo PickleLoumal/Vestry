@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from vestry.application.services.reconciliation import AccountReconciliationService
 from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
@@ -32,11 +33,9 @@ from vestry.ledger.repositories.credit_card_statement import (
 from vestry.ledger.services.account_balance import compute_single_account_balance
 from vestry.ledger.services.credit_card_statements import (
     classify_payment,
-    payment_progress,
     remaining_statement_due,
     resolve_payment_amount,
 )
-from vestry.ledger.business_date import ledger_business_date
 
 PaymentMode = Literal["minimum", "full", "custom"]
 OverUnderDecision = Literal["carry", "overpay", "reconcile"]
@@ -72,9 +71,12 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             if statement is None:
                 raise ValueError("Statement not found")
             account = statement.account
-            if account is None or account.subtype != "credit_card":
+            if account is None or account.type != "credit_card":
                 raise ValueError("Statement account is not a credit card")
-            if decision == "reconcile" and statement.closing_date > ledger_business_date():
+            if (
+                decision == "reconcile"
+                and statement.closing_date > ledger_business_date()
+            ):
                 raise ValueError(
                     "Cannot reconcile an open cycle that is still accruing charges"
                 )
@@ -205,7 +207,9 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 "amount": float(source_amount),
                 "currency": funding.currency,
                 "date": (payment_date or ledger_business_date()).isoformat(),
-                "transaction_date": (payment_date or ledger_business_date()).isoformat(),
+                "transaction_date": (
+                    payment_date or ledger_business_date()
+                ).isoformat(),
                 "description": description,
                 "exclude_from_budget": True,
                 "exclude_from_ei": True,
@@ -450,7 +454,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         session,
         statement_id,
         *,
-        currency: str = "HKD",
+        currency: str,
     ) -> Decimal:
         total = await session.scalar(
             select(
@@ -463,7 +467,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
     def _money(
         value: Decimal | float | int | str,
         *,
-        currency: str = "HKD",
+        currency: str,
         validate: bool = False,
     ) -> Decimal:
         amount = Decimal(str(value))
@@ -514,7 +518,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         *,
         draft_paid: Decimal | float | int | str | None,
         explicit_paid: Decimal | float | int | str | None,
-        currency: str = "HKD",
+        currency: str,
     ) -> Decimal:
         return max(
             CreditCardPaymentService._money(draft_paid or 0, currency=currency),
@@ -527,7 +531,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         current_balance: Decimal,
         original_statement_balance: Decimal,
         paid_amount: Decimal,
-        currency: str = "HKD",
+        currency: str,
     ) -> Decimal:
         delta = CreditCardPaymentService._money(
             paid_amount,
@@ -545,7 +549,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         statement: CreditCardStatementModel,
         *,
         paid_amount: Decimal,
-        currency: str = "HKD",
+        currency: str,
     ) -> None:
         statement.statement_balance = CreditCardPaymentService._money(
             paid_amount,
@@ -584,77 +588,16 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         transaction: dict[str, Any],
         *,
         as_of: date | None = None,
-        currency: str = "HKD",
+        currency: str,
     ) -> dict[str, Any]:
         today = as_of or ledger_business_date()
-        cash_paid = CreditCardPaymentService._money(
-            statement.cash_paid_amount,
-            currency=currency,
-        )
-        remaining_due = remaining_statement_due(
-            statement_balance=statement.statement_balance,
-            paid_amount=cash_paid,
-            currency=currency,
-        )
-        progress = payment_progress(
-            paid_amount=cash_paid,
-            statement_balance=statement.statement_balance,
+        statement_payload = CreditCardStatementRepository()._statement_to_dict(
+            statement,
+            is_open=CreditCardPaymentService._statement_is_open(statement, today),
+            as_of=today,
             currency=currency,
         )
         return {
-            "statement": {
-                "id": str(statement.id),
-                "account_id": str(statement.account_id),
-                "ledger_id": str(statement.ledger_id),
-                "cycle_start_date": statement.cycle_start_date.isoformat(),
-                "closing_date": statement.closing_date.isoformat(),
-                "due_date": statement.due_date.isoformat(),
-                "previous_balance": float(statement.previous_balance),
-                "new_charges": float(statement.new_charges),
-                "payments_credits": float(statement.payments_credits),
-                "statement_balance": float(statement.statement_balance),
-                "minimum_payment_due": float(statement.minimum_payment_due),
-                "paid_amount": float(cash_paid),
-                "cash_paid_amount": float(cash_paid),
-                "statement_credit_amount": float(statement.statement_credit_amount),
-                "remaining_due": float(remaining_due),
-                "payment_progress_label": progress.label,
-                "payment_progress_kind": progress.kind,
-                "payment_progress_paid_percent": progress.paid_percent,
-                "payment_progress_overpaid_percent": progress.overpaid_percent,
-                "status": statement.status,
-                "source": statement.source,
-                "is_confirmed": bool(statement.is_confirmed),
-                "is_open": CreditCardPaymentService._statement_is_open(
-                    statement,
-                    today,
-                ),
-                "carry_forward_disabled": bool(statement.carry_forward_disabled),
-                "carry_forward_note": statement.carry_forward_note,
-                "carry_forward_updated_at": (
-                    statement.carry_forward_updated_at.isoformat()
-                    if statement.carry_forward_updated_at is not None
-                    else None
-                ),
-                "manually_closed": statement.manual_close_date is not None,
-                "manual_close_date": (
-                    statement.manual_close_date.isoformat()
-                    if statement.manual_close_date is not None
-                    else None
-                ),
-                "manual_close_note": statement.manual_close_note,
-                "manual_close_updated_at": (
-                    statement.manual_close_updated_at.isoformat()
-                    if statement.manual_close_updated_at is not None
-                    else None
-                ),
-                "manual_close_actionable": (
-                    CreditCardStatementRepository._manual_close_actionable(
-                        statement,
-                        today,
-                    )
-                ),
-                "notes": statement.notes,
-            },
+            "statement": statement_payload,
             "transaction": transaction,
         }

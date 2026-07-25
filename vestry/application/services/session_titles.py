@@ -8,7 +8,7 @@ from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from vestry.infrastructure.clients.xai_responses import extract_response_text
+from vestry.infrastructure.clients.response_turn_adapter import extract_response_text
 
 TitleStatus = Literal["pending", "ready", "failed"]
 TitleSource = Literal["auto", "fallback", "manual"]

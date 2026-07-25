@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CsvImportPage } from '.'
 
 vi.mock('@/shared/api/fetcher', () => ({ customFetch: vi.fn() }))
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
 const reviewWorkspaceHarness = vi.hoisted(() => ({
   reportSessionChange: null as ((session: CsvImportSession) => void) | null,
 }))

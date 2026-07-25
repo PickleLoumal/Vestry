@@ -4,21 +4,30 @@ import {
   ThumbUpFilledWithSlit,
 } from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { FormulaAccordion, Markdown, StructuredDocumentRenderer } from '@/components/widgets'
+import { AttributedAnswerRenderer } from '@/components/widgets'
+import { postHocVerificationWaveDurationMs } from '@/lib/postHocVerificationAnimation'
+import { hasPostHocVerifiableNumericEvidence } from '@/lib/postHocVerificationCoverage'
+import { customFetch } from '@/shared/api/fetcher'
+import type {
+  PostHocVerificationRecord,
+  PostHocVerificationResult,
+} from '@/shared/api/posthocVerification'
+import { parsePostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import {
   CheckmarkCircle01Icon,
   Copy01Icon,
-  MoreHorizontalIcon,
   Refresh01Icon,
+  SecurityCheckIcon,
   ThumbsDownIcon,
   ThumbsUpIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   type ReactElement,
   type ReactNode,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -28,17 +37,12 @@ import {
 import { toast } from 'sonner'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
+import { StreamingAnswerPreview } from './StreamingAnswerPreview'
 import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
+import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
-import {
-  EMPTY_PARTS,
-  deriveMarkdownFromParts,
-  deriveSourceUrlsFromFacts,
-  hasAnalysisParts,
-  resolveTimelineToolPermission,
-} from './chatStreamUtils'
+import { resolveTimelineToolPermission } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
-import { useStreamedNarrativeReveal } from './streamedTextReveal'
 import type { ChatMessage, MessageFeedback, RunTimelineItem, ToolPermissionState } from './types'
 
 /** Resolved permissions echoed on the *next* assistant message use empty arguments; hide those without dropping the original request card (still has payload). */
@@ -51,7 +55,8 @@ const shouldShowToolPermissionCard = (permission: ToolPermissionState): boolean 
 
 export interface StructuredStrategistRowProps {
   msg: ChatMessage
-  onFactSelect: (messageId: number, factId: string) => void
+  dockedToolPermissionCallId?: string
+  dockedProposalGroupId?: string
   onApproveProposalGroup?: (
     messageId: number,
     groupId: string,
@@ -124,7 +129,7 @@ type ProposalGroup = NonNullable<ChatMessage['proposalGroups']>[number]
  * projection may briefly expose both surfaces. One ordered map handles both paths without duplicate
  * cards or history-only ordering drift.
  */
-const mergeProposalGroupsForDisplay = (
+export const mergeProposalGroupsForDisplay = (
   runTimeline: RunTimelineItem[],
   hydratedGroups: ProposalGroup[]
 ): ProposalGroup[] => {
@@ -196,11 +201,41 @@ const proposalActivityAction = (group: ProposalGroup): string => {
   }
 }
 
+const workActivityCount = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
+
+const workActivityAction = (item: Extract<RunTimelineItem, { kind: 'work_activity' }>): string => {
+  const completed = item.status === 'completed'
+  switch (item.activityKey) {
+    case 'preparing':
+      return completed ? 'Prepared your request' : 'Preparing your request'
+    case 'reviewing_context': {
+      const count = workActivityCount(item.metadata.item_count)
+      if (!completed) return 'Reviewing relevant context'
+      return count !== null && count > 0
+        ? `Reviewed ${count} relevant ${count === 1 ? 'item' : 'items'}`
+        : 'Reviewed relevant context'
+    }
+    case 'matching_capabilities': {
+      const count = workActivityCount(item.metadata.match_count)
+      if (!completed) return 'Matching relevant capabilities'
+      return count !== null && count > 0
+        ? `Matched ${count} ${count === 1 ? 'skill' : 'skills'}`
+        : 'Checked relevant capabilities'
+    }
+    case 'assembling_context':
+      return completed ? 'Assembled analysis context' : 'Assembling analysis context'
+    case 'preparing_verification':
+      return completed ? 'Prepared source verification' : 'Preparing source verification'
+    case 'starting_analysis':
+      return completed ? 'Started model analysis' : 'Starting model analysis'
+  }
+}
+
 const ThinkingSection = ({
   msg,
   thinkingSteps,
   renderRunItem,
-  onFactSelect,
 }: {
   msg: ChatMessage
   thinkingSteps: NonNullable<ChatMessage['thinkingSteps']>
@@ -208,7 +243,6 @@ const ThinkingSection = ({
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
     context: { isActive: boolean }
   ) => ReactElement | null
-  onFactSelect: (factId: string) => void
 }) => {
   const allRunTimeline = msg.runTimeline ?? []
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
@@ -235,10 +269,6 @@ const ThinkingSection = ({
         completedDurationMs={msg.durationMs ?? null}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
-        facts={msg.facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
-        onFactSelect={onFactSelect}
         renderRunItem={renderRunItem}
         collapseOnComplete={!hasPendingInteraction}
       />
@@ -254,10 +284,6 @@ const ThinkingSection = ({
         reasoningText={msg.reasoningText}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
-        facts={msg.facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
-        onFactSelect={onFactSelect}
       />
     )
   }
@@ -275,157 +301,70 @@ const ThinkingSection = ({
       completedDurationMs={msg.durationMs ?? null}
       usage={msg.usage}
       pricingModelId={msg.providerModel}
-      facts={msg.facts}
-      verifiedClaims={msg.verifiedClaims}
-      selectedFactId={msg.selectedFactId ?? null}
-      onFactSelect={onFactSelect}
     />
   )
 }
 
 const NarrativeSection = ({
   msg,
-  parts,
-  facts,
-  messageScopeId,
-  onFactSelect,
   renderProposalRef,
+  postHocVerification,
+  postHocVerificationPending,
 }: {
   msg: ChatMessage
-  parts: NonNullable<ChatMessage['parts']>
-  facts: NonNullable<ChatMessage['facts']>
-  messageScopeId: string
-  onFactSelect: (factId: string) => void
   renderProposalRef: (groupId: string) => ReactNode
+  postHocVerification?: PostHocVerificationResult | null
+  postHocVerificationPending: boolean
 }) => {
-  const hasStructuredNarrative = hasAnalysisParts(parts)
-  const hasFallbackContent = !hasStructuredNarrative && msg.content.trim().length > 0
-  const containerClassName = msg.isLoading ? 'mt-4 max-w-5xl' : 'max-w-5xl'
-  // Streamed answer text flows in progressively (client-side pacing); fully
-  // hydrated history renders instantly because the cursor starts at the
-  // mount-time length.
-  const { visibleParts, visibleContent, revealComplete } = useStreamedNarrativeReveal(
-    parts,
-    msg.content,
-    hasStructuredNarrative,
-    msg.isLoading || msg.sseComplete === false
-  )
-  const referencedArtifactIds = new Set(
-    parts.flatMap((part) => (part.type === 'artifact_ref' ? [part.artifact_id] : []))
-  )
-  const fallbackArtifacts = revealComplete
-    ? (msg.artifacts ?? []).filter((artifact) => !referencedArtifactIds.has(artifact.artifact_id))
-    : []
-  const artifactFallback = fallbackArtifacts.map((artifact) => (
-    <section
-      key={artifact.artifact_id}
-      className="mt-5"
-      aria-label={artifact.title ?? 'Generated artifact'}
-      data-final-answer-artifact={artifact.artifact_id}
-    >
-      <p className="mb-2 text-[12px] font-medium text-zinc-600">
-        {artifact.title ?? `Generated ${artifact.kind} artifact`}
-      </p>
-      <StructuredDocumentRenderer
-        parts={[{ type: 'artifact_ref', artifact_id: artifact.artifact_id }]}
-        artifacts={[{ ...artifact, title: null }]}
-        facts={facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
-        onFactSelect={onFactSelect}
-      />
-    </section>
-  ))
+  const shouldReduceMotion = useReducedMotion()
 
-  if (hasStructuredNarrative) {
-    return (
-      <div className={containerClassName} data-final-answer-body>
-        <StructuredDocumentRenderer
-          parts={visibleParts}
-          facts={facts}
-          artifacts={msg.artifacts}
-          verifiedClaims={msg.verifiedClaims}
-          selectedFactId={msg.selectedFactId ?? null}
-          onFactSelect={onFactSelect}
-          renderProposalRef={renderProposalRef}
-        />
-        {artifactFallback}
-      </div>
+  const answerSurface = (kind: 'preview' | 'canonical', children: ReactNode, className: string) => (
+    <AnimatePresence initial={false} mode="popLayout">
+      <motion.div
+        key={kind}
+        initial={kind === 'canonical' && !shouldReduceMotion ? { opacity: 0 } : false}
+        animate={{ opacity: 1 }}
+        exit={kind === 'preview' && !shouldReduceMotion ? { opacity: 0 } : undefined}
+        transition={{ duration: shouldReduceMotion ? 0 : 0.1, ease: [0.23, 1, 0.32, 1] }}
+        className={`vestry-chat-markdown ${className}`}
+        data-final-answer-body
+        data-answer-surface={kind}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  )
+
+  if (msg.document && msg.attribution) {
+    return answerSurface(
+      'canonical',
+      <AttributedAnswerRenderer
+        answer={{ document: msg.document, attribution: msg.attribution }}
+        artifacts={msg.artifacts}
+        renderProposalRef={renderProposalRef}
+        postHocVerification={postHocVerification}
+        postHocVerificationPending={postHocVerificationPending}
+      />,
+      'mt-4 max-w-5xl'
     )
   }
 
-  if (!hasFallbackContent && fallbackArtifacts.length === 0) {
-    return null
+  if (msg.answerPreview) {
+    return answerSurface(
+      'preview',
+      <StreamingAnswerPreview markdown={msg.answerPreview} />,
+      'mt-4 max-w-5xl'
+    )
   }
 
-  return (
-    <div className={containerClassName} data-final-answer-body>
-      {hasFallbackContent ? (
-        <Markdown
-          content={visibleContent}
-          scopeId={messageScopeId}
-          showFormulaAccordion={false}
-          formulas={msg.formulas}
-          references={msg.references}
-        />
-      ) : null}
-      {artifactFallback}
-    </div>
-  )
-}
-
-const ProposalGroupSection = ({
-  proposalGroups,
-  messageId,
-  canAct,
-  facts,
-  verifiedClaims,
-  selectedFactId,
-  onFactSelect,
-  onApproveProposalGroup,
-  onApproveProposalGroupItem,
-  onRejectProposalGroup,
-  onRejectProposalGroupItem,
-  onEditProposalGroupItem,
-}: {
-  proposalGroups: NonNullable<ChatMessage['proposalGroups']>
-  messageId: number
-  canAct: boolean
-  facts?: ChatMessage['facts']
-  verifiedClaims?: ChatMessage['verifiedClaims']
-  selectedFactId?: string | null
-  onFactSelect?: (factId: string) => void
-  onApproveProposalGroup?: StructuredStrategistRowProps['onApproveProposalGroup']
-  onApproveProposalGroupItem?: StructuredStrategistRowProps['onApproveProposalGroupItem']
-  onRejectProposalGroup?: StructuredStrategistRowProps['onRejectProposalGroup']
-  onRejectProposalGroupItem?: StructuredStrategistRowProps['onRejectProposalGroupItem']
-  onEditProposalGroupItem?: StructuredStrategistRowProps['onEditProposalGroupItem']
-}) => {
-  if (proposalGroups.length === 0) {
-    return null
+  if (!msg.isLoading && msg.content.startsWith('Error:')) {
+    return (
+      <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
+        {msg.content}
+      </p>
+    )
   }
-
-  return (
-    <div className="mt-4 max-w-3xl space-y-3">
-      {proposalGroups.map((group) => (
-        <ToolPermissionCard
-          key={group.group_id}
-          proposalGroup={group}
-          messageId={messageId}
-          canAct={canAct}
-          facts={facts}
-          verifiedClaims={verifiedClaims}
-          selectedFactId={selectedFactId}
-          onFactSelect={onFactSelect}
-          onApproveProposalGroup={onApproveProposalGroup}
-          onApproveProposalGroupItem={onApproveProposalGroupItem}
-          onRejectProposalGroup={onRejectProposalGroup}
-          onRejectProposalGroupItem={onRejectProposalGroupItem}
-          onEditProposalGroupItem={onEditProposalGroupItem}
-        />
-      ))}
-    </div>
-  )
+  return null
 }
 
 const ToolPermissionSection = ({
@@ -649,33 +588,78 @@ function MessageFooterIconTooltip({
   )
 }
 
+const verificationButtonLabel = (
+  verification: PostHocVerificationResult | null | undefined,
+  pending: boolean
+): string => {
+  if (pending) return 'Verifying cited numbers'
+  if (verification?.status === 'passed') {
+    return `Verified ${verification.checkedNumericEvidenceCount} cited numbers`
+  }
+  if (verification?.status === 'failed') return 'Citation verification found issues'
+  if (verification?.status === 'unverifiable') {
+    return 'Some citations lack generation-time proofs'
+  }
+  return 'Verify cited numbers'
+}
+
+const PostHocVerificationButton = ({
+  visible,
+  verification,
+  pending,
+  className,
+  onVerify,
+}: {
+  visible: boolean
+  verification?: PostHocVerificationResult | null
+  pending: boolean
+  className: string
+  onVerify: () => Promise<void>
+}) => {
+  if (!visible) return null
+  return (
+    <MessageFooterIconTooltip label={verificationButtonLabel(verification, pending)}>
+      <button
+        type="button"
+        aria-label="Verify cited numbers"
+        aria-pressed={verification != null}
+        className={className}
+        disabled={pending}
+        onClick={() => {
+          void onVerify()
+        }}
+      >
+        <HugeiconsIcon icon={SecurityCheckIcon} size={15} strokeWidth={1.6} aria-hidden />
+      </button>
+    </MessageFooterIconTooltip>
+  )
+}
+
 const MessageFooterToolbar = ({
   sourceUrls,
   msg,
   onFeedback,
   onRegenerate,
+  postHocVerification,
+  verificationPending,
+  onVerifyCitations,
 }: {
   sourceUrls: string[]
   msg: ChatMessage
   onFeedback?: StructuredStrategistRowProps['onFeedback']
   onRegenerate?: StructuredStrategistRowProps['onRegenerate']
+  postHocVerification?: PostHocVerificationResult | null
+  verificationPending: boolean
+  onVerifyCitations: () => Promise<void>
 }) => {
   const showToolbar = !msg.isLoading && msg.sseComplete !== false
   const showFeedback = showToolbar && !!msg.interactionId && !!onFeedback
   const showRegenerate = showToolbar && !!msg.interactionId && !!onRegenerate
-  const hasSources = sourceUrls.length > 0
+  const canVerify = !!msg.interactionId && hasPostHocVerifiableNumericEvidence(msg.attribution)
 
   const textToCopy = useMemo(() => {
-    const parts = msg.parts ?? EMPTY_PARTS
-    const facts = msg.facts ?? []
-    if (hasAnalysisParts(parts)) {
-      const fromParts = deriveMarkdownFromParts(parts, facts).trim()
-      if (fromParts.length > 0) {
-        return fromParts
-      }
-    }
-    return msg.content.trim()
-  }, [msg.content, msg.facts, msg.parts])
+    return msg.document?.plain_text.trim() ?? msg.content.trim()
+  }, [msg.content, msg.document])
 
   const [copyIconState, setCopyIconState] = useState<'a' | 'b'>('a')
   const copyRevertTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -706,24 +690,16 @@ const MessageFooterToolbar = ({
     }
   }, [textToCopy])
 
-  const handleCopySourceLinks = useCallback(async () => {
-    if (sourceUrls.length === 0) {
-      return
-    }
-    try {
-      await copyTextToClipboard(sourceUrls.join('\n'))
-      toast.success('Copied', { description: 'Source links are on the clipboard.' })
-    } catch {
-      toast.error('Could not copy', { description: 'Clipboard permission may be blocked.' })
-    }
-  }, [sourceUrls])
-
   const feedback = msg.feedback ?? null
-  const iconButtonClass = (active: boolean): string =>
+  const iconButtonClass = (active: boolean, verified = false): string =>
     [
       'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded p-0 transition-colors',
       'disabled:cursor-not-allowed disabled:opacity-50',
-      active ? 'text-zinc-900' : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700',
+      verified
+        ? 'text-amber-600 hover:bg-amber-50 hover:text-amber-600'
+        : active
+          ? 'text-zinc-900'
+          : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700',
     ].join(' ')
 
   const inactiveIcon = iconButtonClass(false)
@@ -816,32 +792,13 @@ const MessageFooterToolbar = ({
           </MessageFooterIconTooltip>
         ) : null}
 
-        <Popover>
-          <MessageFooterIconTooltip label="More options">
-            <PopoverTrigger asChild>
-              <button type="button" aria-label="More options" className={inactiveIcon}>
-                <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.6} aria-hidden />
-              </button>
-            </PopoverTrigger>
-          </MessageFooterIconTooltip>
-          <PopoverContent align="start" sideOffset={6} className="w-auto p-2">
-            {hasSources ? (
-              <button
-                type="button"
-                className="w-full rounded px-2 py-1.5 text-left text-[12px] text-zinc-700 hover:bg-zinc-100"
-                onClick={() => {
-                  void handleCopySourceLinks()
-                }}
-              >
-                Copy source links
-              </button>
-            ) : (
-              <p className="px-2 py-1 text-[11px] text-zinc-500">
-                No extra actions for this message.
-              </p>
-            )}
-          </PopoverContent>
-        </Popover>
+        <PostHocVerificationButton
+          visible={canVerify}
+          verification={postHocVerification}
+          pending={verificationPending}
+          className={iconButtonClass(false, postHocVerification != null)}
+          onVerify={onVerifyCitations}
+        />
 
         <SourcesGroup sourceUrls={sourceUrls} />
       </div>
@@ -849,9 +806,10 @@ const MessageFooterToolbar = ({
   )
 }
 
-export const StructuredStrategistRow = ({
+export const StructuredStrategistRow = memo(function StructuredStrategistRow({
   msg,
-  onFactSelect,
+  dockedToolPermissionCallId,
+  dockedProposalGroupId,
   onApproveProposalGroup,
   onApproveProposalGroupItem,
   onRejectProposalGroup,
@@ -860,43 +818,129 @@ export const StructuredStrategistRow = ({
   onToolPermissionDecision,
   onFeedback,
   onRegenerate,
-  showLogo = true,
-}: StructuredStrategistRowProps) => {
+  showLogo = false,
+}: StructuredStrategistRowProps) {
+  const [postHocRecord, setPostHocRecord] = useState<PostHocVerificationRecord | null>(() =>
+    msg.postHocVerification?.result.graphHash === msg.attribution?.graph_hash
+      ? msg.postHocVerification
+      : null
+  )
+  const [verificationPending, setVerificationPending] = useState(false)
   const thinkingSteps = msg.thinkingSteps ?? []
   const runTimeline = msg.runTimeline ?? []
-  const parts = msg.parts ?? EMPTY_PARTS
-  const facts = msg.facts ?? []
   const proposalGroups = msg.proposalGroups ?? []
   const toolPermissions = msg.toolPermissions ?? []
-  const visibleToolPermissions = toolPermissions.filter(
-    (permission) =>
-      permission.toolName !== ASK_USER_QUESTION_TOOL_NAME &&
-      !permission.toolName.startsWith('propose_') &&
-      shouldShowToolPermissionCard(permission)
+  const visibleToolPermissions = useMemo(
+    () =>
+      toolPermissions.filter(
+        (permission) =>
+          permission.callId !== dockedToolPermissionCallId &&
+          permission.toolName !== ASK_USER_QUESTION_TOOL_NAME &&
+          !permission.toolName.startsWith('propose_') &&
+          shouldShowToolPermissionCard(permission)
+      ),
+    [dockedToolPermissionCallId, toolPermissions]
   )
   const messageScopeId = `message-${msg.id}`
-  const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
-  const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
+  const sourceUrls = useMemo(
+    () => [
+      ...new Set(
+        msg.attribution?.sources.flatMap((source) => (source.uri ? [source.uri] : [])) ?? []
+      ),
+    ],
+    [msg.attribution?.sources]
+  )
+  const verificationWaveCharacterCount = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...(msg.attribution?.evidence ?? [])
+          .filter((evidence) => evidence.quantity !== null)
+          .map((evidence) => Array.from(evidence.display_value).length)
+      ),
+    [msg.attribution?.evidence]
+  )
   const canActOnProposalGroups = msg.sseComplete !== false
-  const timelinePermissionIds = new Set(
-    runTimeline.flatMap((item) =>
-      item.kind === 'permission' || item.kind === 'ask_question' ? [item.callId] : []
+  const timelinePermissionIds = useMemo(
+    () =>
+      new Set(
+        runTimeline.flatMap((item) =>
+          item.kind === 'permission' || item.kind === 'ask_question' ? [item.callId] : []
+        )
+      ),
+    [runTimeline]
+  )
+  const hasTimelineError = useMemo(
+    () => runTimeline.some((item) => item.kind === 'error'),
+    [runTimeline]
+  )
+  const displayedProposalGroups = useMemo(
+    () => mergeProposalGroupsForDisplay(runTimeline, proposalGroups),
+    [proposalGroups, runTimeline]
+  )
+  const fallbackToolPermissions = useMemo(
+    () =>
+      visibleToolPermissions.filter((permission) => !timelinePermissionIds.has(permission.callId)),
+    [timelinePermissionIds, visibleToolPermissions]
+  )
+
+  useEffect(() => {
+    const graphHash = msg.attribution?.graph_hash
+    setPostHocRecord(
+      msg.postHocVerification?.result.graphHash === graphHash ? msg.postHocVerification : null
     )
-  )
-  const hasTimelineTerminal = runTimeline.some(
-    (item) => item.kind === 'final_answer' || item.kind === 'error'
-  )
-  const displayedProposalGroups = mergeProposalGroupsForDisplay(runTimeline, proposalGroups)
-  const referencedProposalGroupIds = new Set(
-    parts.flatMap((part) => (part.type === 'proposal_ref' ? [part.group_id] : []))
-  )
-  const isCanonicalV2Run = msg.streamVersion === 'langgraph_runtime_v2'
-  const legacyProposalGroups = isCanonicalV2Run
-    ? []
-    : displayedProposalGroups.filter((group) => !referencedProposalGroupIds.has(group.group_id))
-  const fallbackToolPermissions = visibleToolPermissions.filter(
-    (permission) => !timelinePermissionIds.has(permission.callId)
-  )
+  }, [msg.attribution?.graph_hash, msg.postHocVerification])
+
+  const handleVerifyCitations = useCallback(async () => {
+    const sessionId = msg.attribution?.session_id
+    const interactionId = msg.interactionId
+    if (!sessionId || !interactionId || verificationPending) return
+    setVerificationPending(true)
+    try {
+      const [value] = await Promise.all([
+        customFetch<unknown>(
+          `/agents/sessions/${encodeURIComponent(sessionId)}/interactions/${encodeURIComponent(
+            interactionId
+          )}/posthoc-verification`,
+          { method: 'POST' }
+        ),
+        new Promise<void>((resolve) =>
+          window.setTimeout(
+            resolve,
+            postHocVerificationWaveDurationMs(verificationWaveCharacterCount)
+          )
+        ),
+      ])
+      const record = parsePostHocVerificationRecord(value)
+      setPostHocRecord(record)
+      if (record.result.status === 'passed') {
+        toast.success('Citations verified', {
+          description: `${record.result.checkedNumericEvidenceCount} cited numbers passed snapshot verification.`,
+        })
+      } else if (record.result.status === 'failed') {
+        toast.error('Citation issues found', {
+          description: 'Open a citation to inspect its verified confidence.',
+        })
+      } else if (record.result.status === 'unverifiable') {
+        toast.warning('Some citations could not be verified', {
+          description: 'Their original confidence is preserved because a source proof is missing.',
+        })
+      } else {
+        toast.info('No cited numbers to verify')
+      }
+    } catch (error) {
+      toast.error('Could not verify citations', {
+        description: error instanceof Error ? error.message : 'Please try again.',
+      })
+    } finally {
+      setVerificationPending(false)
+    }
+  }, [
+    msg.attribution?.session_id,
+    msg.interactionId,
+    verificationPending,
+    verificationWaveCharacterCount,
+  ])
 
   const latestPermission = (item: Extract<RunTimelineItem, { kind: 'permission' }>) =>
     resolveTimelineToolPermission(
@@ -921,10 +965,7 @@ export const StructuredStrategistRow = ({
           proposalGroup={proposalGroup}
           messageId={msg.id}
           canAct={canActOnProposalGroups}
-          facts={facts}
-          verifiedClaims={msg.verifiedClaims}
-          selectedFactId={msg.selectedFactId ?? null}
-          onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+          hideActions={proposalGroup.group_id === dockedProposalGroupId}
           onApproveProposalGroup={onApproveProposalGroup}
           onApproveProposalGroupItem={onApproveProposalGroupItem}
           onRejectProposalGroup={onRejectProposalGroup}
@@ -941,6 +982,24 @@ export const StructuredStrategistRow = ({
   ) => {
     const isActive = context?.isActive ?? false
     switch (item.kind) {
+      case 'work_activity':
+        return (
+          <ToolActivityRow
+            step={{
+              type: 'log',
+              agent: 'orchestrator',
+              action: workActivityAction(item),
+              metadata: {
+                ...item.metadata,
+                activity_key: item.activityKey,
+                status: item.status,
+                ...(item.durationMs != null ? { duration_ms: item.durationMs } : {}),
+              },
+            }}
+            isActive={isActive && item.status === 'started'}
+          />
+        )
+
       case 'work_update':
         // Runtime-only progress is not a durable work row.
         return null
@@ -949,6 +1008,9 @@ export const StructuredStrategistRow = ({
       case 'tool':
       case 'verification':
         return <ToolActivityRow step={item.step} isActive={isActive} />
+
+      case 'thinking':
+        return <ThinkingTimelineRow item={item} isActive={isActive} />
 
       case 'ask_question': {
         const permission = latestQuestionPermission(item)
@@ -978,7 +1040,7 @@ export const StructuredStrategistRow = ({
             : `Asked ${questionCount} ${questionCount === 1 ? 'question' : 'questions'}`
         return (
           <ToolActivityRow
-            isActive={isActive && permission.status === 'pending'}
+            isActive={false}
             step={{
               type: 'log',
               agent: 'orchestrator',
@@ -996,15 +1058,26 @@ export const StructuredStrategistRow = ({
 
       case 'permission': {
         const permission = latestPermission(item)
+        const action =
+          permission.status === 'pending'
+            ? 'Waiting for authorization'
+            : permission.status === 'denied'
+              ? 'Authorization declined'
+              : 'Tool authorized'
         return (
-          <div className="max-w-3xl">
-            <ToolPermissionCard
-              permission={permission}
-              onDecision={(_callId, approved) =>
-                onToolPermissionDecision(msg.id, latestPermission(item), approved)
-              }
-            />
-          </div>
+          <ToolActivityRow
+            isActive={isActive && permission.status === 'pending'}
+            step={{
+              type: 'log',
+              agent: 'orchestrator',
+              action,
+              metadata: {
+                tool: permission.toolName,
+                call_id: permission.callId,
+                status: permission.status,
+              },
+            }}
+          />
         )
       }
 
@@ -1032,16 +1105,9 @@ export const StructuredStrategistRow = ({
       }
 
       case 'final_answer':
-        return (
-          <NarrativeSection
-            msg={msg}
-            parts={parts}
-            facts={facts}
-            messageScopeId={messageScopeId}
-            onFactSelect={(factId) => onFactSelect(msg.id, factId)}
-            renderProposalRef={renderProposalRef}
-          />
-        )
+        // Narrative owns one stable answer slot below the work timeline.
+        // The canonical document replaces its live preview in place.
+        return null
 
       case 'error':
         return (
@@ -1052,56 +1118,28 @@ export const StructuredStrategistRow = ({
     }
   }
 
-  const terminalTimeline = runTimeline.filter(
-    (item) => item.kind === 'final_answer' || item.kind === 'error'
-  )
+  const terminalTimeline = runTimeline.filter((item) => item.kind === 'error')
 
   return (
     <div className="relative py-1">
       {showLogo ? <StrategistRowLogo active={msg.isLoading || msg.sseComplete === false} /> : null}
 
-      <ThinkingSection
-        msg={msg}
-        thinkingSteps={thinkingSteps}
-        renderRunItem={renderTimelineItem}
-        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
-      />
+      <ThinkingSection msg={msg} thinkingSteps={thinkingSteps} renderRunItem={renderTimelineItem} />
 
       <RunActivityTimeline
         items={terminalTimeline}
         messageScopeId={messageScopeId}
-        facts={facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
-        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
         renderItem={renderTimelineItem}
       />
 
-      {!hasTimelineTerminal ? (
+      {!hasTimelineError ? (
         <NarrativeSection
           msg={msg}
-          parts={parts}
-          facts={facts}
-          messageScopeId={messageScopeId}
-          onFactSelect={(factId) => onFactSelect(msg.id, factId)}
           renderProposalRef={renderProposalRef}
+          postHocVerification={postHocRecord?.result}
+          postHocVerificationPending={verificationPending}
         />
       ) : null}
-
-      <ProposalGroupSection
-        proposalGroups={legacyProposalGroups}
-        messageId={msg.id}
-        canAct={canActOnProposalGroups}
-        facts={facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
-        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
-        onApproveProposalGroup={onApproveProposalGroup}
-        onApproveProposalGroupItem={onApproveProposalGroupItem}
-        onRejectProposalGroup={onRejectProposalGroup}
-        onRejectProposalGroupItem={onRejectProposalGroupItem}
-        onEditProposalGroupItem={onEditProposalGroupItem}
-      />
 
       <ToolPermissionSection
         visibleToolPermissions={fallbackToolPermissions}
@@ -1110,18 +1148,15 @@ export const StructuredStrategistRow = ({
         onToolPermissionDecision={onToolPermissionDecision}
       />
 
-      {!msg.isLoading && hasFormulas && msg.formulas && (
-        <div className="max-w-5xl">
-          <FormulaAccordion formulas={msg.formulas} />
-        </div>
-      )}
-
       <MessageFooterToolbar
         sourceUrls={sourceUrls}
         msg={msg}
         onFeedback={onFeedback}
         onRegenerate={onRegenerate}
+        postHocVerification={postHocRecord?.result}
+        verificationPending={verificationPending}
+        onVerifyCitations={handleVerifyCitations}
       />
     </div>
   )
-}
+})

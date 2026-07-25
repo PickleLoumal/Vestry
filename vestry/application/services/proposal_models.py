@@ -13,6 +13,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from vestry.attribution.anchors import (
+    BLOCK_ANCHOR_RENDER_CONTRACT,
+    proposal_anchor,
+)
+
 GroupKind = str
 GroupStatus = Literal[
     "pending",
@@ -249,7 +254,6 @@ def grouped_tool_result(
 ) -> dict[str, Any]:
     """LLM/tool output for grouped proposal approvals."""
     group_id = document.group_id
-    answer_token = f"{{{{PROPOSAL:{group_id}}}}}"
     return {
         "summary": summary,
         "proposal_group": document_to_proposal_group_api(document),
@@ -257,10 +261,6 @@ def grouped_tool_result(
             "type": "proposal_ref",
             "group_id": group_id,
         },
-        "answer_token": answer_token,
-        "render_contract": (
-            "Place answer_token exactly once in the final answer at the semantic "
-            "position where the proposal card belongs. Relative language such as "
-            "above or below must agree with the token's actual position."
-        ),
+        "answer_token": proposal_anchor(group_id),
+        "render_contract": BLOCK_ANCHOR_RENDER_CONTRACT,
     }

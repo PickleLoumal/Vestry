@@ -1,0 +1,177 @@
+---
+title: Create an automation
+description: Turn a successful Vestry task into durable instructions, a trigger, and a reviewed execution boundary.
+---
+
+Open **Automations**, then choose **Create with AI**, **Manual setup**, or one of the suggested starting points.
+
+Before scheduling important work, complete the task once in Vestry Intelligence. A successful conversation reveals the instructions, context, output, and access the recurring version actually needs.
+
+## Create with Vestry Intelligence
+
+Choose **Create with AI** when you can describe the outcome more easily than the configuration.
+
+Include:
+
+- what Vestry should accomplish;
+- when or why it should run;
+- which period or records it should inspect;
+- the expected output;
+- whether current web information is allowed;
+- which changes are permitted or prohibited.
+
+For example:
+
+> Every Friday at 18:00, review this calendar week's income, expenses, cash flow, and budget pace. Identify the three largest material changes and any account activity that needs attention. Use ledger data only. Do not prepare or apply changes.
+
+Vestry Intelligence can ask for missing details, prepare the trigger and execution configuration, and present a confirmation card before creating the automation.
+
+Review the proposed:
+
+- name and instructions;
+- trigger and profile timezone;
+- model and reasoning mode;
+- web-search setting;
+- capabilities and skills;
+- access grants.
+
+The confirmation applies the Automation configuration. It does not approve a financial proposal that a later run might prepare.
+
+If a similarly named Automation already exists, Vestry asks whether to update it or intentionally create a duplicate.
+
+## Create manually
+
+Choose **Manual setup** when you already know the schedule and execution boundary.
+
+### Name the job
+
+Use a short operational name such as **Monday cash-flow brief** or **Subscription review**.
+
+The name appears in the Automation roster, memory title, run history, and linked Chat sessions.
+
+### Write durable instructions
+
+Describe the outcome as if handing the job to a careful analyst who will repeat it without additional context.
+
+A strong instruction defines:
+
+- the financial question or job;
+- the exact period or lookback;
+- required ledger context;
+- whether external sources may be used;
+- calculations or comparisons that matter;
+- missing-data behavior;
+- the required output structure;
+- actions Vestry may or may not take.
+
+Prefer:
+
+> Review the previous calendar week's spending in my profile timezone. Compare category totals with the preceding four-week average. Report material changes, missing data, and three recommended actions. Do not create or modify ledger records.
+
+Avoid:
+
+> Check my recent spending.
+
+Do not put internal tool names, function-call syntax, API-style parameters, or instructions such as “invoke this capability” into the Automation prompt. Select capabilities separately and describe the business outcome in plain language.
+
+### Choose a trigger
+
+Manual setup currently exposes:
+
+- **Recurring** for a five-field cron schedule;
+- **One time** for one future date and time.
+
+The timezone comes from your Vestry profile and is not a separate Automation preference.
+
+Vestry Intelligence can also create supported transaction-event and combined triggers. See [Triggers and schedules](/docs/automations/triggers-and-schedules).
+
+### Choose a model and reasoning mode
+
+Select a model profile appropriate for the job.
+
+Use lighter reasoning for routine retrieval or summaries. Use stronger reasoning for comparisons, planning, anomaly review, or work that must combine several sources and tools.
+
+The saved model configuration applies to future runs. It does not change an Attempt already in progress.
+
+This choice belongs to the Automation. Changing supporting AI features under Settings does not replace it.
+
+### Decide whether web search is needed
+
+Enable web search only when the job requires current external information.
+
+Web search may be appropriate for:
+
+- current rates, terms, or public announcements;
+- market or travel research;
+- checking a current external condition.
+
+It is usually unnecessary for a task that only summarizes the Vestry ledger. When web search is enabled, instruct Vestry what sources to prefer and how to handle unavailable or conflicting information.
+
+### Enable capabilities
+
+Capabilities are the tools the Automation may attempt to use.
+
+Search the catalog and enable only what the job requires. An enabled capability is not a guarantee that every run will call it, and it does not bypass runtime policy or validation.
+
+Avoid enabling mutation or proposal capabilities for a read-only job.
+
+### Enable skills
+
+Skills provide domain workflows, standards, and output contracts.
+
+A selected skill can suggest useful capabilities, but it never grants access. Review suggested capabilities separately and remove any that the job does not need.
+
+### Review access
+
+Select **Review access** after the capability list is final.
+
+Vestry prepares an invocation grant for the selected capabilities. Review every tool and displayed scope, then confirm only what the Automation needs.
+
+Changing the selected capability list invalidates the previous access review. Review access again before saving.
+
+At runtime, the confirmed snapshot is still intersected with global policy and each tool's own validation. Financial changes that use proposal tools remain proposals requiring review.
+
+### Create the automation
+
+Create is available when:
+
+- the name and instructions are present;
+- the trigger is valid;
+- the profile timezone is available;
+- the current capability set has been reviewed;
+- every displayed grant has been confirmed.
+
+After creating it, open the Automation detail page and check the instruction, trigger preview, model, next run, memory, and run history.
+
+## Start from a suggestion
+
+The Automation page currently offers:
+
+- **Daily brief**;
+- **Weekly review**;
+- **Follow-up monitor**.
+
+Selecting a suggestion opens Vestry Intelligence with a prepared creation request. Treat it as a starting point, not a finished configuration. Refine its period, output, context, and boundaries before approving it.
+
+## Test before relying on the trigger
+
+Select **Run now** and inspect the linked Chat.
+
+Confirm:
+
+- the instruction was interpreted correctly;
+- the period and profile timezone are correct;
+- the output is stable and easy to review;
+- enabled capabilities were sufficient but not excessive;
+- web search was necessary and appropriately sourced;
+- trigger or ledger Evidence supports the result;
+- no unwanted proposal was prepared;
+- the memory update contains concise, reusable context.
+
+Review the first few triggered runs as well. If the Automation repeatedly needs clarification, varies its output, or requests additional access, refine the definition rather than relying on the retry system to compensate for unclear instructions.
+
+## After creation
+
+Edits apply to future runs. A Run already in progress continues with the frozen instructions, model configuration, capabilities, and grants it received when it was created.
+
+Learn how the trigger behaves in [Triggers and schedules](/docs/automations/triggers-and-schedules), then use [Runs and memory](/docs/automations/runs-and-memory) to review the result.

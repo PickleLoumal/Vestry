@@ -91,10 +91,13 @@ class Settings(BaseSettings):
         ),
     )
 
-    llm_provider: Literal["xai", "gemini", "glm"] = Field(
-        default="xai",
+    llm_provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] = Field(
+        default="glm",
         validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),
-        description="LLM provider: xAI/Grok, Google Gemini, or GLM/ZhipuAI.",
+        description=(
+            "LLM provider: xAI/Grok, Google Gemini, GLM/ZhipuAI, DeepSeek, "
+            "or Qwen."
+        ),
     )
 
     # =====================================================
@@ -161,17 +164,100 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("deepseek_base_url", "DEEPSEEK_BASE_URL"),
         description="DeepSeek API base URL (OpenAI-compatible)",
     )
+    deepseek_provider_account_id: str = Field(
+        default="deepseek-platform-default",
+        validation_alias=AliasChoices(
+            "deepseek_provider_account_id",
+            "DEEPSEEK_PROVIDER_ACCOUNT_ID",
+        ),
+        description=(
+            "Stable provider billing-account identity for Vestry-funded DeepSeek."
+        ),
+    )
+    deepseek_provider_billing_timezone: str = Field(
+        default="UTC",
+        validation_alias=AliasChoices(
+            "deepseek_provider_billing_timezone",
+            "DEEPSEEK_PROVIDER_BILLING_TIMEZONE",
+        ),
+        description="IANA billing timezone used by the DeepSeek provider account.",
+    )
+    deepseek_max_tools: int = Field(
+        default=128,
+        ge=1,
+        le=128,
+        validation_alias=AliasChoices(
+            "deepseek_max_tools",
+            "DEEPSEEK_MAX_TOOLS",
+        ),
+        description="Maximum function declarations sent to DeepSeek.",
+    )
+    deepseek_tool_schema_max_bytes: int = Field(
+        default=196_608,
+        ge=1_024,
+        validation_alias=AliasChoices(
+            "deepseek_tool_schema_max_bytes",
+            "DEEPSEEK_TOOL_SCHEMA_MAX_BYTES",
+        ),
+        description="UTF-8 byte budget for DeepSeek function declarations.",
+    )
     deepseek_model: str = Field(
-        default="deepseek-chat",
+        default="deepseek-v4-flash",
         validation_alias=AliasChoices("deepseek_model", "DEEPSEEK_MODEL"),
-        description="DeepSeek chat model (function calling); used when tools are enabled",
+        description="Default DeepSeek V4 model",
     )
     deepseek_reasoning_model: str = Field(
-        default="deepseek-reasoner",
+        default="deepseek-v4-pro",
         validation_alias=AliasChoices(
             "deepseek_reasoning_model", "DEEPSEEK_REASONING_MODEL"
         ),
-        description="DeepSeek reasoning model (CoT); coerced to chat model when tools are required",
+        description="DeepSeek V4 Pro model (thinking and tool calling supported)",
+    )
+
+    # =====================================================
+    # Qwen (private OpenAI-compatible Chat Completions deployment)
+    # =====================================================
+
+    qwen_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("qwen_api_key", "QWEN_API_KEY"),
+        description="Qwen private deployment API key.",
+    )
+    qwen_base_url: str = Field(
+        default="https://36.134.172.6:5443/v1",
+        validation_alias=AliasChoices("qwen_base_url", "QWEN_BASE_URL"),
+        description="Qwen OpenAI-compatible API base URL.",
+    )
+    qwen_model: str = Field(
+        default="Qwen3.6-27B",
+        validation_alias=AliasChoices("qwen_model", "QWEN_MODEL"),
+        description="Default Qwen3.6 model id exposed by the private deployment.",
+    )
+    qwen_verify_ssl: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("qwen_verify_ssl", "QWEN_VERIFY_SSL"),
+        description=(
+            "Verify the Qwen endpoint's TLS certificate. Keep enabled in "
+            "production; disable only as an explicit temporary diagnostic."
+        ),
+    )
+    qwen_tls_ca_bundle: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "qwen_tls_ca_bundle",
+            "QWEN_TLS_CA_BUNDLE",
+        ),
+        description="Optional private CA bundle used to verify the Qwen endpoint.",
+    )
+    qwen_thinking_max_output_tokens: int = Field(
+        default=81920,
+        ge=4096,
+        le=81920,
+        validation_alias=AliasChoices(
+            "qwen_thinking_max_output_tokens",
+            "QWEN_THINKING_MAX_OUTPUT_TOKENS",
+        ),
+        description="Output budget for Qwen Chat turns with thinking enabled.",
     )
 
     # =====================================================
@@ -200,6 +286,33 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("glm_model", "GLM_MODEL"),
         description="Default GLM chat model.",
     )
+    glm_provider_account_id: str = Field(
+        default="glm-platform-default",
+        validation_alias=AliasChoices(
+            "glm_provider_account_id",
+            "GLM_PROVIDER_ACCOUNT_ID",
+        ),
+        description="Stable provider billing-account identity for Vestry-funded GLM.",
+    )
+    glm_provider_billing_timezone: str = Field(
+        default="UTC",
+        validation_alias=AliasChoices(
+            "glm_provider_billing_timezone",
+            "GLM_PROVIDER_BILLING_TIMEZONE",
+        ),
+        description="IANA billing timezone used by the GLM provider account.",
+    )
+    glm_fallback_model: str | None = Field(
+        default="glm-5.1",
+        validation_alias=AliasChoices(
+            "glm_fallback_model",
+            "GLM_FALLBACK_MODEL",
+        ),
+        description=(
+            "Same-provider fallback used only before a fresh chat chain emits "
+            "its first event. Set blank to disable."
+        ),
+    )
 
     # =====================================================
     # x.ai Agent Tools Configuration (Search & Research)
@@ -214,14 +327,11 @@ class Settings(BaseSettings):
         description="x.ai agent model (grok-4.3-latest)",
     )
     transaction_parse_model: str = Field(
-        default="grok-4.3-latest",
+        default="glm-5.2",
         validation_alias=AliasChoices(
             "transaction_parse_model", "TRANSACTION_PARSE_MODEL"
         ),
-        description=(
-            "xAI model for /transactions/parse only (always uses xAI Responses; "
-            "not tied to LLM_PROVIDER)"
-        ),
+        description="GLM model for the transaction parsing model slot.",
     )
     xai_reasoning_model: str = Field(
         default="grok-4.3-latest",
@@ -262,49 +372,27 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
-    # AI Critic (LangGraph self-review) Configuration
+    # Attribution shadow semantic evaluator
     # =====================================================
 
-    ai_critic_enabled: bool = Field(
+    attribution_evaluator_enabled: bool = Field(
         default=False,
-        validation_alias=AliasChoices("ai_critic_enabled", "AI_CRITIC_ENABLED"),
-        description=(
-            "Enable the LangGraph AI critic node that reviews drafted answers "
-            "before they are emitted to the user."
-        ),
-    )
-    ai_critic_model: str = Field(
-        default="grok-4-1-fast-reasoning",
-        validation_alias=AliasChoices("ai_critic_model", "AI_CRITIC_MODEL"),
-        description="xAI model used by the AI critic node for structured review.",
-    )
-    ai_critic_max_revisions: int = Field(
-        default=1,
-        ge=0,
-        le=3,
         validation_alias=AliasChoices(
-            "ai_critic_max_revisions", "AI_CRITIC_MAX_REVISIONS"
+            "attribution_evaluator_enabled",
+            "ATTRIBUTION_EVALUATOR_ENABLED",
         ),
         description=(
-            "Maximum number of revision loops the AI critic may trigger before "
-            "the answer is finalized regardless of remaining issues."
+            "Enable asynchronous claim-to-evidence semantic evaluation after "
+            "the user-visible answer has been finalized."
         ),
     )
-    ai_critic_temperature: float = Field(
-        default=0.0,
-        ge=0.0,
-        le=2.0,
-        validation_alias=AliasChoices("ai_critic_temperature", "AI_CRITIC_TEMPERATURE"),
-        description="Sampling temperature for the AI critic LLM.",
-    )
-    ai_critic_max_output_tokens: int = Field(
-        default=1024,
-        ge=128,
-        le=8192,
+    attribution_evaluator_model: str = Field(
+        default="glm-5.2",
         validation_alias=AliasChoices(
-            "ai_critic_max_output_tokens", "AI_CRITIC_MAX_OUTPUT_TOKENS"
+            "attribution_evaluator_model",
+            "ATTRIBUTION_EVALUATOR_MODEL",
         ),
-        description="Maximum output tokens for the AI critic structured response.",
+        description="GLM model used by the asynchronous attribution evaluator.",
     )
 
     # =====================================================
@@ -366,6 +454,30 @@ class Settings(BaseSettings):
             "1 + 2) only."
         ),
     )
+    turn_opening_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
+        default="glm",
+        validation_alias=AliasChoices(
+            "turn_opening_provider",
+            "TURN_OPENING_PROVIDER",
+        ),
+        description="Provider for the admission-route classifier.",
+    )
+    turn_opening_model: str = Field(
+        default="glm-4.7-flash",
+        validation_alias=AliasChoices(
+            "turn_opening_model",
+            "TURN_OPENING_MODEL",
+        ),
+        description="Model for the admission-route classifier.",
+    )
+    skill_discovery_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
+        default="glm",
+        validation_alias=AliasChoices(
+            "skill_discovery_provider",
+            "SKILL_DISCOVERY_PROVIDER",
+        ),
+        description="Provider for the skill discovery classifier.",
+    )
     skill_discovery_model: str = Field(
         default="glm-4.7-flash",
         validation_alias=AliasChoices("skill_discovery_model", "SKILL_DISCOVERY_MODEL"),
@@ -373,6 +485,22 @@ class Settings(BaseSettings):
             "Model id for the skill discovery classifier. Runs on the GLM/Zhipu "
             "provider (cheap, fast, JSON-friendly)."
         ),
+    )
+    session_title_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
+        default="glm",
+        validation_alias=AliasChoices(
+            "session_title_provider",
+            "SESSION_TITLE_PROVIDER",
+        ),
+        description="Provider for post-turn session title generation.",
+    )
+    session_title_model: str = Field(
+        default="glm-4.7-flash",
+        validation_alias=AliasChoices(
+            "session_title_model",
+            "SESSION_TITLE_MODEL",
+        ),
+        description="Model for post-turn session title generation.",
     )
 
     # =====================================================
@@ -850,8 +978,26 @@ class Settings(BaseSettings):
         description="Voyage AI API key for semantic embeddings",
     )
     voyage_model: str = Field(
-        default="voyage-3",
-        description="Voyage AI embedding model (voyage-3 or voyage-finance-2)",
+        default="voyage-finance-2",
+        description="Vestry-funded Voyage embedding model.",
+    )
+    voyage_provider_account_id: str = Field(
+        default="voyage-platform-default",
+        validation_alias=AliasChoices(
+            "voyage_provider_account_id",
+            "VOYAGE_PROVIDER_ACCOUNT_ID",
+        ),
+        description=(
+            "Stable provider billing-account identity for Vestry-funded Voyage."
+        ),
+    )
+    voyage_provider_billing_timezone: str = Field(
+        default="UTC",
+        validation_alias=AliasChoices(
+            "voyage_provider_billing_timezone",
+            "VOYAGE_PROVIDER_BILLING_TIMEZONE",
+        ),
+        description="IANA billing timezone used by the Voyage provider account.",
     )
 
     # =====================================================
@@ -1095,19 +1241,12 @@ class Settings(BaseSettings):
             "VESTRY_CORS_ORIGINS",
         ),
         description=(
-            "Allowed origins for CORS, comma-separated when set via env. "
+            "Allowed origins for CORS, encoded as a JSON string array in env. "
             "Defaults to local Vite dev. Required for cookie-session admin "
             "auth: browsers reject `allow_origins=['*']` together with "
             "`allow_credentials=True`, silently breaking cookie flows."
         ),
     )
-
-    @field_validator("cors_allowed_origins", mode="before")
-    @classmethod
-    def _split_cors_origins(cls, value: object) -> object:
-        if isinstance(value, str):
-            return [item.strip() for item in value.split(",") if item.strip()]
-        return value
 
     @field_validator("subscription_auto_post_owner_user_ids", mode="before")
     @classmethod
@@ -1199,6 +1338,10 @@ class Settings(BaseSettings):
             return bool(self.gemini_api_key)
         if self.llm_provider == "glm":
             return bool(self.glm_api_key)
+        if self.llm_provider == "deepseek":
+            return bool(self.deepseek_api_key)
+        if self.llm_provider == "qwen":
+            return bool(self.qwen_api_key)
         return False
 
     @property

@@ -1,7 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/Button'
-import { Combobox } from '@/components/ui/Combobox'
 import { Input } from '@/components/ui/Input'
 import {
   Select,
@@ -23,6 +22,7 @@ import {
   FieldSet,
 } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
+import { VestrySearchableSelection } from '@/components/ui/vestry-selection-menu'
 import {
   WorkspaceFormDialog,
   workspaceFormControlClassName,
@@ -34,6 +34,7 @@ import currencyCodes from '@/shared/currency-codes.json'
 
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import type { InstallmentSettleRequestInput } from './api'
 import {
   INSTALLMENT_TENOR_OPTIONS,
@@ -109,7 +110,8 @@ function resolveFeeMode(
 
 function buildInitialState(
   initialValue: Partial<InstallmentSettleRequestInput> | null | undefined,
-  timeZone: string
+  timeZone: string,
+  reportingCurrency: string | null
 ): InstallmentSettleFormState {
   const settleDate = initialValue?.settle_date ?? todayISO(timeZone)
   const frequency = (initialValue?.frequency ?? 'monthly') as InstallmentFrequency
@@ -120,7 +122,7 @@ function buildInitialState(
     totalAmount: initialValue?.total_amount != null ? String(initialValue.total_amount) : '',
     originalAmount:
       initialValue?.original_amount != null ? String(initialValue.original_amount) : '',
-    currency: initialValue?.currency ?? 'HKD',
+    currency: initialValue?.currency ?? reportingCurrency ?? '',
     frequency,
     installmentsTotal:
       initialValue?.installments_total != null ? String(initialValue.installments_total) : '12',
@@ -168,8 +170,9 @@ export function InstallmentSettleForm({
   onPreview,
 }: InstallmentSettleFormProps) {
   const timezone = useProfileTimezone()
+  const { currency: reportingCurrency } = useReportingCurrency()
   const [form, setForm] = useState<InstallmentSettleFormState>(() =>
-    buildInitialState(initialValue, timezone)
+    buildInitialState(initialValue, timezone, reportingCurrency)
   )
   const [firstDueDateTouched, setFirstDueDateTouched] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
@@ -178,7 +181,9 @@ export function InstallmentSettleForm({
     () =>
       accounts
         .filter(
-          (account) => account.type === 'liability' && account.currency_code === form.currency
+          (account) =>
+            (account.type === 'liability' || account.type === 'credit_card') &&
+            account.currency_code === form.currency
         )
         .sort((left, right) => left.name.localeCompare(right.name)),
     [accounts, form.currency]
@@ -237,7 +242,7 @@ export function InstallmentSettleForm({
   const effectiveAccountId = form.accountId || eligibleAccounts[0]?.id || ''
   const wouldRecordFirstPayment =
     Boolean(form.settleDate) && Boolean(form.firstDueDate) && form.settleDate >= form.firstDueDate
-  const hasConversionHint =
+  const hasStatementContext =
     Boolean(form.statementAmount.trim()) ||
     Boolean(form.statementPeriodStart) ||
     Boolean(form.statementPeriodEnd) ||
@@ -245,10 +250,10 @@ export function InstallmentSettleForm({
 
   useEffect(() => {
     if (!open) return
-    setForm(buildInitialState(initialValue, timezone))
+    setForm(buildInitialState(initialValue, timezone, reportingCurrency))
     setFirstDueDateTouched(Boolean(initialValue?.first_due_date))
     setLocalError(null)
-  }, [open, initialValue, timezone])
+  }, [open, initialValue, reportingCurrency, timezone])
 
   useEffect(() => {
     if (eligibleAccounts.some((account) => account.id === form.accountId)) return
@@ -316,10 +321,8 @@ export function InstallmentSettleForm({
       return
     }
 
-    if (!hasConversionHint && !form.sourceTransactionId.trim()) {
-      setLocalError(
-        'Add a statement amount, statement date range, note, or source transaction reference.'
-      )
+    if (!statementAmount && !form.sourceTransactionId.trim()) {
+      setLocalError('Add the statement amount or an exact source transaction reference.')
       return
     }
 
@@ -357,8 +360,8 @@ export function InstallmentSettleForm({
       return
     }
 
-    if (hasConversionHint && statementAmount == null && !form.sourceTransactionId.trim()) {
-      setLocalError('Enter the statement amount so the original balance can be reconciled.')
+    if (hasStatementContext && statementAmount == null) {
+      setLocalError('Enter the statement amount before adding a statement period or note.')
       return
     }
 
@@ -379,14 +382,15 @@ export function InstallmentSettleForm({
       category_id:
         form.categoryId && form.categoryId !== NO_CATEGORY_VALUE ? form.categoryId : undefined,
       source_transaction_id: form.sourceTransactionId.trim() || undefined,
-      conversion_context: hasConversionHint
-        ? {
-            statement_amount: statementAmount,
-            statement_period_start: form.statementPeriodStart || undefined,
-            statement_period_end: form.statementPeriodEnd || undefined,
-            statement_note: form.statementNote.trim() || undefined,
-          }
-        : undefined,
+      conversion_context:
+        statementAmount != null
+          ? {
+              statement_amount: statementAmount,
+              statement_period_start: form.statementPeriodStart || undefined,
+              statement_period_end: form.statementPeriodEnd || undefined,
+              statement_note: form.statementNote.trim() || undefined,
+            }
+          : undefined,
       auto_post: form.autoPost,
       exclude_from_budget: true,
       exclude_from_ei: true,
@@ -662,8 +666,8 @@ export function InstallmentSettleForm({
             Statement conversion
           </FieldLegend>
           <FieldDescription className={workspaceFormHelperClassName}>
-            Add statement amount or date-range hints so the conversion is auditable even without a
-            single source transaction.
+            Enter the statement amount to use statement context. A date range or note can add
+            detail, but cannot replace the amount.
           </FieldDescription>
           <FieldGroup>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -796,7 +800,7 @@ export function InstallmentSettleForm({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <Field>
                 <FieldLabel>Liability account</FieldLabel>
-                <Combobox
+                <VestrySearchableSelection
                   value={effectiveAccountId || undefined}
                   onValueChange={(value) => updateField('accountId', value)}
                   options={accountOptions}
@@ -813,7 +817,7 @@ export function InstallmentSettleForm({
               </Field>
               <Field>
                 <FieldLabel>Category</FieldLabel>
-                <Combobox
+                <VestrySearchableSelection
                   value={form.categoryId || NO_CATEGORY_VALUE}
                   onValueChange={(value) =>
                     updateField('categoryId', value === NO_CATEGORY_VALUE ? '' : value)
@@ -860,7 +864,7 @@ export function InstallmentSettleForm({
                 onCheckedChange={(checked) => updateField('autoPost', checked)}
               />
               <FieldLabel htmlFor="settle-auto-post">
-                Auto-post future periods on their due dates
+                Include due periods when Run auto-post is used
               </FieldLabel>
             </Field>
           </FieldGroup>

@@ -1,6 +1,6 @@
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import { type Dispatch, type SetStateAction, useCallback } from 'react'
-import { getModelById, providerOptionsForChatModel } from './chatModelSelection'
+import { getModelById } from './chatModelSelection'
 import { chatPageActions } from './chatPageReducer'
 import type { ChatMention } from './mentions/types'
 import type { ChatMessage, ToolPermissionState } from './types'
@@ -75,9 +75,6 @@ const activeTipInteractionId = (messages: ChatMessage[]): string | null => {
 const mentionsStillPresent = (query: string, mentions: ChatMention[] | undefined): ChatMention[] =>
   (mentions ?? []).filter((mention) => query.includes(`@${mention.label_snapshot}`))
 
-const providerOptionsFor = (selectedModel: ReturnType<typeof getModelById>) =>
-  providerOptionsForChatModel(selectedModel.id)
-
 export function useAgentAnalyzeStream({
   input,
   setInput,
@@ -126,17 +123,15 @@ export function useAgentAnalyzeStream({
       setMentions([])
 
       const selectedModel = getModelById(modelPreference)
-      const providerOptions = providerOptionsFor(selectedModel)
       sendUserTurn({
         op: 'user_turn',
         query,
-        provider: selectedModel.provider,
-        provider_model: selectedModel.providerModel,
-        ...(providerOptions ? { provider_options: providerOptions } : {}),
+        model_profile_id: selectedModel.id,
         current_route: currentRoute,
         enable_web_search: true,
         mentions: queryMentions as unknown as Record<string, unknown>[],
         mode: 'new',
+        client_turn_id: requestId,
       })
     },
     [
@@ -173,7 +168,6 @@ export function useAgentAnalyzeStream({
       setInput('')
       setMentions([])
 
-      const providerOptions = providerOptionsFor(selectedModel)
       const requestId = crypto.randomUUID()
       store.startBranchTurn(sessionId, {
         requestId,
@@ -185,13 +179,12 @@ export function useAgentAnalyzeStream({
         mode: 'edit',
         interaction_id: target.interactionId,
         query,
-        provider: selectedModel.provider,
-        provider_model: selectedModel.providerModel,
-        ...(providerOptions ? { provider_options: providerOptions } : {}),
+        model_profile_id: selectedModel.id,
         current_route: currentRoute,
         enable_web_search: true,
         mentions: (editedUserMessage.mentions ?? []) as unknown as Record<string, unknown>[],
         expected_active_tip_interaction_id: expectedActiveTipInteractionId,
+        client_turn_id: requestId,
       })
     },
     [
@@ -225,7 +218,6 @@ export function useAgentAnalyzeStream({
       }
 
       const selectedModel = getModelById(modelPreference)
-      const providerOptions = providerOptionsFor(selectedModel)
       const expectedActiveTipInteractionId = activeTipInteractionId(chatHistory)
       const requestId = crypto.randomUUID()
       store.startBranchTurn(sessionId, {
@@ -239,13 +231,12 @@ export function useAgentAnalyzeStream({
         mode: 'regenerate',
         interaction_id: target.interactionId,
         query: userMessage.content,
-        provider: selectedModel.provider,
-        provider_model: selectedModel.providerModel,
-        ...(providerOptions ? { provider_options: providerOptions } : {}),
+        model_profile_id: selectedModel.id,
         current_route: currentRoute,
         enable_web_search: true,
         mentions: (userMessage.mentions ?? []) as unknown as Record<string, unknown>[],
         expected_active_tip_interaction_id: expectedActiveTipInteractionId,
+        client_turn_id: requestId,
       })
     },
     [chatHistory, currentRoute, modelPreference, sendUserTurn, sessionId, store]

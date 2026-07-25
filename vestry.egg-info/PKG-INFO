@@ -3,18 +3,25 @@ Name: vestry
 Version: 0.11.0
 Summary: AI-powered personal finance intelligence
 Requires-Python: >=3.10
+License-File: LICENSE
+Requires-Dist: clevercsv==0.8.5
 Requires-Dist: python-dotenv>=1.0.1
 Requires-Dist: requests>=2.32.3
 Requires-Dist: fastapi>=0.115.5
 Requires-Dist: uvicorn>=0.30.6
+Requires-Dist: sentry-sdk[fastapi]==2.65.0
 Requires-Dist: itsdangerous>=2.2.0
 Requires-Dist: numpy>=1.26.4
+Requires-Dist: seaborn>=0.13.2
 Requires-Dist: yfinance>=0.2.44
 Requires-Dist: httpx>=0.27.0
+Requires-Dist: PyJWT[crypto]>=2.10.0
+Requires-Dist: cryptography>=42.0.0
 Requires-Dist: tenacity>=8.2.3
 Requires-Dist: duckduckgo-search>=5.3.0
 Requires-Dist: pydantic>=2.0.0
 Requires-Dist: pydantic-settings>=2.0.0
+Requires-Dist: rapidfuzz>=3.9.0
 Requires-Dist: asyncpg>=0.29.0
 Requires-Dist: sqlalchemy>=2.0.0
 Requires-Dist: alembic>=1.13.0
@@ -24,12 +31,15 @@ Requires-Dist: pyyaml>=6.0
 Requires-Dist: langfuse>=2.0.0
 Requires-Dist: xai-sdk>=1.5.0
 Requires-Dist: voyageai>=0.3.7
-Requires-Dist: langchain>=0.3.0
+Requires-Dist: chromadb>=0.5.0
+Requires-Dist: langchain-core>=1.2.7
 Requires-Dist: scipy>=1.11.0
 Requires-Dist: numpy-financial>=1.0.0
 Requires-Dist: mortgage>=1.0.5
 Requires-Dist: riskfolio-lib>=6.0.0
 Requires-Dist: cashflower>=0.4.0
+Requires-Dist: celery[redis]<6.0.0,>=5.5.0
 Provides-Extra: demo-datasets
 Requires-Dist: datasets>=3.0.0; extra == "demo-datasets"
 Requires-Dist: pyarrow>=16.0.0; extra == "demo-datasets"
+Dynamic: license-file

@@ -23,6 +23,19 @@ class LedgerRepository(LedgerRepositoryBase):
         async with session_scope() as session:
             return await self._resolve_ledger_id(session)
 
+    async def get_reporting_currency(self) -> str:
+        """Return the owner-scoped currency persisted by the Settings page."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            currency = await session.scalar(
+                select(LedgerModel.reporting_currency).where(
+                    LedgerModel.id == ledger_id
+                )
+            )
+            if not currency:
+                raise RuntimeError("canonical ledger reporting currency is missing")
+            return normalize_currency_code(currency)
+
     async def list_ledgers(self) -> list[dict[str, Any]]:
         async with session_scope() as session:
             query = select(LedgerModel).order_by(
@@ -47,7 +60,7 @@ class LedgerRepository(LedgerRepositoryBase):
         self,
         *,
         name: str,
-        reporting_currency: str = "HKD",
+        reporting_currency: str,
     ) -> dict[str, Any]:
         async with session_scope() as session:
             row = LedgerModel(

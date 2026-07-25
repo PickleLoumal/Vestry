@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { customFetch } from '@/shared/api'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { customFetch } from '@/shared/api'
 
 import { AccountDetailPage } from './AccountDetailPage'
 
@@ -14,7 +14,6 @@ const accountHooks = vi.hoisted(() => {
     ['id', 'acct_cash'],
     ['name', 'Cash account'],
     ['type', 'asset'],
-    ['subtype', null],
     ['currency_code', 'HKD'],
     ['current_balance', 1234.56],
     ['include_net_worth', true],
@@ -47,6 +46,19 @@ vi.mock('@/components/transactions/api', () => ({
   useTransactionsList: () => ({
     data: { transactions: accountHooks.transactions },
     isLoading: false,
+  }),
+}))
+
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({
+    currency: 'HKD',
+    ledger: null,
+    isLoading: false,
+    isError: false,
   }),
 }))
 
@@ -98,7 +110,6 @@ describe('AccountDetailPage', () => {
       id: 'acct_cash',
       name: 'Cash account',
       type: 'asset',
-      subtype: null,
       currency_code: 'HKD',
       current_balance: 1234.56,
       account_role: 'asset',
@@ -114,7 +125,7 @@ describe('AccountDetailPage', () => {
     expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
   })
 
-  it('opens the reconcile balance dialog without entering an update loop', async () => {
+  it('opens the reconcile balance dialog and prefills the current balance', async () => {
     renderAccountDetailPage()
 
     const reconcileButton = screen.getByRole('button', { name: 'Reconcile balance' })
@@ -125,6 +136,8 @@ describe('AccountDetailPage', () => {
     const dialogHeader = dialog.querySelector('header')
     expect(dialogHeader).not.toBeNull()
     expect(within(dialogHeader as HTMLElement).getByText('Reconcile')).toBeInTheDocument()
+    const accountHeaderPill = dialogHeader?.querySelector('[data-slot="vestry-account-pill"]')
+    expect(accountHeaderPill).toHaveTextContent('Cash account')
     expect(
       within(dialog).getByRole('heading', { name: 'Reconcile current balance' })
     ).toBeInTheDocument()
@@ -178,18 +191,19 @@ describe('AccountDetailPage', () => {
     )
   })
 
-  it('shows the original balance struck through and previews the adjustment difference', async () => {
+  it('shows one muted original balance and previews the adjustment difference', async () => {
     renderAccountDetailPage()
     await userEvent.click(screen.getByRole('button', { name: 'Reconcile balance' }))
 
     const dialog = screen.getByRole('dialog')
-    const originalBalance = within(dialog).getByLabelText('Current balance 1234.56 HKD')
-    expect(originalBalance).toHaveClass('relative')
-    expect(originalBalance.closest('[data-currency-amount-input]')).not.toBeNull()
-
     const targetInput = within(dialog).getByRole('textbox', { name: 'New balance' })
+    expect(targetInput).toHaveValue('1234.56')
+    expect(targetInput).toHaveClass('text-zinc-400')
+    expect(within(dialog).queryByLabelText(/Current balance/)).not.toBeInTheDocument()
+
     await userEvent.clear(targetInput)
     await userEvent.type(targetInput, '1500')
+    expect(targetInput).not.toHaveClass('text-zinc-400')
 
     const adjustmentPill = within(dialog).getByLabelText('Increase adjustment of 265.44 HKD')
     expect(adjustmentPill.closest('footer')).not.toBeNull()
@@ -202,8 +216,7 @@ describe('AccountDetailPage', () => {
   it('disables statement carry forward from the statement detail hover', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -252,8 +265,7 @@ describe('AccountDetailPage', () => {
   it('restores disabled statement carry forward without confirmation', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -304,8 +316,7 @@ describe('AccountDetailPage', () => {
   it('shows an empty open cycle as open and preserves overdue history', async () => {
     Object.assign(accountHooks.account, {
       name: 'Alipay Huabei',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'CNY',
       current_balance: -1723.48,
       account_role: 'liability',
@@ -355,8 +366,7 @@ describe('AccountDetailPage', () => {
   it('does not offer manual close for an expired historical statement', async () => {
     Object.assign(accountHooks.account, {
       name: 'Alipay Huabei',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'CNY',
       current_balance: -1723.48,
       account_role: 'liability',
@@ -396,8 +406,7 @@ describe('AccountDetailPage', () => {
   it('manually closes a statement from statement details', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -446,8 +455,7 @@ describe('AccountDetailPage', () => {
   it('keeps post-closing charges in the next statement when a prior statement is manually closed later', async () => {
     Object.assign(accountHooks.account, {
       name: 'Visa Gold',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -5847.9,
       account_role: 'liability',
@@ -513,8 +521,7 @@ describe('AccountDetailPage', () => {
   it('edits credit card last 4 digits from card setup', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -550,8 +557,6 @@ describe('AccountDetailPage', () => {
     expect(accountHooks.updateAccount.mutateAsync).toHaveBeenCalledWith({
       accountId: 'acct_cash',
       data: expect.objectContaining({
-        account_role: 'liability',
-        subtype: 'credit_card',
         card_network: 'visa',
         card_last4: '1234',
       }),
@@ -561,8 +566,7 @@ describe('AccountDetailPage', () => {
   it('edits the account card name from card setup', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -599,17 +603,42 @@ describe('AccountDetailPage', () => {
       accountId: 'acct_cash',
       data: expect.objectContaining({
         name: 'HSBC Pulse',
-        account_role: 'liability',
-        subtype: 'credit_card',
       }),
     })
+  })
+
+  it('changes card brand without sending structural account fields', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'HSBC One',
+      type: 'asset',
+      currency_code: 'HKD',
+      account_role: 'asset',
+      card_network: 'mastercard',
+      card_last4: null,
+      credit_card: null,
+    })
+
+    renderAccountDetailPage()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Card brand' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Amex' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save setup' }))
+
+    const update = accountHooks.updateAccount.mutateAsync.mock.calls[0]?.[0]
+    expect(update).toEqual({
+      accountId: 'acct_cash',
+      data: expect.objectContaining({ card_network: 'amex' }),
+    })
+    expect(update?.data).not.toHaveProperty('subtype')
+    expect(update?.data).not.toHaveProperty('account_type')
+    expect(update?.data).not.toHaveProperty('currency_code')
   })
 
   it('rejects a zero fixed minimum before saving card setup', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -626,7 +655,7 @@ describe('AccountDetailPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
     await userEvent.click(screen.getByLabelText('Minimum payment rule'))
-    await userEvent.click(screen.getByRole('option', { name: 'Fixed amount' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Fixed amount' }))
     await userEvent.type(screen.getByLabelText('Fixed minimum amount'), '0')
     await userEvent.click(screen.getByRole('button', { name: 'Save setup' }))
 
@@ -637,8 +666,7 @@ describe('AccountDetailPage', () => {
   it('offers asset accounts in every currency for statement payment', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -684,8 +712,7 @@ describe('AccountDetailPage', () => {
   it('posts a cross-currency custom repayment through the shared transfer UI', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC CNY',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'CNY',
       current_balance: -1500,
       account_role: 'liability',
@@ -755,8 +782,7 @@ describe('AccountDetailPage', () => {
   it('shows only the unpaid portion of the minimum after a partial payment', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1800,
       account_role: 'liability',
@@ -801,8 +827,7 @@ describe('AccountDetailPage', () => {
   it('describes the full-balance minimum fallback truthfully', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
@@ -817,14 +842,8 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
-    expect(
-      screen.getByText('Changes apply to future cycles; closed statements stay unchanged.')
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'Uses the next configured calendar day after the statement closes. For example, a statement closing on June 14 with due day 8 is due July 8.'
-      )
-    ).toBeInTheDocument()
+    await userEvent.hover(screen.getByRole('button', { name: 'Statement day info' }))
+    expect(await screen.findByText('Applies to future cycles only.')).toBeInTheDocument()
     expect(screen.queryByText(/at least 21 days/i)).not.toBeInTheDocument()
     await userEvent.click(screen.getByLabelText('Minimum payment rule'))
 
@@ -835,8 +854,7 @@ describe('AccountDetailPage', () => {
   it('reuses one idempotency key when a statement payment is retried', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
-      type: 'liability',
-      subtype: 'credit_card',
+      type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',

@@ -1,12 +1,11 @@
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
-import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { Calendar03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
@@ -21,7 +20,7 @@ import { type ConvertedMoneySummary, summarizeConvertedMoney } from './currency'
 interface SubscriptionCalendarViewProps {
   subscriptions: SubscriptionResponse[]
   accountsById?: Map<string, AccountOption>
-  baseCurrency?: string
+  baseCurrency: string
   fxRates?: MarketQuote[]
   today?: Date
   onEdit: (sub: SubscriptionResponse) => void
@@ -288,12 +287,16 @@ function buildCalendarItemsByDate(bills: CalendarBill[]): Map<string, CompactCal
 export function SubscriptionCalendarView({
   subscriptions,
   accountsById = new Map(),
-  baseCurrency = 'HKD',
+  baseCurrency,
   fxRates,
   today: todayProp,
   onEdit,
 }: SubscriptionCalendarViewProps) {
-  const today = useMemo(() => startOfLocalDay(todayProp ?? new Date()), [todayProp])
+  const timezone = useProfileTimezone()
+  const today = useMemo(
+    () => startOfLocalDay(todayProp ?? dateFromLocalDateKey(getLocalDateKey(new Date(), timezone))),
+    [todayProp, timezone]
+  )
   const [visibleMonth, setVisibleMonth] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1)
   )

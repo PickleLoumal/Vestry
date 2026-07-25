@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { CategoriesToolbar } from './CategoriesToolbar'
 
 describe('CategoriesToolbar', () => {
-  it('keeps the search compact and optically positions the custom type chevron', () => {
+  it('keeps the search compact and filters with the Vestry selection menu', () => {
     const onQueryChange = vi.fn()
     const onTypeFilterChange = vi.fn()
-    const { container } = render(
+    render(
       <CategoriesToolbar
         query=""
         typeFilter="all"
@@ -20,17 +20,12 @@ describe('CategoriesToolbar', () => {
     const search = screen.getByPlaceholderText('Filter by name...')
     expect(search.closest('label')).toHaveClass('w-80', 'max-w-full', 'flex-none')
 
-    const typeFilter = screen.getByRole('combobox', { name: 'Filter by type' })
-    expect(typeFilter.parentElement).toHaveClass('relative', 'w-28', 'shrink-0')
-    expect(typeFilter).toHaveClass('appearance-none', 'pr-8', 'pl-3')
-    expect(container.querySelector('[data-category-type-chevron]')).toHaveClass(
-      'right-2.5',
-      'top-1/2',
-      '-translate-y-1/2'
-    )
+    const typeFilter = screen.getByRole('button', { name: 'Filter by type' })
+    expect(typeFilter).toHaveClass('vestry-selection-pill')
 
     fireEvent.change(search, { target: { value: 'Food' } })
-    fireEvent.change(typeFilter, { target: { value: 'expense' } })
+    fireEvent.click(typeFilter)
+    fireEvent.click(screen.getByRole('button', { name: 'Expense' }))
 
     expect(onQueryChange).toHaveBeenCalledWith('Food')
     expect(onTypeFilterChange).toHaveBeenCalledWith('expense')

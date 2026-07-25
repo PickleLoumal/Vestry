@@ -37,7 +37,9 @@ class ModelFunctionCallItem(RuntimeModel):
 
     type: Literal["function_call"] = "function_call"
     call_id: str = Field(min_length=1)
-    tool_name: str = Field(min_length=1)
+    wire_tool_name: str = Field(min_length=1)
+    effective_tool_name: str = Field(min_length=1)
+    tool_ref: str = Field(min_length=3)
     arguments: PreservedText = Field(min_length=1)
     run_id: str | None = Field(default=None, min_length=1)
     response_id: str | None = Field(default=None, min_length=1)
@@ -106,7 +108,9 @@ def response_item_from_message(
 def response_item_from_function_call(
     *,
     call_id: str,
-    tool_name: str,
+    wire_tool_name: str,
+    effective_tool_name: str,
+    tool_ref: str,
     arguments: str,
     run_id: str | None = None,
     response_id: str | None = None,
@@ -118,7 +122,9 @@ def response_item_from_function_call(
 
     return ModelFunctionCallItem(
         call_id=call_id,
-        tool_name=tool_name,
+        wire_tool_name=wire_tool_name,
+        effective_tool_name=effective_tool_name,
+        tool_ref=tool_ref,
         arguments=arguments,
         run_id=run_id,
         response_id=response_id,
@@ -191,7 +197,7 @@ def provider_input_from_response_items(
                 {
                     "type": "function_call",
                     "call_id": item.call_id,
-                    "name": item.tool_name,
+                "name": item.wire_tool_name,
                     "arguments": item.arguments,
                 }
             )

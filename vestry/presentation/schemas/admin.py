@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -280,6 +281,7 @@ class DreamProfileResponse(BaseModel):
     user_id: str
     title: str
     current_revision_id: UUID | None = None
+    current_revision_no: int | None = Field(default=None, ge=1)
     exists: bool = False
     content_markdown: str
     source: str | None = None
@@ -295,3 +297,77 @@ class DreamProfileWriteRequest(BaseModel):
     base_revision_id: UUID | None = None
     title: str = Field(min_length=1, max_length=200)
     content_markdown: str = Field(max_length=100_000)
+
+
+class DreamProfileStatusResponse(BaseModel):
+    """Current Dream revision and the authenticated user's durable view cursor."""
+
+    model_config = ConfigDict(strict=False)
+
+    exists: bool = False
+    current_revision_id: UUID | None = None
+    current_revision_no: int | None = Field(default=None, ge=1)
+    last_seen_revision_id: UUID | None = None
+    last_seen_revision_no: int | None = Field(default=None, ge=1)
+    has_unseen_changes: bool = False
+    updated_at: datetime | None = None
+
+
+class DreamProfileReadStateUpdate(BaseModel):
+    """Advance the Dream view cursor through one rendered revision."""
+
+    # FastAPI decodes JSON into a Python dict before Pydantic validation. UUIDs
+    # therefore arrive as strings on every browser request and must be coerced
+    # at this wire boundary; unknown fields remain forbidden.
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    through_revision_id: UUID
+
+
+class DreamProfileSnapshotResponse(BaseModel):
+    """Renderer-neutral Dream document snapshot."""
+
+    model_config = ConfigDict(strict=False)
+
+    revision_id: UUID | None = None
+    revision_no: int = Field(ge=0)
+    title: str
+    content_markdown: str
+    source: str | None = None
+    created_at: datetime | None = None
+    evaluation_id: UUID | None = None
+    evaluation_decision: str | None = None
+    automation_id: str | None = None
+    automation_run_id: str | None = None
+    automation_attempt_id: str | None = None
+
+
+class DreamProfileEvaluationResponse(BaseModel):
+    """Auditable decision and provenance behind one Dream evaluation."""
+
+    model_config = ConfigDict(strict=False)
+
+    evaluation_id: UUID
+    base_revision_id: UUID | None = None
+    base_revision_no: int = Field(ge=0)
+    decision: Literal["update", "no_change", "blocked"]
+    status: Literal["planned", "recorded", "committed"]
+    evaluated_claims: list[str] = Field(default_factory=list)
+    conflicts: list[str] = Field(default_factory=list)
+    stale_claims: list[str] = Field(default_factory=list)
+    evidence_refs: list[str] = Field(default_factory=list)
+    automation_id: str | None = None
+    automation_run_id: str | None = None
+    automation_attempt_id: str | None = None
+    committed_revision_id: UUID | None = None
+    created_at: datetime
+    committed_at: datetime | None = None
+
+
+class DreamProfileComparisonResponse(BaseModel):
+    """Two Dream snapshots suitable for any future diff renderer."""
+
+    model_config = ConfigDict(strict=False)
+
+    base: DreamProfileSnapshotResponse
+    head: DreamProfileSnapshotResponse

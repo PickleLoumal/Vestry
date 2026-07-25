@@ -109,7 +109,7 @@ def test_catalog_filter_hides_skill_when_route_mismatches() -> None:
         activation_ctx={"current_route": "/budgets/123"},
     )
     assert "travel-budget" in on_budgets
-    assert "fact-citation" in on_budgets
+    assert "fact-citation" not in on_budgets
 
     on_quant = format_skill_catalog_markdown(
         registry,
@@ -117,7 +117,7 @@ def test_catalog_filter_hides_skill_when_route_mismatches() -> None:
         activation_ctx={"current_route": "/quant"},
     )
     assert "travel-budget" not in on_quant
-    assert "fact-citation" in on_quant
+    assert "fact-citation" not in on_quant
 
 
 def test_catalog_no_activation_ctx_keeps_legacy_behavior() -> None:

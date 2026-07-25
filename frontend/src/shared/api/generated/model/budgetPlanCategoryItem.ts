@@ -6,9 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 
-/**
- * Resolved category row for the MPVP budget plan.
- */
 export interface BudgetPlanCategoryItem {
   category_id: string
   category_name: string

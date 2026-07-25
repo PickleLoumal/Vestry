@@ -1,23 +1,84 @@
-name: Desktop Beta
+name: Desktop Release
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - "v*.*.*"
+    inputs:
+      channel:
+        description: Update channel to publish
+        required: true
+        default: beta
+        type: choice
+        options:
+          - beta
+          - stable
+      rollout_percentage:
+        description: Percentage of installations offered this update
+        required: true
+        default: 100
+        type: number
+  workflow_call:
+    inputs:
+      channel:
+        description: Update channel to publish
+        required: true
+        type: string
+      rollout_percentage:
+        description: Percentage of installations offered this update
+        required: true
+        type: number
+      release_tag:
+        description: Immutable source tag to package
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-release-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   package-macos:
-    name: Signed macOS beta
-    runs-on: macos-14
+    name: Signed macOS ${{ inputs.channel || 'beta' }}
+    runs-on: macos-15
     timeout-minutes: 90
+    env:
+      RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
+      RELEASE_REPOSITORY: PickleLoumal/Vestry-Releases
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate distributable release prerequisites
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -f desktop/build/icon.png || {
+            echo "desktop/build/icon.png is required; do not ship the default Electron icon." >&2
+            exit 1
+          }
+          dimensions="$(sips -g pixelWidth -g pixelHeight desktop/build/icon.png 2>/dev/null)"
+          grep -q 'pixelWidth: 1024' <<<"$dimensions"
+          grep -q 'pixelHeight: 1024' <<<"$dimensions"
+          test -n "$GH_TOKEN" || {
+            echo "RELEASES_GITHUB_TOKEN is required to publish cross-repository releases." >&2
+            exit 1
+          }
+          visibility="$(gh api "repos/${RELEASE_REPOSITORY}" --jq '.visibility')"
+          test "$visibility" = "public" || {
+            echo "${RELEASE_REPOSITORY} must remain public so packaged apps can update without a repository credential." >&2
+            exit 1
+          }
+          default_branch="$(gh api "repos/${RELEASE_REPOSITORY}" --jq '.default_branch')"
+          test -n "$default_branch"
+          echo "RELEASE_DEFAULT_BRANCH=$default_branch" >> "$GITHUB_ENV"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -27,6 +88,42 @@ jobs:
           cache-dependency-path: |
             frontend/package-lock.json
             desktop/package-lock.json
+
+      - name: Validate application version against release tag
+        shell: bash
+        env:
+          ROLLOUT_INPUT: ${{ inputs.rollout_percentage || 100 }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Desktop releases must run against a SemVer tag such as v1.2.3" >&2
+            exit 1
+          fi
+          tagged_commit="$(git rev-list -n 1 "$RELEASE_TAG" 2>/dev/null || true)"
+          test -n "$tagged_commit" || {
+            echo "Release tag $RELEASE_TAG was not found in the private source repository." >&2
+            exit 1
+          }
+          test "$tagged_commit" = "$GITHUB_SHA" || {
+            echo "Release tag $RELEASE_TAG points to $tagged_commit, not workflow commit $GITHUB_SHA." >&2
+            exit 1
+          }
+          version="${RELEASE_TAG#v}"
+          node desktop/scripts/sync-release-version.mjs --check "$version"
+          [[ "$RELEASE_CHANNEL" == "beta" || "$RELEASE_CHANNEL" == "stable" ]] || {
+            echo "Release channel must be beta or stable" >&2
+            exit 1
+          }
+          [[ "$ROLLOUT_INPUT" =~ ^[0-9]+$ ]] || {
+            echo "Rollout percentage must be an integer" >&2
+            exit 1
+          }
+          (( ROLLOUT_INPUT >= 1 && ROLLOUT_INPUT <= 100 )) || {
+            echo "Rollout percentage must be between 1 and 100" >&2
+            exit 1
+          }
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "UPDATE_ROLLOUT_PERCENTAGE=$ROLLOUT_INPUT" >> "$GITHUB_ENV"
 
       - name: Validate release secrets
         shell: bash
@@ -43,8 +140,10 @@ jobs:
           APPLE_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           SUPABASE_URL_VALUE: ${{ secrets.VITE_SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY_VALUE: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          POSTHOG_KEY_VALUE: ${{ secrets.VITE_POSTHOG_KEY }}
           RENDERER_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = "arm64" || {
@@ -56,14 +155,38 @@ jobs:
             "$SENTRY_RENDERER" "$SENTRY_DESKTOP" "$CERTIFICATE" \
             "$CERTIFICATE_PASSWORD" "$APPLE_KEY" "$APPLE_KEY_ID" "$APPLE_ISSUER" \
             "$SUPABASE_URL_VALUE" "$SUPABASE_PUBLISHABLE_KEY_VALUE" \
-            "$POSTHOG_KEY_VALUE" "$RENDERER_DSN"; do
+            "$RENDERER_DSN" "$SMOKE_EMAIL" "$SMOKE_PASSWORD" "$RELEASES_TOKEN"; do
             test -n "$value" || { echo "A required desktop release secret is missing" >&2; exit 1; }
           done
 
       - name: Install JavaScript dependencies
         run: |
+          node - <<'NODE'
+          for (const file of ['frontend/package-lock.json', 'desktop/package-lock.json']) {
+            const lock = require(`./${file}`)
+            const untrusted = Object.values(lock.packages ?? {}).flatMap((entry) => {
+              const resolved = entry?.resolved
+              return typeof resolved === 'string' &&
+                !resolved.startsWith('https://registry.npmjs.org/')
+                ? [resolved]
+                : []
+            })
+            if (untrusted.length) {
+              throw new Error(`${file} contains untrusted package sources: ${untrusted.slice(0, 3).join(', ')}`)
+            }
+          }
+          NODE
           npm ci --legacy-peer-deps --prefix frontend
           npm ci --prefix desktop
+
+      - name: Run desktop release quality gates
+        run: |
+          npm run typecheck --prefix desktop
+          npm test --prefix desktop
+          npm run typecheck:desktop-release --prefix frontend
+          npm run test:desktop-release --prefix frontend
+          npm audit --audit-level=high --registry=https://registry.npmjs.org --prefix desktop
+          npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org --prefix frontend
 
       - name: Prepare public runtime configuration
         shell: bash
@@ -71,7 +194,6 @@ jobs:
           APP_CONFIG: ${{ secrets.DESKTOP_APP_CONFIG_JSON }}
           RENDERER_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           RENDERER_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          RENDERER_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
           RENDERER_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
         run: |
           set -euo pipefail
@@ -80,10 +202,17 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs')
           const config = JSON.parse(fs.readFileSync('desktop/config/app-config.json', 'utf8'))
+          config.updates = {
+            ...(config.updates ?? {}),
+            channel: process.env.RELEASE_CHANNEL,
+          }
           const requireHttpsUrl = (value, label) => {
             let parsed
             try { parsed = new URL(value) } catch { throw new Error(`${label} must be a valid URL`) }
             if (parsed.protocol !== 'https:') throw new Error(`${label} must use HTTPS`)
+            if (parsed.hostname === 'example' || parsed.hostname.endsWith('.example')) {
+              throw new Error(`${label} must not use a placeholder domain`)
+            }
             return parsed
           }
           const requireDeSentryDsn = (value, label) => {
@@ -94,7 +223,6 @@ jobs:
             return parsed
           }
           requireHttpsUrl(config.supabaseUrl, 'Desktop Supabase URL')
-          requireHttpsUrl(config.posthog?.host, 'Desktop PostHog host')
           const desktopSentry = requireDeSentryDsn(config.sentry?.desktopDsn, 'Desktop Sentry DSN')
           const sidecarSentry = requireDeSentryDsn(config.sentry?.sidecarDsn, 'Sidecar Sentry DSN')
           const rendererSentry = requireDeSentryDsn(process.env.RENDERER_SENTRY_DSN, 'Renderer Sentry DSN')
@@ -108,27 +236,45 @@ jobs:
           if (desktopSupabaseKey !== process.env.RENDERER_SUPABASE_KEY) {
             throw new Error('Desktop app config does not match renderer Supabase key')
           }
-          if (config.posthog?.enabled !== true || config.posthog.apiKey !== process.env.RENDERER_POSTHOG_KEY) {
-            throw new Error('Desktop app config does not match renderer PostHog key')
-          }
-          if (config.posthog.host !== 'https://eu.i.posthog.com') {
-            throw new Error('Desktop PostHog host must use the EU endpoint')
-          }
           if (config.sentry?.enabled !== true) throw new Error('Desktop Sentry must be enabled')
           if (config.feedback?.enabled !== true) throw new Error('Beta feedback must be enabled')
+          if (config.updates?.enabled !== true || config.updates.channel !== process.env.RELEASE_CHANNEL) {
+            throw new Error(`Desktop update channel must be ${process.env.RELEASE_CHANNEL}`)
+          }
+          if (
+            config.updates.checkIntervalHours !== undefined &&
+            (!Number.isFinite(config.updates.checkIntervalHours) ||
+              config.updates.checkIntervalHours < 1 ||
+              config.updates.checkIntervalHours > 24)
+          ) {
+            throw new Error('Desktop update interval must be between 1 and 24 hours')
+          }
           if (!Number.isInteger(config.feedback.maxQueuedItems) || config.feedback.maxQueuedItems < 1 || config.feedback.maxQueuedItems > 20) {
             throw new Error('Feedback queue size must be between 1 and 20')
           }
           if (!Number.isInteger(config.feedback.queueTtlDays) || config.feedback.queueTtlDays < 1 || config.feedback.queueTtlDays > 7) {
             throw new Error('Feedback queue TTL must be between 1 and 7 days')
           }
+          for (const field of ['supabaseRegion', 'supabaseRetention', 'sentryRetention']) {
+            if (typeof config.privacy?.[field] !== 'string' || !config.privacy[field].trim()) {
+              throw new Error(`Desktop privacy.${field} is required`)
+            }
+          }
+          requireHttpsUrl(config.privacy?.privacyNoticeUrl, 'Desktop Privacy Notice URL')
+          requireHttpsUrl(config.privacy?.privacyRequestUrl, 'Desktop privacy request URL')
+          fs.writeFileSync(
+            'desktop/config/app-config.json',
+            `${JSON.stringify(config, null, 2)}\n`,
+            { mode: 0o600 }
+          )
           NODE
 
       - name: Define Sentry release
         shell: bash
         run: |
           set -euo pipefail
-          version="$(node -p 'require("./desktop/package.json").version')"
+          version="${RELEASE_VERSION}"
+          test "$(node -p 'require("./desktop/package.json").version')" = "$version"
           echo "VITE_SENTRY_RELEASE=com.vestry.desktop@${version}" >> "$GITHUB_ENV"
           echo "VITE_BUILD_SHA=${GITHUB_SHA}" >> "$GITHUB_ENV"
 
@@ -139,12 +285,20 @@ jobs:
           SENTRY_RENDERER_PROJECT: ${{ secrets.SENTRY_RENDERER_PROJECT }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
-          VITE_POSTHOG_HOST: https://eu.i.posthog.com
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
-          VITE_SENTRY_ENVIRONMENT: beta
-          VITE_BETA_COHORT: invited-beta
+          VITE_SENTRY_ENVIRONMENT: ${{ env.RELEASE_CHANNEL == 'stable' && 'production' || 'beta' }}
+          VITE_BETA_COHORT: ${{ env.RELEASE_CHANNEL == 'stable' && 'stable' || 'invited-beta' }}
         run: npm run prepare:resources --prefix desktop
+
+      - name: Validate bundled Python runtime and desktop contracts
+        run: |
+          desktop/resources/python/bin/python3 -m pip check
+          desktop/resources/python/bin/python3 -m pytest -q \
+            tests/test_ai_usage.py \
+            tests/test_desktop_backups.py \
+            tests/test_desktop_serve.py \
+            tests/test_desktop_release_contract.py \
+            tests/test_telemetry_consent.py
 
       - name: Prepare Apple signing credentials
         shell: bash
@@ -167,7 +321,26 @@ jobs:
           APPLE_API_KEY: ${{ runner.temp }}/AuthKey.p8
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: npm run dist:sentry --prefix desktop
+        run: |
+          npm run build --prefix desktop
+          npm run sentry:sourcemaps --prefix desktop
+          release_type="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo release || echo prerelease)"
+          cd desktop
+          npx electron-builder \
+            --config electron-builder.yml \
+            --config.publish.channel="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)" \
+            --config.publish.releaseType="$release_type"
+
+      - name: Validate update metadata and staged rollout
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="desktop/release/$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
+          test -f "$manifest"
+          node desktop/scripts/prepare-update-manifest.mjs \
+            "$manifest" \
+            "$RELEASE_VERSION" \
+            "$UPDATE_ROLLOUT_PERCENTAGE"
 
       - name: Verify release artifacts
         shell: bash
@@ -179,14 +352,159 @@ jobs:
           fi
           codesign --verify --deep --strict "desktop/release/mac-arm64/Vestry.app"
           xcrun stapler validate "desktop/release/mac-arm64/Vestry.app"
+          packaged_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+            "desktop/release/mac-arm64/Vestry.app/Contents/Info.plist")"
+          test "$packaged_version" = "$RELEASE_VERSION"
+          test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
+          test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
 
-      - name: Upload beta artifacts
+      - name: Smoke-test packaged local runtime
+        shell: bash
+        env:
+          SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
+          SMOKE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SMOKE_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          app_root="desktop/release/mac-arm64/Vestry.app/Contents"
+          smoke_home="${RUNNER_TEMP}/vestry-desktop-smoke"
+          smoke_log="${RUNNER_TEMP}/vestry-desktop-smoke.log"
+          smoke_port=38642
+          env \
+            PYTHONPATH="${app_root}/Resources/backend" \
+            VESTRY_PG_BIN="${app_root}/Resources/pg/bin" \
+            VESTRY_DESKTOP_BUILD_ID="${RELEASE_VERSION}" \
+            VESTRY_DESKTOP_STARTUP_TOKEN="release-smoke-token" \
+            CORS_ALLOWED_ORIGINS='["http://127.0.0.1:38642"]' \
+            "${app_root}/Resources/python/bin/python3" \
+            -m vestry.desktop.serve \
+            --home "$smoke_home" \
+            --port "$smoke_port" \
+            --static "${app_root}/Resources/frontend" \
+            >"$smoke_log" 2>&1 &
+          smoke_pid=$!
+          cleanup() {
+            kill "$smoke_pid" 2>/dev/null || true
+            wait "$smoke_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=false
+          for _ in {1..120}; do
+            if curl --fail --silent "http://127.0.0.1:${smoke_port}/health" >/dev/null; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$smoke_pid" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != "true" ]]; then
+            tail -n 200 "$smoke_log" >&2
+            exit 1
+          fi
+          auth_response="$(curl --fail --silent --show-error \
+            "${SMOKE_SUPABASE_URL}/auth/v1/token?grant_type=password" \
+            -H "apikey: ${SMOKE_SUPABASE_KEY}" \
+            -H "Content-Type: application/json" \
+            --data "$(jq -cn --arg email "$SMOKE_EMAIL" --arg password "$SMOKE_PASSWORD" \
+              '{email: $email, password: $password}')")"
+          access_token="$(node -e \
+            'const fs=require("node:fs"); const value=JSON.parse(fs.readFileSync(0,"utf8")); if(!value.access_token) process.exit(1); process.stdout.write(value.access_token)' \
+            <<<"$auth_response")"
+          cookie_jar="${RUNNER_TEMP}/vestry-desktop-smoke.cookies"
+          curl --fail --silent --show-error \
+            -c "$cookie_jar" \
+            -b "vestry_desktop_startup=release-smoke-token" \
+            -H "Authorization: Bearer ${access_token}" \
+            -H "Content-Type: application/json" \
+            -X POST "http://127.0.0.1:${smoke_port}/auth/session" >/dev/null
+          curl --fail --silent --show-error \
+            -b "$cookie_jar" \
+            -b "vestry_desktop_startup=release-smoke-token" \
+            "http://127.0.0.1:${smoke_port}/ledgers" >/dev/null
+
+      - name: Install and launch signed DMG on the clean runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          mount_point="${RUNNER_TEMP}/vestry-dmg"
+          install_root="${RUNNER_TEMP}/Applications"
+          app_log="${RUNNER_TEMP}/vestry-installed-app.log"
+          mkdir -p "$mount_point" "$install_root"
+          hdiutil attach "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg" \
+            -nobrowse -readonly -mountpoint "$mount_point"
+          cleanup() {
+            if [[ -n "${app_pid:-}" ]]; then
+              kill "$app_pid" 2>/dev/null || true
+              wait "$app_pid" 2>/dev/null || true
+            fi
+            hdiutil detach "$mount_point" -force >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          ditto "$mount_point/Vestry.app" "$install_root/Vestry.app"
+          spctl --assess --type execute --verbose=2 "$install_root/Vestry.app"
+          "$install_root/Vestry.app/Contents/MacOS/Vestry" >"$app_log" 2>&1 &
+          app_pid=$!
+          for _ in {1..45}; do
+            kill -0 "$app_pid"
+            if [[ -f "${HOME}/Library/Application Support/Vestry/pgdata/PG_VERSION" ]]; then
+              exit 0
+            fi
+            sleep 1
+          done
+          tail -n 200 "$app_log" >&2
+          exit 1
+
+      - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vestry-macos-beta-${{ github.sha }}
+          name: vestry-macos-${{ env.RELEASE_CHANNEL }}-${{ github.sha }}
           path: |
             desktop/release/*.dmg
             desktop/release/*.zip
             desktop/release/*.yml
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish GitHub release and updater feed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
+          assets=(
+            "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
+            "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
+            "desktop/release/${manifest}"
+          )
+          if gh release view "$tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber --repo "$RELEASE_REPOSITORY"
+            if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
+              gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
+                --prerelease=false --latest --title "Vestry ${tag}"
+            else
+              gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
+                --prerelease --title "Vestry ${tag} beta"
+            fi
+          else
+            notes_file="${RUNNER_TEMP}/vestry-release-notes.md"
+            printf '%s\n' \
+              "Signed and notarized Vestry ${tag} for the ${RELEASE_CHANNEL} update channel." \
+              "" \
+              "Build provenance: ${GITHUB_SHA}" > "$notes_file"
+            release_args=(
+              --repo "$RELEASE_REPOSITORY"
+              --target "$RELEASE_DEFAULT_BRANCH"
+              --notes-file "$notes_file"
+            )
+            if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
+              release_args+=(--latest --title "Vestry ${tag}")
+            else
+              release_args+=(--prerelease --title "Vestry ${tag} beta")
+            fi
+            gh release create "$tag" "${assets[@]}" "${release_args[@]}"
+          fi

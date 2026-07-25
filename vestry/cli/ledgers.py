@@ -25,13 +25,15 @@ def list_ledgers() -> None:
 def create_ledger(
     name: str = typer.Option(..., "--name", help="Ledger name."),
     reporting_currency: str = typer.Option(
-        "HKD", "--reporting-currency", help="Three-letter reporting currency."
+        ..., "--reporting-currency", help="Three-letter Settings reporting currency."
     ),
 ) -> None:
     """Create a new ledger."""
     try:
         created = run(
-            LedgerRepository().create_ledger(name=name, reporting_currency=reporting_currency)
+            LedgerRepository().create_ledger(
+                name=name, reporting_currency=reporting_currency
+            )
         )
         echo_json(created)
     except Exception as exc:

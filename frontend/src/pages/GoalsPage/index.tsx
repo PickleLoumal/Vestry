@@ -21,15 +21,11 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import type { QuantReport } from '@/shared/api/types'
-import {
-  PlusSignIcon,
-  Target02Icon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowReloadHorizontalIcon,
-} from '@/components/common/sharpArrowIcons'
+import { PlusSignIcon, Target02Icon } from '@hugeicons/core-free-icons'
+import { ArrowReloadHorizontalIcon } from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 
 const OPERATOR_SYMBOL: Record<GoalMetricOperator, string> = {
   gte: '>=',
@@ -64,7 +60,7 @@ const METRIC_CATALOG: DashboardMetric[] = [
   {
     id: 'liquidity_coverage',
     label: 'Emergency runway',
-    path: 'metrics.net_worth.financial_structure.liquidity_coverage_months',
+    path: 'metrics.net_worth.financial_structure.liquidity_coverage.months',
     format: 'months',
   },
   {
@@ -74,9 +70,9 @@ const METRIC_CATALOG: DashboardMetric[] = [
     format: 'months',
   },
   {
-    id: 'savings_rate',
+    id: 'savings_rate_percent',
     label: 'Savings rate',
-    path: 'metrics.savings_rate',
+    path: 'metrics.savings_rate_percent',
     format: 'percent',
   },
   {
@@ -167,7 +163,7 @@ const METRIC_CATALOG: DashboardMetric[] = [
 
 const METRIC_ALIAS_PATHS: Record<string, string> = {
   liquid_assets: 'metrics.net_worth.financial_structure.liquid_assets',
-  liquidity_coverage_months: 'metrics.net_worth.financial_structure.liquidity_coverage_months',
+  liquidity_coverage_months: 'metrics.net_worth.financial_structure.liquidity_coverage.months',
   monthly_expense: 'metrics.avg_monthly_expense',
   monthly_income: 'metrics.avg_monthly_income',
   monthly_net_flow: 'metrics.avg_monthly_net_flow',
@@ -825,7 +821,7 @@ function GoalsOverviewRail({
       className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4"
     >
       {summary.map((item) => (
-        <MetricCard key={item.label} layout="kpi" label={item.label}>
+        <MetricCard key={item.label} layout="compact-kpi" label={item.label}>
           <div className="text-[28px] font-light leading-none tracking-tight tabular-nums text-zinc-900">
             {item.value}
           </div>
@@ -836,6 +832,7 @@ function GoalsOverviewRail({
 }
 
 export function GoalsPage() {
+  const { currency: reportingCurrency } = useReportingCurrency()
   const [createOpen, setCreateOpen] = useState(false)
   const goalsQuery = useGoals(false)
   const evaluateGoals = useEvaluateGoals()
@@ -845,7 +842,7 @@ export function GoalsPage() {
   const activeGoals = goals.filter((goal) => goal.status === 'active')
   const savingsGoals = goals.filter(isSavingsGoal)
   const evaluatedGoals = goals.filter((goal) => goal.latest_snapshot).length
-  const currency = quantReport?.metrics?.net_worth?.reporting_currency ?? 'HKD'
+  const currency = reportingCurrency ?? ''
 
   const summary = useMemo(
     () => [
@@ -882,11 +879,18 @@ export function GoalsPage() {
             </Button>
             <Button
               type="button"
+              variant="outline"
               size="sm"
               onClick={() => setCreateOpen(true)}
-              className="h-8 px-2.5 text-[13px] font-medium shadow-none"
+              className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
             >
-              <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+              <HugeiconsIcon
+                icon={PlusSignIcon}
+                size={14}
+                strokeWidth={1.8}
+                className="shrink-0 text-zinc-500"
+                aria-hidden
+              />
               New savings goal
             </Button>
           </>
@@ -895,54 +899,14 @@ export function GoalsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Goals"
         >
           <h1 className="sr-only">Goals</h1>
 
-          <GoalsOverviewRail summary={summary} />
-
-          <Separator className="bg-zinc-200/70" decorative />
-
-          {goalsQuery.isLoading ? (
-            <div className="py-16 text-center text-sm text-zinc-500">Loading goals…</div>
-          ) : goalsQuery.isError ? (
-            <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <p className="text-sm text-zinc-600">Goals could not be loaded.</p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => goalsQuery.refetch()}
-              >
-                Retry
-              </Button>
-            </div>
-          ) : goals.length && selectedGoal ? (
-            <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
-              <section className="min-w-0" aria-label="Goal portfolio">
-                <div className="mb-3 flex items-baseline justify-between gap-3 px-1">
-                  <h2 className="text-[13px] font-medium text-zinc-900">Goal portfolio</h2>
-                  <span className="text-xs tabular-nums text-zinc-400">{goals.length} total</span>
-                </div>
-                <div className="flex flex-col gap-1">
-                  {goals.map((goal) => (
-                    <GoalListItem
-                      key={goal.id}
-                      goal={goal}
-                      active={goal.id === selectedId}
-                      onSelect={() => setSelectedId(goal.id)}
-                      quantReport={quantReport}
-                      currency={currency}
-                    />
-                  ))}
-                </div>
-              </section>
-              <GoalDetail goal={selectedGoal} quantReport={quantReport} />
-            </div>
-          ) : (
+          {!goalsQuery.isLoading && !goalsQuery.isError && goals.length === 0 ? (
             <div
-              className="flex flex-col items-center justify-center gap-4 py-24 text-center"
+              className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
               role="status"
             >
               <HugeiconsIcon
@@ -958,10 +922,12 @@ export function GoalsPage() {
                   Create a savings goal here, or use Vestry to define a quantified target.
                 </p>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => setCreateOpen(true)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
               >
                 <HugeiconsIcon
                   icon={PlusSignIcon}
@@ -971,13 +937,59 @@ export function GoalsPage() {
                   aria-hidden
                 />
                 Create savings goal
-              </button>
+              </Button>
             </div>
+          ) : (
+            <>
+              <GoalsOverviewRail summary={summary} />
+
+              <Separator className="bg-zinc-200/70" decorative />
+
+              {goalsQuery.isLoading ? (
+                <div className="py-16 text-center text-sm text-zinc-500">Loading goals…</div>
+              ) : goalsQuery.isError ? (
+                <div className="flex flex-col items-center gap-3 py-16 text-center">
+                  <p className="text-sm text-zinc-600">Goals could not be loaded.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => goalsQuery.refetch()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : goals.length && selectedGoal ? (
+                <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+                  <section className="min-w-0" aria-label="Goal portfolio">
+                    <div className="mb-3 flex items-baseline justify-between gap-3 px-1">
+                      <h2 className="text-[13px] font-medium text-zinc-900">Goal portfolio</h2>
+                      <span className="text-xs tabular-nums text-zinc-400">
+                        {goals.length} total
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      {goals.map((goal) => (
+                        <GoalListItem
+                          key={goal.id}
+                          goal={goal}
+                          active={goal.id === selectedId}
+                          onSelect={() => setSelectedId(goal.id)}
+                          quantReport={quantReport}
+                          currency={currency}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                  <GoalDetail goal={selectedGoal} quantReport={quantReport} />
+                </div>
+              ) : null}
+
+              <Separator className="bg-zinc-200/70" decorative />
+
+              <DashboardMetricGrid quantReport={quantReport} currency={currency} />
+            </>
           )}
-
-          <Separator className="bg-zinc-200/70" decorative />
-
-          <DashboardMetricGrid quantReport={quantReport} currency={currency} />
         </main>
       </div>
 

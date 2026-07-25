@@ -15,6 +15,7 @@ export function AccountNetworkMark({
   muted = false,
   iconSize = 15,
   className,
+  paintedHeight,
 }: {
   account: AccountNetworkMarkAccount
   /** Soften the system wallet mark in dropdown lists; pills keep full contrast. */
@@ -22,6 +23,8 @@ export function AccountNetworkMark({
   /** Pixel size for the generic wallet icon (brand logos use `className` height). */
   iconSize?: number
   className?: string
+  /** Normalize brand artwork to this visible height instead of its source canvas height. */
+  paintedHeight?: number
 }) {
   const network = resolveCardNetwork(account?.card_network, account?.name ?? '')
   if (!account || network === 'generic') {
@@ -39,6 +42,7 @@ export function AccountNetworkMark({
     <CardNetworkLogo
       network={network}
       tone="brand"
+      paintedHeight={paintedHeight}
       className={cn('shrink-0 object-contain', className ?? 'size-4')}
     />
   )

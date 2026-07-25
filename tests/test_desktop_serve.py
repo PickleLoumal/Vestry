@@ -14,7 +14,10 @@ from vestry.desktop.embedded_pg import PostgresRuntime, pick_port
 from vestry.desktop.spa import mount_spa
 
 
-def test_sentry_scrubber_removes_local_and_free_form_data() -> None:
+def test_sentry_scrubber_removes_local_and_free_form_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(serve, "crash_reports_enabled", lambda: True)
     event = {
         "message": "failed for Alice at /Users/alice/Documents/accounts.csv",
         "user": {"id": "installation-123", "email": "alice@example.com"},
@@ -51,6 +54,7 @@ def test_sentry_scrubber_removes_local_and_free_form_data() -> None:
 
     scrubbed = serve._scrub_sentry_event(event, {})
 
+    assert scrubbed is not None
     assert scrubbed["message"] == "Application error"
     assert scrubbed["user"] == {"id": "installation-123"}
     assert scrubbed["request"] == {"url": "https://api.example.com/users/:id"}
@@ -134,6 +138,63 @@ class TestExportEnvironment:
         assert os.environ["RAG_DB_LOCAL_DSN"].endswith("/vestry_rag")
         assert os.environ["VESTRY_SESSION_SECRET"]
         assert os.environ["VESTRY_USER_UPLOAD_ROOT"] == str(tmp_path / "uploads")
+
+
+def test_desktop_startup_guard_rejects_requests_without_cookie(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VESTRY_DESKTOP_STARTUP_TOKEN", "desktop-secret")
+    app = FastAPI()
+    serve.install_desktop_startup_guard(app)
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/accounts")
+    async def accounts() -> dict[str, str]:
+        return {"status": "private"}
+
+    client = TestClient(app)
+    assert client.get("/health").status_code == 200
+    assert client.get("/accounts").status_code == 403
+    assert (
+        client.get(
+            "/accounts",
+            cookies={"vestry_desktop_startup": "desktop-secret"},
+        ).status_code
+        == 200
+    )
+
+
+def test_failed_migration_restores_pre_migration_snapshot(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = tmp_path / "pre-migration.vestrysnapshot"
+    snapshot.write_bytes(b"snapshot")
+    restored: list[Path] = []
+
+    monkeypatch.setattr(
+        serve,
+        "_run_migrations",
+        lambda _root: (_ for _ in ()).throw(RuntimeError("migration failed")),
+    )
+    monkeypatch.setattr(
+        "vestry.desktop.backups.restore_snapshot",
+        lambda _home, _postgres, _runtime, source: restored.append(source),
+    )
+
+    with pytest.raises(RuntimeError, match="migration failed"):
+        serve._run_migrations_with_rollback(
+            tmp_path,
+            tmp_path,
+            object(),
+            object(),
+            snapshot,
+        )
+
+    assert restored == [snapshot]
 
 
 class TestPostgresRuntime:

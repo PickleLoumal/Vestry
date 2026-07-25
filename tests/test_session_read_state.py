@@ -6,17 +6,21 @@ import asyncpg
 import pytest
 
 from vestry.application.services.session_read_state import SessionReadStateService
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.session_read_state import (
     PostgresSessionReadStateRepository,
 )
 from vestry.runtime import (
-    AnswerPayload,
     RunCompletedEvent,
     RunOutput,
     RunStartedEvent,
     ToolPermissionRequestEvent,
+)
+from vestry.runtime.accounting_barrier import (
+    RunAccountingBarrierStore,
+    open_accounting_manifest,
 )
 from vestry.runtime.chat_run_events import ChatRunEventStore
 
@@ -34,15 +38,42 @@ async def _memory_service_or_skip() -> MemoryService:
         use_tiered_memory=False,
     )
     await service.initialize()
+    async with service._connection():
+        pass
     return service
 
 
 def _completed(run_id: str) -> RunCompletedEvent:
+    document = AnswerDocument.create(
+        document_id=f"doc-{run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text="Completed response",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{run_id}",
+        run_id=run_id,
+        session_id=f"session-{run_id}",
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
     return RunCompletedEvent(
         run_id=run_id,
         sequence=0,
         output=RunOutput(
-            answer=AnswerPayload(format="markdown", text="Completed response")
+            document=document,
+            attribution=attribution,
         ),
     )
 
@@ -151,7 +182,6 @@ async def test_attention_cursor_ignores_progress_but_counts_permission_and_owner
                 RunStartedEvent(
                     run_id=run_id,
                     sequence=0,
-                    graph="vestry_langgraph",
                     input="Need approval",
                     thread_id=session_id,
                 )
@@ -230,11 +260,12 @@ async def test_unread_cursor_survives_memory_service_restart() -> None:
 
     await memory.register_session(session_id, user_id=user_id)
     record = (
-        await ChatRunEventStore(memory=memory).append_batch(
+        await ChatRunEventStore(memory=memory).commit_terminal(
             run_id=run_id,
             session_id=session_id,
             user_id=user_id,
-            events=[_completed(run_id)],
+            items=(),
+            terminal=_completed(run_id),
         )
     )[0]
     await memory.close()
@@ -280,11 +311,20 @@ async def test_session_deletion_removes_read_cursor_and_event_log() -> None:
 
     try:
         await memory.register_session(session_id, user_id=user_id)
-        await ChatRunEventStore(memory=memory).append_batch(
+        await ChatRunEventStore(memory=memory).commit_terminal(
             run_id=run_id,
             session_id=session_id,
             user_id=user_id,
-            events=[_completed(run_id)],
+            items=(),
+            terminal=_completed(run_id),
+        )
+        await open_accounting_manifest(
+            store=RunAccountingBarrierStore(memory=memory),
+            user_id=user_id,
+            session_id=session_id,
+            run_id=run_id,
+            terminal_event="run_completed",
+            job_kinds=(),
         )
 
         await memory.delete_session(session_id, user_id=user_id)
@@ -298,8 +338,19 @@ async def test_session_deletion_removes_read_cursor_and_event_log() -> None:
                 "SELECT COUNT(*) FROM chat_run_events WHERE session_id = $1",
                 session_id,
             )
+            accounting_count = await conn.fetchval(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM rag_run_accounting_barriers
+                     WHERE session_id = $1)
+                  + (SELECT COUNT(*) FROM rag_run_accounting_events
+                     WHERE session_id = $1)
+                """,
+                session_id,
+            )
         assert cursor_count == 0
         assert event_count == 0
+        assert accounting_count == 0
     finally:
         async with memory._connection() as conn:
             await conn.execute(

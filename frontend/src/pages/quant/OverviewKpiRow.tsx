@@ -15,6 +15,7 @@ import type { QuantReport } from '@/shared/api/types'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { ArrowDownIcon, ArrowUpIcon } from '@radix-ui/react-icons'
 import { type ReactNode, useMemo } from 'react'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 
 const KPI_TICKS = 40
 const KPI_TICK_INDICES = Array.from({ length: KPI_TICKS }, (_, tick) => tick)
@@ -172,10 +173,7 @@ function KpiMomRow({
   if (mom.mode === 'dash') {
     return (
       <Skeleton
-        className={cn(
-          'rounded-md bg-zinc-200/80',
-          compact ? 'h-2.5 w-14' : 'h-3 w-16'
-        )}
+        className={cn('rounded-md bg-zinc-200/80', compact ? 'h-2.5 w-14' : 'h-3 w-16')}
         aria-label="Comparison unavailable"
       />
     )
@@ -324,7 +322,9 @@ function expenseBudgetStrip(
   const tb = budgetPlan?.total_amount ?? 0
   const ts = budgetPlan?.spent ?? 0
   const dailyBudget = budgetPlan?.daily_budget_amount ?? 0
-  const budgetCurrency = budgetPlan?.currency ?? reportingCurrency
+  // Budget totals are reporting-currency values. The persisted Settings value
+  // wins even if a stale API payload still carries an older currency label.
+  const budgetCurrency = reportingCurrency
   const paceMarker = clamp01((budgetPlan?.pace?.expected_pct ?? 0) / 100)
 
   if (budgetPlan && tb > 0) {
@@ -366,7 +366,8 @@ export type ExpenseKpiBlock = {
 
 export function buildExpenseKpiBlock(
   report: QuantReport | null | undefined,
-  budgetPlan: BudgetPlanResponse | null | undefined
+  budgetPlan: BudgetPlanResponse | null | undefined,
+  reportingCurrency: string
 ): ExpenseKpiBlock {
   const metrics = report?.metrics
   const nw = metrics?.net_worth
@@ -390,7 +391,6 @@ export function buildExpenseKpiBlock(
     Number.isFinite(priMtd)
       ? momCompare(curMtd, priMtd, true)
       : momCompare(expense, prevExpense, true)
-  const reportingCurrency = nw?.reporting_currency ?? 'HKD'
   const maxExp = exp6.length ? Math.max(...exp6, 1e-9) : 1
   const gaugeRatio = expense / maxExp
   const expenseHi = exp6.length ? Math.max(...exp6, expense, 1e-9) : Math.max(expense, 1e-9)
@@ -691,6 +691,7 @@ export function ExpenseKpiToolbarPanel({
 export function OverviewKpiRow({
   report,
   isLoading,
+  reportingCurrency,
   savingsGoals,
   startDate,
   endDate,
@@ -699,6 +700,8 @@ export function OverviewKpiRow({
 }: {
   report: QuantReport | null | undefined
   isLoading: boolean
+  /** Settings reporting currency; the page-level hook is the only preference source. */
+  reportingCurrency: string | null
   /** Savings goals own the accounts included in the Total savings KPI. */
   savingsGoals?: Goal[] | undefined
   /** Resolved YYYY-MM-DD bounds from the page-level PeriodSelector. */
@@ -726,7 +729,6 @@ export function OverviewKpiRow({
     const metrics = report?.metrics
     const nw = metrics?.net_worth
     const snaps = [...(metrics?.monthly_snapshots ?? [])].sort(compareMonthlySnapshots)
-    const reportingCurrency = nw?.reporting_currency ?? 'HKD'
     const { savingsTotal, savingsTargetTotal, unavailableReason } = aggregateSavingsGoalKpi(
       savingsGoals,
       reportingCurrency
@@ -744,7 +746,7 @@ export function OverviewKpiRow({
     const momSavings: MomDisplay = { mode: 'dash' }
 
     return {
-      currency: reportingCurrency,
+      currency: reportingCurrency ?? '',
       balance,
       income,
       expense,
@@ -756,18 +758,27 @@ export function OverviewKpiRow({
       momExpense,
       momSavings,
     }
-  }, [report, savingsGoals, summaryData, priorSummaryData])
+  }, [priorSummaryData, report, reportingCurrency, savingsGoals, summaryData])
 
-  if (isLoading || (hasRange && summaryPending && summaryData === undefined)) {
+  if (
+    isLoading ||
+    !reportingCurrency ||
+    (hasRange && summaryPending && summaryData === undefined)
+  ) {
     return (
       <div
-        className={cn('grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4', cardGridClassName, className)}
+        className={cn(
+          'grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4',
+          cardGridClassName,
+          className
+        )}
       >
         {KPI_LOADING_CARD_KEYS.map((key) => (
           <MetricCard
             key={key}
             layout="kpi"
             label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
+            labelClassName="vestry-type-small quant-overview-title"
           >
             <Skeleton className="h-12 w-full rounded-lg" />
           </MetricCard>
@@ -813,21 +824,30 @@ export function OverviewKpiRow({
 
   return (
     <div
-      className={cn('grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4', cardGridClassName, className)}
+      className={cn(
+        'grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4',
+        cardGridClassName,
+        className
+      )}
     >
       {cards.map((c) => {
         const unavailableText = 'unavailableText' in c ? c.unavailableText : null
         return (
-          <MetricCard key={c.title} layout="kpi" label={c.title} className="relative">
-            {/* NumberFlow reserves digit-roll height (~46px vs 28px text); pull up to keep label gap. */}
-            <p className="-mt-2 text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
+          <MetricCard
+            key={c.title}
+            layout="kpi"
+            label={c.title}
+            labelClassName="vestry-type-small quant-overview-title"
+            className="relative"
+          >
+            <p className="vestry-type-money text-foreground">
               {c.amount === null ? (
                 <span aria-label={unavailableText ?? 'Total unavailable'}>—</span>
               ) : (
                 <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
               )}
             </p>
-            <p className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
+            <div className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
               {unavailableText ? (
                 <span className="text-muted-foreground">{unavailableText}</span>
               ) : 'savingsDetail' in c && c.savingsDetail ? (
@@ -855,7 +875,7 @@ export function OverviewKpiRow({
                   }
                 />
               )}
-            </p>
+            </div>
           </MetricCard>
         )
       })}

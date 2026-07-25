@@ -1,4 +1,6 @@
 import { MetricCard } from '@/components/ui/MetricCard'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { useMemo } from 'react'
@@ -8,7 +10,7 @@ import { type UpcomingBill, collectUpcomingBills, formatMoney, getCurrencySymbol
 interface UpcomingBillsTimelineProps {
   subscriptions: SubscriptionResponse[]
   windowDays?: number
-  baseCurrency?: string
+  baseCurrency: string
 }
 
 interface DayCell {
@@ -19,10 +21,7 @@ interface DayCell {
   bills: UpcomingBill[]
 }
 
-function buildDayCells(bills: UpcomingBill[], windowDays: number): DayCell[] {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-
+function buildDayCells(bills: UpcomingBill[], windowDays: number, today: Date): DayCell[] {
   const cells: DayCell[] = []
   for (let i = 0; i <= windowDays; i += 1) {
     const date = new Date(today)
@@ -49,14 +48,19 @@ function formatTooltipDate(date: Date): string {
 export function UpcomingBillsTimeline({
   subscriptions,
   windowDays = 30,
-  baseCurrency = 'HKD',
+  baseCurrency,
 }: UpcomingBillsTimelineProps) {
+  const timezone = useProfileTimezone()
+  const today = useMemo(
+    () => dateFromLocalDateKey(getLocalDateKey(new Date(), timezone)),
+    [timezone]
+  )
   const bills = useMemo(
-    () => collectUpcomingBills(subscriptions, windowDays),
-    [subscriptions, windowDays]
+    () => collectUpcomingBills(subscriptions, windowDays, today),
+    [subscriptions, windowDays, today]
   )
 
-  const cells = useMemo(() => buildDayCells(bills, windowDays), [bills, windowDays])
+  const cells = useMemo(() => buildDayCells(bills, windowDays, today), [bills, windowDays, today])
 
   const totalAhead = useMemo(
     () => bills.reduce((sum, bill) => sum + bill.subscription.amount, 0),

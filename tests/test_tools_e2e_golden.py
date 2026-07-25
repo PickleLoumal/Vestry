@@ -10,20 +10,27 @@ Run: ./venv/bin/python -m pytest tests/test_tools_e2e_golden.py -q
 
 from __future__ import annotations
 
+from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import numpy as np
 import numpy_financial as npf
 import pytest
 
 from vestry.agents.quant.engines.cashflow import CashFlowEngine
-from vestry.agents.quant.engines.scoring import ScoringEngine, calculate_burn_stats, detect_anomalies
+from vestry.agents.quant.engines.scoring import (
+    ScoringEngine,
+    calculate_burn_stats,
+    detect_anomalies,
+)
 from vestry.agents.quant.engines.valuation import ValuationEngine
 
 
 # ---------------------------------------------------------------------------
 # Valuation engine: payment / DSCR cross-checked vs numpy-financial
 # ---------------------------------------------------------------------------
+
 
 def test_valuation_monthly_payment_matches_npf_pmt() -> None:
     principal = 1_000_000.0
@@ -53,7 +60,9 @@ def test_valuation_monthly_payment_matches_npf_pmt() -> None:
 
 def test_valuation_dscr_infinite_when_no_debt_service() -> None:
     engine = ValuationEngine()
-    assert engine.calculate_dscr(monthly_income=10_000.0, monthly_debt_service=0.0) == float("inf")
+    assert engine.calculate_dscr(
+        monthly_income=10_000.0, monthly_debt_service=0.0
+    ) == float("inf")
 
 
 def test_valuation_prepay_vs_invest_prefers_invest_when_market_beats_mortgage() -> None:
@@ -73,6 +82,7 @@ def test_valuation_prepay_vs_invest_prefers_invest_when_market_beats_mortgage() 
 # ---------------------------------------------------------------------------
 # Cashflow: deterministic fallback runway (no Cashflower dependency)
 # ---------------------------------------------------------------------------
+
 
 def test_cashflow_fallback_negative_net_runway_is_liquid_over_burn() -> None:
     engine = CashFlowEngine()
@@ -97,7 +107,9 @@ def test_cashflow_fallback_uses_explicit_monthly_burn() -> None:
     assert proj.base_scenario_months == pytest.approx(20.0)
 
 
-def test_cashflow_life_event_total_income_loss_shortens_runway_when_already_burning() -> None:
+def test_cashflow_life_event_total_income_loss_shortens_runway_when_already_burning() -> (
+    None
+):
     """Already negative monthly net (small burn); losing all income increases burn to full expense."""
     engine = CashFlowEngine()
     liquid = 50_000.0
@@ -133,12 +145,15 @@ def test_cashflow_life_event_partial_income_shock() -> None:
 # Monte Carlo bankruptcy: deterministic RNG
 # ---------------------------------------------------------------------------
 
+
 def _rng(seed: int):
     """Seeded Generator without calling ``default_rng`` (avoids monkeypatch recursion)."""
     return np.random.Generator(np.random.PCG64(seed))
 
 
-def test_bankruptcy_probability_stressed_profile_high(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bankruptcy_probability_stressed_profile_high(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import vestry.agents.quant.engines.cashflow as cf
 
     monkeypatch.setattr(cf.np.random, "default_rng", lambda *a, **k: _rng(99999))
@@ -153,7 +168,9 @@ def test_bankruptcy_probability_stressed_profile_high(monkeypatch: pytest.Monkey
     assert out["bankruptcy_probability"] > 0.4
 
 
-def test_bankruptcy_probability_safe_profile_near_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bankruptcy_probability_safe_profile_near_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import vestry.agents.quant.engines.cashflow as cf
 
     monkeypatch.setattr(cf.np.random, "default_rng", lambda *a, **k: _rng(12345))
@@ -173,6 +190,7 @@ def test_bankruptcy_probability_safe_profile_near_zero(monkeypatch: pytest.Monke
 # Scoring (scipy): burn stats + z-score anomalies
 # ---------------------------------------------------------------------------
 
+
 def test_scoring_burn_stats_golden_series() -> None:
     series = [100.0, 120.0, 90.0, 110.0]
     stats = calculate_burn_stats(series)
@@ -190,15 +208,32 @@ def test_scoring_anomaly_zscore_finds_spike() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Tool impl → facts (orchestrator path)
+# Tool implementation → canonical evidence (orchestrator path)
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
-async def test_valuation_prepay_impl_end_to_end_facts() -> None:
+async def test_valuation_prepay_impl_end_to_end_evidence() -> None:
     from vestry.agents.quant import tools as qt
     from vestry.orchestrator import tools as ot
 
-    agent = SimpleNamespace(valuation_engine=ValuationEngine())
+    class _Repo:
+        async def get_reporting_currency(self):
+            return "HKD"
+
+        async def get_monthly_cashflow(self, *, months: int):
+            return []
+
+        async def get_net_worth(self, *, avg_monthly_expense: float):
+            return {
+                "reporting_currency": "HKD",
+                "net_worth": 0,
+                "total_assets": 0,
+                "total_liabilities": 0,
+                "financial_structure": {"liquid_assets": 0},
+            }
+
+    agent = SimpleNamespace(valuation_engine=ValuationEngine(), sql_repo=_Repo())
     raw = await qt.valuation_prepay_vs_invest_impl(
         agent,
         prepay_amount=150_000.0,
@@ -206,10 +241,10 @@ async def test_valuation_prepay_impl_end_to_end_facts() -> None:
         expected_return=0.09,
         years=12,
     )
-    enriched = ot._attach_facts("valuation_prepay_vs_invest", raw)
+    enriched = ot._attach_evidence("valuation_prepay_vs_invest", raw)
     assert enriched["recommendation"] in ("invest", "prepay")
-    assert "facts" in enriched
-    labels = {f["label"] for f in enriched["facts"]}
+    assert "evidence" in enriched
+    labels = {item["label"] for item in enriched["evidence"]}
     assert "Prepay NPV" in labels or "Invest NPV" in labels
 
 
@@ -217,33 +252,59 @@ async def test_valuation_prepay_impl_end_to_end_facts() -> None:
 async def test_quant_eval_formula_end_to_end() -> None:
     from vestry.agents.quant import tools as qt
 
-    class _Repo:
-        async def get_net_worth(self, avg_monthly_expense: float = 0.0):
-            return {
-                "net_worth": 100.0,
-                "total_assets": 200.0,
-                "total_liabilities": 100.0,
-                "base_currency": "HKD",
-                "financial_structure": {"liquid_assets": 50.0},
-            }
-
-    agent = SimpleNamespace(sql_repo=_Repo())
+    agent = SimpleNamespace()
     out = await qt.quant_eval_formula_impl(
         agent,
-        formulas=[{"label": "ratio", "formula": "liquid_assets / net_worth * 100", "expected": 50.0}],
+        formulas=[
+            {
+                "label": "ratio",
+                "formula": "liquid_assets / net_worth * percent_scale",
+                "expected": 50.0,
+                "unit": "percentage",
+            }
+        ],
+        extra_context={
+            "liquid_assets": {"value": 50, "evidence_alias": "e_11111111111111111111"},
+            "net_worth": {"value": 100, "evidence_alias": "e_22222222222222222222"},
+            "percent_scale": {
+                "value": 100,
+                "dimension": "scalar",
+                "provenance": "unit_conversion",
+                "conversion": "ratio_to_percentage",
+            },
+        },
+        _quantity_context={
+            "liquid_assets": {
+                "decimal_value": Decimal("50"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+            },
+            "net_worth": {
+                "decimal_value": Decimal("100"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+            },
+        },
     )
     assert out["results"][0]["ok"] is True
-    assert out["results"][0]["computed"] == pytest.approx(50.0)
+    assert out["results"][0]["computed"] == "50.0"
+    assert out["results"][0]["attribution_expression"] == "x0 / x1 * x2"
 
 
 @pytest.mark.asyncio
-async def test_cashflow_bankruptcy_impl_uses_seeded_mc(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_cashflow_bankruptcy_impl_uses_seeded_mc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import vestry.agents.quant.engines.cashflow as cf
     from vestry.agents.quant import tools as qt
 
     monkeypatch.setattr(cf.np.random, "default_rng", lambda *a, **k: _rng(42))
     agent = SimpleNamespace(
-        sql_repo=SimpleNamespace(),
+        sql_repo=SimpleNamespace(
+            get_reporting_currency=AsyncMock(return_value="HKD")
+        ),
         cashflow_engine=CashFlowEngine(),
     )
     out = await qt.cashflow_bankruptcy_prob_impl(

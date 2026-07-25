@@ -8,7 +8,6 @@ import { budgetAllocationColorByKey } from '../ToolPermissionCard/budgetPlan/Bud
 import { useProposalGroupController } from '../ToolPermissionCard/controller'
 import type { ProposalGroupView } from '../proposals/types'
 import {
-  PROPOSAL_FACTS,
   buildBudgetPlanProposalGroup,
   setupToolPermissionCardMocks,
 } from './ToolPermissionCard.testSupport'
@@ -57,7 +56,6 @@ describe('ToolPermissionCard.budgetPlan', () => {
         onApproveProposalGroupItem={onApproveProposalGroupItem}
         onRejectProposalGroup={vi.fn()}
         onEditProposalGroupItem={vi.fn()}
-        facts={PROPOSAL_FACTS}
       />
     )
 
@@ -66,8 +64,7 @@ describe('ToolPermissionCard.budgetPlan', () => {
       'true'
     )
     expect(screen.queryByText('Version 4')).not.toBeInTheDocument()
-    expect(screen.getByText('50,000 HKD')).toBeInTheDocument()
-    expect(screen.queryByText(/\[ref:q_038\]/)).not.toBeInTheDocument()
+    expect(screen.getByText(/月均收入 50,000 HKD/)).toBeInTheDocument()
     expect(screen.getByText('Reallocate inside current cap')).toBeInTheDocument()
     expect(screen.getAllByText('餐饮').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('购物').length).toBeGreaterThanOrEqual(1)
@@ -122,7 +119,6 @@ describe('ToolPermissionCard.budgetPlan', () => {
         onRejectProposalGroup={vi.fn()}
         onRejectProposalGroupItem={vi.fn()}
         onEditProposalGroupItem={vi.fn()}
-        facts={PROPOSAL_FACTS}
       />
     )
 
@@ -158,7 +154,6 @@ describe('ToolPermissionCard.budgetPlan', () => {
         onRejectProposalGroup={onRejectProposalGroup}
         onRejectProposalGroupItem={onRejectProposalGroupItem}
         onEditProposalGroupItem={vi.fn()}
-        facts={PROPOSAL_FACTS}
       />
     )
 
@@ -178,7 +173,6 @@ describe('ToolPermissionCard.budgetPlan', () => {
         onRejectProposalGroup={vi.fn()}
         onRejectProposalGroupItem={vi.fn()}
         onEditProposalGroupItem={vi.fn()}
-        facts={PROPOSAL_FACTS}
       />
     )
 
@@ -238,7 +232,6 @@ describe('ToolPermissionCard.budgetPlan', () => {
         onRejectProposalGroup={vi.fn()}
         onRejectProposalGroupItem={vi.fn()}
         onEditProposalGroupItem={vi.fn()}
-        facts={PROPOSAL_FACTS}
       />
     )
 

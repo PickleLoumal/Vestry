@@ -9,6 +9,34 @@ ToolReferenceKind = Literal["json_ref", "text_ref"]
 
 
 @dataclass(frozen=True, slots=True)
+class DiscoveredCapability:
+    tool_ref: str
+    schema_digest: str
+    catalog_revision: str
+    discovered_at_turn: int
+    source: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "tool_ref": self.tool_ref,
+            "schema_digest": self.schema_digest,
+            "catalog_revision": self.catalog_revision,
+            "discovered_at_turn": self.discovered_at_turn,
+            "source": self.source,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> DiscoveredCapability:
+        return cls(
+            tool_ref=str(payload["tool_ref"]),
+            schema_digest=str(payload["schema_digest"]),
+            catalog_revision=str(payload["catalog_revision"]),
+            discovered_at_turn=int(payload["discovered_at_turn"]),
+            source=str(payload["source"]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class ToolResultRef:
     reference_id: str
     session_id: str
@@ -55,7 +83,7 @@ class ToolResultRef:
         }
 
     @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> "ToolResultRef":
+    def from_dict(cls, payload: dict[str, Any]) -> ToolResultRef:
         preview = payload.get("preview")
         return cls(
             reference_id=str(payload["reference_id"]),
@@ -99,7 +127,7 @@ class ContentReplacementRecord:
         }
 
     @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> "ContentReplacementRecord":
+    def from_dict(cls, payload: dict[str, Any]) -> ContentReplacementRecord:
         return cls(
             call_id=str(payload["call_id"]),
             tool_name=str(payload["tool_name"]),
@@ -121,7 +149,9 @@ class ContentReplacementRecord:
 
 @dataclass(slots=True)
 class ToolRuntimeState:
-    discovered_tool_names: set[str] = field(default_factory=set)
+    discovered_capabilities: dict[str, DiscoveredCapability] = field(
+        default_factory=dict
+    )
     permission_overrides: dict[str, str] = field(default_factory=dict)
     invoked_skills: list[dict[str, Any]] = field(default_factory=list)
     # Canonical skill ids currently "active" (loaded by the LLM via the Skill
@@ -141,10 +171,10 @@ class ToolRuntimeState:
     )
 
     def __post_init__(self) -> None:
-        self.discovered_tool_names = {
-            name.strip()
-            for name in self.discovered_tool_names
-            if isinstance(name, str) and name.strip()
+        self.discovered_capabilities = {
+            grant.tool_ref: grant
+            for grant in self.discovered_capabilities.values()
+            if grant.tool_ref and grant.schema_digest and grant.catalog_revision
         }
         self.permission_overrides = {
             str(call_id): str(decision)
@@ -180,7 +210,7 @@ class ToolRuntimeState:
     @property
     def is_empty(self) -> bool:
         return not (
-            self.discovered_tool_names
+            self.discovered_capabilities
             or self.permission_overrides
             or self.invoked_skills
             or self.active_skills
@@ -191,7 +221,7 @@ class ToolRuntimeState:
     @property
     def has_persisted_state(self) -> bool:
         return bool(
-            self.discovered_tool_names
+            self.discovered_capabilities
             or self.permission_overrides
             or self.invoked_skills
             or self._tool_result_refs
@@ -200,6 +230,12 @@ class ToolRuntimeState:
 
     def record_invoked_skill(self, record: dict[str, Any]) -> None:
         self.invoked_skills.append(dict(record))
+
+    def grant_capability(self, grant: DiscoveredCapability) -> None:
+        self.discovered_capabilities[grant.tool_ref] = grant
+
+    def capability_grant(self, tool_ref: str) -> DiscoveredCapability | None:
+        return self.discovered_capabilities.get(tool_ref)
 
     def replacement_for_call(self, call_id: str) -> ContentReplacementRecord | None:
         return self._content_replacements.get(call_id)
@@ -264,7 +300,13 @@ class ToolRuntimeState:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "discovered_tool_names": sorted(self.discovered_tool_names),
+            "discovered_capabilities": [
+                grant.to_dict()
+                for grant in sorted(
+                    self.discovered_capabilities.values(),
+                    key=lambda item: item.tool_ref,
+                )
+            ],
             "permission_overrides": dict(self.permission_overrides),
             "invoked_skills": [dict(x) for x in self.invoked_skills],
             "content_replacements": [
@@ -276,7 +318,7 @@ class ToolRuntimeState:
         }
 
     @classmethod
-    def from_dict(cls, payload: dict[str, Any] | None) -> "ToolRuntimeState":
+    def from_dict(cls, payload: dict[str, Any] | None) -> ToolRuntimeState:
         invoked: list[dict[str, Any]] = []
         active: list[str] = []
         if isinstance(payload, dict):
@@ -286,10 +328,15 @@ class ToolRuntimeState:
             raw_active = payload.get("active_skills")
             if isinstance(raw_active, list):
                 active = [str(x) for x in raw_active if isinstance(x, str)]
+        discovered: dict[str, DiscoveredCapability] = {}
+        if isinstance(payload, dict):
+            for raw_grant in payload.get("discovered_capabilities") or []:
+                if not isinstance(raw_grant, dict):
+                    continue
+                grant = DiscoveredCapability.from_dict(raw_grant)
+                discovered[grant.tool_ref] = grant
         state = cls(
-            discovered_tool_names=set(payload.get("discovered_tool_names") or [])
-            if isinstance(payload, dict)
-            else set(),
+            discovered_capabilities=discovered,
             permission_overrides=dict(payload.get("permission_overrides") or {})
             if isinstance(payload, dict)
             else {},
@@ -317,7 +364,7 @@ class ToolRuntimeState:
 def merge_tool_runtime_state_payloads(
     payloads: Iterable[dict[str, Any] | None],
 ) -> dict[str, Any] | None:
-    discovered_tool_names: set[str] = set()
+    discovered_capabilities: dict[str, DiscoveredCapability] = {}
     permission_overrides: dict[str, str] = {}
     merged_invoked: list[dict[str, Any]] = []
     replacement_records: dict[str, ContentReplacementRecord] = {}
@@ -333,7 +380,7 @@ def merge_tool_runtime_state_payloads(
             continue
 
         found_state = True
-        discovered_tool_names.update(next_state.discovered_tool_names)
+        discovered_capabilities.update(next_state.discovered_capabilities)
         permission_overrides.update(next_state.permission_overrides)
         merged_invoked.extend(dict(x) for x in next_state.invoked_skills)
 
@@ -349,7 +396,7 @@ def merge_tool_runtime_state_payloads(
         return None
 
     merged_state = ToolRuntimeState(
-        discovered_tool_names=discovered_tool_names,
+        discovered_capabilities=discovered_capabilities,
         permission_overrides=permission_overrides,
         invoked_skills=merged_invoked,
     )
@@ -378,6 +425,7 @@ def merge_tool_runtime_state_payloads(
 
 __all__ = [
     "ContentReplacementRecord",
+    "DiscoveredCapability",
     "ToolResultRef",
     "ToolRuntimeState",
     "merge_tool_runtime_state_payloads",

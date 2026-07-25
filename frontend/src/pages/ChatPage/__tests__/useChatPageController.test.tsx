@@ -5,11 +5,11 @@
  * {@link ChatTranscriptStore} exposed by {@link ChatStreamProvider}. It no
  * longer REST-loads history on mount — transcripts arrive via WS replay — and,
  * critically, switching/creating/deleting sessions must NOT interrupt an
- * in-flight server run (`b-no-session-switch-interrupt`). REST `/history`
- * survives only as the legacy fallback driven by `transcript_source: "legacy"`.
+ * in-flight server run (`b-no-session-switch-interrupt`).
  */
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -25,7 +25,6 @@ const mocks = vi.hoisted(() => ({
   scrollTranscriptToBottom: vi.fn(),
   handleScroll: vi.fn(),
   invalidateLedgerDerivedQueries: vi.fn(),
-  captureTelemetryEvent: vi.fn(),
 }))
 
 const authMocks = vi.hoisted(() => ({
@@ -55,10 +54,6 @@ vi.mock('@/components/transactions/api', () => ({
   invalidateLedgerDerivedQueries: mocks.invalidateLedgerDerivedQueries,
 }))
 
-vi.mock('@/lib/telemetry', () => ({
-  captureTelemetryEvent: mocks.captureTelemetryEvent,
-}))
-
 vi.mock('@/contexts/UserAuthContext', () => ({
   useUserAuth: () => authMocks.state,
 }))
@@ -70,20 +65,15 @@ vi.mock('../chatModelSelection', () => ({
   isAllowedChatModelId: (modelId: string) =>
     modelId.startsWith('glm') || modelId.startsWith('glm-5.'),
   getModelById: (modelId: string) => ({
-    id: modelId,
-    provider: modelId.startsWith('gemini')
-      ? 'gemini'
-      : modelId.startsWith('glm')
-        ? 'glm'
-        : 'xai',
+    id:
+      modelId === 'glm-thinking'
+        ? 'glm-5.2-effort-high'
+        : modelId === 'glm-thinking-max'
+          ? 'glm-5.2-effort-max'
+          : modelId,
+    provider: modelId.startsWith('gemini') ? 'gemini' : modelId.startsWith('glm') ? 'glm' : 'xai',
     providerModel: modelId.startsWith('glm') ? 'glm-5.2' : 'grok-4.3-latest',
   }),
-  providerOptionsForChatModel: (modelId: string) => {
-    if (!modelId.startsWith('glm')) return undefined
-    if (modelId === 'glm-thinking-max') return { thinking: true, reasoning_effort: 'max' as const }
-    if (modelId === 'glm-thinking') return { thinking: true, reasoning_effort: 'high' as const }
-    return { thinking: false }
-  },
 }))
 
 vi.mock('../useChatScroll', () => ({
@@ -140,43 +130,35 @@ const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: ++seq,
 const runStarted = (runId: string, input: string): RuntimeStreamEvent =>
   parseJson(`{
     "event": "run_started", "run_id": "${runId}", "sequence": 0,
-    "graph": "vestry_langgraph", "input": "${input}", "thread_id": "s", "metadata": {}
+    "input": "${input}", "thread_id": "s", "metadata": {}
   }`)
 
-const runCompleted = (runId: string, text: string): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "run_completed", "run_id": "${runId}", "sequence": 1,
-    "output": {
-      "answer": { "format": "markdown", "text": "${text}", "visibility": "user" },
-      "evidence": { "records": [], "provenance": [] },
-      "artifacts": [], "usage": null, "duration_ms": null
-    }
-  }`)
-
-const runCompletedWithUsage = (runId: string, text: string): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "run_completed", "run_id": "${runId}", "sequence": 1,
-    "output": {
-      "answer": { "format": "markdown", "text": "${text}", "visibility": "user" },
-      "evidence": { "records": [], "provenance": [] },
-      "artifacts": [],
-      "usage": { "input_tokens": 12345, "output_tokens": 678, "reasoning_tokens": 90 },
-      "duration_ms": null
-    }
-  }`)
-
-const buildHistoryItem = () => ({
-  id: 'hist-1',
-  query: 'stored question',
-  created_at: '2026-03-24T00:00:00Z',
-  response_summary: 'Stored answer',
-  source_urls: [],
-  references: [],
-  formulas: {},
-  parts: [{ type: 'text', text: 'Stored answer' }],
-  facts: [],
-  formula_fact_ids: {},
-})
+const runCompleted = (
+  runId: string,
+  text: string,
+  usage: {
+    input_tokens: number
+    cached_input_tokens: number
+    output_tokens: number
+    reasoning_tokens: number
+  } | null = null
+): RuntimeStreamEvent => {
+  const answer = attributedAnswerFixture(text, { runId, sessionId: 's' })
+  return {
+    event: 'run_completed',
+    run_id: runId,
+    sequence: 1,
+    node: null,
+    output: {
+      document: answer.document,
+      attribution: answer.attribution,
+      artifacts: [],
+      usage,
+      duration_ms: null,
+      provider_model: null,
+    },
+  }
+}
 
 let storage: Record<string, string> = {}
 let queryClient: QueryClient
@@ -221,7 +203,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     mocks.customFetch.mockReset()
     mocks.requestScrollToActiveMessage.mockReset()
     mocks.scrollTranscriptToBottom.mockReset()
-    mocks.captureTelemetryEvent.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -256,14 +237,14 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     storage[MODEL_STORAGE_KEY] = 'glm-thinking'
     const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
-    expect(result.current.modelPreference).toBe('glm-thinking')
+    expect(result.current.modelPreference).toBe('glm-5.2-effort-high')
   })
 
   it('accepts a stored GLM max-effort model preference', async () => {
     storage[MODEL_STORAGE_KEY] = 'glm-thinking-max'
     const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
-    expect(result.current.modelPreference).toBe('glm-thinking-max')
+    expect(result.current.modelPreference).toBe('glm-5.2-effort-max')
   })
 
   it('starts a fresh session ready and empty when no session is stored', async () => {
@@ -355,9 +336,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     const prefillWrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter
-          initialEntries={[`/chat?new=1&prefill=${encodeURIComponent(prefill)}`]}
-        >
+        <MemoryRouter initialEntries={[`/chat?new=1&prefill=${encodeURIComponent(prefill)}`]}>
           <ChatStreamProvider>{children}</ChatStreamProvider>
         </MemoryRouter>
       </QueryClientProvider>
@@ -450,32 +429,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     )
   })
 
-  it('adds completed run token usage to product telemetry', async () => {
-    mocks.customFetch.mockResolvedValue({})
-    const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), { wrapper })
-
-    act(() => {
-      client()?.emitEnvelope(env(runStarted('usage-run', 'measure this run')))
-    })
-    await waitFor(() => {
-      expect(result.current.isProcessing).toBe(true)
-    })
-
-    act(() => {
-      client()?.emitEnvelope(env(runCompletedWithUsage('usage-run', 'Measured answer')))
-    })
-
-    await waitFor(() => {
-      expect(mocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_completed', {
-        result: 'completed',
-        input_tokens: 12_345,
-        output_tokens: 678,
-        reasoning_tokens: 90,
-      })
-    })
-  })
-
   it('advances the durable read cursor through the attention event rendered by replay', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'read-session'
     mocks.customFetch.mockResolvedValue({
@@ -546,29 +499,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       await vi.advanceTimersByTimeAsync(120_000)
     })
     expect(mocks.customFetch).toHaveBeenCalledTimes(1)
-  })
-
-  it('falls back to REST /history when replay reports a legacy transcript', async () => {
-    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'legacy-session'
-    mocks.customFetch.mockImplementation((url: string) => {
-      if (url.includes('/history')) {
-        return Promise.resolve([buildHistoryItem()])
-      }
-      return Promise.resolve([])
-    })
-
-    const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), { wrapper })
-
-    act(() => {
-      client()?.replayComplete(0, 'legacy')
-    })
-
-    await waitFor(() => {
-      expect(result.current.chatHistory.length).toBeGreaterThan(0)
-    })
-    expect(mocks.customFetch).toHaveBeenCalledWith('/agents/sessions/legacy-session/history')
-    expect(result.current.chatHistory[0].content).toBe('stored question')
   })
 
   it('handleNewSession resets to a fresh empty session without interrupting', async () => {

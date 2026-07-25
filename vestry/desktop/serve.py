@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import base64
+import hmac
 import os
 import secrets
 import sys
@@ -38,6 +39,7 @@ from vestry.desktop.embedded_pg import (
     EmbeddedPostgres,
     EmbeddedPostgresError,
 )
+from vestry.infrastructure.telemetry_consent import crash_reports_enabled
 
 DEFAULT_API_PORT = 8642
 DEFAULT_PG_PORT = 5842
@@ -45,6 +47,7 @@ LEDGER_DB_NAME = "vestry_ledger"
 RAG_DB_NAME = "vestry_rag"
 _STATIC_ROOT_ENV = "VESTRY_DESKTOP_STATIC_ROOT"
 _NO_SPA_ENV = "VESTRY_DESKTOP_NO_SPA"
+_DESKTOP_STARTUP_COOKIE = "vestry_desktop_startup"
 
 _SAFE_URL_PATH_SEGMENTS = {
     "accounts",
@@ -142,8 +145,12 @@ def _safe_scalar_record(
     }
 
 
-def _scrub_sentry_event(event: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any]:
+def _scrub_sentry_event(
+    event: dict[str, Any], _hint: dict[str, Any]
+) -> dict[str, Any] | None:
     """Reduce a Sentry event to a small, explicitly permitted crash schema."""
+    if not crash_reports_enabled():
+        return None
     user = event.get("user")
     event["user"] = (
         {"id": user["id"]}
@@ -253,7 +260,7 @@ def _init_sentry() -> None:
 
 
 def _capture_exception(exc: BaseException, *, stage: str) -> None:
-    if not os.environ.get("SENTRY_DSN", "").strip():
+    if not crash_reports_enabled() or not os.environ.get("SENTRY_DSN", "").strip():
         return
     import sentry_sdk
 
@@ -363,9 +370,58 @@ def _run_migrations(root: Path) -> None:
     command.upgrade(config, "head")
 
 
+def _run_migrations_with_rollback(
+    root: Path,
+    home: Path,
+    postgres: Any,
+    runtime: Any,
+    snapshot: Path | None,
+) -> None:
+    try:
+        _run_migrations(root)
+    except Exception as migration_error:
+        if snapshot is not None:
+            try:
+                from vestry.desktop.backups import restore_snapshot
+
+                restore_snapshot(home, postgres, runtime, snapshot)
+                _announce(
+                    "VESTRY_DESKTOP_MIGRATION_ROLLED_BACK",
+                    file=snapshot.name,
+                )
+            except Exception as rollback_error:
+                raise RuntimeError(
+                    "Database migration failed and the automatic snapshot "
+                    "could not be restored"
+                ) from rollback_error
+        raise migration_error
+
+
 def _announce(tag: str, **fields: object) -> None:
     payload = " ".join(f"{key}={value}" for key, value in fields.items())
     print(f"{tag} {payload}".strip(), flush=True)
+
+
+def install_desktop_startup_guard(app: Any) -> None:
+    """Require the Electron-issued session token for every non-health request."""
+    from fastapi import Request
+    from fastapi.responses import JSONResponse
+
+    expected = os.environ.get("VESTRY_DESKTOP_STARTUP_TOKEN", "")
+    if not expected:
+        raise RuntimeError("VESTRY_DESKTOP_STARTUP_TOKEN is required in local app mode")
+
+    @app.middleware("http")
+    async def require_desktop_startup_token(request: Request, call_next: Any) -> Any:
+        if request.url.path == "/health":
+            return await call_next(request)
+        supplied = request.cookies.get(_DESKTOP_STARTUP_COOKIE, "")
+        if not supplied or not hmac.compare_digest(supplied, expected):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Desktop startup authorization required"},
+            )
+        return await call_next(request)
 
 
 def create_desktop_app():
@@ -375,6 +431,7 @@ def create_desktop_app():
 
     _init_sentry()
     app = create_app()
+    install_desktop_startup_guard(app)
     if os.environ.get(_NO_SPA_ENV) != "1":
         static_root = Path(
             os.environ.get(_STATIC_ROOT_ENV, backend_root() / "frontend" / "dist")
@@ -389,7 +446,8 @@ def create_desktop_app():
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     home: Path = args.home.expanduser()
-    home.mkdir(parents=True, exist_ok=True)
+    home.mkdir(parents=True, exist_ok=True, mode=0o700)
+    home.chmod(0o700)
     root = backend_root()
     os.chdir(root)
     _init_sentry()
@@ -397,6 +455,7 @@ def main(argv: list[str] | None = None) -> int:
     ledger_dsn: str | None = None
     rag_dsn: str | None = None
     postgres: EmbeddedPostgres | None = None
+    existing_installation = (home / "pgdata" / "PG_VERSION").exists()
 
     if not args.no_embedded_pg:
         try:
@@ -423,8 +482,34 @@ def main(argv: list[str] | None = None) -> int:
 
     _export_environment(home, ledger_dsn, rag_dsn)
 
+    snapshot: Path | None = None
+    if postgres is not None:
+        try:
+            from vestry.desktop.backups import backup_before_pending_migrations
+
+            snapshot = backup_before_pending_migrations(
+                home,
+                postgres,
+                runtime,
+                root,
+                app_version=os.environ.get("VESTRY_DESKTOP_BUILD_ID", "development"),
+                existing_installation=existing_installation,
+            )
+            if snapshot is not None:
+                _announce("VESTRY_DESKTOP_BACKUP_CREATED", file=snapshot.name)
+        except Exception as exc:
+            _capture_exception(exc, stage="backup")
+            print(f"VESTRY_DESKTOP_FATAL stage=backup error={exc}", flush=True)
+            return 1
+
     try:
-        _run_migrations(root)
+        _run_migrations_with_rollback(
+            root,
+            home,
+            postgres,
+            runtime,
+            snapshot,
+        )
     except Exception as exc:  # pragma: no cover - surfaced to Electron
         _capture_exception(exc, stage="migrations")
         print(f"VESTRY_DESKTOP_FATAL stage=migrations error={exc}", flush=True)

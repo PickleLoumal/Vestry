@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 from uuid import UUID
 
+import pytest
+from pydantic import ValidationError
+
 from vestry.imports.contracts import CsvImportRow
 from vestry.imports.semantic_analysis import (
     CsvSemanticClassification,
@@ -146,3 +149,32 @@ async def test_layer_two_cannot_auto_resolve_an_invented_account() -> None:
     )
 
     assert result.decisions[0].requires_user_confirmation is True
+
+
+@pytest.mark.parametrize(
+    ("row_number", "related_row_numbers"),
+    ((True, []), (3, [True])),
+)
+async def test_layer_two_rejects_boolean_row_numbers(
+    row_number: object,
+    related_row_numbers: list[object],
+) -> None:
+    class _BooleanRowNumberLLM:
+        async def complete_json(self, **_kwargs):
+            return {
+                "decisions": [
+                    {
+                        "row_number": row_number,
+                        "classification": "expense",
+                        "confidence": 0.99,
+                        "reason": "Invalid boolean row identifier.",
+                        "related_row_numbers": related_row_numbers,
+                    }
+                ]
+            }
+
+    with pytest.raises(ValidationError):
+        await analyze_csv_semantics(
+            (_row(3, description="Transfer to Alice"),),
+            _BooleanRowNumberLLM(),
+        )

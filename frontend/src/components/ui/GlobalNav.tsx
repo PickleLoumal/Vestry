@@ -123,8 +123,8 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
   const profileTimezone = useProfileTimezone()
   const currentDateKey = useLocalDateKey(profileTimezone)
   const currentDate = useMemo(
-    () => formatLongLocalDateKey(currentDateKey, profileTimezone),
-    [currentDateKey, profileTimezone]
+    () => formatLongLocalDateKey(currentDateKey),
+    [currentDateKey]
   )
   const env = useEnvironmentContext()
 
@@ -283,7 +283,7 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
 
           <div className="globalnav-brand-container">
             <Link to="/" className="globalnav-brand" aria-label="Vestry home">
-              <VestryLogo className="globalnav-brand-logo" />
+              <VestryLogo className="globalnav-brand-logo" shape="rounded" />
             </Link>
           </div>
 

@@ -1,13 +1,7 @@
-"""LangGraph-first runtime contracts.
-
-This module is intentionally isolated from the legacy presentation-layer
-streaming schemas. It defines the new source of truth for runtime events,
-terminal outputs, and provenance/evidence records.
-"""
+"""Canonical Vestry Loop events and terminal output contracts."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from types import MappingProxyType
 from typing import Annotated, Literal
 
@@ -24,6 +18,18 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributedAnswer,
+    AttributionGraphSnapshot,
+    AttributionIssue,
+)
+from vestry.runtime.json_types import (
+    freeze_json_value,
+    normalize_json_input,
+    thaw_json_value,
+)
+
 RUNTIME_MODEL_CONFIG = ConfigDict(
     strict=True,
     frozen=True,
@@ -32,8 +38,6 @@ RUNTIME_MODEL_CONFIG = ConfigDict(
     str_strip_whitespace=True,
 )
 
-AnswerFormat = Literal["markdown", "text"]
-AnswerVisibility = Literal["user", "transient"]
 AssistantMessagePhase = Literal["commentary"]
 ArtifactKind = Literal[
     "table",
@@ -44,14 +48,6 @@ ArtifactKind = Literal[
     "formula",
     "timeseries",
     "other",
-]
-EvidenceKind = Literal[
-    "fact",
-    "metric",
-    "finding",
-    "verification",
-    "calculation",
-    "quote",
 ]
 ProvenanceSourceKind = Literal[
     "ledger",
@@ -114,22 +110,6 @@ class RuntimeModel(BaseModel):
     model_config = RUNTIME_MODEL_CONFIG
 
 
-def _freeze_json(value: object) -> object:
-    if isinstance(value, dict):
-        return MappingProxyType({key: _freeze_json(item) for key, item in value.items()})
-    if isinstance(value, list):
-        return tuple(_freeze_json(item) for item in value)
-    return value
-
-
-def _thaw_json(value: object) -> object:
-    if isinstance(value, MappingProxyType):
-        return {key: _thaw_json(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return [_thaw_json(item) for item in value]
-    return value
-
-
 def _empty_frozen_object() -> MappingProxyType:
     return MappingProxyType({})
 
@@ -142,23 +122,17 @@ def _coerce_tuple(value: object) -> object:
 
 FrozenJsonValue = Annotated[
     JsonValue,
-    AfterValidator(_freeze_json),
-    PlainSerializer(_thaw_json, return_type=JsonValue),
+    BeforeValidator(normalize_json_input),
+    AfterValidator(freeze_json_value),
+    PlainSerializer(thaw_json_value, return_type=JsonValue),
 ]
 FrozenJsonObject = Annotated[
     dict[str, JsonValue],
-    AfterValidator(_freeze_json),
-    PlainSerializer(_thaw_json, return_type=dict[str, JsonValue]),
+    BeforeValidator(normalize_json_input),
+    AfterValidator(freeze_json_value),
+    PlainSerializer(thaw_json_value, return_type=dict[str, JsonValue]),
 ]
 StringTuple = Annotated[tuple[str, ...], BeforeValidator(_coerce_tuple)]
-ProvenanceTuple = Annotated[
-    tuple["ProvenanceRecord", ...],
-    BeforeValidator(_coerce_tuple),
-]
-EvidenceTuple = Annotated[
-    tuple["EvidenceRecord", ...],
-    BeforeValidator(_coerce_tuple),
-]
 ArtifactTuple = Annotated[
     tuple["ArtifactPayload", ...],
     BeforeValidator(_coerce_tuple),
@@ -167,68 +141,6 @@ RetrievalItemTuple = Annotated[
     tuple["RetrievalItem", ...],
     BeforeValidator(_coerce_tuple),
 ]
-VerifiedClaimTuple = Annotated[
-    tuple["VerifiedClaim", ...],
-    BeforeValidator(_coerce_tuple),
-]
-VerificationIssueTuple = Annotated[
-    tuple["VerificationIssue", ...],
-    BeforeValidator(_coerce_tuple),
-]
-
-
-def _collect_provenance_ids(
-    provenance_records: Sequence["ProvenanceRecord"],
-    *,
-    owner: str,
-) -> set[str]:
-    provenance_ids: set[str] = set()
-    duplicates: set[str] = set()
-
-    for record in provenance_records:
-        if record.provenance_id in provenance_ids:
-            duplicates.add(record.provenance_id)
-        provenance_ids.add(record.provenance_id)
-
-    if duplicates:
-        duplicate_list = ", ".join(sorted(duplicates))
-        raise ValueError(f"{owner} contains duplicate provenance ids: {duplicate_list}")
-
-    return provenance_ids
-
-
-def _validate_provenance_references(
-    provenance_ids: Sequence[str],
-    *,
-    available_ids: set[str],
-    owner: str,
-) -> None:
-    missing = sorted(
-        {provenance_id for provenance_id in provenance_ids if provenance_id not in available_ids}
-    )
-    if missing:
-        missing_list = ", ".join(missing)
-        raise ValueError(f"{owner} references unknown provenance ids: {missing_list}")
-
-
-def _collect_evidence_ids(
-    evidence_records: Sequence["EvidenceRecord"],
-    *,
-    owner: str,
-) -> set[str]:
-    evidence_ids: set[str] = set()
-    duplicates: set[str] = set()
-
-    for record in evidence_records:
-        if record.record_id in evidence_ids:
-            duplicates.add(record.record_id)
-        evidence_ids.add(record.record_id)
-
-    if duplicates:
-        duplicate_list = ", ".join(sorted(duplicates))
-        raise ValueError(f"{owner} contains duplicate evidence ids: {duplicate_list}")
-
-    return evidence_ids
 
 
 class ProvenanceLocator(RuntimeModel):
@@ -258,7 +170,7 @@ class ProvenanceLocator(RuntimeModel):
     )
 
     @model_validator(mode="after")
-    def validate_span(self) -> "ProvenanceLocator":
+    def validate_span(self) -> ProvenanceLocator:
         if (
             self.start_char is not None
             and self.end_char is not None
@@ -269,7 +181,11 @@ class ProvenanceLocator(RuntimeModel):
 
 
 class ProvenanceRecord(RuntimeModel):
-    """Internal provenance unit carried through retrieval, tools, and final output."""
+    """Retrieved context provenance surfaced before answer attribution.
+
+    This is deliberately a retrieval-only contract. Tool evidence and final
+    answer sources belong to ``AttributionGraphSnapshot``.
+    """
 
     provenance_id: str = Field(min_length=1)
     source_kind: ProvenanceSourceKind
@@ -282,47 +198,6 @@ class ProvenanceRecord(RuntimeModel):
     metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
 
 
-class EvidenceRecord(RuntimeModel):
-    """Structured evidence record decoupled from any citation rendering format."""
-
-    record_id: str = Field(min_length=1)
-    kind: EvidenceKind
-    label: str = Field(min_length=1)
-    summary: str = Field(min_length=1)
-    value: FrozenJsonValue | None = Field(
-        default=None,
-        description="Structured machine-readable payload for downstream rendering.",
-    )
-    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
-    provenance_ids: StringTuple = Field(default_factory=tuple)
-    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
-
-
-class EvidencePayload(RuntimeModel):
-    """Terminal evidence bundle paired with the final answer."""
-
-    records: EvidenceTuple = Field(default_factory=tuple)
-    provenance: ProvenanceTuple = Field(default_factory=tuple)
-
-    @model_validator(mode="after")
-    def validate_provenance_references(self) -> "EvidencePayload":
-        available_ids = _collect_provenance_ids(
-            self.provenance,
-            owner="EvidencePayload.provenance",
-        )
-        _collect_evidence_ids(
-            self.records,
-            owner="EvidencePayload.records",
-        )
-        for record in self.records:
-            _validate_provenance_references(
-                record.provenance_ids,
-                available_ids=available_ids,
-                owner=f"EvidenceRecord {record.record_id}",
-            )
-        return self
-
-
 class ArtifactPayload(RuntimeModel):
     """Renderable artifact emitted during or after a run."""
 
@@ -333,67 +208,11 @@ class ArtifactPayload(RuntimeModel):
     data: FrozenJsonValue = Field(
         description="Artifact payload suitable for JSON serialization and replay.",
     )
-    provenance_ids: StringTuple = Field(default_factory=tuple)
-    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
-
-
-class AnalysisTextPart(RuntimeModel):
-    """Literal answer text retained verbatim between structured references."""
-
-    model_config = ConfigDict(
-        **{**RUNTIME_MODEL_CONFIG, "str_strip_whitespace": False},
+    source_ids: StringTuple = Field(
+        default_factory=tuple,
+        description="AttributionGraphSnapshot source ids used to produce the artifact.",
     )
-
-    type: Literal["text"] = "text"
-    text: PreservedText
-
-
-class AnalysisRefPart(RuntimeModel):
-    """Inline reference to a fact emitted by the same run."""
-
-    type: Literal["ref"] = "ref"
-    fact_id: str = Field(min_length=1)
-
-
-class AnalysisArtifactRefPart(RuntimeModel):
-    """Inline anchor for an artifact emitted by the same run."""
-
-    type: Literal["artifact_ref"] = "artifact_ref"
-    artifact_id: str = Field(min_length=1)
-
-
-class AnalysisProposalRefPart(RuntimeModel):
-    """Inline anchor for the latest hydrated proposal-group snapshot."""
-
-    type: Literal["proposal_ref"] = "proposal_ref"
-    group_id: str = Field(min_length=1)
-
-
-AnalysisPart = Annotated[
-    AnalysisTextPart
-    | AnalysisRefPart
-    | AnalysisArtifactRefPart
-    | AnalysisProposalRefPart,
-    Field(discriminator="type"),
-]
-AnalysisPartTuple = Annotated[
-    tuple[AnalysisPart, ...],
-    BeforeValidator(_coerce_tuple),
-]
-
-
-class AnswerPayload(RuntimeModel):
-    """Terminal assistant answer payload."""
-
-    format: AnswerFormat = Field(default="markdown")
-    text: PreservedText = Field(min_length=1)
-    visibility: AnswerVisibility = Field(default="user")
-
-    @model_validator(mode="after")
-    def validate_meaningful_text(self) -> "AnswerPayload":
-        if self.text.strip() == "":
-            raise ValueError("AnswerPayload.text must contain at least one non-whitespace character")
-        return self
+    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
 
 
 class TokenUsage(RuntimeModel):
@@ -405,17 +224,62 @@ class TokenUsage(RuntimeModel):
     reasoning_tokens: int = Field(default=0, ge=0)
 
 
+class ProviderAttemptSummary(RuntimeModel):
+    """Reconcile physical provider requests and provider-reported token usage."""
+
+    started: int = Field(default=0, ge=0)
+    completed: int = Field(default=0, ge=0)
+    failed: int = Field(default=0, ge=0)
+    cancelled: int = Field(default=0, ge=0)
+    retried: int = Field(default=0, ge=0)
+    in_flight: int = Field(default=0, ge=0)
+    usage_reported_attempts: int = Field(default=0, ge=0)
+    usage_missing_attempts: int = Field(default=0, ge=0)
+    unknown_usage_attempts: int = Field(default=0, ge=0)
+    usage: TokenUsage = Field(default_factory=TokenUsage)
+    provider_usage_evaluable: bool = Field(default=False)
+
+    @model_validator(mode="after")
+    def validate_attempt_reconciliation(self) -> ProviderAttemptSummary:
+        terminal = self.completed + self.failed + self.cancelled
+        if terminal + self.in_flight != self.started:
+            raise ValueError(
+                "provider attempt terminals plus in_flight must equal started"
+            )
+        if self.retried > self.failed + self.cancelled:
+            raise ValueError("retried attempts must have a failed/cancelled terminal")
+        if self.usage_reported_attempts + self.usage_missing_attempts != self.completed:
+            raise ValueError(
+                "every completed attempt must report provider usage or be marked "
+                "missing"
+            )
+        if self.unknown_usage_attempts != self.failed + self.cancelled:
+            raise ValueError(
+                "every failed or cancelled attempt must have unknown provider usage"
+            )
+        expected_evaluable = bool(
+            self.started
+            and self.in_flight == 0
+            and self.completed == self.started
+            and self.usage_reported_attempts == self.started
+            and self.usage_missing_attempts == 0
+            and self.unknown_usage_attempts == 0
+            and self.failed == 0
+            and self.cancelled == 0
+            and self.retried == 0
+        )
+        if self.provider_usage_evaluable is not expected_evaluable:
+            raise ValueError(
+                "provider_usage_evaluable does not match provider attempt evidence"
+            )
+        return self
+
+
 class RunOutput(RuntimeModel):
     """Terminal run payload exposed to consumers on completion."""
 
-    answer: AnswerPayload
-    parts: AnalysisPartTuple = Field(
-        default_factory=tuple,
-        description=(
-            "Canonical ordered answer parts; references render at their exact position."
-        ),
-    )
-    evidence: EvidencePayload = Field(default_factory=EvidencePayload)
+    document: AnswerDocument
+    attribution: AttributionGraphSnapshot
     artifacts: ArtifactTuple = Field(default_factory=tuple)
     usage: TokenUsage | None = Field(default=None)
     duration_ms: int | None = Field(default=None, ge=0)
@@ -423,19 +287,26 @@ class RunOutput(RuntimeModel):
         default=None,
         description="Primary synthesis model id for run-level cost attribution.",
     )
+    provider_attempts: ProviderAttemptSummary = Field(
+        default_factory=ProviderAttemptSummary,
+        description=(
+            "Physical request reconciliation and provider-returned token usage. "
+            "Strict token comparisons must require provider_usage_evaluable."
+        ),
+    )
 
     @model_validator(mode="after")
-    def validate_provenance_references(self) -> "RunOutput":
-        available_ids = _collect_provenance_ids(
-            self.evidence.provenance,
-            owner="RunOutput.evidence.provenance",
-        )
+    def validate_attribution_contract(self) -> RunOutput:
+        AttributedAnswer(document=self.document, attribution=self.attribution)
+        available_ids = {source.source_id for source in self.attribution.sources}
         for artifact in self.artifacts:
-            _validate_provenance_references(
-                artifact.provenance_ids,
-                available_ids=available_ids,
-                owner=f"ArtifactPayload {artifact.artifact_id}",
-            )
+            unknown_source_ids = set(artifact.source_ids) - available_ids
+            if unknown_source_ids:
+                unknown = ", ".join(sorted(unknown_source_ids))
+                raise ValueError(
+                    f"ArtifactPayload {artifact.artifact_id} references unknown "
+                    f"attribution source ids: {unknown}"
+                )
         return self
 
 
@@ -455,28 +326,6 @@ class RetrievalItem(RuntimeModel):
     score: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
-class VerificationIssue(RuntimeModel):
-    """Structured verification issue surfaced by a verifier."""
-
-    severity: Literal["info", "warning", "error"]
-    message: str = Field(min_length=1)
-    evidence_id: str | None = Field(default=None)
-
-
-class VerifiedClaim(RuntimeModel):
-    """Deterministic verification metadata for one fact-backed claim."""
-
-    fact_id: str = Field(min_length=1)
-    label: str = Field(min_length=1)
-    source: Literal["quant", "calc", "scout"]
-    display_value: str = Field(min_length=1)
-    numeric_value: float | None = Field(default=None)
-    unit: str | None = Field(default=None)
-    match_type: Literal["exact", "fuzzy"]
-    confidence: float = Field(ge=0.0, le=1.0)
-    tooltip: str = Field(min_length=1)
-
-
 class RuntimeEventBase(RuntimeModel):
     """Base envelope shared by all public runtime stream events."""
 
@@ -485,7 +334,7 @@ class RuntimeEventBase(RuntimeModel):
     sequence: int = Field(ge=0)
     node: str | None = Field(
         default=None,
-        description="LangGraph node name when the event maps cleanly to one node.",
+        description="Semantic runtime producer for the event, when applicable.",
     )
 
 
@@ -493,29 +342,19 @@ class RunStartedEvent(RuntimeEventBase):
     """Start-of-run envelope."""
 
     event: Literal["run_started"] = "run_started"
-    graph: str = Field(default="vestry", min_length=1)
     input: PreservedText = Field(min_length=1)
     thread_id: str | None = Field(default=None)
     assistant_id: str | None = Field(default=None)
     metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
 
     @model_validator(mode="after")
-    def validate_meaningful_input(self) -> "RunStartedEvent":
+    def validate_meaningful_input(self) -> RunStartedEvent:
         if self.input.strip() == "":
             raise ValueError(
-                "RunStartedEvent.input must contain at least one non-whitespace character"
+                "RunStartedEvent.input must contain at least one "
+                "non-whitespace character"
             )
         return self
-
-
-class PhaseEvent(RuntimeEventBase):
-    """Phase transition or phase progress envelope."""
-
-    event: Literal["phase"] = "phase"
-    phase: str = Field(min_length=1)
-    status: Literal["started", "completed", "failed"]
-    message: str | None = Field(default=None)
-    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
 
 
 class WorkUpdateEvent(RuntimeEventBase):
@@ -533,6 +372,31 @@ class WorkUpdateEvent(RuntimeEventBase):
     label_key: Literal["working"] = "working"
     related_call_ids: StringTuple = Field(default_factory=tuple)
     source: Literal["runtime_policy"] = "runtime_policy"
+
+
+class WorkActivityEvent(RuntimeEventBase):
+    """Replayable, user-facing lifecycle activity for one run.
+
+    This contract describes stable product semantics rather than implementation
+    phases. A producer emits the same ``item_id`` with ``started`` and
+    ``completed`` status so clients can update one ordered row without exposing
+    prompts, memory contents, or provider internals.
+    """
+
+    event: Literal["work_activity"] = "work_activity"
+    item_id: str = Field(min_length=1)
+    activity_key: Literal[
+        "preparing",
+        "reviewing_context",
+        "matching_capabilities",
+        "assembling_context",
+        "preparing_verification",
+        "starting_analysis",
+    ]
+    status: Literal["started", "completed"]
+    duration_ms: int | None = Field(default=None, ge=0)
+    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+    source: Literal["orchestrator"] = "orchestrator"
 
 
 class RetrievalEvent(RuntimeEventBase):
@@ -557,13 +421,13 @@ class ToolArtifactRef(RuntimeModel):
 class ToolDisplayPayload(RuntimeModel):
     """Structured UI metadata for tool lifecycle events."""
 
-    schema_version: Literal[1, 2] = Field(default=1)
+    schema_version: Literal[2] = 2
     user_facing_name: str = Field(min_length=1)
     group: str = Field(min_length=1)
-    capability_kind: ToolCapabilityKind | None = Field(default=None)
-    interaction_kind: ToolInteractionKind | None = Field(default=None)
-    activity_surface: ToolSurface | None = Field(default=None)
-    result_surface: ToolSurface | None = Field(default=None)
+    capability_kind: ToolCapabilityKind
+    interaction_kind: ToolInteractionKind
+    activity_surface: ToolSurface
+    result_surface: ToolSurface
     collapse_kind: ToolDisplayCollapseKind = Field(default="default")
     result_kind: ToolDisplayResultKind = Field(default="text")
     transparent_wrapper: bool = Field(default=False)
@@ -573,19 +437,6 @@ class ToolDisplayPayload(RuntimeModel):
     label: str | None = Field(default=None)
     tag: str | None = Field(default=None)
     artifact_ref: ToolArtifactRef | None = Field(default=None)
-
-    @model_validator(mode="after")
-    def validate_versioned_semantics(self) -> ToolDisplayPayload:
-        if self.schema_version == 2 and (
-            self.capability_kind is None
-            or self.interaction_kind is None
-            or self.activity_surface is None
-            or self.result_surface is None
-        ):
-            raise ValueError(
-                "ToolDisplayPayload v2 requires typed capability and surface metadata"
-            )
-        return self
 
 
 class ToolExecutionGroup(RuntimeModel):
@@ -648,7 +499,13 @@ class ToolPermissionResolvedEvent(RuntimeEventBase):
 
 
 class ToolResultEvent(RuntimeEventBase):
-    """Tool result envelope."""
+    """Tool lifecycle result.
+
+    Tool evidence is ingested directly into the run's attribution state and is
+    never duplicated in the public lifecycle event. The output may contain
+    compact evidence handles for the synthesis model; it is not a second
+    evidence authority.
+    """
 
     event: Literal["tool_result"] = "tool_result"
     call_id: str = Field(min_length=1)
@@ -659,114 +516,64 @@ class ToolResultEvent(RuntimeEventBase):
     status: Literal["success", "error"]
     summary: str | None = Field(default=None)
     output: FrozenJsonValue | None = Field(default=None)
-    provenance: ProvenanceTuple = Field(default_factory=tuple)
-    evidence: EvidenceTuple = Field(default_factory=tuple)
     artifacts: ArtifactTuple = Field(default_factory=tuple)
     duration_ms: int | None = Field(default=None, ge=0)
     display: ToolDisplayPayload | None = Field(default=None)
     execution_group: ToolExecutionGroup | None = Field(default=None)
 
-    @model_validator(mode="after")
-    def validate_provenance_references(self) -> "ToolResultEvent":
-        available_ids = _collect_provenance_ids(
-            self.provenance,
-            owner="ToolResultEvent.provenance",
-        )
-        _collect_evidence_ids(
-            self.evidence,
-            owner="ToolResultEvent.evidence",
-        )
-        for record in self.evidence:
-            _validate_provenance_references(
-                record.provenance_ids,
-                available_ids=available_ids,
-                owner=f"EvidenceRecord {record.record_id}",
-            )
-        for artifact in self.artifacts:
-            _validate_provenance_references(
-                artifact.provenance_ids,
-                available_ids=available_ids,
-                owner=f"ArtifactPayload {artifact.artifact_id}",
-            )
-        return self
-
 
 class VerificationEvent(RuntimeEventBase):
-    """Verification envelope for deterministic or semantic checks."""
+    """Deterministic validation summary for one attributed answer snapshot."""
 
     event: Literal["verification"] = "verification"
     verifier: str = Field(default="guardian", min_length=1)
     status: Literal["passed", "flagged", "failed"]
     summary: str = Field(min_length=1)
-    provenance: ProvenanceTuple = Field(default_factory=tuple)
-    claims: VerifiedClaimTuple = Field(default_factory=tuple)
-    issues: VerificationIssueTuple = Field(default_factory=tuple)
-    evidence: EvidenceTuple = Field(default_factory=tuple)
+    graph_hash: str = Field(min_length=64, max_length=64)
+    issues: tuple[AttributionIssue, ...] = ()
+    checked_claim_count: int = Field(ge=0)
+    checked_mention_count: int = Field(ge=0)
+    checked_formula_count: int = Field(ge=0)
 
-    @model_validator(mode="after")
-    def validate_links(self) -> "VerificationEvent":
-        available_provenance_ids = _collect_provenance_ids(
-            self.provenance,
-            owner="VerificationEvent.provenance",
-        )
-        for record in self.evidence:
-            _validate_provenance_references(
-                record.provenance_ids,
-                available_ids=available_provenance_ids,
-                owner=f"EvidenceRecord {record.record_id}",
-            )
 
-        available_evidence_ids = _collect_evidence_ids(
-            self.evidence,
-            owner="VerificationEvent.evidence",
-        )
-        missing_issue_links = sorted(
-            {
-                issue.evidence_id
-                for issue in self.issues
-                if issue.evidence_id is not None and issue.evidence_id not in available_evidence_ids
-            }
-        )
-        if missing_issue_links:
-            missing_list = ", ".join(missing_issue_links)
-            raise ValueError(
-                "VerificationEvent.issues references unknown evidence ids: "
-                f"{missing_list}"
-            )
+class ReasoningWindowStartedEvent(RuntimeEventBase):
+    """Explicit start of one provider reasoning window."""
 
-        return self
+    event: Literal["reasoning_window_started"] = "reasoning_window_started"
+    window_id: str = Field(min_length=1)
+    provider_turn: int = Field(ge=0)
+    provider_response_id: str | None = Field(default=None, min_length=1)
+    requested_effort: str | None = Field(default=None, min_length=1)
+    effective_effort: str | None = Field(default=None, min_length=1)
 
 
 class ReasoningDeltaEvent(RuntimeEventBase):
-    """Streaming reasoning text delta envelope.
-
-    Emitted for each incremental reasoning token chunk produced by the model
-    before it begins generating the answer.  Consumers that do not render
-    thinking blocks may safely discard these events; they must not be dropped
-    at the transport layer so that future replay tasks can reconstruct the full
-    reasoning trace.
-    """
+    """Ordered, whitespace-preserving text from one reasoning window."""
 
     event: Literal["reasoning_delta"] = "reasoning_delta"
+    window_id: str = Field(min_length=1)
+    provider_turn: int = Field(ge=0)
+    provider_response_id: str | None = Field(default=None, min_length=1)
+    chunk_seq: int = Field(ge=0)
     delta: PreservedText
     elapsed_ms: int | None = Field(
         default=None,
         ge=0,
-        description="Monotonic wall-ish ms since the current reasoning burst began (for history UI).",
+        description="Milliseconds since the provider request was sent.",
     )
 
 
-class ReasoningEvent(RuntimeEventBase):
-    """Terminal reasoning summary envelope.
+class ReasoningWindowCompletedEvent(RuntimeEventBase):
+    """Explicit terminal state for one provider reasoning window."""
 
-    Emitted once per model turn after all reasoning deltas for that turn have
-    been flushed.  ``reasoning_tokens`` mirrors the provider usage field;
-    events where ``reasoning_tokens == 0`` represent bootstrap / no-op turns
-    and should be suppressed or coalesced before UI rendering.
-    """
-
-    event: Literal["reasoning"] = "reasoning"
+    event: Literal["reasoning_window_completed"] = "reasoning_window_completed"
+    window_id: str = Field(min_length=1)
+    provider_turn: int = Field(ge=0)
+    provider_response_id: str | None = Field(default=None, min_length=1)
+    duration_ms: int = Field(ge=0)
     reasoning_tokens: int = Field(default=0, ge=0)
+    finish_reason: str | None = Field(default=None, min_length=1)
+    status: Literal["completed", "truncated", "error", "cancelled"]
 
 
 class AssistantMessageStartedEvent(RuntimeEventBase):
@@ -793,8 +600,8 @@ class AssistantMessageEvent(RuntimeEventBase):
 
     Commentary is intentionally distinct from provider reasoning. It is safe to
     render in the conversation between tool lifecycle items and is persisted as
-    an ordinary runtime event for replay. Final answer text is deliberately not
-    accepted here: it must continue through verification and ``AnswerDeltaEvent``.
+    an ordinary runtime event for replay. Final answers publish atomically as an
+    ``AnswerDocumentEvent`` after attribution validation.
     """
 
     event: Literal["assistant_message"] = "assistant_message"
@@ -813,34 +620,53 @@ class AssistantMessageEvent(RuntimeEventBase):
         return self
 
 
-class AnswerDeltaEvent(RuntimeEventBase):
-    """Streaming answer delta envelope."""
+class AnswerPreviewDeltaEvent(RuntimeEventBase):
+    """Ephemeral, user-visible text produced before answer validation.
 
-    event: Literal["answer_delta"] = "answer_delta"
-    format: AnswerFormat = Field(default="markdown")
-    delta: PreservedText
-    visibility: AnswerVisibility = Field(default="user")
+    Preview deltas are a live transport concern only. They must never be
+    persisted or replayed; :class:`AnswerDocumentEvent` remains the sole
+    canonical answer contract.
+    """
+
+    event: Literal["answer_preview_delta"] = "answer_preview_delta"
+    delta: PreservedText = Field(min_length=1)
+
+
+class AnswerPreviewRetractEvent(RuntimeEventBase):
+    """Remove a suffix from the live-only answer preview."""
+
+    event: Literal["answer_preview_retract"] = "answer_preview_retract"
+    chars: int = Field(ge=1)
+
+
+class AnswerPreviewResetEvent(RuntimeEventBase):
+    """Clear a superseded live-only answer preview."""
+
+    event: Literal["answer_preview_reset"] = "answer_preview_reset"
+
+
+class AnswerDocumentEvent(RuntimeEventBase):
+    """Atomic publication of a validated answer document and attribution graph."""
+
+    event: Literal["answer_document"] = "answer_document"
+    document: AnswerDocument
+    attribution: AttributionGraphSnapshot
+
+    @model_validator(mode="after")
+    def validate_attribution_contract(self) -> AnswerDocumentEvent:
+        AttributedAnswer(document=self.document, attribution=self.attribution)
+        if self.run_id != self.attribution.run_id:
+            raise ValueError(
+                "AnswerDocumentEvent.run_id differs from attribution.run_id"
+            )
+        return self
 
 
 class ArtifactEvent(RuntimeEventBase):
-    """Artifact emission envelope."""
+    """Artifact emission envelope linked to final attribution source ids."""
 
     event: Literal["artifact"] = "artifact"
-    provenance: ProvenanceTuple = Field(default_factory=tuple)
     artifact: ArtifactPayload
-
-    @model_validator(mode="after")
-    def validate_provenance_references(self) -> "ArtifactEvent":
-        available_ids = _collect_provenance_ids(
-            self.provenance,
-            owner="ArtifactEvent.provenance",
-        )
-        _validate_provenance_references(
-            self.artifact.provenance_ids,
-            available_ids=available_ids,
-            owner=f"ArtifactPayload {self.artifact.artifact_id}",
-        )
-        return self
 
 
 class RunCompletedEvent(RuntimeEventBase):
@@ -848,9 +674,9 @@ class RunCompletedEvent(RuntimeEventBase):
 
     event: Literal["run_completed"] = "run_completed"
     output: RunOutput
-    rollout_response_items: SkipJsonSchema[
-        tuple[dict[str, JsonValue], ...]
-    ] = Field(default_factory=tuple, exclude=True, repr=False)
+    rollout_response_items: SkipJsonSchema[tuple[dict[str, JsonValue], ...]] = Field(
+        default_factory=tuple, exclude=True, repr=False
+    )
     final_response_identity: SkipJsonSchema[dict[str, JsonValue] | None] = Field(
         default=None,
         exclude=True,
@@ -863,24 +689,40 @@ class RunFailedEvent(RuntimeEventBase):
 
     event: Literal["run_failed"] = "run_failed"
     error: RunError
+    usage: TokenUsage | None = Field(
+        default=None,
+        description="Token usage accumulated before the run failed or was cancelled.",
+    )
+    provider_model: str | None = Field(
+        default=None,
+        description="Primary synthesis model id for run-level cost attribution.",
+    )
+    provider_attempts: ProviderAttemptSummary = Field(
+        default_factory=ProviderAttemptSummary,
+        description="Provider attempts observed before the terminal failure.",
+    )
 
 
 RuntimeStreamEvent = Annotated[
     RunStartedEvent
-    | PhaseEvent
     | WorkUpdateEvent
+    | WorkActivityEvent
     | RetrievalEvent
     | ToolCallEvent
     | ToolPermissionRequestEvent
     | ToolPermissionResolvedEvent
     | ToolResultEvent
     | VerificationEvent
+    | ReasoningWindowStartedEvent
     | ReasoningDeltaEvent
-    | ReasoningEvent
+    | ReasoningWindowCompletedEvent
     | AssistantMessageStartedEvent
     | AssistantMessageDeltaEvent
     | AssistantMessageEvent
-    | AnswerDeltaEvent
+    | AnswerPreviewDeltaEvent
+    | AnswerPreviewRetractEvent
+    | AnswerPreviewResetEvent
+    | AnswerDocumentEvent
     | ArtifactEvent
     | RunCompletedEvent
     | RunFailedEvent,
@@ -889,22 +731,23 @@ RuntimeStreamEvent = Annotated[
 
 
 __all__ = [
-    "AnswerDeltaEvent",
-    "AnswerPayload",
+    "AnswerDocumentEvent",
+    "AnswerPreviewDeltaEvent",
+    "AnswerPreviewResetEvent",
+    "AnswerPreviewRetractEvent",
     "ArtifactEvent",
     "ArtifactPayload",
     "AssistantMessageDeltaEvent",
     "AssistantMessageEvent",
     "AssistantMessagePhase",
     "AssistantMessageStartedEvent",
-    "EvidencePayload",
-    "EvidenceRecord",
     "JsonValue",
-    "PhaseEvent",
     "ProvenanceLocator",
     "ProvenanceRecord",
+    "ProviderAttemptSummary",
     "ReasoningDeltaEvent",
-    "ReasoningEvent",
+    "ReasoningWindowCompletedEvent",
+    "ReasoningWindowStartedEvent",
     "RetrievalEvent",
     "RetrievalItem",
     "RunCompletedEvent",
@@ -921,7 +764,6 @@ __all__ = [
     "ToolPermissionResolvedEvent",
     "ToolResultEvent",
     "VerificationEvent",
-    "VerificationIssue",
-    "VerifiedClaim",
+    "WorkActivityEvent",
     "WorkUpdateEvent",
 ]

@@ -28,7 +28,7 @@ def test_build_report_uses_latest_cash_flow_month_for_mom_change() -> None:
             "expense_increase_pct": 0.15,
             "recovery_months": 0,
         },
-        anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+        anomalies={"monthly_expense_spikes": [], "duplicate_review_groups": []},
         tx_count=3,
         net_worth={
             "total_assets": 69615.23189,

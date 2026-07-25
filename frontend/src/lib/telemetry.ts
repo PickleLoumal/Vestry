@@ -1,5 +1,4 @@
 import * as Sentry from '@sentry/react'
-import posthog, { type CaptureResult } from 'posthog-js/dist/module.no-external'
 
 const PREFERENCES_KEY = 'vestry_telemetry_preferences_v1'
 const INSTALLATION_ID_KEY = 'vestry_installation_id_v1'
@@ -91,29 +90,25 @@ const TELEMETRY_EVENT_NAMES = [
   'update_failed',
   'telemetry_preference_changed',
 ] as const
-const TELEMETRY_EVENT_NAME_SET = new Set<string>(TELEMETRY_EVENT_NAMES)
-const SAFE_POSTHOG_PROPERTY_KEYS = new Set([
-  '$geoip_disable',
-  '$lib',
-  '$lib_version',
+const SAFE_METRIC_ATTRIBUTE_KEYS = new Set([
   'app_version',
   'architecture',
   'beta_cohort',
   'build_sha',
-  'distinct_id',
   'duration_bucket',
   'error_code',
   'feature_area',
-  'input_tokens',
-  'installation_id',
   'locale',
-  'output_tokens',
   'platform',
-  'reasoning_tokens',
   'result',
   'runtime_mode',
-  'token',
 ])
+const AI_TOKEN_METRICS = [
+  ['input_tokens', 'vestry.ai.run.input_tokens'],
+  ['cached_input_tokens', 'vestry.ai.run.cached_input_tokens'],
+  ['output_tokens', 'vestry.ai.run.output_tokens'],
+  ['reasoning_tokens', 'vestry.ai.run.reasoning_tokens'],
+] as const
 
 export interface TelemetryPreferences {
   productAnalytics: boolean
@@ -136,6 +131,7 @@ export interface TelemetryEventProperties {
   error_code?: string
   feature_area?: string
   input_tokens?: number
+  cached_input_tokens?: number
   output_tokens?: number
   reasoning_tokens?: number
 }
@@ -154,7 +150,6 @@ const defaults: TelemetryPreferences = {
 }
 
 let preferences = readPreferences()
-let posthogInitialized = false
 let sentryInitialized = false
 let commonProperties: TelemetryEventProperties = {
   build_sha: import.meta.env.VITE_BUILD_SHA || undefined,
@@ -331,10 +326,6 @@ export function getInstallationId(): string {
 export function resetInstallationId(): string {
   const next = crypto.randomUUID()
   safeStorageSet(INSTALLATION_ID_KEY, next)
-  if (posthogInitialized) {
-    posthog.reset()
-    posthog.register({ ...commonProperties, installation_id: next })
-  }
   if (sentryInitialized) Sentry.setUser({ id: next })
   return next
 }
@@ -345,73 +336,51 @@ export function getTelemetryPreferences(): TelemetryPreferences {
 
 export async function setTelemetryPreferences(next: TelemetryPreferences): Promise<void> {
   await window.vestryDesktop?.setTelemetryPreferences({
+    productAnalytics: next.productAnalytics,
     crashReports: next.crashReports,
     consentGranted: true,
   })
   preferences = { ...next }
   safeStorageSet(PREFERENCES_KEY, JSON.stringify(preferences))
   safeStorageSet(PRIVACY_NOTICE_KEY, 'accepted')
-  if (posthogInitialized) {
-    if (preferences.productAnalytics) posthog.opt_in_capturing()
-    else posthog.opt_out_capturing()
-  } else if (preferences.productAnalytics) {
-    initializePostHog()
+  if ((preferences.productAnalytics || preferences.crashReports) && !sentryInitialized) {
+    initializeSentry()
   }
-  if (preferences.crashReports && !sentryInitialized) initializeSentry()
   captureTelemetryEvent('telemetry_preference_changed', {
     result: `${Number(next.productAnalytics)}${Number(next.crashReports)}${Number(next.includeDiagnosticsByDefault)}`,
   })
 }
 
-function initializePostHog(): void {
-  const apiKey = import.meta.env.VITE_POSTHOG_KEY as string | undefined
-  const host =
-    (import.meta.env.VITE_POSTHOG_HOST as string | undefined) || 'https://eu.i.posthog.com'
-  if (!apiKey || posthogInitialized) return
-  posthog.init(apiKey, {
-    api_host: host,
-    autocapture: false,
-    capture_exceptions: false,
-    capture_performance: false,
-    capture_pageview: false,
-    capture_pageleave: false,
-    save_campaign_params: false,
-    save_referrer: false,
-    disable_session_recording: true,
-    disable_surveys: true,
-    disable_product_tours: true,
-    disable_conversations: true,
-    disable_external_dependency_loading: true,
-    disableDeviceModel: true,
-    advanced_disable_flags: true,
-    advanced_disable_feature_flags: true,
-    advanced_disable_feature_flags_on_first_load: true,
-    ip: false,
-    respect_dnt: true,
-    opt_out_capturing_by_default: !preferences.productAnalytics,
-    person_profiles: 'never',
-    persistence: 'localStorage',
-    before_send: scrubPostHogEvent,
-    loaded: (client) => {
-      client.register({ ...commonProperties, installation_id: getInstallationId() })
-    },
-  })
-  posthogInitialized = true
+function safeMetricAttributes(
+  name: TelemetryEventName,
+  properties: TelemetryEventProperties
+): Record<string, string | number | boolean> {
+  const attributes: Record<string, string | number | boolean> = { event_name: name }
+  for (const [key, value] of Object.entries({ ...commonProperties, ...properties })) {
+    if (!SAFE_METRIC_ATTRIBUTE_KEYS.has(key)) continue
+    if (typeof value === 'string') attributes[key] = value.slice(0, 128)
+    else if (typeof value === 'number' && Number.isFinite(value)) attributes[key] = value
+    else if (typeof value === 'boolean') attributes[key] = value
+  }
+  return attributes
 }
 
-function scrubPostHogEvent(event: CaptureResult | null): CaptureResult | null {
-  if (!event || !TELEMETRY_EVENT_NAME_SET.has(event.event)) return null
-  const properties: Record<string, string | number | boolean> = {}
-  for (const [key, value] of Object.entries(event.properties)) {
-    if (!SAFE_POSTHOG_PROPERTY_KEYS.has(key)) continue
-    if (typeof value === 'string') properties[key] = value.slice(0, 128)
-    else if (typeof value === 'number' || typeof value === 'boolean') properties[key] = value
-  }
-  return {
-    uuid: event.uuid,
-    event: event.event,
-    properties,
-    timestamp: event.timestamp,
+function captureAiUsageMetrics(
+  properties: TelemetryEventProperties,
+  attributes: Record<string, string | number | boolean>
+): void {
+  const aiAttributes = Object.fromEntries(
+    Object.entries(attributes).filter(([key]) =>
+      ['app_version', 'beta_cohort', 'event_name', 'result'].includes(key)
+    )
+  )
+  for (const [property, metricName] of AI_TOKEN_METRICS) {
+    const value = properties[property]
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue
+    Sentry.metrics.distribution(metricName, value, {
+      unit: 'none',
+      attributes: aiAttributes,
+    })
   }
 }
 
@@ -453,9 +422,14 @@ export async function initializeTelemetry(): Promise<void> {
       const desktopPreferences = await window.vestryDesktop.getTelemetryPreferences()
       if (desktopPreferences.consentGranted) {
         safeStorageSet(PRIVACY_NOTICE_KEY, 'accepted')
-        preferences = { ...preferences, crashReports: desktopPreferences.crashReports }
+        preferences = {
+          ...preferences,
+          productAnalytics: desktopPreferences.productAnalytics,
+          crashReports: desktopPreferences.crashReports,
+        }
       } else if (hasTelemetryConsent()) {
         await window.vestryDesktop.setTelemetryPreferences({
+          productAnalytics: preferences.productAnalytics,
           crashReports: preferences.crashReports,
           consentGranted: true,
         })
@@ -467,8 +441,7 @@ export async function initializeTelemetry(): Promise<void> {
       // Renderer-local preferences remain authoritative when IPC is unavailable.
     }
   }
-  if (preferences.crashReports) initializeSentry()
-  if (preferences.productAnalytics) initializePostHog()
+  if (preferences.productAnalytics || preferences.crashReports) initializeSentry()
   if (window.vestryDesktop) {
     try {
       const info = await window.vestryDesktop.getAppInfo()
@@ -478,7 +451,6 @@ export async function initializeTelemetry(): Promise<void> {
         platform: info.platform,
         architecture: info.architecture,
       }
-      if (posthogInitialized) posthog.register(commonProperties)
       if (sentryInitialized) {
         Sentry.setTags(
           Object.fromEntries(
@@ -506,8 +478,11 @@ export function captureTelemetryEvent(
   })
   if (recentEvents.length > MAX_RECENT_EVENTS) recentEvents.shift()
   if (!preferences.productAnalytics) return
-  if (!posthogInitialized) initializePostHog()
-  if (posthogInitialized) posthog.capture(name, { ...commonProperties, ...properties })
+  if (!sentryInitialized) initializeSentry()
+  if (!sentryInitialized) return
+  const attributes = safeMetricAttributes(name, properties)
+  Sentry.metrics.count('vestry.product.event', 1, { attributes })
+  if (name.startsWith('chat_run_')) captureAiUsageMetrics(properties, attributes)
 }
 
 export function captureTelemetryError(error: unknown, errorCode: string): string | null {

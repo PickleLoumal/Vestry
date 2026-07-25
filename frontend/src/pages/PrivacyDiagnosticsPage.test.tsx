@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const setTelemetryPreferences = vi.hoisted(() => vi.fn())
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
+const exportDataBackup = vi.hoisted(() => vi.fn())
 
 vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
   AccountsWorkspaceHeader: () => null,
@@ -33,6 +34,8 @@ describe('PrivacyDiagnosticsPage', () => {
     setTelemetryPreferences.mockReset()
     toast.error.mockReset()
     toast.success.mockReset()
+    exportDataBackup.mockReset()
+    window.vestryDesktop = undefined
   })
 
   it('keeps unsaved preferences visible when Electron persistence fails', async () => {
@@ -61,5 +64,41 @@ describe('PrivacyDiagnosticsPage', () => {
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Privacy preferences saved'))
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  })
+
+  it('keeps provider processing inventories out of the diagnostics settings surface', () => {
+    render(<PrivacyDiagnosticsPage />)
+
+    expect(screen.getByText(/ledger and uploaded files are stored on this Mac/i)).toBeVisible()
+    expect(screen.queryByText('When data leaves this device')).not.toBeInTheDocument()
+    expect(screen.queryByText('Processing details')).not.toBeInTheDocument()
+    expect(screen.queryByText('AI and embedding providers')).not.toBeInTheDocument()
+  })
+
+  it('exports a password-encrypted desktop backup', async () => {
+    exportDataBackup.mockResolvedValueOnce({
+      status: 'saved',
+      filename: 'Vestry-backup.vestrybackup',
+    })
+    window.vestryDesktop = {
+      exportDataBackup,
+      restoreDataBackup: vi.fn(),
+    } as never
+    render(<PrivacyDiagnosticsPage />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Export backup' }))
+    await userEvent.type(screen.getByLabelText('Passphrase'), 'correct horse battery staple')
+    await userEvent.type(
+      screen.getByLabelText('Confirm passphrase'),
+      'correct horse battery staple'
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Choose location' }))
+
+    await waitFor(() =>
+      expect(exportDataBackup).toHaveBeenCalledWith('correct horse battery staple')
+    )
+    expect(toast.success).toHaveBeenCalledWith('Encrypted backup exported', {
+      description: 'Vestry-backup.vestrybackup',
+    })
   })
 })

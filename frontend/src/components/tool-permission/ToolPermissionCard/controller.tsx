@@ -19,24 +19,30 @@ import {
   resolveBusinessTagOptions,
   useTransactionBusinessTags,
 } from '@/components/transactions/useTransactionBusinessTags'
-import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
+import {
+  VESTRY_DECISION_VISIBLE_MS,
+  VestryDecisionPill,
+  VestryDecisionRequest,
+  VestryDecisionStatusIcon,
+} from '@/components/ui/VestryDecisionBar'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
-import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
+import { CreditCardChangeIcon, TransactionIcon } from '@hugeicons/core-free-icons'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { ProposalItemView } from '../proposals/types'
 import type { BudgetPlanScope } from './budgetPlan'
 import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
 import { renderGoalCard } from './goal'
 import { renderInstallmentCard } from './installment'
+import { ProposalDecisionButton, ProposalDecisionPills } from './shared/ProposalDecisionPills'
 import { itemRequiresBudgetTag, normalizedTagValues } from './shared/businessTags'
 import type { ProposalLedgerDraftCtx } from './shared/controls'
 import { buildEditPatch, initialDraftValueForField } from './shared/drafts'
-import { type InlineFactRenderCtx, renderInlineFactRefs } from './shared/factRefs'
 import { editableFieldsForItem } from './shared/fieldConfig'
 import { proposalStatusBadgeVariant, proposalStatusLabel } from './shared/statusLabels'
 import type { DraftValue } from './shared/types'
@@ -79,62 +85,21 @@ const transactionCategoryBucket = (txnType: string): 'income' | 'expense' =>
     ? 'income'
     : 'expense'
 
-function ProposalStatusIndicator({ status }: { status: string }) {
-  if (status === 'approved') {
-    return (
-      <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-emerald-700">
-        <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-emerald-600 text-white">
-          <HugeiconsIcon icon={Tick02Icon} size={10} strokeWidth={3} aria-hidden />
-        </span>
-        <span>{proposalStatusLabel(status)}</span>
-      </div>
-    )
-  }
-
-  if (status === 'rejected') {
-    return (
-      <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-zinc-500">
-        <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-zinc-400 text-white">
-          <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={3} aria-hidden />
-        </span>
-        <span>{proposalStatusLabel(status)}</span>
-      </div>
-    )
-  }
-
-  if (status !== 'pending') {
-    return (
-      <Badge variant={proposalStatusBadgeVariant(status)} size="sm" className="shrink-0">
-        {proposalStatusLabel(status)}
-      </Badge>
-    )
-  }
-
-  return (
-    <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-orange-600">
-      <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-orange-500 text-white">
-        <HugeiconsIcon icon={Tick02Icon} size={10} strokeWidth={3} aria-hidden />
-      </span>
-      <span>Flagged for review</span>
-    </div>
-  )
-}
-
 export function useProposalGroupController({
   proposalGroup,
   messageId,
   canAct,
-  facts = [],
-  verifiedClaims = [],
-  selectedFactId = null,
-  onFactSelect,
   onApproveProposalGroup,
   onApproveProposalGroupItem,
   onRejectProposalGroup,
   onRejectProposalGroupItem,
   onEditProposalGroupItem,
 }: ProposalCardProps) {
+  const profileTimezone = getActiveProfileTimezone()
   const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
+  const [decisionMotionIntent, setDecisionMotionIntent] = useState<'approved' | 'rejected' | null>(
+    null
+  )
   const [pendingBudgetItemId, setPendingBudgetItemId] = useState<string | null>(null)
   const [pendingBudgetAction, setPendingBudgetAction] = useState<'approve' | 'reject' | null>(null)
   const [editingItemId, setEditingItemId] = useState<string | null>(null)
@@ -145,6 +110,9 @@ export function useProposalGroupController({
     itemId: string
     key: string
   } | null>(null)
+  const [compactDecisionStage, setCompactDecisionStage] = useState<
+    'approved' | 'rejected' | 'dismissed' | null
+  >(null)
 
   const items = useMemo(
     () => [...proposalGroup.items].sort((a, b) => a.display_order - b.display_order),
@@ -162,24 +130,25 @@ export function useProposalGroupController({
   const isSubscriptionGroup =
     proposalGroup.kind === 'subscription_change' || proposalGroup.kind === 'create_subscription'
   const isTransactionGroup = proposalGroup.kind === 'transaction_batch'
+  const isCompactDecisionGroup = isTransactionGroup || isInstallmentGroup
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
   const groupRejectLabel = items.length > 1 ? 'Reject all' : 'Reject'
-  const factLookup = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts])
-  const claimLookup = useMemo(
-    () => new Map(verifiedClaims.map((claim) => [claim.fact_id, claim])),
-    [verifiedClaims]
-  )
-  const inlineFactCtx = useMemo(
-    (): InlineFactRenderCtx => ({
-      factLookup,
-      claimLookup,
-      selectedFactId,
-      onFactSelect,
-    }),
-    [claimLookup, factLookup, onFactSelect, selectedFactId]
-  )
+
+  useEffect(() => {
+    setCompactDecisionStage(null)
+  }, [proposalGroup.group_id])
+
+  useEffect(() => {
+    if (compactDecisionStage !== 'approved' && compactDecisionStage !== 'rejected') return
+    const timeoutId = window.setTimeout(
+      () => setCompactDecisionStage('dismissed'),
+      VESTRY_DECISION_VISIBLE_MS
+    )
+
+    return () => window.clearTimeout(timeoutId)
+  }, [compactDecisionStage])
 
   const startEdit = (item: ProposalItemView) => {
     const nextDraftEntries = editableFieldsForItem(item).map(
@@ -273,9 +242,17 @@ export function useProposalGroupController({
       return
     }
 
+    const outcome = approved ? 'approved' : 'rejected'
     setPendingAction(approved ? 'approve' : 'reject')
+    setDecisionMotionIntent(outcome)
     try {
       await handler(messageId, proposalGroup.group_id, proposalGroup.version)
+      if (isCompactDecisionGroup) {
+        setCompactDecisionStage(outcome)
+      }
+    } catch (error) {
+      setDecisionMotionIntent(null)
+      throw error
     } finally {
       setPendingAction(null)
     }
@@ -340,7 +317,10 @@ export function useProposalGroupController({
 
   const invoiceDate =
     typeof proposalGroup.created_at === 'string' && proposalGroup.created_at.trim().length > 0
-      ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })
+      ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, {
+          dateStyle: 'medium',
+          timeZone: profileTimezone,
+        })
       : null
   const invoiceCurrencyTotals = useMemo((): InvoiceCurrencyTotal[] => {
     if (invoiceLines.length === 0) {
@@ -645,6 +625,7 @@ export function useProposalGroupController({
     onRejectProposalGroupItem,
     onEditProposalGroupItem,
     pendingAction,
+    decisionMotionIntent,
     pendingBudgetItemId,
     pendingBudgetAction,
     editingItemId,
@@ -659,11 +640,12 @@ export function useProposalGroupController({
     isBudgetPlanGroup,
     isGoalGroup,
     isSubscriptionGroup,
+    isTransactionGroup,
+    compactDecisionStage,
     hasPendingItems,
     canEdit,
     groupApproveLabel,
     groupRejectLabel,
-    inlineFactCtx,
     startEdit,
     cancelEdit,
     toggleInstallmentPolicyField,
@@ -700,8 +682,10 @@ export function useProposalGroupController({
 
 export const ProposalGroupCard = (props: ProposalCardProps) => {
   const controller = useProposalGroupController(props)
+  const prefersReducedMotion = useReducedMotion()
   const compactTransactionTable = Boolean(props.compactTransactionTable)
   const hideActions = Boolean(props.hideActions)
+  const decisionOnly = Boolean(props.decisionOnly)
   const {
     proposalGroup,
     canAct,
@@ -711,6 +695,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     onRejectProposalGroupItem,
     onEditProposalGroupItem,
     pendingAction,
+    decisionMotionIntent,
     pendingBudgetItemId,
     pendingBudgetAction,
     editingItemId,
@@ -724,11 +709,12 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     isBudgetPlanGroup,
     isGoalGroup,
     isSubscriptionGroup,
+    isTransactionGroup,
+    compactDecisionStage,
     hasPendingItems,
     canEdit,
     groupApproveLabel,
     groupRejectLabel,
-    inlineFactCtx,
     startEdit,
     cancelEdit,
     toggleInstallmentPolicyField,
@@ -749,26 +735,158 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     accountsData,
   } = controller
 
+  const proposalOutcomePills =
+    !hideActions &&
+    ((isPendingGroup && hasPendingItems) ||
+      proposalGroup.status === 'approved' ||
+      proposalGroup.status === 'rejected') ? (
+      <ProposalDecisionPills
+        animateOutcome={decisionMotionIntent === proposalGroup.status}
+        outcome={
+          proposalGroup.status === 'approved' || proposalGroup.status === 'rejected'
+            ? proposalGroup.status
+            : null
+        }
+        approvedContent={
+          <>
+            <VestryDecisionStatusIcon outcome="approved" />
+            <span>Approved</span>
+          </>
+        }
+        rejectedContent={
+          <>
+            <VestryDecisionStatusIcon outcome="rejected" />
+            <span>Rejected</span>
+          </>
+        }
+      >
+        <ProposalDecisionButton
+          type="button"
+          intent="reject"
+          disabled={!canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup}
+          aria-disabled={installmentPolicyTogglePending !== null}
+          aria-busy={pendingAction === 'reject'}
+          onClick={() => {
+            void handleGroupDecision(false)
+          }}
+        >
+          {pendingAction === 'reject' ? 'Rejecting…' : groupRejectLabel}
+        </ProposalDecisionButton>
+        <ProposalDecisionButton
+          type="button"
+          intent="approve"
+          disabled={
+            !canAct ||
+            pendingAction !== null ||
+            savingEdit ||
+            hasMissingRequiredTags ||
+            !onApproveProposalGroup
+          }
+          aria-disabled={installmentPolicyTogglePending !== null}
+          aria-busy={pendingAction === 'approve'}
+          onClick={() => {
+            void handleGroupDecision(true)
+          }}
+        >
+          {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
+        </ProposalDecisionButton>
+      </ProposalDecisionPills>
+    ) : null
+
+  const compactDecisionControl =
+    isTransactionGroup || isInstallmentGroup ? (
+      <AnimatePresence mode="wait">
+        {compactDecisionStage === null && isPendingGroup && hasPendingItems && !hideActions ? (
+          <motion.div
+            key={`${proposalGroup.kind}-request`}
+            initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+            transition={{
+              duration: prefersReducedMotion ? 0.12 : 0.2,
+              ease: 'easeInOut',
+            }}
+            className="mt-2 w-full"
+          >
+            <VestryDecisionRequest
+              icon={isInstallmentGroup ? CreditCardChangeIcon : TransactionIcon}
+              iconLabel={isInstallmentGroup ? 'Installments' : 'Transactions'}
+              message={
+                isInstallmentGroup
+                  ? `Vestry would like to ${proposalGroup.kind === 'settle_installment' ? 'settle' : 'create'} ${items.length} installment ${items.length === 1 ? 'plan' : 'plans'}.`
+                  : `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
+              }
+              pendingAction={pendingAction}
+              rejectLabel={groupRejectLabel}
+              approveLabel={groupApproveLabel}
+              rejectDisabled={
+                !canAct ||
+                savingEdit ||
+                installmentPolicyTogglePending !== null ||
+                !onRejectProposalGroup
+              }
+              approveDisabled={
+                !canAct ||
+                savingEdit ||
+                installmentPolicyTogglePending !== null ||
+                hasMissingRequiredTags ||
+                !onApproveProposalGroup
+              }
+              onDecision={(approved) => {
+                void handleGroupDecision(approved)
+              }}
+            />
+          </motion.div>
+        ) : compactDecisionStage === 'approved' || compactDecisionStage === 'rejected' ? (
+          <motion.div
+            key={compactDecisionStage}
+            initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+            transition={{
+              duration: prefersReducedMotion ? 0.12 : 0.2,
+              ease: 'easeInOut',
+            }}
+            className="mx-auto mt-2 w-fit"
+          >
+            <VestryDecisionPill
+              outcome={compactDecisionStage === 'approved' ? 'authorized' : 'declined'}
+              authorizedLabel="Approved"
+              declinedLabel="Rejected"
+            />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    ) : null
+
+  if (decisionOnly && (isTransactionGroup || isInstallmentGroup)) {
+    return compactDecisionControl
+  }
+
   // Budget plans render as standalone stacked cards — no outer Proposal shell, header,
   // footer, or group-level approve/reject. Each scenario card owns its own scope + approve.
   if (isBudgetPlanGroup) {
     return (
-      <BudgetPlanCarousel
-        items={items}
-        approveScenario={handleBudgetPlanApprove}
-        rejectScenario={handleBudgetPlanReject}
-        pendingItemId={pendingBudgetItemId}
-        pendingItemAction={pendingBudgetAction}
-        canApproveItem={
-          !hideActions && canAct && isPendingGroup && Boolean(onApproveProposalGroupItem)
-        }
-        canRejectItem={
-          !hideActions && canAct && isPendingGroup && Boolean(onRejectProposalGroupItem)
-        }
-        categoryLabelById={categoryLabelById}
-        inlineFactCtx={inlineFactCtx}
-        allocationPalette={props.budgetAllocationPalette}
-      />
+      <div className="w-full">
+        <BudgetPlanCarousel
+          items={items}
+          approveScenario={handleBudgetPlanApprove}
+          rejectScenario={handleBudgetPlanReject}
+          pendingItemId={pendingBudgetItemId}
+          pendingItemAction={pendingBudgetAction}
+          canApproveItem={
+            !hideActions && canAct && isPendingGroup && Boolean(onApproveProposalGroupItem)
+          }
+          canRejectItem={
+            !hideActions && canAct && isPendingGroup && Boolean(onRejectProposalGroupItem)
+          }
+          categoryLabelById={categoryLabelById}
+          allocationPalette={props.budgetAllocationPalette}
+        />
+        {proposalGroup.status === 'approved' || proposalGroup.status === 'rejected'
+          ? proposalOutcomePills
+          : null}
+      </div>
     )
   }
 
@@ -776,78 +894,42 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
   // header, status badge, or memo. The schedule is the object under review.
   if (isInstallmentGroup) {
     return (
-      <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
-        <CardContent className="flex flex-col gap-0 p-0">
-          <div className="overflow-x-auto px-6 py-6">
-            <div className="flex flex-col gap-4">
-              {items.map((item, index) => (
-                <Fragment key={item.item_id}>
-                  {index > 0 ? <Separator className="my-5 bg-zinc-100" decorative /> : null}
-                  {renderInstallmentCard(
-                    proposalGroup,
-                    item,
-                    editingItemId === item.item_id,
-                    editableFieldsForItem(item),
-                    draftValues,
-                    setDraftValues,
-                    startEdit,
-                    cancelEdit,
-                    saveEdit,
-                    savingEdit,
-                    canEdit,
-                    proposalLedgerDraftCtx,
-                    editingItemId === item.item_id && editingItemMissingRequiredTag,
-                    installmentPolicyTogglePending,
-                    canEdit && onEditProposalGroupItem
-                      ? (fieldKey) => {
-                          void toggleInstallmentPolicyField(item, fieldKey)
-                        }
-                      : undefined
-                  )}
-                </Fragment>
-              ))}
+      <div className="w-full">
+        <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
+          <CardContent className="flex flex-col gap-0 p-0">
+            <div className="overflow-x-auto px-6 py-6">
+              <div className="flex flex-col gap-4">
+                {items.map((item, index) => (
+                  <Fragment key={item.item_id}>
+                    {index > 0 ? <Separator className="my-5 bg-zinc-100" decorative /> : null}
+                    {renderInstallmentCard(
+                      proposalGroup,
+                      item,
+                      editingItemId === item.item_id,
+                      editableFieldsForItem(item),
+                      draftValues,
+                      setDraftValues,
+                      startEdit,
+                      cancelEdit,
+                      saveEdit,
+                      savingEdit,
+                      canEdit,
+                      proposalLedgerDraftCtx,
+                      editingItemId === item.item_id && editingItemMissingRequiredTag,
+                      installmentPolicyTogglePending,
+                      canEdit && onEditProposalGroupItem
+                        ? (fieldKey) => {
+                            void toggleInstallmentPolicyField(item, fieldKey)
+                          }
+                        : undefined
+                    )}
+                  </Fragment>
+                ))}
+              </div>
             </div>
-          </div>
-        </CardContent>
-
-        {!hideActions && isPendingGroup && hasPendingItems ? (
-          <div className="flex flex-wrap items-center justify-end gap-1.5 bg-background px-6 pb-[22px] pt-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
-              disabled={!canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup}
-              aria-disabled={installmentPolicyTogglePending !== null}
-              aria-busy={pendingAction === 'reject'}
-              onClick={() => {
-                void handleGroupDecision(false)
-              }}
-            >
-              {pendingAction === 'reject' ? 'Rejecting…' : groupRejectLabel}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
-              disabled={
-                !canAct ||
-                pendingAction !== null ||
-                savingEdit ||
-                hasMissingRequiredTags ||
-                !onApproveProposalGroup
-              }
-              aria-disabled={installmentPolicyTogglePending !== null}
-              aria-busy={pendingAction === 'approve'}
-              onClick={() => {
-                void handleGroupDecision(true)
-              }}
-            >
-              {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
-            </Button>
-          </div>
-        ) : null}
-      </Card>
+          </CardContent>
+        </Card>
+      </div>
     )
   }
 
@@ -856,88 +938,55 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
   if (isGoalGroup) {
     const goalEditing = editingItemId !== null
     return (
-      <div className="flex flex-col gap-4">
-        {items.map((item, index) => (
-          <Fragment key={item.item_id}>
-            {index > 0 ? <Separator className="my-1 bg-zinc-100" decorative /> : null}
-            <div className="rounded-2xl border border-zinc-200/70 bg-white px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_28px_-12px_rgba(0,0,0,0.12)]">
-              {renderGoalCard(
-                item,
-                editingItemId === item.item_id,
-                editableFieldsForItem(item),
-                draftValues,
-                setDraftValues,
-                startEdit,
-                cancelEdit,
-                saveEdit,
-                savingEdit,
-                canEdit,
-                accountsData
-              )}
-              {index === items.length - 1 && !goalEditing ? (
-                <div className="mt-5 flex flex-col gap-3 border-t border-zinc-100 pt-4">
-                  {proposalGroup.summary ? (
-                    <p className="text-pretty text-[12px] leading-relaxed text-zinc-500">
-                      {renderInlineFactRefs(
-                        proposalGroup.summary,
-                        inlineFactCtx,
-                        'goal-proposal-summary'
-                      )}
-                    </p>
-                  ) : null}
-                  {!hideActions && isPendingGroup && hasPendingItems ? (
-                    <div className="flex flex-wrap items-center justify-end gap-1.5">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
-                        disabled={
-                          !canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup
-                        }
-                        aria-busy={pendingAction === 'reject'}
-                        onClick={() => {
-                          void handleGroupDecision(false)
-                        }}
-                      >
-                        {pendingAction === 'reject' ? 'Rejecting\u2026' : groupRejectLabel}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
-                        disabled={
-                          !canAct || pendingAction !== null || savingEdit || !onApproveProposalGroup
-                        }
-                        aria-busy={pendingAction === 'approve'}
-                        onClick={() => {
-                          void handleGroupDecision(true)
-                        }}
-                      >
-                        {pendingAction === 'approve' ? 'Approving\u2026' : groupApproveLabel}
-                      </Button>
-                    </div>
-                  ) : !isPendingGroup ? (
-                    <div className="flex items-center justify-end">
-                      <Badge
-                        variant={proposalStatusBadgeVariant(proposalGroup.status)}
-                        size="sm"
-                        className="shrink-0"
-                      >
-                        {proposalStatusLabel(proposalGroup.status)}
-                      </Badge>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          </Fragment>
-        ))}
+      <div className="w-full">
+        <div className="flex flex-col gap-4">
+          {items.map((item, index) => (
+            <Fragment key={item.item_id}>
+              {index > 0 ? <Separator className="my-1 bg-zinc-100" decorative /> : null}
+              <div className="rounded-2xl border border-zinc-200/70 bg-white px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_28px_-12px_rgba(0,0,0,0.12)]">
+                {renderGoalCard(
+                  item,
+                  editingItemId === item.item_id,
+                  editableFieldsForItem(item),
+                  draftValues,
+                  setDraftValues,
+                  startEdit,
+                  cancelEdit,
+                  saveEdit,
+                  savingEdit,
+                  canEdit,
+                  accountsData
+                )}
+                {index === items.length - 1 && !goalEditing ? (
+                  <div className="mt-5 flex flex-col gap-3 border-t border-zinc-100 pt-4">
+                    {proposalGroup.summary ? (
+                      <p className="text-pretty text-[12px] leading-relaxed text-zinc-500">
+                        {proposalGroup.summary}
+                      </p>
+                    ) : null}
+                    {!isPendingGroup ? (
+                      <div className="flex items-center justify-end">
+                        <Badge
+                          variant={proposalStatusBadgeVariant(proposalGroup.status)}
+                          size="sm"
+                          className="shrink-0"
+                        >
+                          {proposalStatusLabel(proposalGroup.status)}
+                        </Badge>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </Fragment>
+          ))}
+        </div>
+        {proposalOutcomePills}
       </div>
     )
   }
 
-  return (
+  const proposalCard = (
     <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
       {!isSubscriptionGroup ? (
         <CardHeader className="flex flex-col gap-0 p-0">
@@ -947,7 +996,6 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                 Proposal
               </CardTitle>
             </div>
-            <ProposalStatusIndicator status={proposalGroup.status} />
           </div>
         </CardHeader>
       ) : null}
@@ -959,7 +1007,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
               <>
                 <p className="text-[10px] font-medium text-zinc-500">Memo</p>
                 <p className="max-w-[58rem] text-pretty text-[12px] leading-relaxed text-zinc-600">
-                  {renderInlineFactRefs(proposalGroup.summary, inlineFactCtx, 'proposal-summary')}
+                  {proposalGroup.summary}
                 </p>
               </>
             ) : (
@@ -1060,43 +1108,10 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
         </div>
       </CardContent>
 
-      {!hideActions && isPendingGroup && hasPendingItems ? (
-        <div className="flex flex-wrap items-center justify-end gap-1.5 bg-background px-6 pb-[22px] pt-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
-            disabled={!canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup}
-            aria-disabled={installmentPolicyTogglePending !== null}
-            aria-busy={pendingAction === 'reject'}
-            onClick={() => {
-              void handleGroupDecision(false)
-            }}
-          >
-            {pendingAction === 'reject' ? 'Rejecting…' : groupRejectLabel}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
-            disabled={
-              !canAct ||
-              pendingAction !== null ||
-              savingEdit ||
-              hasMissingRequiredTags ||
-              !onApproveProposalGroup
-            }
-            aria-disabled={installmentPolicyTogglePending !== null}
-            aria-busy={pendingAction === 'approve'}
-            onClick={() => {
-              void handleGroupDecision(true)
-            }}
-          >
-            {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
-          </Button>
-        </div>
-      ) : !hideActions && !isPendingGroup && isSubscriptionGroup ? (
+      {!hideActions &&
+      !isPendingGroup &&
+      isSubscriptionGroup &&
+      proposalGroup.status !== 'approved' ? (
         <div className="flex items-center justify-end bg-background px-6 pb-[22px] pt-2">
           <Badge
             variant={proposalStatusBadgeVariant(proposalGroup.status)}
@@ -1108,5 +1123,12 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
         </div>
       ) : null}
     </Card>
+  )
+
+  return (
+    <div className="w-full">
+      {proposalCard}
+      {isTransactionGroup ? null : proposalOutcomePills}
+    </div>
   )
 }

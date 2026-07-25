@@ -10,8 +10,9 @@ import {
   VestrySelectionMenuLabel,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { customFetch } from '@/shared/api'
-import { ChartHistogramIcon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { Analytics01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -25,6 +26,11 @@ type TokenTotals = {
   output_tokens: number
   reasoning_tokens: number
   total_tokens: number
+  shadow_credit_microcredits: number
+  shadow_cost_usd_ticks: number
+  glm_credit_microcredits: number
+  voyage_credit_microcredits: number
+  deepseek_credit_microcredits: number
 }
 
 type UsageDailyPoint = TokenTotals & { date: string }
@@ -34,12 +40,22 @@ type UsageRecentRow = Omit<TokenTotals, 'requests'> & {
   created_at: string
   scenario: string
   provider: string
+  provider_request_id: string | null
   model: string
   model_label: string
   reasoning_effort: string | null
   cost_usd_ticks: number | null
   cost_source: 'actual' | 'estimated' | null
   duration_ms: number | null
+  run_id: string | null
+  session_id: string | null
+  credit_receipt_id: string | null
+  credit_microcredits: number | null
+  usage_kind: 'inference' | 'embedding' | null
+  input_type: 'query' | 'document' | null
+  credit_pricing_version: string | null
+  provider_pricing_version: string | null
+  billing_scope: 'user' | 'platform' | null
 }
 
 type UsageResponse = {
@@ -68,8 +84,9 @@ const FEATURE_NAMES = new Map([
   ['transaction_parse', 'Transaction parsing'],
   ['session_title', 'Session titles'],
   ['context_compaction', 'Context compaction'],
-  ['ai_critic', 'AI critic'],
+  ['attribution_evaluator', 'Attribution evaluator'],
   ['memory_extractor', 'Memory extraction'],
+  ['voyage_embedding', 'Voyage embedding'],
   ['csv_import', 'CSV import AI'],
   ['scout', 'Scout research'],
   ['onboarding', 'Onboarding'],
@@ -84,6 +101,11 @@ const EMPTY_TOTALS: TokenTotals = {
   output_tokens: 0,
   reasoning_tokens: 0,
   total_tokens: 0,
+  shadow_credit_microcredits: 0,
+  shadow_cost_usd_ticks: 0,
+  glm_credit_microcredits: 0,
+  voyage_credit_microcredits: 0,
+  deepseek_credit_microcredits: 0,
 }
 
 function compactNumber(value: number): string {
@@ -114,8 +136,26 @@ export function formatUsageCost(
   return `${prefix}$${usd.toFixed(2)}`
 }
 
+export function formatShadowCredits(microcredits: number | null): string {
+  if (microcredits == null || !Number.isFinite(microcredits)) return '—'
+  if (microcredits === 0) return '0'
+  const credits = microcredits / 1_000_000
+  if (credits < 0.001) return '<0.001'
+  if (credits < 10) return credits.toFixed(3)
+  if (credits < 100) return credits.toFixed(2)
+  return credits.toFixed(1)
+}
+
+export function formatUsageTableValue(value: string): string {
+  return value === '—' ? 'Free' : value
+}
+
+function formatShadowCost(costUsdTicks: number): string {
+  return formatUsageCost(costUsdTicks, 'actual')
+}
+
 function usageCostTitle(request: UsageRecentRow): string {
-  if (request.cost_usd_ticks == null) return 'Pricing unavailable for this model'
+  if (request.cost_usd_ticks == null) return 'No usage cost charged'
   if (request.cost_source === 'actual') return 'Exact provider-reported cost'
   return 'Estimated from published on-demand token rates'
 }
@@ -166,7 +206,7 @@ function shortDate(value: string): string {
   })
 }
 
-function requestTime(value: string): string {
+function requestTime(value: string, timezone: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return date.toLocaleString('en-US', {
@@ -174,10 +214,13 @@ function requestTime(value: string): string {
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    timeZone: timezone,
   })
 }
 
-export function formatUsageModelLabel(row: Pick<UsageRecentRow, 'model' | 'model_label' | 'reasoning_effort'>): string {
+export function formatUsageModelLabel(
+  row: Pick<UsageRecentRow, 'model' | 'model_label' | 'reasoning_effort'>
+): string {
   if (row.model_label?.trim()) return row.model_label
   if (row.reasoning_effort?.trim()) return `${row.model}-${row.reasoning_effort}`
   return row.model
@@ -336,6 +379,7 @@ function Stat({ label, value, note }: { label: string; value: string; note: stri
 }
 
 export function AiUsagePage() {
+  const timezone = useProfileTimezone()
   const [period, setPeriod] = useState<Period>('30d')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
@@ -348,7 +392,7 @@ export function AiUsagePage() {
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
 
-  const periodDates = useMemo(() => getPeriodDates(period), [period])
+  const periodDates = useMemo(() => getPeriodDates(period, timezone), [period, timezone])
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
   const dateRangeReady = Boolean(startDate && endDate)
@@ -389,9 +433,6 @@ export function AiUsagePage() {
 
   const totals = data?.totals ?? EMPTY_TOTALS
   const tokenTotal = totalTokens(totals)
-  const cacheRate = totals.input_tokens
-    ? Math.round((totals.cached_input_tokens / totals.input_tokens) * 100)
-    : 0
   // Chart bounds follow the loaded response, not the in-flight picker range,
   // so the x-axis does not collapse/expand before the matching series arrives.
   const dailyPoints = useMemo(
@@ -409,7 +450,7 @@ export function AiUsagePage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-zinc-900">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'AI usage', icon: ChartHistogramIcon }]} />
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'AI usage', icon: Analytics01Icon }]} />
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
         <div className="mx-auto w-full max-w-4xl">
@@ -429,6 +470,7 @@ export function AiUsagePage() {
                 onCustomRequest={() => setCustomPickerOpen(true)}
                 startDate={startDate}
                 endDate={endDate}
+                timezone={timezone}
                 aria-label="AI usage date range"
               />
             </div>
@@ -488,14 +530,14 @@ export function AiUsagePage() {
                   note={fullNumber(tokenTotal)}
                 />
                 <Stat
-                  label="Cached input"
-                  value={compactNumber(totals.cached_input_tokens)}
-                  note={`${cacheRate}% of input tokens`}
+                  label="Shadow credits"
+                  value={formatShadowCredits(totals.shadow_credit_microcredits)}
+                  note="1 Credit = $0.0025 · not deducted"
                 />
                 <Stat
-                  label="Reasoning"
-                  value={compactNumber(totals.reasoning_tokens)}
-                  note={`${compactNumber(totals.output_tokens)} output tokens`}
+                  label="Provider cost"
+                  value={formatShadowCost(totals.shadow_cost_usd_ticks)}
+                  note={`${formatShadowCredits(totals.glm_credit_microcredits)} GLM · ${formatShadowCredits(totals.voyage_credit_microcredits)} Voyage · ${formatShadowCredits(totals.deepseek_credit_microcredits)} DeepSeek`}
                 />
               </section>
 
@@ -533,13 +575,14 @@ export function AiUsagePage() {
                 ) : (
                   <>
                     <div className="mt-5 overflow-x-auto rounded-2xl border border-zinc-200/80 bg-white">
-                      <table className="w-full min-w-[780px] table-fixed text-left text-xs font-normal">
+                      <table className="w-full min-w-[960px] table-fixed text-left text-xs font-normal">
                         <thead className="text-xs font-normal text-zinc-400">
                           <tr>
                             <th className="w-40 px-4 py-2.5 font-normal">Date</th>
                             <th className="w-48 px-4 py-2.5 font-normal">Feature</th>
                             <th className="px-4 py-2.5 font-normal">Model</th>
                             <th className="w-28 px-4 py-2.5 text-right font-normal">Tokens</th>
+                            <th className="w-28 px-4 py-2.5 text-right font-normal">Credits</th>
                             <th className="w-28 px-4 py-2.5 text-right font-normal">Cost</th>
                           </tr>
                         </thead>
@@ -549,7 +592,7 @@ export function AiUsagePage() {
                             return (
                               <tr key={request.id} className="hover:bg-zinc-50/70">
                                 <td className="whitespace-nowrap px-4 py-2.5 font-normal text-zinc-400">
-                                  {requestTime(request.created_at)}
+                                  {requestTime(request.created_at, timezone)}
                                 </td>
                                 <td className="truncate px-4 py-2.5 font-normal text-zinc-700">
                                   {FEATURE_NAMES.get(request.scenario) ?? request.scenario}
@@ -568,9 +611,23 @@ export function AiUsagePage() {
                                 </td>
                                 <td
                                   className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
+                                  title={
+                                    request.credit_receipt_id
+                                      ? `Vestry-funded Credit receipt ${request.credit_receipt_id}`
+                                      : 'No Credits charged'
+                                  }
+                                >
+                                  {formatUsageTableValue(
+                                    formatShadowCredits(request.credit_microcredits)
+                                  )}
+                                </td>
+                                <td
+                                  className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
                                   title={usageCostTitle(request)}
                                 >
-                                  {formatUsageCost(request.cost_usd_ticks, request.cost_source)}
+                                  {formatUsageTableValue(
+                                    formatUsageCost(request.cost_usd_ticks, request.cost_source)
+                                  )}
                                 </td>
                               </tr>
                             )
@@ -639,9 +696,7 @@ export function AiUsagePage() {
                             type="button"
                             aria-label="Next page"
                             disabled={page >= totalPages}
-                            onClick={() =>
-                              setPage((current) => Math.min(totalPages, current + 1))
-                            }
+                            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
                             className="inline-flex h-7 items-center rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Next

@@ -1,0 +1,98 @@
+---
+title: Privacy and encrypted backups
+description: Review data flows, manage optional diagnostics, report problems, reset installation identity, and export or restore local data.
+---
+
+Open **Settings → Privacy**.
+
+## Review data flows
+
+The page describes services that may receive data, their purpose, the type of data involved, region or retention information, and deletion method.
+
+Read this section before enabling optional diagnostics or sending feedback. Provider model calls and optional product telemetry are different data flows.
+
+## Optional privacy preferences
+
+### Share product analytics
+
+Shares pseudonymous feature-use and reliability information. Vestry does not use this option to record your screen or what you type.
+
+### Send crash reports
+
+Shares scrubbed technical details when Vestry crashes. The product excludes the categories listed on the page, including screenshots, minidumps, local file paths, conversations, and free-form financial values.
+
+### Include diagnostics by default
+
+Preselects diagnostics in the feedback form. You can still review and remove them before sending.
+
+Change the toggles, then select **Save changes**.
+
+## Report a problem
+
+Select **Send feedback** to report a bug, ask a question, or submit a product idea.
+
+Queued feedback is stored locally for retry and deleted after the displayed retention period. Use **Refresh** to review pending and permanently rejected counts.
+
+## Reset the pseudonymous installation ID
+
+Select **Reset ID** to replace the pseudonymous identifier used for product analytics and crash reports on the device.
+
+This does not delete your account, ledger, conversations, or provider credentials.
+
+## Export an encrypted backup
+
+Desktop backup is available in the supported desktop environment.
+
+### Select Export backup
+
+The dialog explains that the backup can contain local databases, uploaded files, automations, and encrypted provider credentials.
+
+### Enter a passphrase
+
+Use at least 12 characters. Vestry cannot recover a forgotten backup passphrase.
+
+### Confirm the passphrase
+
+Both values must match.
+
+### Choose a location
+
+Store the backup file in a secure location separate from the device.
+
+### Verify completion
+
+Wait for the exported filename and retain the passphrase in your normal secure secrets store.
+
+## Restore an encrypted backup
+
+### Select Restore backup
+
+Enter the passphrase used during export.
+
+### Choose the backup file
+
+Select the intended Vestry backup, not an unrelated archive.
+
+### Review the replacement warning
+
+Restore replaces current local data. Vestry creates and verifies a safety snapshot before replacement.
+
+### Confirm and wait
+
+Keep the app open until restore reports completion.
+
+### Validate the restored workspace
+
+Check profile, accounts, recent transactions, automations, uploaded files, and provider credential status. Run a read-only query before normal work.
+
+Restore is a data-replacement operation. Export a fresh backup of the current workspace first when possible. Confirm the selected file and passphrase before continuing.
+
+## Backup problems
+
+| Problem | Resolution |
+| --- | --- |
+| Passphrase rejected | Use the exact export passphrase; it cannot be recovered by Vestry |
+| Export passphrases do not match | Re-enter both values |
+| Backup action is unavailable | Use the supported desktop environment |
+| Restore fails verification | Keep current data, preserve the file, and report the error |
+| Restored models cannot run | Check provider credential status and provider-side validity |

@@ -1,23 +1,15 @@
-import type {
-  AnalysisPart,
-  ArtifactPayload,
-  FactRow,
-  SourceRow,
-  UsageSummary,
-  VerifiedClaim,
-} from '@/shared/api/streaming'
 import {
-  EMPTY_PARTS,
-  analysisPartsFromMarkdown,
-  appendAnalysisPart,
+  type AnswerDocument,
+  type AttributionGraphSnapshot,
+  parseAttributedAnswer,
+} from '@/shared/api/attribution'
+import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
+import type { ArtifactPayload, UsageSummary } from '@/shared/api/streaming'
+import {
   appendThinkingSteps,
-  deriveMarkdownFromParts,
-  ensureAnalysisParts,
   mergeRunTimelineItems,
   settleRunningRunTimelineTools,
-  upsertFactRows,
   upsertProposalGroups,
-  upsertSourceRows,
   upsertToolPermissions,
 } from './chatStreamUtils'
 import type { ProposalGroupView } from './proposals/types'
@@ -30,20 +22,42 @@ import type {
 
 export type ChatHistoryState = ChatMessage[]
 
+export type AnswerPreviewOperation =
+  | { kind: 'append'; text: string }
+  | { kind: 'retract'; chars: number }
+  | { kind: 'reset' }
+
+const applyAnswerPreviewOperations = (
+  initial: string,
+  operations: AnswerPreviewOperation[]
+): string | undefined => {
+  let preview = initial
+  for (const operation of operations) {
+    switch (operation.kind) {
+      case 'append':
+        preview += operation.text
+        break
+      case 'retract':
+        preview = preview.slice(0, -Math.max(0, operation.chars))
+        break
+      case 'reset':
+        preview = ''
+        break
+    }
+  }
+  return preview || undefined
+}
+
 export interface CommitAssistantDonePayload {
   messageId: number
   interactionId: string
-  parts: AnalysisPart[] | null
-  facts: FactRow[]
-  verifiedClaims: VerifiedClaim[]
-  sources: SourceRow[]
+  document: AnswerDocument
+  attribution: AttributionGraphSnapshot
   artifacts: ArtifactPayload[]
   proposalGroups: ProposalGroupView[]
   usage: UsageSummary | null
   durationMs: number | null
   providerModel?: string | null
-  formulas: Record<string, string>
-  formulaFactIds: ChatMessage['formulaFactIds']
   timestamp: string
   ref: string
 }
@@ -62,12 +76,17 @@ export type ChatPageAction =
       isLoading: boolean
       sseComplete: boolean
     }
-  | { type: 'select_fact'; messageId: number; factId: string | null }
   | { type: 'append_thinking_chunks'; messageId: number; chunks: ThinkingTimelineEvent[] }
   | { type: 'upsert_run_timeline_item'; messageId: number; item: RunTimelineItem }
   | { type: 'append_reasoning_text'; messageId: number; text: string }
-  | { type: 'upsert_fact'; messageId: number; fact: FactRow }
-  | { type: 'upsert_source'; messageId: number; source: SourceRow }
+  | { type: 'append_answer_preview'; messageId: number; delta: string }
+  | { type: 'retract_answer_preview'; messageId: number; chars: number }
+  | { type: 'reset_answer_preview'; messageId: number }
+  | {
+      type: 'apply_answer_preview_operations'
+      messageId: number
+      operations: AnswerPreviewOperation[]
+    }
   | { type: 'upsert_artifact'; messageId: number; artifact: ArtifactPayload }
   | { type: 'upsert_proposal_group'; messageId: number; group: ProposalGroupView }
   | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
@@ -77,8 +96,12 @@ export type ChatPageAction =
       feedback: ChatMessage['feedback']
       pending: boolean
     }
-  | { type: 'append_text_part'; messageId: number; text: string }
-  | { type: 'append_ref_part'; messageId: number; factId: string }
+  | {
+      type: 'set_attributed_answer'
+      messageId: number
+      document: AnswerDocument
+      attribution: AttributionGraphSnapshot
+    }
   | { type: 'commit_assistant_done'; payload: CommitAssistantDonePayload }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
   | { type: 'settle_run_timeline_tools'; messageId: number; summary: string }
@@ -86,15 +109,17 @@ export type ChatPageAction =
   | {
       /**
        * Merge the `session_state` sidecar frame (VES-168 a-session-state) into
-       * the transcript: per-interaction feedback votes and hydrated proposal
-       * groups. Keyed by `interactionId` (not frontend `message.id`) and applied
+       * the transcript: per-interaction feedback votes, hydrated proposal
+       * groups, and persisted post-hoc verification. Keyed by `interactionId`
+       * (not frontend `message.id`) and applied
        * only to the answer (strategist) row of each interaction — the user row
-       * shares the same `interactionId` but carries no vote/proposal state.
+       * shares the same `interactionId` but carries no answer-side state.
        * Idempotent (upsert), so it is safe to re-apply after `replace_history`.
        */
       type: 'merge_session_state'
       feedbackVotes: Record<string, ChatMessage['feedback']>
       proposalGroups: Record<string, ProposalGroupView[]>
+      postHocVerifications: Record<string, PostHocVerificationRecord>
     }
 
 const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHistoryState => [
@@ -102,51 +127,22 @@ const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHisto
   message,
 ]
 
-const tokenizedMarkdownFromParts = (parts: AnalysisPart[] | null | undefined): string =>
-  ensureAnalysisParts(parts)
-    .map((part) => {
-      if (part.type === 'text') return part.text
-      if (part.type === 'ref') return `{{FACT:${part.fact_id}}}`
-      if (part.type === 'artifact_ref') return `{{ARTIFACT:${part.artifact_id}}}`
-      return `{{PROPOSAL:${part.group_id}}}`
-    })
-    .join('')
-
 const updateMessageById = (
   state: ChatHistoryState,
   messageId: number,
   updater: (message: ChatMessage) => ChatMessage
 ): ChatHistoryState => {
-  let found = false
-
-  const nextState = state.map((message) => {
-    if (message.id !== messageId) {
-      return message
-    }
-
-    found = true
-    return updater(message)
-  })
-
-  return found ? nextState : state
+  const index = state.findIndex((message) => message.id === messageId)
+  if (index < 0) return state
+  const nextMessage = updater(state[index])
+  if (nextMessage === state[index]) return state
+  const nextState = state.slice()
+  nextState[index] = nextMessage
+  return nextState
 }
 
 const removeLoadingMessage = (state: ChatHistoryState, messageId: number): ChatHistoryState =>
   state.filter((message) => message.id !== messageId || !message.isLoading)
-
-const mergeVerifiedClaims = (
-  existing: VerifiedClaim[] | undefined,
-  next: VerifiedClaim[] | undefined
-): VerifiedClaim[] => {
-  const byFactId = new Map<string, VerifiedClaim>()
-  for (const claim of existing ?? []) {
-    byFactId.set(claim.fact_id, claim)
-  }
-  for (const claim of next ?? []) {
-    byFactId.set(claim.fact_id, claim)
-  }
-  return [...byFactId.values()]
-}
 
 const mergeArtifacts = (
   existing: ArtifactPayload[] | undefined,
@@ -161,17 +157,10 @@ const commitAssistantDone = (
   message: ChatMessage,
   payload: CommitAssistantDonePayload
 ): ChatMessage => {
-  const nextFacts = (payload.facts ?? []).reduce(
-    (facts, fact) => upsertFactRows(facts, fact),
-    message.facts ?? []
-  )
-  const nextParts =
-    payload.parts === null ? ensureAnalysisParts(message.parts) : ensureAnalysisParts(payload.parts)
-  const derivedContent = deriveMarkdownFromParts(nextParts, nextFacts)
-  const nextSelectedFactId =
-    message.selectedFactId && nextFacts.some((fact) => fact.id === message.selectedFactId)
-      ? message.selectedFactId
-      : null
+  const answer = parseAttributedAnswer({
+    document: payload.document,
+    attribution: payload.attribution,
+  })
   const persistedReasoningText = message.reasoningText?.trim().length
     ? message.reasoningText
     : undefined
@@ -179,14 +168,10 @@ const commitAssistantDone = (
   return {
     ...message,
     isLoading: false,
-    content: derivedContent,
-    parts: nextParts,
-    facts: nextFacts,
-    verifiedClaims: mergeVerifiedClaims(message.verifiedClaims, payload.verifiedClaims),
-    sources: (payload.sources ?? []).reduce(
-      (sources, source) => upsertSourceRows(sources, source),
-      message.sources ?? []
-    ),
+    content: answer.document.plain_text,
+    document: answer.document,
+    answerPreview: undefined,
+    attribution: answer.attribution,
     artifacts: mergeArtifacts(message.artifacts, payload.artifacts),
     proposalGroups: (payload.proposalGroups ?? []).reduce(
       (groups, group) => upsertProposalGroups(groups, group),
@@ -195,10 +180,7 @@ const commitAssistantDone = (
     usage: payload.usage ?? null,
     durationMs: payload.durationMs ?? null,
     providerModel: payload.providerModel ?? null,
-    formulas: payload.formulas ?? {},
-    formulaFactIds: payload.formulaFactIds ?? {},
     reasoningText: persistedReasoningText,
-    selectedFactId: nextSelectedFactId,
     timestamp: payload.timestamp,
     interactionId: payload.interactionId,
     ref: payload.ref,
@@ -244,11 +226,6 @@ export const chatPageActions = {
     isLoading,
     sseComplete,
   }),
-  selectFact: (messageId: number, factId: string | null): ChatPageAction => ({
-    type: 'select_fact',
-    messageId,
-    factId,
-  }),
   appendThinkingChunks: (messageId: number, chunks: ThinkingTimelineEvent[]): ChatPageAction => ({
     type: 'append_thinking_chunks',
     messageId,
@@ -264,15 +241,27 @@ export const chatPageActions = {
     messageId,
     text,
   }),
-  upsertFact: (messageId: number, fact: FactRow): ChatPageAction => ({
-    type: 'upsert_fact',
+  appendAnswerPreview: (messageId: number, delta: string): ChatPageAction => ({
+    type: 'append_answer_preview',
     messageId,
-    fact,
+    delta,
   }),
-  upsertSource: (messageId: number, source: SourceRow): ChatPageAction => ({
-    type: 'upsert_source',
+  retractAnswerPreview: (messageId: number, chars: number): ChatPageAction => ({
+    type: 'retract_answer_preview',
     messageId,
-    source,
+    chars,
+  }),
+  resetAnswerPreview: (messageId: number): ChatPageAction => ({
+    type: 'reset_answer_preview',
+    messageId,
+  }),
+  applyAnswerPreviewOperations: (
+    messageId: number,
+    operations: AnswerPreviewOperation[]
+  ): ChatPageAction => ({
+    type: 'apply_answer_preview_operations',
+    messageId,
+    operations,
   }),
   upsertArtifact: (messageId: number, artifact: ArtifactPayload): ChatPageAction => ({
     type: 'upsert_artifact',
@@ -299,15 +288,15 @@ export const chatPageActions = {
     feedback,
     pending,
   }),
-  appendTextPart: (messageId: number, text: string): ChatPageAction => ({
-    type: 'append_text_part',
+  setAttributedAnswer: (
+    messageId: number,
+    document: AnswerDocument,
+    attribution: AttributionGraphSnapshot
+  ): ChatPageAction => ({
+    type: 'set_attributed_answer',
     messageId,
-    text,
-  }),
-  appendRefPart: (messageId: number, factId: string): ChatPageAction => ({
-    type: 'append_ref_part',
-    messageId,
-    factId,
+    document,
+    attribution,
   }),
   commitAssistantDone: (payload: CommitAssistantDonePayload): ChatPageAction => ({
     type: 'commit_assistant_done',
@@ -330,10 +319,12 @@ export const chatPageActions = {
   mergeSessionState: (input: {
     feedbackVotes: Record<string, ChatMessage['feedback']>
     proposalGroups: Record<string, ProposalGroupView[]>
+    postHocVerifications?: Record<string, PostHocVerificationRecord>
   }): ChatPageAction => ({
     type: 'merge_session_state',
     feedbackVotes: input.feedbackVotes,
     proposalGroups: input.proposalGroups,
+    postHocVerifications: input.postHocVerifications ?? {},
   }),
 }
 
@@ -371,12 +362,6 @@ export const chatPageReducer = (
         sseComplete: action.sseComplete,
       }))
 
-    case 'select_fact':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        selectedFactId: action.factId,
-      }))
-
     case 'append_thinking_chunks':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
@@ -395,16 +380,28 @@ export const chatPageReducer = (
         reasoningText: (message.reasoningText ?? '') + action.text,
       }))
 
-    case 'upsert_fact':
+    case 'append_answer_preview':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
-        facts: upsertFactRows(message.facts, action.fact),
+        answerPreview: `${message.answerPreview ?? ''}${action.delta}`,
       }))
 
-    case 'upsert_source':
+    case 'retract_answer_preview':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
-        sources: upsertSourceRows(message.sources, action.source),
+        answerPreview: (message.answerPreview ?? '').slice(0, -Math.max(0, action.chars)),
+      }))
+
+    case 'reset_answer_preview':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        answerPreview: undefined,
+      }))
+
+    case 'apply_answer_preview_operations':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        answerPreview: applyAnswerPreviewOperations(message.answerPreview ?? '', action.operations),
       }))
 
     case 'upsert_artifact':
@@ -439,20 +436,20 @@ export const chatPageReducer = (
         feedbackPending: action.pending,
       }))
 
-    case 'append_text_part':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        parts: analysisPartsFromMarkdown(tokenizedMarkdownFromParts(message.parts) + action.text),
-      }))
-
-    case 'append_ref_part':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        parts: appendAnalysisPart(message.parts, {
-          type: 'ref',
-          fact_id: action.factId,
-        }),
-      }))
+    case 'set_attributed_answer':
+      return updateMessageById(state, action.messageId, (message) => {
+        const answer = parseAttributedAnswer({
+          document: action.document,
+          attribution: action.attribution,
+        })
+        return {
+          ...message,
+          content: answer.document.plain_text,
+          document: answer.document,
+          attribution: answer.attribution,
+          answerPreview: undefined,
+        }
+      })
 
     case 'commit_assistant_done':
       return updateMessageById(state, action.payload.messageId, (message) =>
@@ -465,9 +462,9 @@ export const chatPageReducer = (
         isLoading: false,
         role: 'strategist',
         content: `Error: ${action.errorMessage}`,
-        parts: EMPTY_PARTS,
-        facts: [],
-        sources: [],
+        document: null,
+        attribution: null,
+        answerPreview: undefined,
         artifacts: [],
         proposalGroups: [],
         usage: null,
@@ -489,18 +486,24 @@ export const chatPageReducer = (
       }))
 
     case 'merge_session_state': {
-      const { feedbackVotes, proposalGroups } = action
+      const { feedbackVotes, proposalGroups, postHocVerifications } = action
       let changed = false
       const nextState = state.map((message) => {
-        // Vote + proposal hydration belong to the answer row only; the user row
-        // shares the interactionId but carries no such state.
+        // Mutable answer-state hydration belongs to the strategist row only;
+        // the user row shares the interactionId but carries none of it.
         if (message.role === 'user' || !message.interactionId) {
           return message
         }
         const interactionId = message.interactionId
         const hasVote = interactionId in feedbackVotes
         const groups = proposalGroups[interactionId]
-        if (!hasVote && (!groups || groups.length === 0)) {
+        const verification = postHocVerifications[interactionId]
+        const matchingVerification =
+          verification?.result.interactionId === interactionId &&
+          verification.result.graphHash === message.attribution?.graph_hash
+            ? verification
+            : undefined
+        if (!hasVote && (!groups || groups.length === 0) && !matchingVerification) {
           return message
         }
         let nextMessage = message
@@ -535,6 +538,16 @@ export const chatPageReducer = (
               proposalGroups: mergedGroups,
               runTimeline: mergedTimeline,
             }
+          }
+        }
+        if (
+          matchingVerification &&
+          nextMessage.postHocVerification?.result.verificationId !==
+            matchingVerification.result.verificationId
+        ) {
+          nextMessage = {
+            ...nextMessage,
+            postHocVerification: matchingVerification,
           }
         }
         if (nextMessage !== message) {

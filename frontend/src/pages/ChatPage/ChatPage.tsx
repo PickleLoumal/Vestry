@@ -5,7 +5,11 @@ import {
   isAppSidebarResizing,
 } from '@/components/layout/appSidebarResizeLifecycle'
 import GradualBlur from '@/components/ui/GradualBlur'
-import { ReferenceList } from '@/components/widgets'
+import {
+  VESTRY_DECISION_VISIBLE_MS,
+  type VestryDecisionOutcome,
+  VestryDecisionPill,
+} from '@/components/ui/VestryDecisionBar'
 import {
   CsvImportCard,
   type CsvImportSession,
@@ -16,6 +20,7 @@ import {
   uploadCsvImport,
 } from '@/features/csv-import'
 import { cn } from '@/lib/utils'
+import { createTransientTextAnswer } from '@/shared/api/attribution'
 import {
   Activity01Icon,
   AirplaneTakeOff01Icon,
@@ -55,29 +60,20 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
-import {
-  type ReactNode,
-  type UIEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
+import type { AgentActivityState } from './AgentActivityPill'
 import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
+import { ChatScrollLayoutProvider } from './ChatScrollLayoutContext'
 import { type ChatSourceBrowseEntry, ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
 import { type ChatTranscriptView, ChatTranscriptViewMenu } from './ChatTranscriptViewMenu'
-import { StructuredStrategistRow } from './StructuredStrategistRow'
+import { isToolTimelineItemTerminal } from './RunActivityTimeline'
+import { StructuredStrategistRow, mergeProposalGroupsForDisplay } from './StructuredStrategistRow'
+import { ToolPermissionCard } from './ToolPermissionCard'
 import { TranscriptRow } from './TranscriptRow'
-import {
-  deriveSourceUrlsFromFacts,
-  getStorageItem,
-  resolveTimelineToolPermission,
-  setStorageItem,
-} from './chatStreamUtils'
-import { pickRandomSuggestedTasks, type SuggestedTask } from './suggestedTasks'
+import { getStorageItem, resolveTimelineToolPermission, setStorageItem } from './chatStreamUtils'
+import { type SuggestedTask, pickRandomSuggestedTasks } from './suggestedTasks'
 import type { ChatMessage } from './types'
 import { useChatPageController } from './useChatPageController'
 
@@ -90,6 +86,13 @@ const SUGGESTION_ACCENT_CLASSES = [
 ] as const
 const ACTIVE_CSV_IMPORT_STORAGE_KEY = 'vestry:active-csv-import'
 const CSV_IMPORT_POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
+const buildOnboardingGuideAnswer = (text: string, sessionId: string | null) =>
+  createTransientTextAnswer({
+    text,
+    documentId: 'client_onboarding_guide',
+    runId: 'client_onboarding_guide_run',
+    sessionId: sessionId ?? 'client_onboarding_session',
+  })
 
 /** Empty-state greetings — professional, simple financial check-in questions (Mark / Humanizer). */
 const EMPTY_STATE_GREETINGS = [
@@ -192,12 +195,16 @@ export default function ChatPage({
   )
   const [appliedSuggestedTask, setAppliedSuggestedTask] = useState<SuggestedTask | null>(null)
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
-  const [factsMessageId, setFactsMessageId] = useState<number | null>(null)
   const [composerReservePx, setComposerReservePx] = useState(160)
   const [csvImportSession, setCsvImportSession] = useState<CsvImportSession | null>(null)
   const [csvWorkspaceOpen, setCsvWorkspaceOpen] = useState(false)
   const [csvActionPending, setCsvActionPending] = useState(false)
   const [csvImportError, setCsvImportError] = useState<string | null>(null)
+  const [toolPermissionOutcome, setToolPermissionOutcome] = useState<{
+    callId: string
+    outcome: VestryDecisionOutcome
+  } | null>(null)
+  const [isAgentActivityResumeDelayed, setIsAgentActivityResumeDelayed] = useState(false)
   const csvApprovalKeysRef = useRef<Record<string, string>>({})
   const composerReserveObserverRef = useRef<ResizeObserver | null>(null)
   const composerReserveNodeRef = useRef<HTMLDivElement | null>(null)
@@ -329,10 +336,11 @@ export default function ChatPage({
     handleRegenerate,
     handleScroll,
     handleUserScrollIntent,
+    beginLayoutChange,
+    finishLayoutChange,
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
-    handleFactSelect,
     handleApproveProposalGroup,
     handleApproveProposalGroupItem,
     handleRejectProposalGroup,
@@ -370,16 +378,18 @@ export default function ChatPage({
 
   const draftUpdateKeysRef = useRef(new Set<string>())
   const showOnboardingIntro = isOnboarding && isEmptySession && Boolean(onboardingIntro)
-  const onboardingGuideMessage = useMemo<ChatMessage>(
-    () => ({
+  const onboardingGuideMessage = useMemo<ChatMessage>(() => {
+    const answer = buildOnboardingGuideAnswer(onboardingIntro ?? '', fixedSessionId)
+    return {
       id: -1,
       role: 'strategist',
-      content: onboardingIntro ?? '',
+      content: answer.document.plain_text,
+      document: answer.document,
+      attribution: answer.attribution,
       timestamp: 'onboarding-guide',
       sseComplete: true,
-    }),
-    [onboardingIntro]
-  )
+    }
+  }, [fixedSessionId, onboardingIntro])
 
   useEffect(() => {
     if (!isOnboarding || !onOnboardingDraftUpdated) return
@@ -428,6 +438,10 @@ export default function ChatPage({
     },
     [activeMessageRef]
   )
+  const scrollLayoutCoordinator = useMemo(
+    () => ({ beginLayoutChange, finishLayoutChange }),
+    [beginLayoutChange, finishLayoutChange]
+  )
 
   const handleComposerReserveRef = useCallback((node: HTMLDivElement | null) => {
     composerReserveObserverRef.current?.disconnect()
@@ -474,7 +488,7 @@ export default function ChatPage({
     []
   )
 
-  /** Last strategist row in transcript — Facts / Sources tabs scope to this message only. */
+  /** Last strategist row in transcript — the Sources tab scopes to this message only. */
   const latestStrategistMessage = useMemo(() => {
     for (let i = chatHistory.length - 1; i >= 0; i--) {
       const m = chatHistory[i]
@@ -485,33 +499,9 @@ export default function ChatPage({
     return null
   }, [chatHistory])
 
-  const factsStrategistMessage = useMemo(
-    () =>
-      chatHistory.find(
-        (message) => message.role === 'strategist' && message.id === factsMessageId
-      ) ?? latestStrategistMessage,
-    [chatHistory, factsMessageId, latestStrategistMessage]
-  )
-
-  const handleTranscriptViewChange = useCallback(
-    (view: ChatTranscriptView) => {
-      if (view === 'facts') {
-        setFactsMessageId(latestStrategistMessage?.id ?? null)
-      }
-      setTranscriptView(view)
-    },
-    [latestStrategistMessage]
-  )
-
-  const handleFactNavigation = useCallback(
-    (messageId: number, factId: string) => {
-      handleFactSelect(messageId, factId)
-      if (isOnboarding) return
-      setFactsMessageId(messageId)
-      setTranscriptView('facts')
-    },
-    [handleFactSelect, isOnboarding]
-  )
+  const handleTranscriptViewChange = useCallback((view: ChatTranscriptView) => {
+    setTranscriptView(view)
+  }, [])
 
   /** User prompt for the same turn as the latest strategist message (preceding user row). */
   const promptBeforeLatestStrategist = useMemo(() => {
@@ -538,8 +528,8 @@ export default function ChatPage({
       return []
     }
     const map = new Map<string, ChatSourceBrowseEntry>()
-    for (const s of m.sources ?? []) {
-      const rawUrl = typeof s.url === 'string' ? s.url.trim() : ''
+    for (const source of m.attribution?.sources ?? []) {
+      const rawUrl = typeof source.uri === 'string' ? source.uri.trim() : ''
       if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
         continue
       }
@@ -549,27 +539,13 @@ export default function ChatPage({
       } catch {
         /* keep raw */
       }
-      map.set(rawUrl, { url: rawUrl, title: s.title ?? null, domain })
-    }
-    const urls = deriveSourceUrlsFromFacts(m.facts, m.sourceUrls, m.sources)
-    for (const url of urls) {
-      if (map.has(url)) {
-        continue
-      }
-      let domain = url
-      try {
-        domain = new URL(url).hostname.replace(/^www\./, '')
-      } catch {
-        /* keep raw */
-      }
-      map.set(url, { url, title: null, domain })
+      map.set(rawUrl, { url: rawUrl, title: source.title ?? null, domain })
     }
     return [...map.values()]
   }, [latestStrategistMessage])
 
   useEffect(() => {
     setTranscriptView('answer')
-    setFactsMessageId(null)
   }, [sessionId])
 
   const pendingQuestion = useMemo(() => {
@@ -612,7 +588,135 @@ export default function ChatPage({
     }
     return null
   }, [chatHistory])
+  const pendingToolPermission = useMemo(() => {
+    for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
+      const message = chatHistory[messageIndex]
+      if (!message || message.role !== 'strategist') continue
+      const permissions = message.toolPermissions ?? []
+      const permissionsByCallId = new Map(
+        permissions.map((permission) => [permission.callId, permission] as const)
+      )
+      const timelinePermissionCallIds = new Set<string>()
+
+      for (let itemIndex = (message.runTimeline ?? []).length - 1; itemIndex >= 0; itemIndex -= 1) {
+        const item = message.runTimeline?.[itemIndex]
+        if (!item || item.kind !== 'permission') continue
+        timelinePermissionCallIds.add(item.callId)
+        const permission = resolveTimelineToolPermission(
+          item.permission,
+          permissionsByCallId.get(item.callId)
+        )
+        if (permission.status === 'pending' && !permission.toolName.startsWith('propose_')) {
+          return { message, permission }
+        }
+      }
+
+      for (
+        let permissionIndex = permissions.length - 1;
+        permissionIndex >= 0;
+        permissionIndex -= 1
+      ) {
+        const permission = permissions[permissionIndex]
+        if (
+          permission &&
+          !timelinePermissionCallIds.has(permission.callId) &&
+          permission.toolName !== ASK_USER_QUESTION_TOOL_NAME &&
+          !permission.toolName.startsWith('propose_') &&
+          permission.status === 'pending'
+        ) {
+          return { message, permission }
+        }
+      }
+    }
+    return null
+  }, [chatHistory])
+  const latestComposerProposal = useMemo(() => {
+    for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
+      const message = chatHistory[messageIndex]
+      if (!message || message.role !== 'strategist') continue
+      const groups = mergeProposalGroupsForDisplay(
+        message.runTimeline ?? [],
+        message.proposalGroups ?? []
+      )
+      for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex -= 1) {
+        const proposalGroup = groups[groupIndex]
+        if (
+          proposalGroup?.kind === 'transaction_batch' ||
+          proposalGroup?.kind === 'create_installment' ||
+          proposalGroup?.kind === 'settle_installment'
+        ) {
+          return { message, proposalGroup }
+        }
+      }
+    }
+    return null
+  }, [chatHistory])
   const hasPendingQuestion = pendingQuestion !== null
+  const agentActivityState = useMemo<AgentActivityState | null>(() => {
+    if (
+      !isProcessing ||
+      pendingQuestion ||
+      pendingToolPermission ||
+      latestComposerProposal ||
+      toolPermissionOutcome ||
+      isAgentActivityResumeDelayed
+    ) {
+      return null
+    }
+
+    const activeMessage = [...chatHistory]
+      .reverse()
+      .find((message) => message.role === 'strategist' && message.sseComplete === false)
+    const timeline = activeMessage?.runTimeline ?? []
+
+    if (timeline.some((item) => item.kind === 'tool' && !isToolTimelineItemTerminal(item))) {
+      return 'solving'
+    }
+    if (timeline.some((item) => item.kind === 'thinking' && item.status === 'streaming')) {
+      return 'thinking'
+    }
+    if (
+      timeline.length === 0 &&
+      (activeMessage?.reasoningText?.trim() ||
+        activeMessage?.thinkingSteps?.some((step) => step.type === 'reasoning_delta'))
+    ) {
+      return 'thinking'
+    }
+    return 'searching'
+  }, [
+    chatHistory,
+    isProcessing,
+    latestComposerProposal,
+    pendingQuestion,
+    pendingToolPermission,
+    isAgentActivityResumeDelayed,
+    toolPermissionOutcome,
+  ])
+
+  useEffect(() => {
+    setToolPermissionOutcome(null)
+    setIsAgentActivityResumeDelayed(false)
+  }, [sessionId])
+
+  useEffect(() => {
+    if (!toolPermissionOutcome) return
+    const callId = toolPermissionOutcome.callId
+    const timeoutId = window.setTimeout(() => {
+      setToolPermissionOutcome((current) => (current?.callId === callId ? null : current))
+      setIsAgentActivityResumeDelayed(true)
+    }, VESTRY_DECISION_VISIBLE_MS)
+
+    return () => window.clearTimeout(timeoutId)
+  }, [toolPermissionOutcome])
+
+  useEffect(() => {
+    if (!isAgentActivityResumeDelayed) return
+    const timeoutId = window.setTimeout(
+      () => setIsAgentActivityResumeDelayed(false),
+      prefersReducedMotion ? 180 : 280
+    )
+    return () => window.clearTimeout(timeoutId)
+  }, [isAgentActivityResumeDelayed, prefersReducedMotion])
 
   useEffect(() => {
     if (hasPendingQuestion) {
@@ -625,17 +729,9 @@ export default function ChatPage({
     onInteractionStateChange?.({ isProcessing, hasPendingQuestion })
   }, [hasPendingQuestion, isProcessing, isSessionHistoryLoading, onInteractionStateChange])
 
-  /** Ignore wheel/touch/pointer inside the work panel so collapsing it cannot trigger a second scroll jump. */
-  const guardedTranscriptScrollIntent = useCallback(
-    (event: UIEvent) => {
-      const t = event.target
-      if (t instanceof Element && t.closest('[data-thinking-panel]')) {
-        return
-      }
-      handleUserScrollIntent()
-    },
-    [handleUserScrollIntent]
-  )
+  const handleTranscriptScrollIntent = useCallback(() => {
+    handleUserScrollIntent()
+  }, [handleUserScrollIntent])
 
   useEffect(() => {
     if (isOnboarding) {
@@ -709,10 +805,6 @@ export default function ChatPage({
               <AskQuestionCard
                 permission={pendingQuestion.permission}
                 className="w-full"
-                facts={pendingQuestion.message.facts}
-                verifiedClaims={pendingQuestion.message.verifiedClaims}
-                selectedFactId={pendingQuestion.message.selectedFactId ?? null}
-                onFactSelect={(factId) => handleFactNavigation(pendingQuestion.message.id, factId)}
                 onSubmit={(answers) =>
                   handleAskUserQuestionSubmit(
                     pendingQuestion.message.id,
@@ -730,6 +822,105 @@ export default function ChatPage({
               />
             </div>
           ) : null}
+          <AnimatePresence mode="wait">
+            {pendingToolPermission ? (
+              <motion.div
+                key={pendingToolPermission.permission.callId}
+                initial={{
+                  opacity: 0,
+                  scale: prefersReducedMotion ? 1 : 0.98,
+                }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  scale: prefersReducedMotion ? 1 : 0.98,
+                  transition: {
+                    duration: prefersReducedMotion ? 0.12 : 0.2,
+                    ease: 'easeInOut',
+                  },
+                }}
+                transition={{
+                  duration: prefersReducedMotion ? 0.12 : 0.2,
+                  delay: prefersReducedMotion ? 0.12 : 0.2,
+                  ease: 'easeInOut',
+                }}
+                className="pointer-events-auto absolute inset-x-0 bottom-full z-20 w-full pb-2"
+              >
+                <div
+                  data-testid="pending-tool-permission-dock"
+                  className="mx-auto w-full max-w-[700px]"
+                >
+                  <ToolPermissionCard
+                    permission={pendingToolPermission.permission}
+                    onDecision={async (_callId, approved) => {
+                      await handleToolPermissionDecision(
+                        pendingToolPermission.message.id,
+                        pendingToolPermission.permission,
+                        approved
+                      )
+                      setToolPermissionOutcome({
+                        callId: pendingToolPermission.permission.callId,
+                        outcome: approved ? 'authorized' : 'declined',
+                      })
+                    }}
+                  />
+                </div>
+              </motion.div>
+            ) : toolPermissionOutcome ? (
+              <motion.div
+                key={`${toolPermissionOutcome.callId}-${toolPermissionOutcome.outcome}`}
+                initial={{
+                  opacity: 0,
+                  scale: prefersReducedMotion ? 1 : 0.98,
+                }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+                transition={{
+                  duration: prefersReducedMotion ? 0.12 : 0.2,
+                  ease: 'easeInOut',
+                }}
+                className="pointer-events-auto absolute inset-x-0 bottom-full z-20 mx-auto w-fit pb-4"
+              >
+                <VestryDecisionPill outcome={toolPermissionOutcome.outcome} />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+          <AnimatePresence>
+            {latestComposerProposal ? (
+              <motion.div
+                key={latestComposerProposal.proposalGroup.group_id}
+                initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  scale: prefersReducedMotion ? 1 : 0.98,
+                  transition: {
+                    duration: prefersReducedMotion ? 0.12 : 0.2,
+                    ease: 'easeInOut',
+                  },
+                }}
+                transition={{
+                  duration: prefersReducedMotion ? 0.12 : 0.2,
+                  delay: prefersReducedMotion ? 0.12 : 0.2,
+                  ease: 'easeInOut',
+                }}
+                data-testid="proposal-decision-dock"
+                className="mx-auto mb-2 w-full max-w-[700px]"
+              >
+                <ToolPermissionCard
+                  proposalGroup={latestComposerProposal.proposalGroup}
+                  messageId={latestComposerProposal.message.id}
+                  canAct={latestComposerProposal.message.sseComplete !== false}
+                  decisionOnly
+                  onApproveProposalGroup={handleApproveProposalGroup}
+                  onApproveProposalGroupItem={handleApproveProposalGroupItem}
+                  onRejectProposalGroup={handleRejectProposalGroup}
+                  onRejectProposalGroupItem={handleRejectProposalGroupItem}
+                  onEditProposalGroupItem={handleEditProposalGroupItem}
+                />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
           <ChatInput
             input={input}
             setInput={setInput}
@@ -748,6 +939,7 @@ export default function ChatPage({
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
             composerPlaceholder={composerPlaceholder}
+            agentActivityState={agentActivityState}
           />
         </div>
       ) : null}
@@ -759,7 +951,7 @@ export default function ChatPage({
       data-testid="chat-page-surface"
       data-chat-page-mode={mode}
       className={cn(
-        'flex h-full min-h-0 flex-1 flex-col overflow-hidden text-[15px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white',
+        'vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white',
         isOnboarding ? 'relative z-10 bg-transparent' : 'bg-white'
       )}
     >
@@ -775,9 +967,12 @@ export default function ChatPage({
             /* EMPTY SESSION: greeting → centered composer → suggestion pills below. */
             <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">
               <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
+                initial={prefersReducedMotion ? false : { opacity: 0.92 }}
+                animate={{ opacity: 1 }}
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.16,
+                  ease: [0.23, 1, 0.32, 1],
+                }}
                 className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col overflow-y-auto scrollbar-hide"
               >
                 <div className="flex min-h-full flex-col items-center justify-center py-10 md:py-14">
@@ -790,7 +985,7 @@ export default function ChatPage({
                   >
                     <VestryLogo variant="muted" className="size-full" />
                   </motion.span>
-                  <h1 className="mb-0 mt-7 text-center text-[20px] leading-[1.15] tracking-[-0.02em] text-zinc-900 [font-family:var(--font-family-sans)] md:text-[24px]">
+                  <h1 className="vestry-type-display vestry-text-primary mb-0 mt-7 text-center [font-family:var(--font-family-sans)]">
                     {emptyStateGreeting}
                   </h1>
 
@@ -816,9 +1011,9 @@ export default function ChatPage({
                                   },
                                 }}
                                 className={cn(
-                                  'group inline-flex h-8 items-center rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)] transition-[background-color,box-shadow] duration-150 ease-out hover:bg-zinc-100 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_0_rgba(0,0,0,0.06)]',
+                                  'group inline-flex h-8 items-center rounded-full bg-[rgba(255,255,255,0.6)] shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)] transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white',
                                   isApplied
-                                    ? 'min-w-0 shrink-0 grow-0 bg-zinc-100 shadow-[0_0_0_1px_rgba(0,0,0,0.1),0_1px_2px_-1px_rgba(0,0,0,0.08)]'
+                                    ? 'min-w-0 shrink-0 grow-0 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.035),0_0_0_1px_rgba(0,0,0,0.06)]'
                                     : 'min-w-0 max-w-full shrink'
                                 )}
                               >
@@ -849,9 +1044,7 @@ export default function ChatPage({
                                   <span
                                     className={cn(
                                       'text-[13px]/[16px] font-medium tracking-[-0.01em] text-zinc-900',
-                                      isApplied
-                                        ? 'whitespace-nowrap'
-                                        : 'min-w-0 truncate'
+                                      isApplied ? 'whitespace-nowrap' : 'min-w-0 truncate'
                                     )}
                                   >
                                     {task.title}
@@ -871,9 +1064,7 @@ export default function ChatPage({
                                       aria-hidden={!isApplied}
                                       className={cn(
                                         'mr-1.5 flex size-5 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[opacity,background-color,color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-zinc-200/80 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 motion-reduce:transition-none',
-                                        isApplied
-                                          ? 'opacity-100'
-                                          : 'pointer-events-none opacity-0'
+                                        isApplied ? 'opacity-100' : 'pointer-events-none opacity-0'
                                       )}
                                       aria-label={`Clear suggestion ${task.title}`}
                                       onClick={dismissAppliedSuggestion}
@@ -940,112 +1131,117 @@ export default function ChatPage({
                   <div
                     ref={scrollContainerRef}
                     onScroll={handleScroll}
-                    onWheel={guardedTranscriptScrollIntent}
-                    onTouchMove={guardedTranscriptScrollIntent}
-                    onPointerDown={guardedTranscriptScrollIntent}
+                    onWheel={handleTranscriptScrollIntent}
+                    onTouchMove={handleTranscriptScrollIntent}
+                    onPointerDown={handleTranscriptScrollIntent}
                     data-chat-scroll-container
                     className={cn(
                       'absolute inset-0 overflow-y-auto scrollbar-hide',
                       transcriptView !== 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'
                     )}
                   >
-                    <div
-                      ref={scrollContentRef}
-                      className={cn(
-                        'px-8 pt-12 md:px-16',
-                        showOnboardingIntro && 'flex min-h-full items-center pt-0'
-                      )}
-                      style={{
-                        paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
-                      }}
-                    >
+                    <ChatScrollLayoutProvider coordinator={scrollLayoutCoordinator}>
                       <div
+                        ref={scrollContentRef}
                         className={cn(
-                          'mx-auto w-full',
-                          showOnboardingIntro
-                            ? 'flex max-w-5xl items-center justify-center'
-                            : 'max-w-3xl'
+                          'px-8 pt-12 md:px-16',
+                          showOnboardingIntro && 'flex min-h-full items-center pt-0'
                         )}
+                        style={{
+                          paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
+                        }}
                       >
-                        {showOnboardingIntro ? (
-                          <motion.section
-                            data-testid="onboarding-intro"
-                            aria-label="onboarding introduction"
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                            className="w-full max-w-3xl text-left"
-                          >
-                            <StructuredStrategistRow
-                              msg={onboardingGuideMessage}
-                              onFactSelect={handleFactNavigation}
-                              onToolPermissionDecision={handleToolPermissionDecision}
-                              showLogo={false}
-                            />
-                          </motion.section>
-                        ) : (
-                          <div>
-                            <AnimatePresence initial={false}>
-                              {chatHistory.map((msg, index) => (
-                                <motion.div
-                                  key={msg.id}
-                                  data-chat-message-role={msg.role}
-                                  initial={{ opacity: 0 }}
-                                  animate={{ opacity: 1 }}
-                                  transition={{
-                                    duration: 0.5,
-                                    ease: [0.23, 1, 0.32, 1],
-                                    delay: index === chatHistory.length - 1 ? 0 : 0.1,
-                                  }}
-                                  className={cn(
-                                    index > 0 &&
-                                      (msg.role === 'strategist' &&
-                                      chatHistory[index - 1]?.role === 'user'
-                                        ? 'mt-8 md:mt-10'
-                                        : 'mt-16 md:mt-24')
-                                  )}
-                                >
-                                  <div
-                                    ref={
-                                      index === latestTurnAnchorIndex
-                                        ? handleActiveMessageRef
-                                        : undefined
-                                    }
-                                    data-chat-active-turn-anchor={
-                                      index === latestTurnAnchorIndex ? true : undefined
-                                    }
-                                  >
-                                    {msg.role === 'strategist' ? (
-                                      <StructuredStrategistRow
-                                        msg={msg}
-                                        onFactSelect={handleFactNavigation}
-                                        onApproveProposalGroup={handleApproveProposalGroup}
-                                        onApproveProposalGroupItem={handleApproveProposalGroupItem}
-                                        onRejectProposalGroup={handleRejectProposalGroup}
-                                        onRejectProposalGroupItem={handleRejectProposalGroupItem}
-                                        onEditProposalGroupItem={handleEditProposalGroupItem}
-                                        onFeedback={handleMessageFeedback}
-                                        onToolPermissionDecision={handleToolPermissionDecision}
-                                        onRegenerate={isOnboarding ? undefined : handleRegenerate}
-                                        showLogo={!isOnboarding}
-                                      />
-                                    ) : (
-                                      <TranscriptRow
-                                        msg={msg}
-                                        onEditMessage={isOnboarding ? undefined : handleEditMessage}
-                                      />
+                        <div
+                          className={cn(
+                            'mx-auto w-full',
+                            showOnboardingIntro
+                              ? 'flex max-w-5xl items-center justify-center'
+                              : 'max-w-3xl'
+                          )}
+                        >
+                          {showOnboardingIntro ? (
+                            <motion.section
+                              data-testid="onboarding-intro"
+                              aria-label="onboarding introduction"
+                              initial={{ opacity: 0, y: 10 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                              className="w-full max-w-3xl text-left"
+                            >
+                              <StructuredStrategistRow
+                                msg={onboardingGuideMessage}
+                                onToolPermissionDecision={handleToolPermissionDecision}
+                                showLogo={false}
+                              />
+                            </motion.section>
+                          ) : (
+                            <div>
+                              <AnimatePresence initial={false}>
+                                {chatHistory.map((msg, index) => (
+                                  <motion.div
+                                    key={msg.id}
+                                    data-chat-message-role={msg.role}
+                                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                                    animate={{ opacity: 1 }}
+                                    transition={{
+                                      duration: prefersReducedMotion ? 0 : 0.12,
+                                      ease: [0.23, 1, 0.32, 1],
+                                    }}
+                                    className={cn(
+                                      index > 0 &&
+                                        (msg.role === 'strategist' &&
+                                        chatHistory[index - 1]?.role === 'user'
+                                          ? 'mt-8 md:mt-10'
+                                          : 'mt-16 md:mt-24')
                                     )}
-                                  </div>
-                                </motion.div>
-                              ))}
-                            </AnimatePresence>
-                          </div>
-                        )}
-                        <div ref={messagesEndRef} />
-                        <div ref={tailSpacerRef} data-chat-tail-spacer aria-hidden />
-                        <div data-chat-collapse-reserve aria-hidden />
+                                  >
+                                    <div
+                                      ref={
+                                        index === latestTurnAnchorIndex
+                                          ? handleActiveMessageRef
+                                          : undefined
+                                      }
+                                    >
+                                      {msg.role === 'strategist' ? (
+                                        <StructuredStrategistRow
+                                          msg={msg}
+                                          dockedToolPermissionCallId={
+                                            pendingToolPermission?.permission.callId
+                                          }
+                                          dockedProposalGroupId={
+                                            latestComposerProposal?.proposalGroup.group_id
+                                          }
+                                          onApproveProposalGroup={handleApproveProposalGroup}
+                                          onApproveProposalGroupItem={
+                                            handleApproveProposalGroupItem
+                                          }
+                                          onRejectProposalGroup={handleRejectProposalGroup}
+                                          onRejectProposalGroupItem={handleRejectProposalGroupItem}
+                                          onEditProposalGroupItem={handleEditProposalGroupItem}
+                                          onFeedback={handleMessageFeedback}
+                                          onToolPermissionDecision={handleToolPermissionDecision}
+                                          onRegenerate={isOnboarding ? undefined : handleRegenerate}
+                                          showLogo={false}
+                                        />
+                                      ) : (
+                                        <TranscriptRow
+                                          msg={msg}
+                                          onEditMessage={
+                                            isOnboarding ? undefined : handleEditMessage
+                                          }
+                                        />
+                                      )}
+                                    </div>
+                                  </motion.div>
+                                ))}
+                              </AnimatePresence>
+                            </div>
+                          )}
+                          <div ref={messagesEndRef} />
+                          <div ref={tailSpacerRef} aria-hidden />
+                        </div>
                       </div>
-                    </div>
+                    </ChatScrollLayoutProvider>
                   </div>
 
                   <div
@@ -1064,85 +1260,12 @@ export default function ChatPage({
                       </div>
                     </div>
                   </div>
-
-                  <AnimatePresence initial={false}>
-                    {!isOnboarding && transcriptView === 'facts' ? (
-                      <motion.aside
-                        key="facts-side-panel"
-                        data-testid="facts-side-panel"
-                        aria-label="Facts"
-                        initial={{ clipPath: 'inset(0 0 0 100%)', opacity: 0.82 }}
-                        animate={{ clipPath: 'inset(0 0 0 0%)', opacity: 1 }}
-                        exit={{ clipPath: 'inset(0 0 0 100%)', opacity: 0.82 }}
-                        transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
-                        className="absolute inset-y-0 right-0 z-[60] w-[min(27.5rem,calc(100%-0.5rem))] overflow-hidden will-change-[clip-path,opacity]"
-                      >
-                        <div
-                          aria-hidden
-                          className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-transparent to-white"
-                        />
-                        <div className="absolute inset-y-0 right-0 flex w-[calc(100%-1.5rem)] flex-col bg-white">
-                          <div
-                            aria-hidden
-                            className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-10 bg-gradient-to-b from-white via-white/90 to-transparent"
-                          />
-                          <div
-                            aria-hidden
-                            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-12 bg-gradient-to-t from-white via-white/90 to-transparent"
-                          />
-                          <button
-                            type="button"
-                            aria-label="Close facts"
-                            className="absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-[8px] text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-                            onClick={() => setTranscriptView('answer')}
-                          >
-                            <HugeiconsIcon
-                              icon={Cancel01Icon}
-                              size={15}
-                              strokeWidth={1.6}
-                              aria-hidden
-                            />
-                          </button>
-                          <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-10 pb-12 scrollbar-hide">
-                            {factsStrategistMessage ? (
-                              factsStrategistMessage.facts?.length ||
-                              factsStrategistMessage.references?.length ? (
-                                <ReferenceList
-                                  layout="page"
-                                  defaultOpen
-                                  scopeId={`facts-panel-${factsStrategistMessage.id}`}
-                                  facts={factsStrategistMessage.facts ?? []}
-                                  verifiedClaims={factsStrategistMessage.verifiedClaims ?? []}
-                                  references={factsStrategistMessage.references ?? []}
-                                  selectedFactId={factsStrategistMessage.selectedFactId ?? null}
-                                  onFocusRelease={() =>
-                                    handleFactSelect(factsStrategistMessage.id, null)
-                                  }
-                                />
-                              ) : (
-                                <p className="text-[13px] leading-normal text-zinc-500">
-                                  No facts or references for:{' '}
-                                  <span className="font-medium text-zinc-800">
-                                    {promptBeforeLatestStrategist || '—'}
-                                  </span>
-                                </p>
-                              )
-                            ) : (
-                              <p className="text-[13px] leading-normal text-zinc-500">
-                                No assistant reply yet.
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </motion.aside>
-                    ) : null}
-                  </AnimatePresence>
                 </div>
               </div>
 
               {transcriptView !== 'sources' && (
                 <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
-                  {transcriptView !== 'sources' && !isOnboarding ? (
+                  {!isOnboarding ? (
                     <div
                       data-testid="chat-composer-background"
                       className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
@@ -1151,7 +1274,7 @@ export default function ChatPage({
                   ) : null}
                   {renderComposerStack({
                     reserveRef: handleComposerReserveRef,
-                    showInput: transcriptView !== 'sources',
+                    showInput: true,
                   })}
                 </div>
               )}

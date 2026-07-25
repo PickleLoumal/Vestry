@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.desktop-release.tsbuildinfo"
+  },
+  "include": [
+    "src/vite-env.d.ts",
+    "src/shared/api/runtime.ts",
+    "src/shared/api/client.ts",
+    "src/shared/api/fetcher.ts",
+    "src/shared/api/ws.ts",
+    "src/hooks/useApi.ts",
+    "src/lib/userClient.ts",
+    "src/lib/betaFeedback.ts",
+    "src/lib/telemetry.ts",
+    "src/components/feedback/BetaFeedbackProvider.tsx",
+    "src/pages/DesktopSettingsPage.tsx",
+    "src/pages/PrivacyDiagnosticsPage.tsx",
+    "src/types/vestry-desktop.d.ts",
+    "src/types/betaFeedback.ts"
+  ]
+}

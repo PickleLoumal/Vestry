@@ -5,9 +5,11 @@ import contextlib
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 
+from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.infrastructure.rag.memory import (
     MemoryService,
     ToolContinuationResolutionConflict,
@@ -18,7 +20,10 @@ from vestry.orchestrator.tool_policy import (
     PendingToolPermission,
 )
 from vestry.runtime import ToolPermissionRequestEvent, ToolPermissionResolvedEvent
-from vestry.runtime.permission_session import PermissionSession
+from vestry.runtime.permission_session import (
+    DurableToolContinuationLeaseLost,
+    PermissionSession,
+)
 
 
 def _pending(**overrides: object) -> PendingToolPermission:
@@ -26,7 +31,9 @@ def _pending(**overrides: object) -> PendingToolPermission:
         "session_id": "sess-perm-1",
         "actor": "dev-token",
         "call_id": "call-perm-1",
-        "tool_name": "propose_transaction",
+        "wire_tool_name": "propose_transaction",
+        "effective_tool_name": "propose_transaction",
+        "tool_ref": "propose_transaction@1",
         "arguments": {"amount": 88.2},
         "previous_response_id": "resp-pending-1",
         "provider": "xai",
@@ -43,7 +50,10 @@ def _pending(**overrides: object) -> PendingToolPermission:
                 "output": "{}",
             },
         ),
-        "collected_facts": ({"id": "q_001", "label": "Net Worth"},),
+        "attribution_snapshot": AttributionRunSnapshot(
+            run_id="run-perm-1",
+            session_id="sess-perm-1",
+        ).model_dump(mode="json"),
         "original_query": "Record this transaction.",
     }
     values.update(overrides)
@@ -59,7 +69,9 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
         "session_id": "sess-perm-1",
         "actor": "dev-token",
         "call_id": "call-perm-1",
-        "tool_name": "propose_transaction",
+        "wire_tool_name": "propose_transaction",
+        "effective_tool_name": "propose_transaction",
+        "tool_ref": "propose_transaction@1",
         "arguments": {"amount": 88.2},
         "previous_response_id": "resp-pending-1",
         "provider": "xai",
@@ -77,7 +89,15 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
             }
         ],
         "deferred_calls": [],
-        "collected_facts": [{"id": "q_001", "label": "Net Worth"}],
+        "attribution_snapshot": {
+            "run_id": "run-perm-1",
+            "session_id": "sess-perm-1",
+            "sources": [],
+            "evidence": [],
+            "evidence_spans": [],
+            "handles": [],
+            "formulas": [],
+        },
         "original_query": "Record this transaction.",
     }
 
@@ -110,7 +130,9 @@ def test_permission_snapshot_round_trips_provider_item_identity() -> None:
             PendingToolInvocation(
                 index=3,
                 call_id="call-next",
-                tool_name="read_after_approval",
+                wire_tool_name="read_after_approval",
+                effective_tool_name="read_after_approval",
+                tool_ref="read_after_approval@1",
                 arguments={"scope": "ledger"},
                 item_id="fc-next",
                 output_index=3,
@@ -137,14 +159,15 @@ def test_permission_snapshot_round_trips_provider_item_identity() -> None:
     assert restored.deferred_calls[0].output_index == 3
     assert restored.deferred_calls[0].provider_turn == 4
 
+
 def test_permission_session_preserves_automation_resume_boundary() -> None:
     pending = _pending(
         run_id="automation-attempt:attempt-1",
         runtime_metadata={
             "automation_id": "automation-1",
-            "automation_enabled_tool_names": ["dream_profile_write"],
+            "automation_enabled_tool_names": ["dream_profile_commit"],
             "automation_grants": [
-                {"tool_name": "dream_profile_write", "resource_scope": {}}
+                {"tool_name": "dream_profile_commit", "resource_scope": {}}
             ],
         },
         loop_state={
@@ -312,46 +335,25 @@ async def test_permission_store_isolates_same_call_id_by_actor() -> None:
 
 
 @pytest.mark.asyncio
-async def test_permission_session_resolve_restores_detached_pending() -> None:
+async def test_permission_session_rejects_pre_continuation_metadata_records() -> None:
     store = InMemoryToolPermissionStore()
-    snapshot = PermissionSession.serialize_pending(_pending())
     memory = SimpleNamespace(
         retrieve_session_history=AsyncMock(
-            return_value=[
-                SimpleNamespace(
-                    interaction_metadata={"pending_tool_permissions": [snapshot]}
-                )
-            ]
+            return_value=[]
         )
     )
     session = PermissionSession(store=store, memory_service=memory)
 
-    result = await session.resolve(
-        session_id="sess-perm-1",
-        call_id="call-perm-1",
-        actor="dev-token",
-        approved=True,
-        user_id="tenant-1",
-    )
-
-    assert result.to_response_payload() == {
-        "status": "continuation_required",
-        "session_id": "sess-perm-1",
-        "call_id": "call-perm-1",
-    }
-    memory.retrieve_session_history.assert_awaited_once_with(
-        session_id="sess-perm-1",
-        limit=25,
-        user_id="tenant-1",
-    )
-    assert (
-        store.get(
+    with pytest.raises(KeyError, match="call-perm-1"):
+        await session.resolve(
             session_id="sess-perm-1",
             call_id="call-perm-1",
             actor="dev-token",
+            approved=True,
+            user_id="tenant-1",
         )
-        == _pending()
-    )
+
+    memory.retrieve_session_history.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -379,7 +381,7 @@ async def test_private_continuation_persists_decision_and_claims_after_restart()
         run_id="run-private-1",
         sequence=0,
         call_id=pending.call_id,
-        tool_name=pending.tool_name,
+        tool_name=pending.effective_tool_name,
         arguments=pending.arguments,
     )
 
@@ -740,3 +742,131 @@ async def test_permission_session_does_not_dispatch_same_local_claim_twice() -> 
         timeout=0.1,
     )
     assert resolution.approved is True
+
+
+@pytest.mark.asyncio
+async def test_warm_permission_claim_reuses_the_active_intent_lease() -> None:
+    intent_lease_id = str(uuid4())
+    pending = _pending(
+        run_id="run-perm-1",
+        runtime_metadata={"intent_lease_id": intent_lease_id},
+    )
+    snapshot = {
+        **PermissionSession.serialize_pending(pending),
+        "resolution": {"approved": True, "answers": None},
+    }
+    memory = SimpleNamespace(
+        resolve_tool_continuation=AsyncMock(return_value=True),
+        claim_tool_continuation=AsyncMock(return_value=snapshot),
+    )
+    store = InMemoryToolPermissionStore()
+    store.put(pending)
+    session = PermissionSession(store=store, memory_service=memory)
+
+    result = await session.resolve(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+        approved=True,
+    )
+
+    assert result.status == "continuation_required"
+    assert memory.claim_tool_continuation.await_args.kwargs["lease_id"] == (
+        intent_lease_id
+    )
+    assert session.claimed_lease_id(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+    ) == intent_lease_id
+
+
+@pytest.mark.asyncio
+async def test_failed_durable_completion_retains_the_claim_for_fenced_retry() -> None:
+    pending = _pending(run_id="run-perm-1")
+    snapshot = {
+        **PermissionSession.serialize_pending(pending),
+        "resolution": {"approved": True, "answers": None},
+    }
+    memory = SimpleNamespace(
+        claim_tool_continuation=AsyncMock(return_value=snapshot),
+        complete_tool_continuation=AsyncMock(side_effect=[False, True]),
+    )
+    session = PermissionSession(
+        store=InMemoryToolPermissionStore(),
+        memory_service=memory,
+    )
+    claim = await session.claim_for_execution(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+    )
+    assert claim is not None
+
+    with pytest.raises(DurableToolContinuationLeaseLost):
+        await session.complete_pending(
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            actor=pending.actor,
+            user_id="tenant-1",
+        )
+
+    assert session.claimed_lease_id(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+    ) == claim.lease_id
+    await session.complete_pending(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+    )
+    first_lease = memory.complete_tool_continuation.await_args_list[0].kwargs[
+        "lease_id"
+    ]
+    second_lease = memory.complete_tool_continuation.await_args_list[1].kwargs[
+        "lease_id"
+    ]
+    assert first_lease == second_lease == claim.lease_id
+
+
+@pytest.mark.asyncio
+async def test_claim_failure_propagates_and_discards_local_lease() -> None:
+    pending = _pending(run_id="run-perm-1")
+    snapshot = {
+        **PermissionSession.serialize_pending(pending),
+        "resolution": {"approved": True, "answers": None},
+    }
+    memory = SimpleNamespace(
+        claim_tool_continuation=AsyncMock(
+            side_effect=[ConnectionError("database unavailable"), snapshot]
+        ),
+    )
+    session = PermissionSession(
+        store=InMemoryToolPermissionStore(),
+        memory_service=memory,
+    )
+
+    with pytest.raises(ConnectionError, match="database unavailable"):
+        await session.claim_for_execution(
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            actor=pending.actor,
+            user_id="tenant-1",
+        )
+
+    claim = await session.claim_for_execution(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+    )
+    assert claim is not None
+    first_lease = memory.claim_tool_continuation.await_args_list[0].kwargs["lease_id"]
+    second_lease = memory.claim_tool_continuation.await_args_list[1].kwargs[
+        "lease_id"
+    ]
+    assert first_lease != second_lease == claim.lease_id

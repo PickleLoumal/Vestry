@@ -24,6 +24,7 @@ from vestry.application.services.product_auth import (
     ProductAuthUnavailable,
     ProductAuthUser,
 )
+from vestry.automation.service import AutomationService
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.storage.avatars import build_avatar_storage
@@ -39,6 +40,7 @@ from vestry.presentation.dependencies.auth import (
     get_supabase_current_user,
     issue_user_session_cookie,
 )
+from vestry.presentation.dependencies.providers import get_automation_service
 from vestry.presentation.routers.admin_auth import _client_ip, _is_secure_request
 from vestry.presentation.schemas.auth import (
     UserLoginRequest,
@@ -203,6 +205,7 @@ async def update_user_me(
     user_write_header: str | None = Header(default=None, alias=USER_WRITE_HEADER_NAME),
     user: CurrentUser = Depends(get_current_user),
     memory: MemoryService | None = Depends(get_memory_service),
+    automation_service: AutomationService | None = Depends(get_automation_service),
 ) -> UserMeResponse:
     if user_write_header != USER_WRITE_HEADER_VALUE:
         raise HTTPException(status_code=403, detail="Missing user write header")
@@ -214,6 +217,14 @@ async def update_user_me(
             avatar_url=body.avatar_url,
             timezone=body.timezone,
         )
+        if (
+            automation_service is not None
+            and updated.timezone != user.timezone
+        ):
+            await automation_service.rebase_user_timezone(
+                user_id=user.actor,
+                timezone_name=updated.timezone,
+            )
     except ProductAuthUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
@@ -247,6 +258,6 @@ def _auth_user_response(user: ProductAuthUser | CurrentUser) -> UserMeResponse:
         display_name=user.display_name,
         avatar_url=user.avatar_url,
         is_admin=user.is_admin,
-        timezone=getattr(user, "timezone", None) or "Asia/Hong_Kong",
+        timezone=user.timezone,
         expires_in_seconds=USER_SESSION_TTL_SECONDS,
     )

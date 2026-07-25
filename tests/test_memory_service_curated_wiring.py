@@ -280,6 +280,55 @@ async def test_retrieve_context_tiered_without_curated_keeps_list_empty() -> Non
     assert ctx.curated_memories == []
 
 
+@pytest.mark.asyncio
+async def test_tiered_context_runs_long_term_reads_concurrently() -> None:
+    """Once branch-aware session history is resolved, the remaining tiers
+    should overlap instead of paying one network/database round-trip at a time.
+    """
+    svc = _service_without_pool()
+    svc.get_active_session_history = AsyncMock(return_value=[])
+    svc.retrieve_session_history = AsyncMock(return_value=[])
+
+    release = asyncio.Event()
+    all_started = asyncio.Event()
+    active = 0
+
+    async def blocked_result(result):
+        nonlocal active
+        active += 1
+        if active == 5:
+            all_started.set()
+        await release.wait()
+        return result
+
+    async def blocked_empty(*_args, **_kwargs):
+        return await blocked_result([])
+
+    async def blocked_profile(*_args, **_kwargs):
+        return await blocked_result((None, None))
+
+    svc.retrieve_digests = AsyncMock(side_effect=blocked_empty)
+    svc.retrieve_entities = AsyncMock(side_effect=blocked_empty)
+    svc.retrieve_similar = AsyncMock(side_effect=blocked_empty)
+    svc._retrieve_curated_for_context = AsyncMock(side_effect=blocked_empty)
+    svc._retrieve_dream_profile_for_context = AsyncMock(side_effect=blocked_profile)
+
+    task = asyncio.create_task(
+        svc.retrieve_context_tiered(
+            session_id="sess-1",
+            query="q",
+            user_id="alice",
+        )
+    )
+    try:
+        await asyncio.wait_for(all_started.wait(), timeout=1.0)
+    finally:
+        release.set()
+        await task
+
+    assert active == 5
+
+
 # ------------------------------------------------------------------------
 # Constructor/flag interplay
 # ------------------------------------------------------------------------

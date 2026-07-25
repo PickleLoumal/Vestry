@@ -7,7 +7,6 @@ import pytest
 
 from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
-from vestry.orchestrator.langgraph.types import ProviderName
 from vestry.orchestrator.onboarding_runtime import (
     ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME,
     ONBOARDING_BASELINE_DRAFT_UPDATE_TOOL_NAME,
@@ -24,7 +23,9 @@ from vestry.orchestrator.onboarding_runtime import (
     review_onboarding_stage_for_runtime,
 )
 from vestry.orchestrator.runtime_context import set_runtime_identity
-from vestry.runtime.turn_context import RuntimeTurnContext
+from vestry.runtime.loop.context import TurnContextSnapshot
+from vestry.runtime.model_routing import ModelSlot, resolve
+from vestry.runtime.providers.contracts import ProviderName
 
 
 @dataclass(frozen=True)
@@ -74,8 +75,8 @@ class _Facade:
         return await self.get_state(owner_user_id)
 
 
-def _turn() -> RuntimeTurnContext:
-    return RuntimeTurnContext.from_chat_stream(
+def _turn() -> TurnContextSnapshot:
+    return TurnContextSnapshot.from_chat_stream(
         run_id="run-1",
         query="继续设置",
         session_id="onboarding-session-1",
@@ -127,14 +128,12 @@ async def test_prompt_encodes_fixed_stage_order_and_no_early_formal_writes() -> 
         facade_factory=lambda: _Facade("accounts"),
     )
     prompt = render_onboarding_system_prompt(prepared)
+    binding = resolve(ModelSlot.ONBOARDING)
 
     assert prompt is not None
-    assert prepared.provider == "xai"
-    assert prepared.provider_model == "grok-4.5"
-    assert prepared.provider_options == {
-        "thinking": False,
-        "reasoning_effort": "low",
-    }
+    assert prepared.provider == binding.provider
+    assert prepared.provider_model == binding.model
+    assert prepared.provider_options == {"thinking": False}
     assert "baseline → profile → accounts → categories → budget → review" in prompt
     assert "bank-displayed total exposure" in prompt
     assert "Never ask whether it is checking, savings, cash, or an e-wallet" in prompt
@@ -458,7 +457,6 @@ async def test_account_patch_normalizes_aliases_but_never_invents_missing_facts(
                     "cash_accounts": [
                         {
                             "name": "Chase checking",
-                            "subtype": "checking",
                             "currency": "USD",
                             "balance": 8000,
                         }
@@ -502,9 +500,8 @@ async def test_account_patch_normalizes_aliases_but_never_invents_missing_facts(
 
 
 @pytest.mark.asyncio
-async def test_invalid_review_returns_actionable_validation_instead_of_tool_failure() -> (
-    None
-):
+async def test_invalid_review_returns_actionable_validation_instead_of_tool_failure(
+) -> None:
     class _InvalidReviewFacade(_Facade):
         async def review_stage(self, **_kwargs):
             raise InvalidStageDraftError(

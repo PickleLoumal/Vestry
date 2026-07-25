@@ -38,6 +38,7 @@ function LandingBrandMark({ overDark }: { overDark: boolean }) {
     <>
       <VestryLogo
         className="size-8"
+        shape="rounded"
         imageClassName={cn('transition-[filter] duration-150', overDark && 'brightness-0 invert')}
       />
       <span className="text-[15px] font-medium">Vestry</span>

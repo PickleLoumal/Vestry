@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
+from vestry.domain.financial_metrics import SavingsRate
+
 
 @dataclass
 class CashFlowItem:
@@ -28,11 +30,18 @@ class CashFlowItem:
         return self.income - self.expense
 
     @property
-    def savings_rate(self) -> float | None:
-        """Calculate savings rate as percentage of income."""
-        if self.income == 0:
-            return None
-        return float(self.net / self.income * 100)
+    def savings_rate_ratio(self) -> float | None:
+        """Return savings as a fraction of income (for example, 0.2)."""
+        return SavingsRate.from_flows(
+            net=float(self.net), income=float(self.income)
+        ).ratio
+
+    @property
+    def savings_rate_percent(self) -> float | None:
+        """Return savings as percentage points (for example, 20.0)."""
+        return SavingsRate.from_flows(
+            net=float(self.net), income=float(self.income)
+        ).percent
 
     def is_positive(self) -> bool:
         """Check if cash flow is positive (surplus)."""

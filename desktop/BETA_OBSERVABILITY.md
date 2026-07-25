@@ -1,10 +1,15 @@
 # Desktop beta observability runbook
 
 The Electron beta keeps ledger, transaction, chat, and RAG content in the local
-PostgreSQL databases. Supabase stores authenticated beta feedback, PostHog
-receives allowlisted product events, and Sentry receives scrubbed errors.
-No vendor SDK is initialized until the user accepts the first-launch privacy
-notice. Product analytics and crash reports are both off by default.
+PostgreSQL databases. Supabase stores authenticated beta feedback, while Sentry
+receives allowlisted product metrics, privacy-safe AI usage aggregates, and
+scrubbed errors.
+Product analytics and crash reports are both off by default. The sidecar
+configures a dormant Sentry client at process start so later preference changes
+take effect without restarting the local database or API; its send gates read
+the main-process-owned consent file immediately before every metric or crash
+event. The renderer and Electron main Sentry clients remain uninitialized until
+the corresponding purpose is enabled.
 Electron native minidumps, screenshots, local variables, source context,
 profiling, and persisted offline Sentry envelopes are disabled because those
 payloads cannot be reliably scrubbed. JavaScript exceptions and sanitized
@@ -12,21 +17,21 @@ renderer-process exit metadata remain covered.
 
 ## Hosted projects
 
-1. Confirm the current Supabase project region. If it is not Singapore, create
-   a Singapore project and apply `supabase/migrations`.
+1. Confirm the packaged Supabase project matches the region in the published
+   notice. The current invited-beta target is United States (AWS us-west-2).
+   Treat any later regional migration as a coordinated data and notice change.
 2. Preserve the existing Supabase Auth user UUID. The local
    `local_workspace_owner` row rejects a different identity with HTTP 409. Back
    up the Electron data directory before changing the packaged project URL.
-3. Create a PostHog EU project with autocapture and session replay disabled.
-4. Create Sentry DE projects named `vestry-renderer`, `vestry-desktop`, and
+3. Create Sentry DE projects named `vestry-renderer`, `vestry-desktop`, and
    `vestry-sidecar`, with 30-day retention and regression alerts.
-5. Create private Slack channel `#beta-feedback` and an incoming webhook.
+4. Create private Slack channel `#beta-feedback` and an incoming webhook.
 
 ## Supabase deployment
 
 ```bash
 supabase --version
-supabase link --project-ref <singapore-project-ref>
+supabase link --project-ref <beta-project-ref>
 supabase db push
 supabase functions deploy submit-beta-feedback
 supabase functions deploy retry-feedback-notifications --no-verify-jwt
@@ -72,8 +77,6 @@ Set these renderer build variables:
 ```text
 VITE_SUPABASE_URL
 VITE_SUPABASE_PUBLISHABLE_KEY
-VITE_POSTHOG_KEY
-VITE_POSTHOG_HOST=https://eu.i.posthog.com
 VITE_SENTRY_DSN
 VITE_SENTRY_ENVIRONMENT=beta
 VITE_SENTRY_RELEASE=com.vestry.desktop@<version>
@@ -96,19 +99,33 @@ SENTRY_RENDERER_PROJECT
 SENTRY_DESKTOP_PROJECT
 VITE_SUPABASE_URL
 VITE_SUPABASE_PUBLISHABLE_KEY
-VITE_POSTHOG_KEY
 VITE_SENTRY_DSN
 CSC_LINK
 CSC_KEY_PASSWORD
 APPLE_API_KEY_P8
 APPLE_API_KEY_ID
 APPLE_API_ISSUER
+RELEASES_GITHUB_TOKEN
+DESKTOP_SMOKE_EMAIL
+DESKTOP_SMOKE_PASSWORD
 ```
 
+`RELEASES_GITHUB_TOKEN` must be a fine-grained GitHub token limited to the
+public `PickleLoumal/Vestry-Releases` repository with `Contents: Read and
+write`. It must not grant access to the private source repository. The source
+repository's automatic `GITHUB_TOKEN` cannot publish into a different
+repository.
+
 The secret preflight rejects missing renderer settings, non-HTTPS endpoints,
-PostHog hosts outside the EU endpoint, Sentry DSNs outside the DE ingestion
-region, mismatched desktop/renderer Supabase or PostHog settings, feedback
-queues above 20 items or seven days, and non-ARM64 runners.
+Sentry DSNs outside the DE ingestion region, mismatched desktop/renderer
+Supabase settings, feedback queues above 20 items or seven days, and non-ARM64
+runners.
+
+The packaged updater must read releases without a repository credential.
+Publish the DMG, ZIP, and update manifest from a public release repository or
+public HTTPS feed; never embed a private GitHub token in the app. Release CI
+also requires a reviewed `desktop/build/icon.png` so the default Electron icon
+cannot accidentally ship.
 
 The workflow builds and uploads renderer maps while assembling resources, then
 runs `npm run dist:sentry` in `desktop/`. That command performs the final
@@ -123,7 +140,12 @@ notarization; local builds remain unsigned when signing credentials are absent.
 - Configure the updater repository and enable updates.
 - Confirm the CI signature and notarization checks pass for the release artifact.
 - Test main, renderer, and sidecar failures against the matching Sentry release.
-- Block PostHog, Sentry, and Supabase in a network test. Local finance workflows
-  must remain usable and feedback must enter the seven-day outbox.
+- Block Sentry and Supabase in a network test. Local finance workflows must
+  remain usable and feedback must enter the seven-day outbox.
 - Inspect vendor payloads for amounts, account names, messages, prompts,
   answers, file paths, tokens, and API bodies; all must be absent.
+- Confirm Sentry AI metrics contain only provider, model, scenario, reasoning
+  effort, usage kind, token counts, duration, and aggregate cost. Prompt,
+  response, tool payload, account-user, session, run, and provider request IDs
+  must be absent. Renderer run aggregates may carry only the same random
+  installation ID disclosed for product analytics.

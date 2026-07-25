@@ -10,8 +10,17 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/components/transactions/api', () => ({
+  QUANT_OVERVIEW_CASH_FLOW_MONTHS: 60,
   useQuantDeepscan: mocks.useQuantDeepscan,
   useTransactionSummary: mocks.useTransactionSummary,
+}))
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ currency: 'HKD' }),
+}))
+
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
 }))
 
 vi.mock('@/shared/api/budgetPlan', () => ({
@@ -58,7 +67,9 @@ describe('AppLayoutSpendToolbar', () => {
     render(<AppLayoutSpendToolbar />)
 
     expect(mocks.useQuantDeepscan).toHaveBeenLastCalledWith({
+      cashFlowMonths: 60,
       overviewAnchorDate: '2026-07-03',
+      overviewRangeStart: '2026-07-01',
     })
     expect(mocks.useTransactionSummary).toHaveBeenLastCalledWith({
       startDate: '2026-07-03',
@@ -73,7 +84,9 @@ describe('AppLayoutSpendToolbar', () => {
     })
 
     expect(mocks.useQuantDeepscan).toHaveBeenLastCalledWith({
+      cashFlowMonths: 60,
       overviewAnchorDate: '2026-07-04',
+      overviewRangeStart: '2026-07-01',
     })
     expect(mocks.useTransactionSummary).toHaveBeenLastCalledWith({
       startDate: '2026-07-04',

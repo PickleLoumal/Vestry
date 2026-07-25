@@ -4,7 +4,6 @@ import uuid
 from decimal import Decimal
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
@@ -13,25 +12,16 @@ from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
     AccountResponse,
-    AccountSubtype,
     AccountUpdateRequest,
 )
 
 
-def test_goal_savings_is_a_supported_account_subtype() -> None:
-    assert TypeAdapter(AccountSubtype).validate_python("goal_savings") == "goal_savings"
-
-
-@pytest.mark.parametrize(
-    "factory",
-    [
-        lambda: AccountCreateRequest(name="Spoofed Goal", subtype="goal_savings"),
-        lambda: AccountUpdateRequest(subtype="goal_savings"),
-    ],
-)
-def test_goal_savings_subtype_is_not_user_writable(factory) -> None:
-    with pytest.raises(ValidationError):
-        factory()
+def test_account_contract_has_no_subtype_field() -> None:
+    assert "subtype" not in AccountCreateRequest.model_fields
+    assert "subtype" not in AccountUpdateRequest.model_fields
+    assert "subtype" not in AccountResponse.model_fields
+    assert "account_type" in AccountUpdateRequest.model_fields
+    assert "account_role" not in AccountUpdateRequest.model_fields
 
 
 def test_account_response_exposes_goal_system_ownership() -> None:
@@ -40,7 +30,6 @@ def test_account_response_exposes_goal_system_ownership() -> None:
             "id": str(uuid.uuid4()),
             "name": "Emergency fund savings",
             "type": "asset",
-            "subtype": "goal_savings",
             "currency_code": "HKD",
             "current_balance": 5000.0,
             "include_net_worth": True,
@@ -50,7 +39,6 @@ def test_account_response_exposes_goal_system_ownership() -> None:
         }
     )
 
-    assert response.subtype == "goal_savings"
     assert response.is_system is True
     assert response.system_purpose == "goal_savings"
 
@@ -61,7 +49,6 @@ def test_account_payload_marks_virtual_goal_account_as_system_managed() -> None:
         ledger_id=uuid.uuid4(),
         name="Emergency fund savings",
         type="asset",
-        subtype="goal_savings",
         currency="HKD",
         opening_balance=Decimal("0"),
         include_in_net_worth=True,
@@ -72,6 +59,7 @@ def test_account_payload_marks_virtual_goal_account_as_system_managed() -> None:
 
     payload = LedgerAccountRepository()._to_account_dict(account, 5000.0)
 
+    assert "subtype" not in payload
     assert payload["is_system"] is True
     assert payload["system_purpose"] == "goal_savings"
 

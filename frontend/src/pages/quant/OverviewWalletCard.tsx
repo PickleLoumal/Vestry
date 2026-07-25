@@ -80,8 +80,7 @@ export function OverviewWalletCard({
   const liquidFromAccounts = useMemo(() => {
     const liquid = accounts.filter(
       (a) =>
-        a.type === 'asset' &&
-        (a.subtype === 'checking' || a.subtype === 'savings' || a.subtype === 'cash')
+        a.type === 'asset'
     )
     return liquid.reduce((s, a) => s + a.current_balance, 0)
   }, [accounts])
@@ -89,7 +88,7 @@ export function OverviewWalletCard({
   const displayBalance = walletBalance ?? liquidFromAccounts
 
   const creditStack = useMemo(
-    () => accounts.filter((a) => a.type === 'liability' && a.subtype === 'credit_card').slice(0, 2),
+    () => accounts.filter((a) => a.type === 'credit_card').slice(0, 2),
     [accounts]
   )
 

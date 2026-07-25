@@ -33,6 +33,11 @@ class AiUsageTotals(_UsageModel):
     output_tokens: int = Field(default=0, ge=0)
     reasoning_tokens: int = Field(default=0, ge=0)
     total_tokens: int = Field(default=0, ge=0)
+    shadow_credit_microcredits: int = Field(default=0, ge=0)
+    shadow_cost_usd_ticks: int = Field(default=0, ge=0)
+    glm_credit_microcredits: int = Field(default=0, ge=0)
+    voyage_credit_microcredits: int = Field(default=0, ge=0)
+    deepseek_credit_microcredits: int = Field(default=0, ge=0)
 
 
 class AiUsageDailyPoint(AiUsageTotals):
@@ -44,6 +49,7 @@ class AiUsageRecentRow(_UsageModel):
     created_at: str
     scenario: str
     provider: str
+    provider_request_id: str | None = None
     model: str
     model_label: str
     reasoning_effort: str | None = None
@@ -55,6 +61,15 @@ class AiUsageRecentRow(_UsageModel):
     cost_usd_ticks: int | None = Field(default=None, ge=0)
     cost_source: Literal["actual", "estimated"] | None = None
     duration_ms: int | None = Field(default=None, ge=0)
+    run_id: str | None = None
+    session_id: str | None = None
+    credit_receipt_id: UUID | None = None
+    credit_microcredits: int | None = Field(default=None, ge=0)
+    usage_kind: Literal["inference", "embedding"] | None = None
+    input_type: Literal["query", "document"] | None = None
+    credit_pricing_version: str | None = None
+    provider_pricing_version: str | None = None
+    billing_scope: Literal["user", "platform"] | None = None
 
 
 class AiUsageResponse(_UsageModel):

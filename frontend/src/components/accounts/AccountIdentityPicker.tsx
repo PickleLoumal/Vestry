@@ -1,29 +1,24 @@
 import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
-import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
-import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
-import { MoneyParts } from '@/components/common/MoneyParts'
+import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
+import { AccountPreviewCard } from '@/components/accounts/AccountPreviewCard'
+import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
+import { useAccountPreview } from '@/components/accounts/accountPreviewApi'
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+  VestrySelectionMenuCascade,
+  VestrySelectionMenuContent,
+} from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
-import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import {
-  Tick02Icon,
-  Wallet01Icon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowDown01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useState } from 'react'
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react'
+
+type PreviewTarget = {
+  account: AccountOption
+  top: number
+}
 
 export function uniqueRealAssetAccounts(
   groups: Array<AccountOption[] | undefined>,
@@ -37,44 +32,127 @@ export function uniqueRealAssetAccounts(
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
-function AccountIdentityMark({
-  account,
-  compact = false,
-}: { account: AccountOption; compact?: boolean }) {
-  const network = resolveCardNetwork(account.card_network, account.name)
-  if (network === 'generic') {
-    return (
-      <HugeiconsIcon
-        icon={Wallet01Icon}
-        size={compact ? 13 : 16}
-        strokeWidth={1.7}
-        className="shrink-0 text-zinc-400"
-        aria-hidden
-      />
-    )
-  }
-  return (
-    <CardNetworkLogo
-      network={network}
-      tone="brand"
-      className={cn('shrink-0 object-contain', compact ? 'size-3.5' : 'size-4')}
-    />
-  )
-}
+export function AccountIdentityMenuContent({
+  open,
+  value,
+  accounts,
+  onSelect,
+  disabledAccountId,
+  emptyMessage = 'No accounts found.',
+  className,
+  listTestId,
+}: {
+  open: boolean
+  value: string
+  accounts: AccountOption[]
+  onSelect: (account: AccountOption) => void
+  disabledAccountId?: string
+  emptyMessage?: string
+  className?: string
+  listTestId?: string
+}) {
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null)
+  const menuBodyRef = useRef<HTMLDivElement | null>(null)
+  const previewCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const previewQuery = useAccountPreview(previewTarget?.account.id ?? '', open && !!previewTarget)
 
-function AccountIdentity({
-  account,
-  compact = false,
-}: { account: AccountOption; compact?: boolean }) {
-  const last4 = formatMaskedCardLast4(account.card_last4)
+  const cancelPreviewClose = useCallback(() => {
+    if (previewCloseTimerRef.current !== null) {
+      clearTimeout(previewCloseTimerRef.current)
+      previewCloseTimerRef.current = null
+    }
+  }, [])
+
+  const schedulePreviewClose = useCallback(() => {
+    cancelPreviewClose()
+    previewCloseTimerRef.current = setTimeout(() => {
+      previewCloseTimerRef.current = null
+      setPreviewTarget(null)
+    }, 140)
+  }, [cancelPreviewClose])
+
+  const showPreview = useCallback(
+    (account: AccountOption, row: HTMLButtonElement) => {
+      cancelPreviewClose()
+      const bodyRect = menuBodyRef.current?.getBoundingClientRect()
+      const rowRect = row.getBoundingClientRect()
+      setPreviewTarget({
+        account,
+        top: bodyRect ? rowRect.top - bodyRect.top : row.offsetTop,
+      })
+    },
+    [cancelPreviewClose]
+  )
+
+  useEffect(() => {
+    if (!open) {
+      cancelPreviewClose()
+      setPreviewTarget(null)
+    }
+  }, [cancelPreviewClose, open])
+
+  useEffect(() => () => cancelPreviewClose(), [cancelPreviewClose])
+
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
-      <AccountIdentityMark account={account} compact={compact} />
-      <span className="min-w-0 truncate text-left font-medium text-zinc-900">{account.name}</span>
-      {last4 ? (
-        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">{last4}</span>
-      ) : null}
-    </span>
+    <VestrySelectionMenuContent
+      align="start"
+      side="bottom"
+      sideOffset={8}
+      onWheelCapture={(event) => event.stopPropagation()}
+      onTouchMoveCapture={(event) => event.stopPropagation()}
+      onMouseEnter={cancelPreviewClose}
+      onMouseLeave={schedulePreviewClose}
+      className={cn('w-[210px] overflow-visible pt-1 pb-1', className)}
+    >
+      <div ref={menuBodyRef} className="relative flex max-h-72 flex-col">
+        <div
+          data-testid={listTestId}
+          className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide"
+          onScroll={() => setPreviewTarget(null)}
+        >
+          {accounts.length === 0 ? (
+            <p className="px-0.5 py-1.5 text-center text-[12px] text-zinc-400">{emptyMessage}</p>
+          ) : (
+            accounts.map((account) => {
+              const accountDisabled = account.id === disabledAccountId
+              return (
+                <AccountVestrySelectionOption
+                  key={account.id}
+                  account={account}
+                  className="mx-0 w-full"
+                  disabled={accountDisabled}
+                  title={accountDisabled ? 'Already selected as source' : undefined}
+                  selected={account.id === value}
+                  active={previewTarget?.account.id === account.id}
+                  onMouseEnter={(event: MouseEvent<HTMLButtonElement>) =>
+                    showPreview(account, event.currentTarget)
+                  }
+                  onSelect={() => onSelect(account)}
+                />
+              )
+            })
+          )}
+        </div>
+        {previewTarget ? (
+          <VestrySelectionMenuCascade
+            side="right"
+            style={{ top: previewTarget.top }}
+            className="w-[280px] pt-1 pb-1"
+            aria-label={`${previewTarget.account.name} preview`}
+            onMouseEnter={cancelPreviewClose}
+            onMouseLeave={schedulePreviewClose}
+          >
+            <AccountPreviewCard
+              preview={previewQuery.data}
+              labelSnapshot={previewTarget.account.name}
+              unavailable={previewQuery.isError && !previewQuery.data}
+              unavailableDescription="Account preview is temporarily unavailable."
+              pending={previewQuery.isFetching && !previewQuery.data}
+            />
+          </VestrySelectionMenuCascade>
+        ) : null}
+      </div>
+    </VestrySelectionMenuContent>
   )
 }
 
@@ -103,37 +181,40 @@ export function AccountIdentityPicker({
 }) {
   const [open, setOpen] = useState(false)
   const selected = accounts.find((account) => account.id === value) ?? null
+  const selectedMaskedLast4 = formatMaskedCardLast4(selected?.card_last4)
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+      }}
+    >
       <PopoverTrigger asChild>
         <Button
           id={id}
           type="button"
           variant="outline"
-          // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox uses a button trigger with a searchable popover.
+          // biome-ignore lint/a11y/useSemanticElements: Vestry account selection follows the ARIA combobox-button pattern.
           role="combobox"
           aria-label={label}
           aria-expanded={open}
           disabled={disabled || loading}
           className={cn(
-            'h-10 w-full justify-start gap-3 rounded-lg border-zinc-200 bg-white px-3 text-[13px] font-normal shadow-none transition-[border-color,background-color,box-shadow] hover:bg-zinc-50 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200',
+            'h-10 w-full justify-start gap-2 rounded-lg border-zinc-200 bg-white px-3 text-[13px] font-normal shadow-none transition-[border-color,background-color,box-shadow] hover:bg-zinc-50 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200',
             className
           )}
         >
           {selected ? (
-            <>
-              <AccountIdentity account={selected} compact />
-              <MoneyParts
-                amount={selected.current_balance}
-                currency={selected.currency_code}
-                options={currencyMoneyOptions(selected.currency_code)}
-                className="ml-auto shrink-0 text-[12px] text-zinc-500"
-                integerClassName="font-medium text-zinc-700"
-                minorClassName="text-zinc-400"
-                currencyClassName="text-zinc-400"
-              />
-            </>
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+              <AccountNetworkMark account={selected} />
+              <span className="min-w-0 truncate text-left text-zinc-900">{selected.name}</span>
+              {selectedMaskedLast4 ? (
+                <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">
+                  {selectedMaskedLast4}
+                </span>
+              ) : null}
+            </span>
           ) : (
             <span className="truncate text-zinc-400">
               {loading ? 'Loading accounts…' : placeholder}
@@ -148,56 +229,16 @@ export function AccountIdentityPicker({
           />
         </Button>
       </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        sideOffset={8}
-        onWheelCapture={(event) => event.stopPropagation()}
-        onTouchMoveCapture={(event) => event.stopPropagation()}
-        className="w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-zinc-100 bg-white p-2 font-sans shadow-[0_24px_70px_-38px_rgba(24,24,27,0.5)]"
-      >
-        <Command>
-          <CommandInput
-            placeholder={`Search ${label.toLowerCase()}…`}
-            className="h-10 text-[13px]"
-          />
-          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1">
-            <CommandEmpty className="py-8 text-[12px] text-zinc-400">{emptyMessage}</CommandEmpty>
-            <CommandGroup className="p-0">
-              {accounts.map((account) => (
-                <CommandItem
-                  key={account.id}
-                  value={`${account.name} ${account.currency_code} ${account.card_last4 ?? ''}`}
-                  onSelect={() => {
-                    onValueChange(account.id)
-                    setOpen(false)
-                  }}
-                  className="min-h-11 rounded-xl px-3 py-2 text-left data-[selected='true']:bg-zinc-50"
-                >
-                  <AccountIdentity account={account} />
-                  <MoneyParts
-                    amount={account.current_balance}
-                    currency={account.currency_code}
-                    options={currencyMoneyOptions(account.currency_code)}
-                    className="ml-auto shrink-0 text-[12px] text-zinc-500"
-                    integerClassName="font-medium text-zinc-700"
-                    minorClassName="text-zinc-400"
-                    currencyClassName="text-zinc-400"
-                  />
-                  {account.id === value ? (
-                    <HugeiconsIcon
-                      icon={Tick02Icon}
-                      size={14}
-                      strokeWidth={2}
-                      className="shrink-0 text-zinc-700"
-                      aria-label="Selected"
-                    />
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
+      <AccountIdentityMenuContent
+        open={open}
+        value={value}
+        accounts={accounts}
+        emptyMessage={emptyMessage}
+        onSelect={(account) => {
+          onValueChange(account.id)
+          setOpen(false)
+        }}
+      />
     </Popover>
   )
 }

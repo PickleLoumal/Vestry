@@ -1,16 +1,15 @@
 import { Button } from '@/components/ui/Button'
+import { VestryLightDialogContent } from '@/components/ui/VestryLightDialog'
 import { Calendar } from '@/components/ui/calendar'
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { dateFromLocalDateKey, formatCalendarDateKey } from '@/hooks/useLocalDateKey'
 import { cn } from '@/lib/utils'
-import { Cancel01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
 import type { DateRange } from 'react-day-picker'
 
@@ -25,7 +24,7 @@ interface TransactionDateRangeDialogProps {
 function parseDateKey(value: string): Date | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
   const date = dateFromLocalDateKey(value)
-  return getLocalDateKey(date) === value ? date : undefined
+  return formatCalendarDateKey(date) === value ? date : undefined
 }
 
 function oneMonthBefore(date: Date): Date {
@@ -40,8 +39,8 @@ function seedDraftRange(startDate: string, endDate: string) {
   const initialStart = parseDateKey(startDate) ?? oneMonthBefore(today)
   const initialEnd = parseDateKey(endDate) ?? today
   return {
-    draftStart: getLocalDateKey(initialStart),
-    draftEnd: getLocalDateKey(initialEnd),
+    draftStart: formatCalendarDateKey(initialStart),
+    draftEnd: formatCalendarDateKey(initialEnd),
     calendarMonth: new Date(initialStart.getFullYear(), initialStart.getMonth(), 1),
   }
 }
@@ -85,33 +84,24 @@ export function TransactionDateRangeDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-h-[calc(100vh-2rem)] max-w-[56rem] gap-0 overflow-y-auto rounded-[22px] p-0 tracking-[-0.01em] [font-family:var(--font-family-sans)]"
-        overlayClassName="bg-zinc-950/30"
+      <VestryLightDialogContent
+        className="max-h-[calc(100vh-2rem)] w-[min(92vw,56rem)] overflow-y-auto tracking-[-0.01em] [font-family:var(--font-family-sans)]"
+        aria-describedby="transaction-date-range-description"
       >
-        <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-5">
-          <DialogTitle className="text-[18px] font-medium tracking-[-0.02em] text-zinc-900">
+        <DialogHeader className="px-5 pb-3 pt-5">
+          <DialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-zinc-900">
             Set date range
           </DialogTitle>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Close date range picker"
-            className="rounded-full text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
-            onClick={() => onOpenChange(false)}
+          <DialogDescription
+            id="transaction-date-range-description"
+            className="text-[13px] text-zinc-500"
           >
-            <HugeiconsIcon icon={Cancel01Icon} size={18} strokeWidth={1.7} aria-hidden />
-          </Button>
-        </div>
-
-        <div className="px-6 pb-6 pt-5 sm:px-8 sm:pb-7">
-          <DialogDescription className="text-[14px] text-zinc-500">
-            <span className="font-medium text-zinc-800">Transaction period</span>
-            {' — '}Choose the dates to include
+            Choose the dates to include in the transaction period.
           </DialogDescription>
+        </DialogHeader>
 
-          <div className="mt-4 grid grid-cols-2 gap-3">
+        <div className="px-5 pb-4 pt-1">
+          <div className="grid grid-cols-2 gap-3">
             <label className="text-[11px] font-medium text-zinc-500">
               From
               <input
@@ -123,7 +113,7 @@ export function TransactionDateRangeDialog({
                 spellCheck={false}
                 aria-invalid={draftStart.length > 0 && !parsedStart}
                 className={cn(
-                  'mt-1.5 h-11 w-full rounded-xl border bg-white px-3 text-[13px] font-normal tabular-nums text-zinc-800 outline-none focus-visible:ring-2',
+                  'mt-1.5 h-8 w-full rounded-[9px] border bg-white px-2.5 text-[13px] font-normal tabular-nums text-zinc-800 outline-none focus-visible:ring-2',
                   draftStart.length > 0 && !parsedStart
                     ? 'border-red-300 focus-visible:ring-red-300/35'
                     : 'border-zinc-200 focus-visible:ring-zinc-400/35'
@@ -141,7 +131,7 @@ export function TransactionDateRangeDialog({
                 spellCheck={false}
                 aria-invalid={draftEnd.length > 0 && !parsedEnd}
                 className={cn(
-                  'mt-1.5 h-11 w-full rounded-xl border bg-white px-3 text-[13px] font-normal tabular-nums text-zinc-800 outline-none focus-visible:ring-2',
+                  'mt-1.5 h-8 w-full rounded-[9px] border bg-white px-2.5 text-[13px] font-normal tabular-nums text-zinc-800 outline-none focus-visible:ring-2',
                   draftEnd.length > 0 && !parsedEnd
                     ? 'border-red-300 focus-visible:ring-red-300/35'
                     : 'border-zinc-200 focus-visible:ring-zinc-400/35'
@@ -150,7 +140,7 @@ export function TransactionDateRangeDialog({
             </label>
           </div>
 
-          <div className="mt-7 overflow-x-auto" data-testid="transaction-date-range-calendar">
+          <div className="mt-5 overflow-x-auto" data-testid="transaction-date-range-calendar">
             {open ? (
               <Calendar
                 mode="range"
@@ -158,8 +148,8 @@ export function TransactionDateRangeDialog({
                 onMonthChange={setCalendarMonth}
                 selected={selectedRange}
                 onSelect={(nextRange) => {
-                  setDraftStart(nextRange?.from ? getLocalDateKey(nextRange.from) : '')
-                  setDraftEnd(nextRange?.to ? getLocalDateKey(nextRange.to) : '')
+                  setDraftStart(nextRange?.from ? formatCalendarDateKey(nextRange.from) : '')
+                  setDraftEnd(nextRange?.to ? formatCalendarDateKey(nextRange.to) : '')
                 }}
                 numberOfMonths={2}
                 weekStartsOn={1}
@@ -170,9 +160,10 @@ export function TransactionDateRangeDialog({
                   months: 'relative grid w-full grid-cols-2 gap-10',
                   month: 'flex w-full flex-col gap-4',
                   month_caption: 'flex h-[--cell-size] w-full items-center justify-start',
-                  caption_label: 'select-none text-[15px] font-medium text-zinc-800',
+                  caption_label: 'select-none text-[14px] font-medium text-zinc-800',
                   table: 'w-full border-collapse',
                   weekday: 'flex-1 select-none text-[12px] font-normal text-zinc-400',
+                  week: 'mt-1 flex w-full',
                   nav: 'absolute right-0 top-0 z-10 flex items-center gap-1',
                   range_start: 'bg-transparent',
                   range_middle: 'bg-transparent',
@@ -187,32 +178,25 @@ export function TransactionDateRangeDialog({
               The end date must follow the start date.
             </p>
           ) : null}
-
-          <DialogFooter className="mt-7 flex-row justify-end gap-2 space-x-0">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 rounded-full px-3 text-[12px] font-normal"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!rangeIsValid}
-              className="h-7 rounded-full bg-zinc-900 px-3 text-[12px] font-medium text-white hover:bg-zinc-800"
-              onClick={() => {
-                if (!rangeIsValid) return
-                onApply(draftStart, draftEnd)
-              }}
-            >
-              Apply range
-            </Button>
-          </DialogFooter>
         </div>
-      </DialogContent>
+
+        <DialogFooter className="gap-2 px-5 py-3 sm:space-x-0">
+          <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!rangeIsValid}
+            onClick={() => {
+              if (!rangeIsValid) return
+              onApply(draftStart, draftEnd)
+            }}
+          >
+            Apply range
+          </Button>
+        </DialogFooter>
+      </VestryLightDialogContent>
     </Dialog>
   )
 }

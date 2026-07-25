@@ -26,6 +26,7 @@ from vestry.ledger.models import (
 
 def test_preview_without_first_payment_when_settle_before_first_due():
     preview = build_preview(
+        currency="USD",
         settle_date=date(2026, 3, 1),
         first_due_date=date(2026, 3, 15),
         first_payment_date=None,
@@ -42,6 +43,7 @@ def test_preview_without_first_payment_when_settle_before_first_due():
 def test_preview_requires_first_payment_date_when_first_payment_is_recorded():
     with pytest.raises(ValueError):
         build_preview(
+            currency="USD",
             settle_date=date(2026, 3, 20),
             first_due_date=date(2026, 3, 15),
             first_payment_date=None,
@@ -53,6 +55,7 @@ def test_preview_requires_first_payment_date_when_first_payment_is_recorded():
 
 def test_preview_advances_next_due_date_using_frequency():
     preview = build_preview(
+        currency="USD",
         settle_date=date(2026, 3, 20),
         first_due_date=date(2026, 3, 15),
         first_payment_date=date(2026, 3, 20),
@@ -68,6 +71,7 @@ def test_preview_advances_next_due_date_using_frequency():
 
 def test_preview_preserves_month_end_anchor_and_absorbs_final_rounding() -> None:
     preview = build_preview(
+        currency="USD",
         settle_date=date(2026, 1, 1),
         first_due_date=date(2026, 1, 31),
         first_payment_date=None,
@@ -105,8 +109,7 @@ async def test_statement_conversion_posts_adjustment_and_derived_fee(
         id=account_id,
         ledger_id=ledger_id,
         name="HSBC Red",
-        type="liability",
-        subtype="credit_card",
+        type="credit_card",
         currency="HKD",
         opening_balance=Decimal("0"),
         include_in_net_worth=False,
@@ -412,8 +415,7 @@ async def test_settle_rejects_an_account_outside_the_active_ledger(
         id=account_id,
         ledger_id=uuid4(),
         name="Foreign card",
-        type="liability",
-        subtype="credit_card",
+        type="credit_card",
         currency="HKD",
         opening_balance=Decimal("0"),
         include_in_net_worth=False,
@@ -477,8 +479,7 @@ async def test_settle_posts_through_the_real_transaction_writer(
         id=account_id,
         ledger_id=ledger_id,
         name="Card",
-        type="liability",
-        subtype="credit_card",
+        type="credit_card",
         currency="HKD",
         opening_balance=Decimal("-3000"),
         include_in_net_worth=False,

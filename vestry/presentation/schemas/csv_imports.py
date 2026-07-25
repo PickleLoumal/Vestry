@@ -932,19 +932,7 @@ class CsvImportAccountConfirmation(BaseModel):
     merge_key: str | None = Field(default=None, min_length=1, max_length=128)
     entity_id: UUID | None = None
     name: str | None = Field(default=None, min_length=1, max_length=255)
-    account_type: Literal["asset", "liability"] | None = None
-    subtype: (
-        Literal[
-            "checking",
-            "savings",
-            "cash",
-            "e_wallet",
-            "credit_card",
-            "loan",
-            "line_of_credit",
-        ]
-        | None
-    ) = None
+    account_type: Literal["asset", "liability", "credit_card"] | None = None
     currency: str | None = Field(
         default=None, min_length=3, max_length=3, pattern=r"^[A-Z]{3}$"
     )
@@ -974,7 +962,6 @@ class CsvImportAccountConfirmation(BaseModel):
             "entity_id": str(self.entity_id) if self.entity_id else None,
             "name": self.name,
             "account_type": self.account_type,
-            "subtype": self.subtype,
             "currency": self.currency,
             "card_network": self.card_network,
             "card_last4": self.card_last4,

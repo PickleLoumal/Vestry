@@ -1,0 +1,91 @@
+---
+title: Create and classify transactions
+description: Record an expense or income with the correct account, category, date, and reporting context.
+---
+
+Create an ordinary transaction when the event is not already managed by a subscription, installment, Goal, credit-card statement, or reconciliation.
+
+Select **Add transaction**, then choose **Expense**, **Income**, or **Transfer**. For transfers, follow [Transfers and settlement](/docs/ledger/transactions/transfers-and-settlement).
+
+## Enter the financial event
+
+For an expense or income, enter:
+
+- a positive amount;
+- the transaction currency;
+- the account that paid or received the money;
+- the transaction date;
+- a description;
+- a category;
+- an optional ledger tag.
+
+Vestry derives the accounting direction from the transaction type and account type. Do not enter a negative amount to reverse that direction.
+
+The amount must follow the selected currency's decimal precision. See [Exchange rates and valuation](/docs/ledger/currency/exchange-rates-and-valuation#money-rounding).
+
+## Choose the account
+
+Select the account where the event occurred.
+
+For an expense:
+
+- an asset account normally decreases;
+- a liability or credit-card account normally increases the amount owed.
+
+For income, select the account that received the value.
+
+A system-managed Goal account cannot be used as an ordinary transaction account. Fund or release it from the associated Goal so Vestry can preserve the source and progress history.
+
+## Choose the most specific category
+
+An expense requires an expense category and income requires an income category. Choose the most specific available category that describes the event.
+
+The form prioritizes eligible leaf categories. This prevents a broad parent such as **Food** from hiding the more useful distinction between **Groceries** and **Dining**.
+
+Categories describe economic purpose. A ledger tag adds a separate reporting dimension such as a project, trip, business context, or another cross-category grouping.
+
+Read [Categories](/docs/ledger/categories) for hierarchy, matching, and reporting behavior.
+
+## Write a useful description
+
+Use a description that will identify the merchant, counterparty, purpose, or occasion later. Descriptions can contain up to 500 characters.
+
+A precise description improves:
+
+- future account and category suggestions;
+- search and manual review;
+- transaction evidence used by Vestry Intelligence;
+- your ability to distinguish similar amounts.
+
+Avoid a description that contains only a generic word such as “payment.”
+
+## Enter the date
+
+Use **Today**, **Yesterday**, or **Tomorrow**, or enter a date manually. The form accepts common day-first and year-first date forms using slashes, periods, or hyphens, as well as an eight-digit date.
+
+The saved date is interpreted in the workspace's financial context. The Transactions period boundaries use your profile timezone.
+
+## Review before saving
+
+Confirm:
+
+- the type describes the economic event;
+- the account is the account actually affected;
+- the amount is positive and uses the correct currency;
+- the category matches the transaction type;
+- the date is the event date you intend to report;
+- the description and tag will remain understandable later.
+
+Vestry validates these fields again when saving. A completed form does not bypass ledger validation.
+
+## What changes after saving
+
+The transaction updates its account and the reporting views that consume the ledger. Depending on the record, that can include:
+
+- account balances;
+- period income and expense;
+- category and tag analysis;
+- budget usage;
+- Vestry Intelligence evidence and financial analysis.
+
+Open the saved period in **Transactions** and confirm the row and affected totals.

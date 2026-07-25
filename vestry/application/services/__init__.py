@@ -10,12 +10,10 @@ from __future__ import annotations
 from importlib import import_module
 from typing import Any
 
-__all__ = ["AnalysisService", "ReferenceCollector"]
+__all__ = ["AnalysisService"]
 
 
 def __getattr__(name: str) -> Any:
     if name == "AnalysisService":
         return import_module("vestry.application.services.analysis").AnalysisService
-    if name == "ReferenceCollector":
-        return import_module("vestry.application.services.references").ReferenceCollector
     raise AttributeError(name)

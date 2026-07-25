@@ -22,7 +22,7 @@ class SubscriptionCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     source_url: str | None = Field(default=None, max_length=2000)
     amount: float = Field(..., gt=0)
-    currency: str = Field(default="HKD", min_length=3, max_length=3)
+    currency: str = Field(..., min_length=3, max_length=3)
     frequency: FrequencyType = Field(default="monthly")
     billing_anchor_date: date
     category_id: str | None = None

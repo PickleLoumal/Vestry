@@ -1,7 +1,7 @@
 """Unified event-sourced store for chat runs (VES-168 + VES-160 Phase 1.5).
 
 This is the shared persistence substrate referenced by both VES-168 (WS
-session actor process-replay) and VES-160 (ContextManager transcript, via
+session actor process-replay) and VES-160 (ContextAssembler transcript, via
 its Phase 1.5 rollout). The table is a **Codex ``RolloutItem`` superset**:
 the ``item_kind`` column discriminates the record kinds that make up a
 rollout (see :data:`CODEX_ROLLOUT_ITEM_KINDS`):
@@ -22,7 +22,7 @@ Two read shapes are exposed:
 * :meth:`read_session_transcript` — ``emitted_event`` only, used by the
   VES-168 WS ``after_seq`` replay path (process re-delivery).
 * :meth:`read_session_rollout` — the full RolloutItem superset, used by the
-  VES-160 Phase 1.5 ContextManager transcript adapter (rollout
+  VES-160 Phase 1.5 ContextAssembler transcript adapter (rollout
   reconstruction). Both order by the session-monotonic ``global_seq`` so the
   cursor semantics match the resume endpoint.
 """
@@ -41,7 +41,11 @@ if TYPE_CHECKING:
     import asyncpg
 
     from vestry.infrastructure.rag.memory import MemoryService
-    from vestry.runtime.contracts import RunCompletedEvent, RuntimeStreamEvent
+    from vestry.runtime.contracts import (
+        RunCompletedEvent,
+        RunFailedEvent,
+        RuntimeStreamEvent,
+    )
     from vestry.runtime.transcript_items import (
         ContextCheckpointItem,
         ModelRolloutItem,
@@ -103,6 +107,18 @@ class ChatRunEventRecord:
     created_at: datetime | None = None
 
 
+class ChatRunEventInvariantError(RuntimeError):
+    """The durable run log would violate its append-only lifecycle."""
+
+
+class ChatRunTerminalInvariantError(ChatRunEventInvariantError):
+    """A run already owns a different canonical terminal envelope."""
+
+
+class ChatRunPostTerminalAppendError(ChatRunEventInvariantError):
+    """New rollout state was submitted after the run became terminal."""
+
+
 class ChatRunEventStore:
     """Append/replay store for chat-run runtime events.
 
@@ -132,12 +148,21 @@ class ChatRunEventStore:
         """
         if not events:
             return []
-        return await self._append_payloads(
+        payloads = [self._event_payload(event) for event in events]
+        if any(
+            payload.get("event") in TERMINAL_RUNTIME_EVENTS for payload in payloads
+        ):
+            raise ValueError(
+                "append_batch does not accept terminal events; use commit_terminal"
+            )
+        if any(str(getattr(event, "run_id", "")) != run_id for event in events):
+            raise ValueError("every appended event must belong to append_batch.run_id")
+        return await self._append_nonterminal_payloads(
             run_id=run_id,
             session_id=session_id,
             user_id=user_id,
             item_kind=item_kind,
-            payloads=[self._event_payload(event) for event in events],
+            payloads=payloads,
             seqs=[int(getattr(event, "sequence", 0) or 0) for event in events],
         )
 
@@ -153,70 +178,98 @@ class ChatRunEventStore:
 
         if not items:
             return []
-        start = await self._next_item_kind_seq(
-            run_id=run_id,
-            item_kind=ITEM_KIND_RESPONSE_ITEM,
-        )
-        seqs = list(range(start, start + len(items)))
-        return await self._append_payloads(
-            run_id=run_id,
-            session_id=session_id,
-            user_id=user_id,
-            item_kind=ITEM_KIND_RESPONSE_ITEM,
-            payloads=[self._event_payload(item) for item in items],
-            seqs=seqs,
-        )
+        async with self._memory._connection() as conn, conn.transaction():
+            await self._lock_run_lifecycle(conn, run_id=run_id)
+            await self._raise_if_terminal(
+                conn,
+                run_id=run_id,
+                session_id=session_id,
+                user_id=user_id,
+                operation="append response items",
+            )
+            start = await self._next_item_kind_seq_on_connection(
+                conn,
+                run_id=run_id,
+                item_kind=ITEM_KIND_RESPONSE_ITEM,
+            )
+            records = await self._append_payloads_on_connection(
+                conn,
+                run_id=run_id,
+                session_id=session_id,
+                user_id=user_id,
+                item_kind=ITEM_KIND_RESPONSE_ITEM,
+                payloads=[self._event_payload(item) for item in items],
+                seqs=list(range(start, start + len(items))),
+            )
+            if len(records) != len(items):
+                raise ChatRunEventInvariantError(
+                    "response-item append did not commit its complete batch"
+                )
+        return sorted(records, key=lambda record: record.global_seq)
 
-    async def append_completed_rollout(
+    async def commit_terminal(
         self,
         *,
         run_id: str,
         session_id: str,
         items: Sequence[ModelRolloutItem],
-        terminal: RunCompletedEvent,
+        terminal: RunCompletedEvent | RunFailedEvent,
         user_id: str | None = None,
     ) -> list[ChatRunEventRecord]:
-        """Atomically persist a typed rollout and its public terminal event.
+        """CAS-commit exactly one terminal and its optional typed rollout.
 
         Response items are inserted first so their ``global_seq`` values
-        precede ``run_completed`` during full-rollout reconstruction.  The
-        transaction-scoped advisory lock makes a repeated/concurrent commit
-        for the same run idempotent: once a terminal exists, no additional
-        response items are appended and no event is re-delivered.
+        precede ``run_completed`` during reconstruction. The run-scoped
+        transaction lock serializes terminal publication with every other
+        append. An exact retry is idempotent; a different terminal envelope or
+        rollout is a typed invariant failure.
         """
 
         if terminal.run_id != run_id:
-            raise ValueError(
-                "terminal.run_id must match append_completed_rollout.run_id"
-            )
-        if terminal.event != "run_completed":
-            raise ValueError("append_completed_rollout requires run_completed")
+            raise ValueError("terminal.run_id must match commit_terminal.run_id")
+        terminal_payload = self._event_payload(terminal)
+        terminal_name = terminal_payload.get("event")
+        if terminal_name not in TERMINAL_RUNTIME_EVENTS:
+            raise ValueError("commit_terminal requires a terminal runtime event")
+        item_payloads = [self._event_payload(item) for item in items]
+        if terminal_name == "run_failed" and item_payloads:
+            raise ValueError("run_failed cannot commit completed response items")
 
         async with self._memory._connection() as conn, conn.transaction():
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                f"chat-run-rollout:{run_id}",
+            await self._lock_run_lifecycle(conn, run_id=run_id)
+            existing_terminals = await self._terminal_records_on_connection(
+                conn,
+                run_id=run_id,
             )
-            terminal_exists = await conn.fetchval(
-                """
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM chat_run_events
-                    WHERE run_id = $1
-                      AND session_id = $2
-                      AND item_kind = $3
-                      AND event->>'event' = 'run_completed'
+            if len(existing_terminals) > 1:
+                raise ChatRunTerminalInvariantError(
+                    f"run {run_id!r} already has multiple durable terminals"
                 )
-                """,
-                run_id,
-                session_id,
-                ITEM_KIND_EMITTED_EVENT,
-            )
-            if bool(terminal_exists):
+            if existing_terminals:
+                existing = existing_terminals[0]
+                existing_items = await self._records_for_kind_on_connection(
+                    conn,
+                    run_id=run_id,
+                    item_kind=ITEM_KIND_RESPONSE_ITEM,
+                )
+                if (
+                    existing.session_id != session_id
+                    or existing.user_id != user_id
+                    or existing.event != terminal_payload
+                    or any(
+                        record.session_id != session_id
+                        or record.user_id != user_id
+                        for record in existing_items
+                    )
+                    or [record.event for record in existing_items] != item_payloads
+                ):
+                    raise ChatRunTerminalInvariantError(
+                        f"run {run_id!r} already owns a different terminal commit"
+                    )
                 return []
 
             records: list[ChatRunEventRecord] = []
-            if items:
+            if item_payloads:
                 response_start = await self._next_item_kind_seq_on_connection(
                     conn,
                     run_id=run_id,
@@ -228,14 +281,14 @@ class ChatRunEventStore:
                     session_id=session_id,
                     user_id=user_id,
                     item_kind=ITEM_KIND_RESPONSE_ITEM,
-                    payloads=[self._event_payload(item) for item in items],
+                    payloads=item_payloads,
                     seqs=list(
-                        range(response_start, response_start + len(items))
+                        range(response_start, response_start + len(item_payloads))
                     ),
                 )
-                if len(response_records) != len(items):
-                    raise RuntimeError(
-                        "completed rollout response-item insert was incomplete"
+                if len(response_records) != len(item_payloads):
+                    raise ChatRunEventInvariantError(
+                        "terminal rollout response-item insert was incomplete"
                     )
                 records.extend(response_records)
 
@@ -245,11 +298,13 @@ class ChatRunEventStore:
                 session_id=session_id,
                 user_id=user_id,
                 item_kind=ITEM_KIND_EMITTED_EVENT,
-                payloads=[self._event_payload(terminal)],
+                payloads=[terminal_payload],
                 seqs=[int(terminal.sequence)],
             )
             if len(terminal_records) != 1:
-                raise RuntimeError("completed rollout terminal insert was incomplete")
+                raise ChatRunTerminalInvariantError(
+                    "terminal sequence is already occupied by another event"
+                )
             records.extend(terminal_records)
         return sorted(records, key=lambda record: record.global_seq)
 
@@ -263,26 +318,40 @@ class ChatRunEventStore:
     ) -> list[ChatRunEventRecord]:
         """Persist a compaction checkpoint with replacement history."""
 
-        start = await self._next_item_kind_seq(
-            run_id=run_id,
-            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
-        )
-        return await self._append_payloads(
-            run_id=run_id,
-            session_id=session_id,
-            user_id=user_id,
-            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
-            payloads=[self._event_payload(checkpoint)],
-            seqs=[start],
-        )
+        if checkpoint.created_for_run_id != run_id:
+            raise ValueError(
+                "checkpoint.created_for_run_id must match "
+                "append_context_checkpoint.run_id"
+            )
 
-    async def _next_item_kind_seq(self, *, run_id: str, item_kind: str) -> int:
-        async with self._memory._connection() as conn:
-            return await self._next_item_kind_seq_on_connection(
+        async with self._memory._connection() as conn, conn.transaction():
+            await self._lock_run_lifecycle(conn, run_id=run_id)
+            await self._raise_if_terminal(
                 conn,
                 run_id=run_id,
-                item_kind=item_kind,
+                session_id=session_id,
+                user_id=user_id,
+                operation="append a context checkpoint",
             )
+            start = await self._next_item_kind_seq_on_connection(
+                conn,
+                run_id=run_id,
+                item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
+            )
+            records = await self._append_payloads_on_connection(
+                conn,
+                run_id=run_id,
+                session_id=session_id,
+                user_id=user_id,
+                item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
+                payloads=[self._event_payload(checkpoint)],
+                seqs=[start],
+            )
+            if len(records) != 1:
+                raise ChatRunEventInvariantError(
+                    "context-checkpoint append did not commit exactly once"
+                )
+        return records
 
     @staticmethod
     async def _next_item_kind_seq_on_connection(
@@ -299,7 +368,7 @@ class ChatRunEventStore:
         )
         return int(value or 0) + 1
 
-    async def _append_payloads(
+    async def _append_nonterminal_payloads(
         self,
         *,
         run_id: str,
@@ -309,16 +378,153 @@ class ChatRunEventStore:
         payloads: Sequence[dict[str, Any]],
         seqs: Sequence[int],
     ) -> list[ChatRunEventRecord]:
-        async with self._memory._connection() as conn:
-            return await self._append_payloads_on_connection(
+        if len(payloads) != len(seqs):
+            raise ValueError("payloads and seqs must have the same length")
+        if len(set(seqs)) != len(seqs):
+            raise ValueError("one append batch cannot contain duplicate sequences")
+        async with self._memory._connection() as conn, conn.transaction():
+            await self._lock_run_lifecycle(conn, run_id=run_id)
+            terminals = await self._terminal_records_on_connection(
+                conn,
+                run_id=run_id,
+            )
+            existing = await self._records_for_sequences_on_connection(
+                conn,
+                run_id=run_id,
+                item_kind=item_kind,
+                seqs=seqs,
+            )
+            existing_by_seq = {record.seq: record for record in existing}
+            new_payloads: list[dict[str, Any]] = []
+            new_seqs: list[int] = []
+            for seq, payload in zip(seqs, payloads, strict=True):
+                record = existing_by_seq.get(int(seq))
+                if record is None:
+                    new_seqs.append(int(seq))
+                    new_payloads.append(payload)
+                    continue
+                if (
+                    record.session_id != session_id
+                    or record.user_id != user_id
+                    or record.event != payload
+                ):
+                    raise ChatRunEventInvariantError(
+                        f"run {run_id!r} sequence {seq} already owns different "
+                        f"{item_kind!r} state"
+                    )
+
+            if terminals:
+                if not new_seqs:
+                    return []
+                raise ChatRunPostTerminalAppendError(
+                    f"run {run_id!r} rejected {item_kind!r} state after terminal"
+                )
+            if not new_seqs:
+                return []
+            records = await self._append_payloads_on_connection(
                 conn,
                 run_id=run_id,
                 session_id=session_id,
                 user_id=user_id,
                 item_kind=item_kind,
-                payloads=payloads,
-                seqs=seqs,
+                payloads=new_payloads,
+                seqs=new_seqs,
             )
+            if len(records) != len(new_seqs):
+                raise ChatRunEventInvariantError(
+                    f"run {run_id!r} {item_kind!r} append lost its sequence CAS"
+                )
+            return records
+
+    @staticmethod
+    async def _lock_run_lifecycle(conn: asyncpg.Connection, *, run_id: str) -> None:
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            f"chat-run-lifecycle:{run_id}",
+        )
+
+    async def _raise_if_terminal(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        run_id: str,
+        session_id: str,
+        user_id: str | None,
+        operation: str,
+    ) -> None:
+        terminals = await self._terminal_records_on_connection(conn, run_id=run_id)
+        if not terminals:
+            return
+        terminal = terminals[0]
+        identity = f"{session_id!r}/{user_id!r}"
+        raise ChatRunPostTerminalAppendError(
+            f"cannot {operation} for terminal run {run_id!r} ({identity}); "
+            f"terminal global_seq={terminal.global_seq}"
+        )
+
+    async def _terminal_records_on_connection(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        run_id: str,
+    ) -> list[ChatRunEventRecord]:
+        rows = await conn.fetch(
+            """
+            SELECT global_seq, run_id, session_id, user_id, seq, item_kind,
+                   event, created_at
+            FROM chat_run_events
+            WHERE run_id = $1
+              AND item_kind = $2
+              AND event->>'event' = ANY($3::text[])
+            ORDER BY global_seq ASC
+            """,
+            run_id,
+            ITEM_KIND_EMITTED_EVENT,
+            sorted(TERMINAL_RUNTIME_EVENTS),
+        )
+        return [self._record_from_row(row) for row in rows]
+
+    async def _records_for_kind_on_connection(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        run_id: str,
+        item_kind: str,
+    ) -> list[ChatRunEventRecord]:
+        rows = await conn.fetch(
+            """
+            SELECT global_seq, run_id, session_id, user_id, seq, item_kind,
+                   event, created_at
+            FROM chat_run_events
+            WHERE run_id = $1 AND item_kind = $2
+            ORDER BY seq ASC
+            """,
+            run_id,
+            item_kind,
+        )
+        return [self._record_from_row(row) for row in rows]
+
+    async def _records_for_sequences_on_connection(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        run_id: str,
+        item_kind: str,
+        seqs: Sequence[int],
+    ) -> list[ChatRunEventRecord]:
+        rows = await conn.fetch(
+            """
+            SELECT global_seq, run_id, session_id, user_id, seq, item_kind,
+                   event, created_at
+            FROM chat_run_events
+            WHERE run_id = $1 AND item_kind = $2 AND seq = ANY($3::int[])
+            ORDER BY seq ASC
+            """,
+            run_id,
+            item_kind,
+            list(seqs),
+        )
+        return [self._record_from_row(row) for row in rows]
 
     async def _append_payloads_on_connection(
         self,
@@ -473,9 +679,9 @@ class ChatRunEventStore:
     # ------------------------------------------------------------------
     # TranscriptStore-compatible read interface (VES-160 Phase 1.5 seam).
     #
-    # VES-160's ContextManager programs against a ``TranscriptStore`` port and
+    # VES-160's ContextAssembler programs against a ``TranscriptStore`` port and
     # ships an interim RAG adapter. In Phase 1.5 it swaps that adapter to read
-    # from this table without changing ContextManager itself.
+    # from this table without changing ContextAssembler itself.
     # ------------------------------------------------------------------
 
     async def read_session_transcript(
@@ -507,22 +713,25 @@ class ChatRunEventStore:
         *,
         after_seq: int = 0,
         item_kinds: Sequence[str] = TRANSCRIPT_ITEM_KINDS,
+        run_ids: Sequence[str] | None = None,
         user_id: str | None = None,
     ) -> list[ChatRunEventRecord]:
         """VES-160 Phase 1.5: ordered rollout records (RolloutItem superset).
 
         Unlike :meth:`read_session_transcript` (``emitted_event`` only), this
         returns the full superset — emitted events plus the reserved
-        ``response_item`` / ``context_checkpoint`` kinds — so the ContextManager
+        ``response_item`` / ``context_checkpoint`` kinds — so ContextAssembler
         transcript adapter can run rollout reconstruction (reverse-scan the
         newest checkpoint, then forward-replay the suffix). Ordered by
         ``global_seq`` and matched against ``after_seq``, aligning the cursor
-        with the VES-168 resume endpoint.
+        with the VES-168 resume endpoint. Pass ``run_ids`` to restrict rollout
+        reconstruction to the active branch plus any explicitly included runs.
         """
         return await self.list_events(
             session_id=session_id,
             after_seq=after_seq,
             item_kinds=item_kinds,
+            run_ids=run_ids,
             user_id=user_id,
         )
 
@@ -564,6 +773,9 @@ __all__ = [
     "ITEM_KIND_RESPONSE_ITEM",
     "TERMINAL_RUNTIME_EVENTS",
     "TRANSCRIPT_ITEM_KINDS",
+    "ChatRunEventInvariantError",
     "ChatRunEventRecord",
     "ChatRunEventStore",
+    "ChatRunPostTerminalAppendError",
+    "ChatRunTerminalInvariantError",
 ]

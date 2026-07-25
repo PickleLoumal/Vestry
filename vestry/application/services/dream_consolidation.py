@@ -1,0 +1,1058 @@
+"""Snapshot-scoped, evidence-grounded Dream profile consolidation."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from enum import Enum
+from typing import Any, Literal
+from uuid import UUID, uuid5
+
+import asyncpg
+
+from vestry.application.services.dream_profile_document import (
+    DreamProfileDocument,
+    DreamProfileDocumentChange,
+    canonical_json_hash,
+    canonical_text_hash,
+    normalize_dream_operations,
+)
+from vestry.attribution.scope import scope_payload_with_fingerprint
+from vestry.domain.financial_metrics import SavingsRate
+from vestry.infrastructure.rag.dream_profile import (
+    DreamProfileBlock,
+    DreamProfileConflictError,
+    DreamProfileService,
+)
+from vestry.ledger.business_date import (
+    get_actor_timezone,
+    ledger_business_date,
+    normalize_timezone_name,
+)
+from vestry.ledger.cashflow_windows import CashFlowWindowMode
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.ledger.repositories.budget import LedgerBudgetRepository
+from vestry.ledger.repositories.goal import LedgerGoalRepository
+from vestry.ledger.repositories.installment import LedgerInstallmentRepository
+
+DreamEvaluationDecision = Literal["update", "no_change", "blocked"]
+DreamEvaluationStatus = Literal["planned", "recorded", "committed"]
+
+_DREAM_EVALUATION_NAMESPACE = UUID("ab57fe96-04cf-46cc-8c86-44ed1ee263ce")
+
+
+def _required_financial_float(
+    payload: dict[str, Any],
+    key: str,
+    *,
+    context: str,
+) -> float:
+    value = payload.get(key)
+    if value is None or isinstance(value, bool):
+        raise RuntimeError(f"{context} {key} is missing")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"{context} {key} is not numeric") from exc
+    if not math.isfinite(number):
+        raise RuntimeError(f"{context} {key} is not finite")
+    return number
+
+
+class DreamEvaluationNotFoundError(LookupError):
+    """Raised when an evaluation does not belong to the active Dream owner."""
+
+
+class DreamEvaluationStateError(RuntimeError):
+    """Raised when an evaluation cannot transition to the requested state."""
+
+
+@dataclass(frozen=True, slots=True)
+class DreamContextSection:
+    key: str
+    availability: Literal["available", "unavailable"]
+    source: str
+    as_of: str
+    observed_at: datetime
+    value: Any = None
+    reason: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "key": self.key,
+            "availability": self.availability,
+            "source": self.source,
+            "as_of": self.as_of,
+            "observed_at": self.observed_at.isoformat(),
+            "value": _json_value(self.value),
+            "reason": self.reason,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class DreamContextSnapshot:
+    user_id: str
+    ledger_id: str
+    as_of: str
+    timezone: str
+    observed_at: datetime
+    sections: tuple[DreamContextSection, ...]
+
+    @property
+    def available_keys(self) -> frozenset[str]:
+        return frozenset(
+            section.key
+            for section in self.sections
+            if section.availability == "available"
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "user_id": self.user_id,
+            "ledger_id": self.ledger_id,
+            "as_of": self.as_of,
+            "timezone": self.timezone,
+            "observed_at": self.observed_at.isoformat(),
+            "sections": {section.key: section.to_dict() for section in self.sections},
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class DreamProfileEvaluation:
+    id: UUID
+    user_id: str
+    base_revision_id: UUID | None
+    base_revision_no: int
+    decision: DreamEvaluationDecision
+    status: DreamEvaluationStatus
+    candidate_title: str | None
+    candidate_content_markdown: str | None
+    evaluated_claims: tuple[str, ...]
+    conflicts: tuple[str, ...]
+    stale_claims: tuple[str, ...]
+    evidence_refs: tuple[str, ...]
+    context_snapshot: dict[str, Any]
+    snapshot_id: str | None
+    change_set_hash: str | None
+    operations: tuple[dict[str, Any], ...]
+    automation_id: str | None
+    automation_run_id: str | None
+    automation_attempt_id: str | None
+    committed_revision_id: UUID | None
+    created_at: datetime
+    committed_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class DreamConsolidationSnapshot:
+    snapshot_id: str
+    profile: DreamProfileBlock
+    document: DreamProfileDocument
+    context: DreamContextSnapshot
+    context_fingerprint: str
+
+    def to_dict(self) -> dict[str, Any]:
+        context_payload = self.context.to_dict()
+        context_payload.pop("user_id", None)
+        context_payload.pop("ledger_id", None)
+        unavailable_count = sum(
+            section.availability == "unavailable" for section in self.context.sections
+        )
+        if unavailable_count == 0:
+            availability = "available"
+        elif unavailable_count == len(self.context.sections):
+            availability = "unavailable"
+        else:
+            availability = "partial"
+        currency_candidates: set[str] = set()
+        for section in self.context.sections:
+            if section.availability != "available" or not isinstance(
+                section.value, dict
+            ):
+                continue
+            raw_currency = (
+                section.value.get("reporting_currency")
+                if section.key == "financial_position"
+                else section.value.get("currency")
+                if section.key == "budget_plan"
+                else None
+            )
+            normalized_currency = str(raw_currency or "").strip().upper()
+            if normalized_currency:
+                currency_candidates.add(normalized_currency)
+        if len(currency_candidates) > 1:
+            raise RuntimeError("Dream context reporting currencies disagree")
+        reporting_currency = next(iter(currency_candidates), None)
+        query_scope = scope_payload_with_fingerprint(
+            {
+                "ledger_id": self.context.ledger_id,
+                "entity_scope": f"ledger:{self.context.ledger_id}",
+                "as_of": self.context.as_of,
+                "timezone": self.context.timezone,
+                "reporting_currency": reporting_currency,
+                "source_types": [section.source for section in self.context.sections],
+            }
+        )
+        return {
+            "schema_version": 2,
+            "snapshot_id": self.snapshot_id,
+            "availability": availability,
+            "profile": {
+                "title": self.profile.title,
+                "title_hash": self.document.title_hash,
+                "current_revision_id": (
+                    str(self.profile.current_revision_id)
+                    if self.profile.current_revision_id is not None
+                    else None
+                ),
+                "current_revision_no": self.profile.current_revision_no or 0,
+                "exists": self.profile.exists,
+                "document_hash": self.document.document_hash,
+                "blocks": [block.to_dict() for block in self.document.blocks],
+            },
+            "context": context_payload,
+            "context_fingerprint": self.context_fingerprint,
+            "query_scope": query_scope,
+            "scope_fingerprint": query_scope["scope_fingerprint"],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class DreamCommitIssue:
+    code: str
+    message: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"code": self.code, "message": self.message}
+
+
+@dataclass(frozen=True, slots=True)
+class DreamCommitResult:
+    decision: DreamEvaluationDecision
+    created_revision: bool
+    profile: DreamProfileBlock
+    evaluation: DreamProfileEvaluation | None = None
+    conflicts: tuple[DreamCommitIssue, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "decision": self.decision,
+            "created_revision": self.created_revision,
+            "evaluation_id": (
+                str(self.evaluation.id) if self.evaluation is not None else None
+            ),
+            "committed_revision_id": (
+                str(self.evaluation.committed_revision_id)
+                if self.evaluation is not None
+                and self.evaluation.committed_revision_id is not None
+                else None
+            ),
+            "conflicts": [issue.to_dict() for issue in self.conflicts],
+            "profile": {
+                "title": self.profile.title,
+                "current_revision_id": (
+                    str(self.profile.current_revision_id)
+                    if self.profile.current_revision_id is not None
+                    else None
+                ),
+                "current_revision_no": self.profile.current_revision_no or 0,
+                "document_hash": canonical_text_hash(self.profile.content_markdown),
+                "exists": self.profile.exists,
+            },
+        }
+
+
+class DreamContextReader:
+    """Read the current ledger facts allowed to influence a Dream profile."""
+
+    async def read(self, *, user_id: str) -> DreamContextSnapshot:
+        observed_at = datetime.now(timezone.utc)
+        timezone_name = normalize_timezone_name(get_actor_timezone())
+        as_of_date = ledger_business_date()
+        ledger_id = await LedgerAnalyticsRepository(
+            owner_user_id=user_id
+        ).resolved_ledger_id()
+        tasks = (
+            self._financial_position(
+                user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date
+            ),
+            self._budget_plan(
+                user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date
+            ),
+            self._installments(
+                user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date
+            ),
+            self._goals(user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date),
+        )
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        keys = ("financial_position", "budget_plan", "installments", "goals")
+        sources = (
+            "ledger.analytics",
+            "ledger.budget_plan",
+            "ledger.installments",
+            "ledger.goals",
+        )
+        sections: list[DreamContextSection] = []
+        for key, source, result in zip(keys, sources, results, strict=True):
+            if isinstance(result, BaseException):
+                sections.append(
+                    DreamContextSection(
+                        key=key,
+                        availability="unavailable",
+                        source=source,
+                        as_of=as_of_date.isoformat(),
+                        observed_at=observed_at,
+                        reason=_safe_error_reason(result),
+                    )
+                )
+                continue
+            sections.append(
+                DreamContextSection(
+                    key=key,
+                    availability="available",
+                    source=source,
+                    as_of=as_of_date.isoformat(),
+                    observed_at=observed_at,
+                    value=result,
+                )
+            )
+        return DreamContextSnapshot(
+            user_id=user_id,
+            ledger_id=ledger_id,
+            as_of=as_of_date.isoformat(),
+            timezone=timezone_name,
+            observed_at=observed_at,
+            sections=tuple(sections),
+        )
+
+    @staticmethod
+    async def _financial_position(
+        *, user_id: str, ledger_id: str, as_of_date: date
+    ) -> dict[str, Any]:
+        repository = LedgerAnalyticsRepository(
+            ledger_id=ledger_id, owner_user_id=user_id
+        )
+        cash_flow = await repository.get_monthly_cashflow(
+            months=3,
+            window_mode=CashFlowWindowMode.COMPLETE_MONTHS,
+            as_of=as_of_date,
+        )
+        count = len(cash_flow)
+        average_income = (
+            sum(
+                _required_financial_float(row, "income", context="cash-flow row")
+                for row in cash_flow
+            )
+            / count
+            if count
+            else None
+        )
+        average_expense = (
+            sum(
+                _required_financial_float(row, "expense", context="cash-flow row")
+                for row in cash_flow
+            )
+            / count
+            if count
+            else None
+        )
+        average_net = (
+            sum(
+                _required_financial_float(row, "net", context="cash-flow row")
+                for row in cash_flow
+            )
+            / count
+            if count
+            else None
+        )
+        savings_rate = (
+            SavingsRate.from_flows(net=average_net, income=average_income).rounded()
+            if average_net is not None and average_income is not None
+            else {
+                "savings_rate_ratio": None,
+                "savings_rate_percent": None,
+            }
+        )
+        net_worth = await repository.get_net_worth(
+            avg_monthly_expense=(
+                average_expense
+                if average_expense is not None and average_expense > 0
+                else None
+            )
+        )
+        structure = dict(net_worth.get("financial_structure") or {})
+        return {
+            "reporting_currency": net_worth.get("reporting_currency"),
+            "total_assets": net_worth.get("total_assets"),
+            "total_liabilities": net_worth.get("total_liabilities"),
+            "net_worth": net_worth.get("net_worth"),
+            "liquid_assets": structure.get("liquid_assets"),
+            "installment_commitments": structure.get("installment_commitments"),
+            "liquidity_coverage": structure.get("liquidity_coverage"),
+            "cash_flow_window": {
+                "mode": CashFlowWindowMode.COMPLETE_MONTHS.value,
+                "months": 3,
+                "periods": [row.get("period") for row in cash_flow],
+            },
+            "cash_flow_availability": "available" if cash_flow else "empty",
+            "average_income": (
+                round(average_income, 2) if average_income is not None else None
+            ),
+            "average_expense": (
+                round(average_expense, 2) if average_expense is not None else None
+            ),
+            "average_net": (
+                round(average_net, 2) if average_net is not None else None
+            ),
+            **savings_rate,
+        }
+
+    @staticmethod
+    async def _budget_plan(
+        *, user_id: str, ledger_id: str, as_of_date: date
+    ) -> dict[str, Any]:
+        month = f"{as_of_date.year}-{as_of_date.month:02d}"
+        plan = await LedgerBudgetRepository(
+            ledger_id=ledger_id, owner_user_id=user_id
+        ).get_plan(
+            month=month,
+            as_of_date=as_of_date,
+        )
+        return {
+            "month": month,
+            "availability": plan.get("availability"),
+            "currency": plan.get("currency"),
+            "total_amount": plan.get("total_amount"),
+            "source_type": plan.get("source_type"),
+            "effective_month": plan.get("effective_month"),
+            "has_effective_plan": plan.get("availability") == "available",
+            "categories": _stable_json_items(plan.get("categories"))[:100],
+            "tags": _stable_json_items(plan.get("tags"))[:100],
+        }
+
+    @staticmethod
+    async def _installments(
+        *, user_id: str, ledger_id: str, as_of_date: date
+    ) -> dict[str, Any]:
+        del as_of_date
+        rows = await LedgerInstallmentRepository(
+            ledger_id=ledger_id, owner_user_id=user_id
+        ).list(
+            active_only=False
+        )
+        stable_rows = _stable_json_items(rows)[:100]
+        items_payload: list[dict[str, Any]] = []
+        for row in stable_rows:
+            if not isinstance(row, dict):
+                continue
+            total = row.get("installments_total")
+            paid = row.get("installments_paid")
+            remaining = (
+                max(0, int(total) - int(paid))
+                if total is not None and paid is not None
+                else None
+            )
+            items_payload.append(
+                {
+                    "id": row.get("id"),
+                    "name": row.get("name"),
+                    "status": row.get("status"),
+                    "currency": row.get("currency"),
+                    "installments_total": total,
+                    "installments_paid": paid,
+                    "next_due_date": row.get("next_due_date"),
+                    "total_amount": row.get("total_amount"),
+                    "remaining_payments": remaining,
+                }
+            )
+        items = _stable_json_items(items_payload)
+        return {
+            "active_count": sum(1 for item in items if item["status"] == "active"),
+            "settled_count": sum(
+                1 for item in items if item["status"] != "active"
+            ),
+            "items": items,
+        }
+
+    @staticmethod
+    async def _goals(
+        *, user_id: str, ledger_id: str, as_of_date: date
+    ) -> dict[str, Any]:
+        del as_of_date
+        rows = await LedgerGoalRepository(
+            ledger_id=ledger_id, owner_user_id=user_id
+        ).list(active_only=False)
+        stable_rows = _stable_json_items(rows)[:100]
+        items = _stable_json_items(
+            [
+                {
+                    "id": row.get("id"),
+                    "title": row.get("title"),
+                    "kind": row.get("kind"),
+                    "status": row.get("status"),
+                    "priority": row.get("priority"),
+                    "target_date": row.get("target_date"),
+                    "primary_metric": row.get("primary_metric"),
+                    "latest_snapshot": row.get("latest_snapshot"),
+                    "savings": row.get("savings"),
+                }
+                for row in stable_rows
+                if isinstance(row, dict)
+            ]
+        )
+        return {
+            "active_count": sum(1 for item in items if item["status"] == "active"),
+            "items": items,
+        }
+
+
+class DreamConsolidationService:
+    """Own Dream snapshots, validation, idempotency, and atomic commits."""
+
+    def __init__(
+        self,
+        *,
+        memory_service: Any,
+        profile_service: DreamProfileService,
+        context_reader: DreamContextReader | None = None,
+    ) -> None:
+        self._memory = memory_service
+        self._profiles = profile_service
+        self._context_reader = context_reader or DreamContextReader()
+
+    async def snapshot(self, *, user_id: str) -> DreamConsolidationSnapshot:
+        """Capture the profile and current authoritative context in one contract."""
+
+        profile, context = await asyncio.gather(
+            self._profiles.get_current(user_id=user_id),
+            self._context_reader.read(user_id=user_id),
+        )
+        document = DreamProfileDocument.from_markdown(
+            title=profile.title,
+            content_markdown=profile.content_markdown,
+        )
+        context_fingerprint = _context_fingerprint(context.to_dict())
+        snapshot_id = canonical_json_hash(
+            {
+                "schema_version": 2,
+                "ledger_id": context.ledger_id,
+                "base_revision_id": (
+                    str(profile.current_revision_id)
+                    if profile.current_revision_id is not None
+                    else None
+                ),
+                "base_revision_no": profile.current_revision_no or 0,
+                "title_hash": document.title_hash,
+                "document_hash": document.document_hash,
+                "context_fingerprint": context_fingerprint,
+            }
+        )
+        return DreamConsolidationSnapshot(
+            snapshot_id=snapshot_id,
+            profile=profile,
+            document=document,
+            context=context,
+            context_fingerprint=context_fingerprint,
+        )
+
+    async def get_evaluation(
+        self,
+        *,
+        user_id: str,
+        evaluation_id: UUID,
+    ) -> DreamProfileEvaluation | None:
+        async with self._memory._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT *
+                FROM rag_dream_profile_evaluations
+                WHERE user_id = $1 AND id = $2
+                """,
+                user_id,
+                evaluation_id,
+            )
+        return self._row_to_evaluation(row) if row is not None else None
+
+    async def commit(
+        self,
+        *,
+        user_id: str,
+        snapshot_id: str,
+        base_revision_id: UUID | None,
+        operations: Any,
+        evidence_refs: list[str] | tuple[str, ...] = (),
+        automation_id: str | None = None,
+        automation_run_id: str | None = None,
+        automation_attempt_id: str | None = None,
+    ) -> DreamCommitResult:
+        normalized_snapshot_id = str(snapshot_id or "").strip()
+        if len(normalized_snapshot_id) != 64 or any(
+            character not in "0123456789abcdef" for character in normalized_snapshot_id
+        ):
+            raise ValueError("snapshot_id must be a SHA-256 hex digest")
+        normalized_refs = sorted(_bounded_strings(evidence_refs, field="evidence_refs"))
+        normalized_operations = normalize_dream_operations(operations)
+        change_set_payload = {
+            "schema_version": 2,
+            "snapshot_id": normalized_snapshot_id,
+            "base_revision_id": (
+                str(base_revision_id) if base_revision_id is not None else None
+            ),
+            "operations": [operation.to_dict() for operation in normalized_operations],
+            "evidence_refs": normalized_refs,
+        }
+        change_set_hash = canonical_json_hash(change_set_payload)
+        existing = await self._get_evaluation_by_change_set(
+            user_id=user_id,
+            change_set_hash=change_set_hash,
+        )
+        if existing is not None and existing.status in {"recorded", "committed"}:
+            return DreamCommitResult(
+                decision=existing.decision,
+                created_revision=existing.status == "committed",
+                evaluation=existing,
+                profile=_profile_from_evaluation(existing),
+            )
+
+        current = await self.snapshot(user_id=user_id)
+        if (
+            current.profile.current_revision_id != base_revision_id
+            or current.snapshot_id != normalized_snapshot_id
+        ):
+            return DreamCommitResult(
+                decision="blocked",
+                created_revision=False,
+                profile=current.profile,
+                conflicts=(
+                    DreamCommitIssue(
+                        code="stale_snapshot",
+                        message=(
+                            "Dream profile or authoritative context changed; "
+                            "read a new snapshot before committing"
+                        ),
+                    ),
+                ),
+            )
+
+        change = current.document.apply(
+            [operation.to_dict() for operation in normalized_operations]
+        )
+        if normalized_refs:
+            _validate_evidence_refs(
+                normalized_refs,
+                context=current.context,
+                operation_count=len(normalized_operations),
+                require_operation_binding=change.changed,
+            )
+        if change.changed and not normalized_refs:
+            raise ValueError("a Dream profile update requires evidence_refs")
+
+        try:
+            return await self._persist_change(
+                user_id=user_id,
+                base_revision_id=base_revision_id,
+                current=current,
+                change=change,
+                evidence_refs=normalized_refs,
+                change_set_hash=change_set_hash,
+                automation_id=automation_id,
+                automation_run_id=automation_run_id,
+                automation_attempt_id=automation_attempt_id,
+            )
+        except DreamProfileConflictError:
+            latest = await self.snapshot(user_id=user_id)
+            return DreamCommitResult(
+                decision="blocked",
+                created_revision=False,
+                profile=latest.profile,
+                conflicts=(
+                    DreamCommitIssue(
+                        code="concurrent_revision",
+                        message=(
+                            "Dream profile changed while the structured commit "
+                            "was running; read a new snapshot before retrying"
+                        ),
+                    ),
+                ),
+            )
+
+    async def _persist_change(
+        self,
+        *,
+        user_id: str,
+        base_revision_id: UUID | None,
+        current: DreamConsolidationSnapshot,
+        change: DreamProfileDocumentChange,
+        evidence_refs: list[str],
+        change_set_hash: str,
+        automation_id: str | None,
+        automation_run_id: str | None,
+        automation_attempt_id: str | None,
+    ) -> DreamCommitResult:
+        decision: DreamEvaluationDecision = "update" if change.changed else "no_change"
+        status: DreamEvaluationStatus = "planned" if change.changed else "recorded"
+        evaluation_id = uuid5(
+            _DREAM_EVALUATION_NAMESPACE,
+            f"{user_id}:{change_set_hash}",
+        )
+        async with self._memory._connection() as conn, conn.transaction():
+            row = await conn.fetchrow(
+                """
+                INSERT INTO rag_dream_profile_evaluations (
+                    id, user_id, base_revision_id, base_revision_no, decision, status,
+                    candidate_title, candidate_content_markdown, evaluated_claims,
+                    conflicts, stale_claims, evidence_refs, context_snapshot,
+                    snapshot_id, change_set_hash, operations,
+                    automation_id, automation_run_id, automation_attempt_id
+                )
+                VALUES (
+                    $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, '[]'::jsonb,
+                    '[]'::jsonb, $10::jsonb, $11::jsonb, $12, $13, $14::jsonb,
+                    $15, $16, $17
+                )
+                ON CONFLICT (id) DO NOTHING
+                RETURNING *
+                """,
+                evaluation_id,
+                user_id,
+                base_revision_id,
+                current.profile.current_revision_no or 0,
+                decision,
+                status,
+                change.title,
+                change.content_markdown,
+                json.dumps(list(change.evaluated_claims), ensure_ascii=False),
+                json.dumps(evidence_refs, ensure_ascii=False),
+                json.dumps(current.context.to_dict(), ensure_ascii=False),
+                current.snapshot_id,
+                change_set_hash,
+                json.dumps(
+                    [operation.to_dict() for operation in change.operations],
+                    ensure_ascii=False,
+                ),
+                _clean_optional(automation_id),
+                _clean_optional(automation_run_id),
+                _clean_optional(automation_attempt_id),
+            )
+            if row is None:
+                row = await conn.fetchrow(
+                    """
+                    SELECT * FROM rag_dream_profile_evaluations
+                    WHERE user_id = $1 AND id = $2
+                    """,
+                    user_id,
+                    evaluation_id,
+                )
+                if row is None:
+                    raise DreamEvaluationStateError(
+                        "Dream commit idempotency record was not visible"
+                    )
+                evaluation = self._row_to_evaluation(row)
+                return DreamCommitResult(
+                    decision=evaluation.decision,
+                    created_revision=evaluation.status == "committed",
+                    evaluation=evaluation,
+                    profile=_profile_from_evaluation(evaluation),
+                )
+
+            evaluation = self._row_to_evaluation(row)
+            if not change.changed:
+                return DreamCommitResult(
+                    decision="no_change",
+                    created_revision=False,
+                    evaluation=evaluation,
+                    profile=current.profile,
+                )
+
+            block = await self._profiles.write_document(
+                user_id=user_id,
+                title=change.title,
+                base_revision_id=base_revision_id,
+                content_markdown=change.content_markdown,
+                source="dream_consolidation",
+                evaluation_id=evaluation.id,
+                conn=conn,
+            )
+            committed_row = await conn.fetchrow(
+                """
+                UPDATE rag_dream_profile_evaluations
+                SET status = 'committed',
+                    committed_revision_id = $3,
+                    committed_at = NOW()
+                WHERE user_id = $1 AND id = $2 AND status = 'planned'
+                RETURNING *
+                """,
+                user_id,
+                evaluation_id,
+                block.current_revision_id,
+            )
+            if committed_row is None:
+                raise DreamEvaluationStateError("Dream evaluation commit was lost")
+        committed = self._row_to_evaluation(committed_row)
+        return DreamCommitResult(
+            decision="update",
+            created_revision=True,
+            evaluation=committed,
+            profile=block,
+        )
+
+    async def _get_evaluation_by_change_set(
+        self,
+        *,
+        user_id: str,
+        change_set_hash: str,
+    ) -> DreamProfileEvaluation | None:
+        async with self._memory._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT * FROM rag_dream_profile_evaluations
+                WHERE user_id = $1 AND change_set_hash = $2
+                """,
+                user_id,
+                change_set_hash,
+            )
+        return self._row_to_evaluation(row) if row is not None else None
+
+    @staticmethod
+    def _row_to_evaluation(
+        row: asyncpg.Record | dict[str, Any],
+    ) -> DreamProfileEvaluation:
+        data = dict(row)
+        return DreamProfileEvaluation(
+            id=data["id"],
+            user_id=str(data["user_id"]),
+            base_revision_id=data.get("base_revision_id"),
+            base_revision_no=int(data.get("base_revision_no") or 0),
+            decision=data["decision"],
+            status=data["status"],
+            candidate_title=data.get("candidate_title"),
+            candidate_content_markdown=data.get("candidate_content_markdown"),
+            evaluated_claims=tuple(_json_array(data.get("evaluated_claims"))),
+            conflicts=tuple(_json_array(data.get("conflicts"))),
+            stale_claims=tuple(_json_array(data.get("stale_claims"))),
+            evidence_refs=tuple(_json_array(data.get("evidence_refs"))),
+            context_snapshot=_json_object(data.get("context_snapshot")),
+            snapshot_id=data.get("snapshot_id"),
+            change_set_hash=data.get("change_set_hash"),
+            operations=tuple(_json_object_array(data.get("operations"))),
+            automation_id=data.get("automation_id"),
+            automation_run_id=data.get("automation_run_id"),
+            automation_attempt_id=data.get("automation_attempt_id"),
+            committed_revision_id=data.get("committed_revision_id"),
+            created_at=data["created_at"],
+            committed_at=data.get("committed_at"),
+        )
+
+
+def _bounded_strings(values: Any, *, field: str) -> list[str]:
+    if not isinstance(values, (list, tuple)):
+        raise ValueError(f"{field} must be an array")
+    if len(values) > 100:
+        raise ValueError(f"{field} may contain at most 100 items")
+    if any(not isinstance(value, str) for value in values):
+        raise ValueError(f"{field} items must be strings")
+    normalized = [value.strip() for value in values if value.strip()]
+    if any(len(value) > 500 for value in normalized):
+        raise ValueError(f"{field} items must be at most 500 characters")
+    return list(dict.fromkeys(normalized))
+
+
+def _clean_optional(value: str | None) -> str | None:
+    normalized = str(value or "").strip()
+    return normalized or None
+
+
+def _safe_error_reason(error: BaseException) -> str:
+    del error
+    return "source_unavailable"
+
+
+def _json_array(value: Any) -> list[str]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value]
+
+
+def _json_object(value: Any) -> dict[str, Any]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return {}
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def _json_object_array(value: Any) -> list[dict[str, Any]]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(value, list):
+        return []
+    return [dict(item) for item in value if isinstance(item, dict)]
+
+
+def _context_fingerprint(snapshot: dict[str, Any]) -> str:
+    snapshot_payload = _json_object(snapshot)
+    sections = snapshot_payload.get("sections")
+    comparable: dict[str, Any] = {}
+    if isinstance(sections, dict):
+        for key, raw_section in sections.items():
+            if not isinstance(raw_section, dict):
+                continue
+            comparable[str(key)] = {
+                "availability": raw_section.get("availability"),
+                "source": raw_section.get("source"),
+                "as_of": raw_section.get("as_of"),
+                "value": raw_section.get("value"),
+                "reason": raw_section.get("reason"),
+            }
+    return canonical_json_hash(
+        {
+            "ledger_id": snapshot_payload.get("ledger_id"),
+            "as_of": snapshot_payload.get("as_of"),
+            "timezone": snapshot_payload.get("timezone"),
+            "sections": comparable,
+        }
+    )
+
+
+def _validate_evidence_refs(
+    evidence_refs: list[str],
+    *,
+    context: DreamContextSnapshot,
+    operation_count: int,
+    require_operation_binding: bool,
+) -> None:
+    sections = {section.key: section for section in context.sections}
+    invalid: list[str] = []
+    bound_operation_indexes: set[int] = set()
+    for reference in evidence_refs:
+        raw_path = reference
+        prefix, separator, candidate_path = reference.partition(":")
+        if separator:
+            if not prefix.isdigit():
+                invalid.append(reference)
+                continue
+            operation_index = int(prefix)
+            if operation_index >= operation_count:
+                invalid.append(reference)
+                continue
+            bound_operation_indexes.add(operation_index)
+            raw_path = candidate_path
+        elif require_operation_binding:
+            invalid.append(reference)
+            continue
+
+        root, *path = raw_path.split(".")
+        section = sections.get(root)
+        if section is None or section.availability != "available" or not path:
+            invalid.append(reference)
+            continue
+        value = section.value
+        for token in path:
+            if isinstance(value, dict) and token in value:
+                value = value[token]
+                continue
+            if isinstance(value, list) and token.isdigit() and int(token) < len(value):
+                value = value[int(token)]
+                continue
+            invalid.append(reference)
+            break
+        else:
+            if isinstance(value, (dict, list, tuple)) or value is None:
+                invalid.append(reference)
+    if invalid:
+        raise ValueError(
+            "evidence_refs must bind an operation to a scalar path in the current "
+            "Dream snapshot: "
+            + ", ".join(sorted(invalid))
+        )
+    if require_operation_binding:
+        missing = set(range(operation_count)) - bound_operation_indexes
+        if missing:
+            raise ValueError(
+                "every Dream operation requires an evidence_ref binding; missing "
+                + ", ".join(str(index) for index in sorted(missing))
+            )
+
+
+def _profile_from_evaluation(evaluation: DreamProfileEvaluation) -> DreamProfileBlock:
+    revision_no = evaluation.base_revision_no + (
+        1 if evaluation.status == "committed" else 0
+    )
+    return DreamProfileBlock(
+        user_id=evaluation.user_id,
+        title=evaluation.candidate_title or "Dream financial profile",
+        content_markdown=evaluation.candidate_content_markdown or "",
+        current_revision_id=(
+            evaluation.committed_revision_id
+            if evaluation.status == "committed"
+            else evaluation.base_revision_id
+        ),
+        current_revision_no=revision_no,
+        exists=bool(evaluation.base_revision_id or evaluation.committed_revision_id),
+        source="dream_consolidation",
+    )
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("Dream context contains a non-finite number")
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("Dream context contains a non-finite decimal")
+        return str(value)
+    if isinstance(value, (date, datetime, UUID)):
+        return value.isoformat() if not isinstance(value, UUID) else str(value)
+    if isinstance(value, Enum):
+        return _json_value(value.value)
+    if isinstance(value, dict):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_value(item) for item in value]
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        return _json_value(model_dump(mode="json"))
+    return str(value)
+
+
+def _stable_json_items(value: Any) -> list[Any]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    normalized = [_json_value(item) for item in value]
+    return sorted(
+        normalized,
+        key=lambda item: json.dumps(
+            item,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
+    )
+
+
+__all__ = [
+    "DreamCommitIssue",
+    "DreamCommitResult",
+    "DreamConsolidationService",
+    "DreamConsolidationSnapshot",
+    "DreamContextReader",
+    "DreamContextSection",
+    "DreamContextSnapshot",
+    "DreamEvaluationNotFoundError",
+    "DreamEvaluationStateError",
+    "DreamProfileEvaluation",
+]

@@ -1,4 +1,6 @@
-import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import {
   useQuantDeepscan,
   useTransactionCategoryBreakdown,
@@ -34,12 +36,13 @@ type ChatPageSummaryInputs = {
   budgetRemaining: number | null
   budgetTotal: number | null
   runwayMonths: number | null
+  runwayState?: string | null
   netWorth: number | null
   liabilities: number | null
   currency: string
 }
 
-function getLocalIsoDate(date = new Date(), timeZone?: string): string {
+function getLocalIsoDate(date: Date, timeZone: string): string {
   return getLocalDateKey(date, timeZone)
 }
 
@@ -47,12 +50,6 @@ function formatLocalDateShort(iso: string): string {
   const d = new Date(`${iso}T12:00:00`)
   if (Number.isNaN(d.getTime())) return iso
   return d.toLocaleDateString('en-HK', { day: 'numeric', month: 'short', year: 'numeric' })
-}
-
-function getLocalMonthValue(date = new Date()): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  return `${year}-${month}`
 }
 
 function isFiniteNumber(value: number | null | undefined): value is number {
@@ -143,6 +140,7 @@ function TodaySpentBreakdownAnchor({
   currency: string
   todayCategoryItems: TransactionCategoryBreakdownItem[]
 }) {
+  const profileTimezone = useProfileTimezone()
   const [open, setOpen] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -228,7 +226,7 @@ function TodaySpentBreakdownAnchor({
           <div className="flex flex-row items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
             <span className="text-[11px] font-medium text-zinc-500">Today</span>
             <span className="text-[11px] tabular-nums text-zinc-500">
-              {formatLocalDateShort(getLocalIsoDate())}
+              {formatLocalDateShort(getLocalIsoDate(new Date(), profileTimezone))}
             </span>
           </div>
           <ul className="flex flex-col py-1.5">
@@ -373,6 +371,7 @@ export function buildChatPageSummary({
   budgetRemaining,
   budgetTotal,
   runwayMonths,
+  runwayState,
   netWorth,
   liabilities,
   currency,
@@ -380,7 +379,9 @@ export function buildChatPageSummary({
   if (
     !isFiniteNumber(todaySpent) ||
     !isFiniteNumber(currentMtdExpense) ||
-    !isFiniteNumber(runwayMonths) ||
+    (!isFiniteNumber(runwayMonths) &&
+      runwayState !== 'not_depleting' &&
+      runwayState !== 'beyond_horizon') ||
     !isFiniteNumber(netWorth) ||
     !isFiniteNumber(liabilities)
   ) {
@@ -388,6 +389,12 @@ export function buildChatPageSummary({
   }
 
   const comparison = getMtdComparison(currentMtdExpense, priorMtdExpense)
+  const runwayDisplay =
+    runwayState === 'not_depleting'
+      ? 'not depleting'
+      : runwayState === 'beyond_horizon'
+        ? 'beyond the projection horizon'
+        : formatMonths(runwayMonths as number)
 
   const mtdSentenceParts: React.ReactNode[] = [
     <ProseSpan key="mtd-1">Month to date, spending stands at </ProseSpan>,
@@ -462,7 +469,7 @@ export function buildChatPageSummary({
       <ProseSpan>. </ProseSpan>
       {mtdSentenceParts}
       <ProseSpan>Income-stable runway stands at </ProseSpan>
-      <MetricSpan icon={PlaneTakeoff}>{formatMonths(runwayMonths)}</MetricSpan>
+      <MetricSpan icon={PlaneTakeoff}>{runwayDisplay}</MetricSpan>
       <ProseSpan>; net worth is </ProseSpan>
       <MetricSpan icon={TokensIcon}>{formatMoney(netWorth, currency)}</MetricSpan>
       <ProseSpan>, and liabilities are </ProseSpan>
@@ -473,8 +480,10 @@ export function buildChatPageSummary({
 }
 
 export function ChatPageSummary() {
-  const today = getLocalIsoDate()
-  const budgetMonth = getLocalMonthValue()
+  const { currency: reportingCurrency } = useReportingCurrency()
+  const profileTimezone = useProfileTimezone()
+  const today = getLocalIsoDate(new Date(), profileTimezone)
+  const budgetMonth = getLocalMonthKey(new Date(), profileTimezone)
 
   const quantQuery = useQuantDeepscan()
   const { data: quantReport } = quantQuery
@@ -489,30 +498,30 @@ export function ChatPageSummary() {
   })
   const { data: todayCategoryBreakdown } = todayCategoryQuery
   const { data: budgetPlan } = useBudgetPlan(budgetMonth)
+  const availableBudgetPlan = budgetPlan?.availability === 'available' ? budgetPlan : null
 
   const content = useMemo(() => {
+    if (!reportingCurrency) return null
     const netWorth = quantReport?.metrics?.net_worth
     const expenseMtdMonth = quantReport?.metrics?.expense_mtd_month
     const runway = quantReport?.metrics?.survival_runway
-    const todaySummaryCurrency = (todaySummary as { currency?: string } | null | undefined)
-      ?.currency
-    const currency =
-      todaySummaryCurrency ?? netWorth?.reporting_currency ?? budgetPlan?.currency ?? 'HKD'
+    const currency = reportingCurrency
 
     return buildChatPageSummary({
       todaySpent: todaySummary?.expense ?? null,
       todayCategoryItems: todayCategoryBreakdown?.items ?? null,
       currentMtdExpense: expenseMtdMonth?.current_mtd_expense ?? null,
       priorMtdExpense: expenseMtdMonth?.prior_mtd_expense ?? null,
-      budgetUtilizationPct: budgetPlan?.utilization_pct ?? null,
-      budgetRemaining: budgetPlan?.remaining ?? null,
-      budgetTotal: budgetPlan?.total_amount ?? null,
+      budgetUtilizationPct: availableBudgetPlan?.utilization_pct ?? null,
+      budgetRemaining: availableBudgetPlan?.remaining ?? null,
+      budgetTotal: availableBudgetPlan?.total_amount ?? null,
       runwayMonths: runway?.months ?? null,
+      runwayState: runway?.state ?? null,
       netWorth: netWorth?.net_worth ?? null,
       liabilities: netWorth?.total_liabilities ?? null,
       currency,
     })
-  }, [budgetPlan, quantReport, todayCategoryBreakdown, todaySummary])
+  }, [availableBudgetPlan, quantReport, reportingCurrency, todayCategoryBreakdown, todaySummary])
 
   if (!content) return null
 

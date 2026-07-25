@@ -1,16 +1,14 @@
-"""Guardian exports for deterministic fact-id verification."""
+"""Guardian exports for deterministic claim-to-evidence validation."""
+
+from vestry.attribution.validation import AttributionValidationReport
 
 from .agent import GuardianAgent
 from .models import Issue, IssueSeverity, ValidationResult
-from .verification import ExtractedNumber, GroundTruthEntry, VerificationMap, VerifiedClaim
 
 __all__ = [
+    "AttributionValidationReport",
     "GuardianAgent",
-    "ExtractedNumber",
-    "GroundTruthEntry",
     "Issue",
     "IssueSeverity",
     "ValidationResult",
-    "VerificationMap",
-    "VerifiedClaim",
 ]

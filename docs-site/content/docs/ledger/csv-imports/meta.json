@@ -1,0 +1,14 @@
+{
+  "title": "CSV imports",
+  "defaultOpen": true,
+  "collapsible": true,
+  "pages": [
+    "index",
+    "prepare-and-upload",
+    "map-columns",
+    "accounts-and-categories",
+    "review-workspace",
+    "intelligence-resolve",
+    "import-and-recover"
+  ]
+}

@@ -6,10 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { CsvImportAccountConfirmationProposalKey } from './csvImportAccountConfirmationProposalKey'
+import type { CsvImportAccountConfirmationMergeKey } from './csvImportAccountConfirmationMergeKey'
 import type { CsvImportAccountConfirmationEntityId } from './csvImportAccountConfirmationEntityId'
 import type { CsvImportAccountConfirmationName } from './csvImportAccountConfirmationName'
 import type { CsvImportAccountConfirmationAccountType } from './csvImportAccountConfirmationAccountType'
-import type { CsvImportAccountConfirmationSubtype } from './csvImportAccountConfirmationSubtype'
 import type { CsvImportAccountConfirmationCurrency } from './csvImportAccountConfirmationCurrency'
 import type { CsvImportAccountConfirmationCardNetwork } from './csvImportAccountConfirmationCardNetwork'
 import type { CsvImportAccountConfirmationCardLast4 } from './csvImportAccountConfirmationCardLast4'
@@ -23,10 +23,10 @@ export interface CsvImportAccountConfirmation {
    */
   source_value: string
   proposal_key?: CsvImportAccountConfirmationProposalKey
+  merge_key?: CsvImportAccountConfirmationMergeKey
   entity_id?: CsvImportAccountConfirmationEntityId
   name?: CsvImportAccountConfirmationName
   account_type?: CsvImportAccountConfirmationAccountType
-  subtype?: CsvImportAccountConfirmationSubtype
   currency?: CsvImportAccountConfirmationCurrency
   card_network?: CsvImportAccountConfirmationCardNetwork
   card_last4?: CsvImportAccountConfirmationCardLast4

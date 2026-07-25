@@ -19,6 +19,7 @@ unit tests with the dependency providers monkeypatched.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -28,20 +29,85 @@ import pytest
 
 import vestry.presentation.dependencies.providers as providers_module
 import vestry.presentation.routers.agents as agents_module
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.contracts import (
-    AnswerPayload,
-    PhaseEvent,
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
     RunOutput,
     RunStartedEvent,
     RuntimeStreamEvent,
+    WorkActivityEvent,
 )
 from vestry.runtime.session_actor import SessionActor, SessionManager
+
+
+def test_ws_work_activity_requires_explicit_client_capability() -> None:
+    event = {"event": "work_activity", "run_id": "run-1", "sequence": 1}
+
+    assert not agents_module._ws_event_supported(event, frozenset())
+    assert agents_module._ws_event_supported(
+        event,
+        frozenset({"work_activity"}),
+    )
+    assert agents_module._ws_event_supported(
+        {"event": "run_completed"},
+        frozenset(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_ws_live_tail_skips_optional_activity_but_advances_cursor() -> None:
+    class SendStopped(Exception):
+        pass
+
+    class WebSocketStub:
+        def __init__(self) -> None:
+            self.sent: list[dict[str, Any]] = []
+
+        async def send_json(self, message: dict[str, Any]) -> None:
+            self.sent.append(message)
+            raise SendStopped
+
+    class SubscriberStub:
+        def __init__(self) -> None:
+            self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    websocket = WebSocketStub()
+    subscriber = SubscriberStub()
+    await subscriber.queue.put(
+        {
+            "type": "event",
+            "seq": 5,
+            "data": {"event": "work_activity", "run_id": "run-1"},
+        }
+    )
+    await subscriber.queue.put(
+        {
+            "type": "event",
+            "seq": 6,
+            "data": {"event": "run_completed", "run_id": "run-1"},
+        }
+    )
+
+    with pytest.raises(SendStopped):
+        await agents_module._ws_send_loop(
+            websocket,  # type: ignore[arg-type]
+            subscriber,
+            after_seq=4,
+        )
+
+    assert websocket.sent == [
+        {
+            "type": "event",
+            "seq": 6,
+            "data": {"event": "run_completed", "run_id": "run-1"},
+        }
+    ]
+
 
 # ---------------------------------------------------------------------------
 # DB fixtures (mirror tests/test_structured_history_storage.py)
@@ -67,6 +133,8 @@ async def memory_service():
         use_tiered_memory=False,
     )
     await svc.initialize()
+    async with svc._connection():
+        pass
     yield svc
     await svc.close()
 
@@ -154,15 +222,45 @@ def _started(run_id: str, seq: int, *, text: str = "hello") -> RunStartedEvent:
     return RunStartedEvent(run_id=run_id, sequence=seq, input=text)
 
 
-def _phase(run_id: str, seq: int) -> PhaseEvent:
-    return PhaseEvent(run_id=run_id, sequence=seq, phase="synthesis", status="started")
+def _work_activity(run_id: str, seq: int) -> WorkActivityEvent:
+    return WorkActivityEvent(
+        run_id=run_id,
+        sequence=seq,
+        item_id=f"{run_id}:starting-analysis",
+        activity_key="starting_analysis",
+        status="started",
+    )
 
 
 def _completed(run_id: str, seq: int) -> RunCompletedEvent:
+    document = AnswerDocument.create(
+        document_id=f"doc-{run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text="done",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{run_id}",
+        run_id=run_id,
+        session_id=f"session-{run_id}",
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
     return RunCompletedEvent(
         run_id=run_id,
         sequence=seq,
-        output=RunOutput(answer=AnswerPayload(format="markdown", text="done")),
+        output=RunOutput(document=document, attribution=attribution),
     )
 
 
@@ -471,7 +569,11 @@ async def test_running_run_ids_excludes_terminal_runs(
         store, session_id, run_failed, _started(run_failed, 0), _failed(run_failed, 1)
     )
     await _append(
-        store, session_id, run_live, _started(run_live, 0), _phase(run_live, 1)
+        store,
+        session_id,
+        run_live,
+        _started(run_live, 0),
+        _work_activity(run_live, 1),
     )
 
     running = await store.running_run_ids(session_id)
@@ -496,7 +598,7 @@ def _actor(
     return SessionActor(
         session_id,
         owner_user_id=owner_user_id,
-        chat_service=None,  # type: ignore[arg-type]  # unused by fetch_replay
+        coordinator=None,  # type: ignore[arg-type]  # unused by fetch_replay
         event_store=store,
     )
 
@@ -507,7 +609,7 @@ async def test_session_manager_separates_same_session_id_by_owner(
 ) -> None:
     store = ChatRunEventStore(memory=memory_service)
     manager = SessionManager(
-        chat_service=None,  # type: ignore[arg-type]
+        coordinator=None,  # type: ignore[arg-type]
         event_store=store,
     )
     session_id = f"sess-{uuid.uuid4().hex}"
@@ -832,6 +934,15 @@ async def test_session_state_events_when_not_fresh_subscribe(
 async def test_session_state_votes_and_proposal_sidecar_filtering(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    posthoc_verification = {
+        "result": {
+            "verification_id": "verification-i4",
+            "interaction_id": "i4",
+            "graph_hash": "a" * 64,
+            "status": "passed",
+        },
+        "verified_at": "2026-07-22T03:00:00+00:00",
+    }
     rows = [
         {
             "id": "i1",
@@ -846,7 +957,13 @@ async def test_session_state_votes_and_proposal_sidecar_filtering(
             "proposal_groups": [],
             "approvals": [{"call_id": "c1"}],
         },
-        {"id": "i4", "feedback_vote": 0, "proposal_groups": [], "approvals": []},
+        {
+            "id": "i4",
+            "feedback_vote": 0,
+            "proposal_groups": [],
+            "approvals": [],
+            "posthoc_verification": posthoc_verification,
+        },
     ]
     _patch_session_state_deps(monkeypatch, rows=rows, active_tip="tip-xyz")
 
@@ -859,9 +976,10 @@ async def test_session_state_votes_and_proposal_sidecar_filtering(
 
     # Only 1 / -1 votes are recorded; 0 and None are dropped.
     assert message["feedback_votes"] == {"i1": 1, "i2": -1}
-    # interactions carry proposal_groups/approvals only for rows that have them.
+    # Interactions carry every mutable answer-side state needed after event replay.
     by_id = {item["interaction_id"]: item for item in message["interactions"]}
-    assert set(by_id) == {"i1", "i3"}
+    assert set(by_id) == {"i1", "i3", "i4"}
     assert by_id["i1"]["proposal_groups"] == [{"group_id": "g1"}]
     assert by_id["i3"]["approvals"] == [{"call_id": "c1"}]
+    assert by_id["i4"]["posthoc_verification"] == posthoc_verification
     assert message["active_tip_interaction_id"] == "tip-xyz"

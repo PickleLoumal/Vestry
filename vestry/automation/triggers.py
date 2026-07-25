@@ -179,6 +179,23 @@ def iter_event_nodes(expression: dict[str, Any]) -> list[dict[str, Any]]:
     return events
 
 
+def apply_schedule_timezone(
+    expression: dict[str, Any],
+    *,
+    timezone: str,
+) -> dict[str, Any]:
+    """Return a trigger expression whose schedule leaves use the profile timezone.
+
+    Schedule timezones are a persisted projection used by the scheduler, not an
+    independently configurable preference. External callers must not be able to
+    create a second timezone source beside the user's saved profile setting.
+    """
+    normalized = deepcopy(expression)
+    for node in iter_schedule_nodes(normalized):
+        node["schedule"]["timezone"] = timezone
+    return validate_trigger_expression(normalized)
+
+
 def compute_next_schedule_match(
     expression: dict[str, Any],
     *,

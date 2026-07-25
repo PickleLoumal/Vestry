@@ -491,7 +491,6 @@ async def test_bookkeeping_suggest_defaults_tool_handler(
     )
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
     assert "bookkeeping_suggest_defaults" in registry.custom_tool_handlers
@@ -534,7 +533,6 @@ def test_bookkeeping_suggest_tool_summary_softens_amount_only_fallback_language(
 
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
     )
     tool_def = registry.get_tool_def("bookkeeping_suggest_defaults")
     assert tool_def is not None
@@ -589,7 +587,6 @@ async def test_bookkeeping_suggest_defaults_requires_query() -> None:
     )
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
     with pytest.raises(ValueError, match="query"):

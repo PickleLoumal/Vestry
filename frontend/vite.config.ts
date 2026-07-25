@@ -69,6 +69,9 @@ export default defineConfig({
   build: {
     sourcemap: 'hidden',
   },
+  worker: {
+    format: 'es',
+  },
   // Same-origin proxy for cookie-session auth in dev without CORS gymnastics.
   // FastAPI runs on :8000 by default; override with VESTRY_ADMIN_PROXY_TARGET
   // if it lives elsewhere.

@@ -40,7 +40,10 @@ class _StubReport:
             "metrics": {
                 "net_worth": {
                     "financial_structure": {
-                        "liquidity_coverage_months": 3.9,
+                        "liquidity_coverage": {
+                            "state": "available",
+                            "months": 3.9,
+                        },
                     },
                 },
                 "survival_runway": {
@@ -95,8 +98,28 @@ class _TupleReportAgent:
                     expense_increase_pct=0.15,
                     recovery_months=0,
                 ),
-                top_expenses=[("餐饮", "8,500.00 HKD")],
-                income_summary=[("工资", "27,800.00 HKD")],
+                top_expenses=[
+                    {
+                        "category_id": "expense-food",
+                        "root_category_id": "expense-food",
+                        "name": "餐饮",
+                        "path": "餐饮",
+                        "amount": 8_500.0,
+                        "currency": "HKD",
+                        "category_view": "root",
+                    }
+                ],
+                income_summary=[
+                    {
+                        "category_id": "income-salary",
+                        "root_category_id": "income-salary",
+                        "name": "工资",
+                        "path": "工资",
+                        "amount": 27_800.0,
+                        "currency": "HKD",
+                        "category_view": "root",
+                    }
+                ],
             ),
             meta={"transactions_analyzed": 12},
         )
@@ -121,8 +144,8 @@ async def test_quant_deep_scan_impl_returns_json_safe_report_for_tool_events() -
 
     result = await quant_deep_scan_impl(agent=agent, cash_flow_months=3)
 
-    assert result["report"]["metrics"]["income_summary"] == [["工资", "27,800.00 HKD"]]
-    assert result["report"]["metrics"]["top_expenses"] == [["餐饮", "8,500.00 HKD"]]
+    assert result["report"]["metrics"]["income_summary"][0]["amount"] == 27_800.0
+    assert result["report"]["metrics"]["top_expenses"][0]["amount"] == 8_500.0
 
     event = ToolResultEvent(
         run_id="run_quant_json",

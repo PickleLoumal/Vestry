@@ -15,9 +15,11 @@ from vestry.automation.service import (
     AutomationService,
 )
 from vestry.automation.triggers import (
+    apply_schedule_timezone,
     compute_next_schedule_match,
     validate_trigger_expression,
 )
+from vestry.ledger.business_date import get_actor_timezone
 from vestry.orchestrator.runtime_context import (
     get_runtime_automation_id,
     get_runtime_provider,
@@ -26,6 +28,8 @@ from vestry.orchestrator.runtime_context import (
     get_runtime_user_id,
 )
 from vestry.orchestrator.tool_contract import (
+    ResourceClaim,
+    ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
@@ -56,6 +60,13 @@ def _require_user_id() -> str:
     if not user_id:
         raise RuntimeError("Automation tools require an authenticated Chat user")
     return user_id
+
+
+def _require_profile_timezone() -> str:
+    timezone_name = get_actor_timezone()
+    if not timezone_name:
+        raise RuntimeError("Automation tools require the user's profile timezone")
+    return timezone_name
 
 
 def _require_uuid(value: object, *, field: str) -> UUID:
@@ -138,7 +149,11 @@ def _prepare_manage_permission(arguments: dict[str, Any]) -> dict[str, Any]:
 
     prepared["provider"] = get_runtime_provider()
     prepared["model"] = get_runtime_provider_model()
-    triggers = validate_trigger_expression(prepared.get("triggers"))
+    triggers = apply_schedule_timezone(
+        validate_trigger_expression(prepared.get("triggers")),
+        timezone=_require_profile_timezone(),
+    )
+    prepared["triggers"] = triggers
     next_run_at = compute_next_schedule_match(
         triggers,
         after=datetime.now(timezone.utc),
@@ -323,7 +338,10 @@ def make_automation_tool_defs(
                 user_id=user_id,
                 name=name,
                 instruction=instruction,
-                triggers=validate_trigger_expression(arguments.get("triggers")),
+                triggers=apply_schedule_timezone(
+                    validate_trigger_expression(arguments.get("triggers")),
+                    timezone=_require_profile_timezone(),
+                ),
                 execution_config=execution_config,
                 grants=grants,
             )
@@ -355,8 +373,9 @@ def make_automation_tool_defs(
                 if arguments.get(key) is not None:
                     changes[key] = str(arguments[key])
             if arguments.get("triggers") is not None:
-                changes["triggers"] = validate_trigger_expression(
-                    arguments.get("triggers")
+                changes["triggers"] = apply_schedule_timezone(
+                    validate_trigger_expression(arguments.get("triggers")),
+                    timezone=_require_profile_timezone(),
                 )
             execution_fields = {
                 "provider",
@@ -510,7 +529,7 @@ def make_automation_tool_defs(
             "memory.md, skills, or executable capability catalog. Query before "
             "creating, updating, or deleting an Automation."
         ),
-        semantics=ToolSemanticsSpec(always_load=True),
+        semantics=ToolSemanticsSpec(),
         permissions=ToolPermissionSpec(check_permissions=_chat_only_permission),
         display=ToolDisplaySpec(
             user_facing_name="Automation query",
@@ -534,13 +553,16 @@ def make_automation_tool_defs(
         ),
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: False,
-            is_concurrent_safe=lambda _request: False,
             requires_user_interaction=True,
-            always_load=True,
         ),
         permissions=ToolPermissionSpec(
             check_permissions=_manage_permission,
             prepare_permission_matcher=_prepare_manage_permission,
+        ),
+        catalog=ToolCatalogSpec(
+            namespace="automation",
+            permission_class="write",
+            resource_claims=(ResourceClaim("automation", "*", "write"),),
         ),
         display=ToolDisplaySpec(
             user_facing_name="Automation",
@@ -577,8 +599,11 @@ def make_automation_tool_defs(
         semantics=ToolSemanticsSpec(
             is_enabled=_memory_tool_enabled,
             is_read_only=lambda _request: False,
-            is_concurrent_safe=lambda _request: False,
-            always_load=True,
+        ),
+        catalog=ToolCatalogSpec(
+            namespace="automation",
+            permission_class="write",
+            resource_claims=(ResourceClaim("automation_memory", "*", "write"),),
         ),
         permissions=ToolPermissionSpec(check_permissions=_memory_permission),
         display=ToolDisplaySpec(

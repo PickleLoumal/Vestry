@@ -267,7 +267,7 @@ function CalendarDayButton({
       data-today={modifiers.today || undefined}
       className={cn(
         baseBtn,
-        'relative isolate flex w-full min-w-[--cell-size] overflow-visible font-normal leading-none',
+        'relative isolate flex w-full! min-w-[--cell-size] overflow-visible border-0! font-normal leading-none',
         hasDayBalancesCtx
           ? 'h-full flex-col items-center justify-start gap-0 p-0 hover:bg-transparent'
           : 'group/day aspect-square h-auto flex-col gap-1 rounded-full hover:bg-transparent focus-visible:ring-0',
@@ -281,7 +281,7 @@ function CalendarDayButton({
           data-day-range-highlight
           aria-hidden
           className={cn(
-            'pointer-events-none absolute top-1/2 z-0 h-[1.875rem] -translate-y-1/2 bg-zinc-900/10',
+            'pointer-events-none absolute top-1/2 z-0 h-8 -translate-y-1/2 bg-zinc-100',
             rangeHighlightClass
           )}
         />
@@ -326,7 +326,7 @@ function CalendarDayButton({
             'relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full text-xs transition-[background-color,color,box-shadow] group-hover/day:bg-zinc-100 group-focus-visible/day:ring-2 group-focus-visible/day:ring-zinc-400/40',
             modifiers.today &&
               !isSelected &&
-              'bg-zinc-100 font-medium text-zinc-900 ring-1 ring-inset ring-zinc-300',
+              'bg-zinc-100 font-medium text-zinc-900',
             shouldHighlightDay &&
               'bg-zinc-900 font-medium text-white group-hover/day:bg-zinc-900 group-focus-visible/day:ring-zinc-900/35'
           )}

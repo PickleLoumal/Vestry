@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 
 import { Pencil } from 'lucide-react'
 
-import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import type { AccountOption, TransactionType } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
@@ -134,16 +134,9 @@ function cleanAccountFallback(value: unknown): string | null {
   return trimmed.replace(/^(from|to):\s*/i, '')
 }
 
-function transactionAccountDisplay(
-  account: AccountOption | null,
-  fallback: unknown
-): string | null {
-  if (account?.card_last4) {
-    return (
-      formatMaskedCardLast4(account.card_last4) ?? cleanAccountFallback(fallback) ?? account.name
-    )
-  }
-  return cleanAccountFallback(fallback) ?? account?.name ?? null
+function transactionAccountName(account: AccountOption | null, fallback: unknown): string | null {
+  const accountName = account?.name?.trim()
+  return accountName || cleanAccountFallback(fallback)
 }
 
 function transactionAccountNetwork(
@@ -162,11 +155,11 @@ function transactionAccountNode(
   const details = item.current_revision.details as Record<string, unknown>
   const sourceAccount = accountById(accountsData, payload.source_account_id)
   const destinationAccount = accountById(accountsData, payload.destination_account_id)
-  const sourceDisplay = transactionAccountDisplay(
+  const sourceName = transactionAccountName(
     sourceAccount,
     details.source_account_display ?? details.accounts_display
   )
-  const destinationDisplay = transactionAccountDisplay(
+  const destinationName = transactionAccountName(
     destinationAccount,
     details.destination_account_display
   )
@@ -174,33 +167,42 @@ function transactionAccountNode(
     .trim()
     .toLowerCase()
 
-  if (transactionType === 'transfer' && sourceDisplay && destinationDisplay) {
+  if (transactionType === 'transfer' && sourceName && destinationName) {
     return (
       <span className="inline-flex min-w-0 items-center gap-1.5">
         <AccountCardPill
-          value={sourceDisplay}
+          value={sourceName}
+          accountName={sourceName}
+          cardLast4={sourceAccount?.card_last4}
           network={transactionAccountNetwork(sourceAccount, details.source_account_card_network)}
           size="xs"
+          variant="account"
         />
         <span className="text-zinc-300">→</span>
         <AccountCardPill
-          value={destinationDisplay}
+          value={destinationName}
+          accountName={destinationName}
+          cardLast4={destinationAccount?.card_last4}
           network={transactionAccountNetwork(
             destinationAccount,
             details.destination_account_card_network
           )}
           size="xs"
+          variant="account"
         />
       </span>
     )
   }
 
-  if (!sourceDisplay) return null
+  if (!sourceName) return null
   return (
     <AccountCardPill
-      value={sourceDisplay}
+      value={sourceName}
+      accountName={sourceName}
+      cardLast4={sourceAccount?.card_last4}
       network={transactionAccountNetwork(sourceAccount, details.source_account_card_network)}
       size="xs"
+      variant="account"
     />
   )
 }
@@ -225,7 +227,7 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
     const cur =
       typeof payload.currency === 'string' && payload.currency.trim().length > 0
         ? payload.currency.trim()
-        : 'HKD'
+        : ''
     const noteParts = [meta.categoryDisplay].filter((x) => x && x !== '—')
     const txnType = String(payload.type ?? 'expense')
       .trim()
@@ -263,7 +265,7 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
           ? after.currency
           : typeof current.currency === 'string'
             ? current.currency
-            : 'HKD'
+            : ''
     const amount =
       typeof payload.amount === 'number'
         ? payload.amount
@@ -460,7 +462,7 @@ export function TransactionProposalTable({
                         line.tagLabels.map((tag) => (
                           <span
                             key={tag}
-                            className="inline-flex shrink-0 items-center rounded-sm bg-zinc-50 px-1.5 py-px text-[10px] font-normal leading-none text-muted-foreground"
+                            className="vestry-type-xs inline-flex shrink-0 items-center rounded-sm bg-zinc-50 px-1.5 py-px text-[10px] font-normal leading-none text-muted-foreground"
                           >
                             {hashTagLabel(tag)}
                           </span>

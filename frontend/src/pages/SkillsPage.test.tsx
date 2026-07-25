@@ -35,7 +35,10 @@ describe('SkillsPage', () => {
           when_to_use: 'Use from the Dream automation.',
           body_markdown: '# Dream profile consolidation',
           source_files: [],
-          allowed_tools: ['dream_profile_read', 'dream_profile_write'],
+          allowed_tools: [
+            'dream_profile_snapshot_read',
+            'dream_profile_commit',
+          ],
         },
         {
           id: 'budget-review',

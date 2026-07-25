@@ -7,13 +7,14 @@ from typing import Any
 
 from vestry.logging import get_logger
 from vestry.runtime.skills.constants import (
+    ALWAYS_LOADED_SKILL_IDS,
     DEFAULT_SKILL_LISTING_CHAR_BUDGET,
     MAX_LISTING_ENTRY_CHARS,
     MIN_LISTING_DESC_CHARS,
 )
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.path_matcher import match_skill_paths
-from vestry.runtime.skills.registry import SkillRegistry
+from vestry.runtime.skills.registry import SkillRegistry, get_skill_registry
 from vestry.runtime.skills.visibility import visible_skill_manifests
 
 logger = get_logger(__name__)
@@ -58,13 +59,15 @@ def format_skill_catalog_markdown(
         active_ledger_id = _coerce_optional_str(activation_ctx.get("active_ledger_id"))
         actor_role = _coerce_optional_str(activation_ctx.get("actor_role"))
 
-    visible = list(
-        visible_skill_manifests(
+    visible = [
+        manifest
+        for manifest in visible_skill_manifests(
             registry,
             prefs,
             activation_ctx=activation_ctx,
         )
-    )
+        if manifest.id not in ALWAYS_LOADED_SKILL_IDS
+    ]
     filtered_by_path = 0
     if apply_path_filter:
         for m in registry.manifests_in_listing_order():
@@ -147,7 +150,7 @@ def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> s
     seen: list[str] = []
     for sid in recommended_ids:
         sid = str(sid).strip()
-        if sid and sid not in seen:
+        if sid and sid not in ALWAYS_LOADED_SKILL_IDS and sid not in seen:
             seen.append(sid)
     if not seen:
         return ""
@@ -156,12 +159,49 @@ def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> s
         "\n### Recommended for this turn\n"
         "A fast pre-classifier matched these skills to the current request: "
         f"{ids_csv}.\n"
-        "These count as matched skills under blocking rule 2: loading the "
+        "These count as matched skills under blocking rule 1: loading the "
         "relevant one(s) via `Skill` is a BLOCKING REQUIREMENT before you "
-        "produce user-visible conclusions (after `fact-citation` when rule 1 "
-        "also applies). Loading `fact-citation` alone does NOT satisfy this "
-        "requirement. Skip a recommended skill only when the request clearly "
+        "produce user-visible conclusions. Skip a recommended skill only when "
+        "the request clearly "
         "does not involve its purpose.\n"
+    )
+
+
+def _always_loaded_protocol_block() -> str:
+    """Render server-owned protocols whose absence would break output safety."""
+
+    registry = get_skill_registry()
+    rendered: list[str] = []
+    for skill_id in ALWAYS_LOADED_SKILL_IDS:
+        manifest = registry.get(skill_id)
+        body = registry.load_body(skill_id)
+        if manifest is None or body is None or not body.strip():
+            raise RuntimeError(
+                f"Required runtime skill protocol {skill_id!r} is unavailable"
+            )
+        skill_dir = registry.skill_dir(skill_id)
+        base_directory = (
+            f"Base directory for this skill: {skill_dir}\n\n"
+            if skill_dir is not None
+            else ""
+        )
+        rendered.append(
+            f"#### `{manifest.id}` (already loaded)\n\n"
+            f'<required-skill-protocol id="{manifest.id}" '
+            f'version="{manifest.version}">\n'
+            f"{base_directory}{body.strip()}\n"
+            "</required-skill-protocol>"
+        )
+    if not rendered:
+        return ""
+    return (
+        "### Always-loaded internal protocols\n\n"
+        "The server has already loaded the complete protocol(s) below. Their "
+        "requirements are a **BLOCKING REQUIREMENT** whenever their stated "
+        "scope applies. Do not call `Skill` again for an always-loaded protocol; "
+        "follow it directly.\n\n"
+        + "\n\n".join(rendered)
+        + "\n"
     )
 
 
@@ -176,12 +216,15 @@ def skill_runtime_section(
     skill-discovery classifier. When present, a "Recommended for this turn"
     hint block is appended after the blocking rules.
     """
+    always_loaded_block = _always_loaded_protocol_block()
     recommended_block = _recommended_block(recommended_ids)
     return f"""## Runtime skills (Claude Code protocol)
 
-You have specialized **Skill** protocols shipped as `Skill` tool invocations.
-Full skill text is **not** in this message — you must call the **`Skill`** tool
-to load it before applying that protocol to user-visible conclusions.
+Some internal protocols are loaded in full by the server below. Other
+specialized **Skill** protocols are discoverable through the catalog and must
+be loaded with the **`Skill`** tool before you apply them to user-visible conclusions.
+
+{always_loaded_block}
 
 ### Available skills (discovery only)
 
@@ -189,22 +232,16 @@ to load it before applying that protocol to user-visible conclusions.
 
 ### Blocking rules
 
-1. If this turn will call **quant / cashflow / market ledger** tools and your
-reply will include **numeric** conclusions, **`Skill` with `fact-citation` MUST
-be your first tool call** (once per turn is enough; skip only for pure chit-chat
-with no ledger tools). Load **fact-citation** before any other runtime skill
-when both apply.
-2. When the user's request matches **any** listed skill's purpose, invoking that
+1. When the user's request matches **any** listed skill's purpose, invoking that
 `Skill` is a **BLOCKING REQUIREMENT** before you produce user-visible
-conclusions. Call **`Skill`** for that id (after **fact-citation** when rule 1
-also applies), then follow that protocol for tool choice. Never claim a skill's
-method or framework without having called `Skill` for its id this turn.
-3. **Never** claim you applied a skill protocol if you did not successfully call
+conclusions. Call **`Skill`** for that id, then follow that protocol for tool
+choice. Never claim a skill's method or framework without having called `Skill`
+for its id this turn.
+2. **Never** claim you applied a skill protocol if you did not successfully call
 `Skill` for that id in this turn.
-4. After each `Skill` returns, follow the loaded protocol; numeric output must
-still comply with **fact-citation** once you have loaded it.
-5. For affordability / travel / scenario spending: after **fact-citation**,
-prefer **`travel-budget`** when relevant, then ledger tools as that skill directs
+3. After each `Skill` returns, follow the loaded protocol.
+4. For affordability / travel / scenario spending, prefer **`travel-budget`**
+when relevant, then ledger tools as that skill directs
 (including `cashflow_project_runway` when the user gives explicit income
 assumptions).
 {recommended_block}

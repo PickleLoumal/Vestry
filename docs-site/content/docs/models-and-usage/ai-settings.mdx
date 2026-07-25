@@ -1,0 +1,50 @@
+---
+title: AI settings
+description: Configure the supporting AI features that run around Chat, transactions, imports, and research.
+---
+
+Open **Settings → AI models** to configure the supporting AI features used across Vestry.
+
+This page does not set one global Chat model. Select the model and reasoning effort for a Chat turn in the conversation composer. Automations also keep their own model configuration.
+
+## What these settings control
+
+The page groups settings by the product work they support, including:
+
+- skill matching, session titles, Memory extraction, and onboarding;
+- natural-language transaction parsing and quick suggestions;
+- optional CSV import analysis;
+- market research used by Scout.
+
+Each row identifies the feature it powers. The current picker is the source of truth for the models and reasoning modes that feature supports.
+
+## Change a supporting feature
+
+For each feature you want to change:
+
+1. use the enable switch when the row provides one;
+2. select an available model and reasoning mode;
+3. repeat for other features as needed;
+4. select **Save changes**.
+
+Turning off an optional feature prevents that supporting task from running. It does not disable all of Vestry Intelligence.
+
+Saved changes apply to future requests. They do not replace the model already selected for a Chat turn, change an Automation that is already running, or rewrite an earlier result.
+
+## Choose an appropriate reasoning mode
+
+Use lighter reasoning for routine classification, titles, and straightforward retrieval. Use stronger reasoning when the supporting task must compare several facts, interpret ambiguity, or combine multiple sources.
+
+Higher reasoning can take longer and create more token activity. Not every model offers every mode; use the choices shown in the picker rather than relying on a fixed model list in this guide.
+
+## When a feature is unavailable
+
+Check:
+
+1. the feature is enabled when it has an enable switch;
+2. the selected model and reasoning mode are still available in that row;
+3. your changes were saved;
+4. any required user-managed provider key is available;
+5. a new request appears under [AI usage](/docs/models-and-usage/ai-usage).
+
+See [API keys](/docs/models-and-usage/provider-keys) for provider responsibility during the beta.

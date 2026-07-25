@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { AccountCardPill, formatAccountCardPillLabel } from './AccountCardPill'
+import { VestryAccountPill } from './VestryAccountPill'
 
 describe('AccountCardPill', () => {
   it('renders a network logo with a masked last-four label', () => {
@@ -49,6 +50,23 @@ describe('AccountCardPill', () => {
     )
 
     expect(container.querySelector('.rounded-full svg')).toHaveAttribute('width', '11')
+  })
+
+  it('owns the inline mention geometry in the Vestry account pill', () => {
+    const { container } = render(
+      <VestryAccountPill variant="account" value="Cash" network="generic" size="inline" />
+    )
+
+    const pill = container.querySelector('[data-slot="vestry-account-pill"]')
+    expect(pill).toHaveStyle({
+      height: 'auto',
+      fontSize: '13px',
+      lineHeight: `${(16 * 13) / 12}px`,
+      fontWeight: '500',
+      paddingInlineStart: `${(7 * 13) / 12}px`,
+      paddingInlineEnd: `${(8 * 13) / 12}px`,
+    })
+    expect(pill?.querySelector('svg')).toHaveAttribute('width', '15')
   })
 
   it('normalizes account labels that end with four digits', () => {

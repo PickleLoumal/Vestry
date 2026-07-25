@@ -2,18 +2,20 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { useGoals } from '@/components/goals/api'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
-import { useQuantDeepscan } from '@/components/transactions/api'
+import { QUANT_OVERVIEW_CASH_FLOW_MONTHS, useQuantDeepscan } from '@/components/transactions/api'
 import {
   DAILY_TREND_MAX_DAYS,
   daySpanInclusive,
   getPeriodDates,
 } from '@/components/transactions/periodRange'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { useMemo, useState } from 'react'
 import { OverviewBudgetPaceCard } from './OverviewBudgetPaceCard'
 import { OverviewKpiRow } from './OverviewKpiRow'
+import { OverviewRecentActivity } from './OverviewRecentActivity'
 import { OverviewSidebar } from './OverviewSidebar'
 import { OverviewSpendingPanel, OverviewWealthTrendPanel } from './OverviewWealthSpendPanel'
-import { OVERVIEW_CASHFLOW_MONTHS } from './SpendingSummaryCard'
 
 /**
  * Pin deepscan overview daily series to the page PeriodSelector range when the
@@ -29,13 +31,16 @@ function overviewDailyWindow(
 }
 
 export function QuantPage() {
-  const [period, setPeriod] = useState<Period>('last_month')
+  const timezone = useProfileTimezone()
+  const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
+    useReportingCurrency()
+  const [period, setPeriod] = useState<Period>('mtd')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
   const [customPickerOpen, setCustomPickerOpen] = useState(false)
   const today = useMemo(() => new Date(), [])
 
-  const periodDates = useMemo(() => getPeriodDates(period), [period])
+  const periodDates = useMemo(() => getPeriodDates(period, timezone), [period, timezone])
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
   const { rangeStart: overviewRangeStart, anchorDate: overviewAnchorDate } = useMemo(
@@ -44,7 +49,7 @@ export function QuantPage() {
   )
 
   const { data: quantReport, isLoading: quantLoading } = useQuantDeepscan({
-    cashFlowMonths: OVERVIEW_CASHFLOW_MONTHS,
+    cashFlowMonths: QUANT_OVERVIEW_CASH_FLOW_MONTHS,
     overviewAnchorDate,
     overviewRangeStart,
   })
@@ -55,15 +60,14 @@ export function QuantPage() {
   const incomeOverview1m = quantReport?.metrics?.income_overview_1m
   const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
   const resilienceFloor = quantReport?.metrics?.resilience_floor
-  const reportingCurrency = quantReport?.metrics?.net_worth?.reporting_currency ?? 'HKD'
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="vestry-compact-typography vestry-quant-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Overview' }]} />
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto xl:overflow-hidden">
         <main
-          className="grid min-h-full w-full grid-cols-1 gap-4 p-3 select-none xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] xl:grid-rows-[auto_minmax(0,1fr)] [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container grid min-h-full w-full grid-cols-1 gap-4 overflow-x-hidden p-4 select-none xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] xl:grid-rows-[auto_minmax(0,1fr)] [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"
         >
           {/* Full-width period chrome so KPI cards and the aside share one top edge. */}
@@ -74,6 +78,7 @@ export function QuantPage() {
               onCustomRequest={() => setCustomPickerOpen(true)}
               startDate={startDate}
               endDate={endDate}
+              timezone={timezone}
             />
           </div>
 
@@ -82,7 +87,10 @@ export function QuantPage() {
               <div className="flex flex-col gap-4 pb-4">
                 <OverviewKpiRow
                   report={quantReport}
-                  isLoading={quantLoading || goalsLoading}
+                  reportingCurrency={reportingCurrency}
+                  isLoading={
+                    quantLoading || goalsLoading || reportingCurrencyLoading || !reportingCurrency
+                  }
                   savingsGoals={goalsData?.goals}
                   startDate={startDate}
                   endDate={endDate}
@@ -100,6 +108,8 @@ export function QuantPage() {
                   isLoading={quantLoading}
                   baseCurrency={reportingCurrency}
                 />
+
+                <OverviewRecentActivity startDate={startDate} endDate={endDate} />
               </div>
             </div>
           </section>

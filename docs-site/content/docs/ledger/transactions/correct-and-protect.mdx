@@ -1,0 +1,76 @@
+---
+title: Correct and protect transaction history
+description: Edit ordinary entries safely and use the owning feature for managed financial activity.
+---
+
+Correct a transaction when the real event exists but one or more recorded fields are wrong. Delete it only when the event should not exist in the ledger.
+
+## Edit an ordinary transaction
+
+Select an ordinary row in **Transactions** to open its edit form. Correct the fields and save.
+
+Vestry rebuilds the transaction's accounting effect when you change:
+
+- transaction type;
+- account or transfer direction;
+- amount or currency;
+- category;
+- date;
+- settlement information.
+
+The edit replaces the previous accounting version. It does not layer a second independent transaction on top of the first one.
+
+After saving, recheck every affected account, period totals, budget usage, category and tag reporting, and any foreign-currency settlement values.
+
+## Delete an ordinary transaction
+
+Delete a transaction only when the record itself should not exist. If the event is real but the account, amount, category, tag, date, or description is wrong, edit it instead.
+
+After deletion, verify:
+
+- the affected account balance;
+- income and expense totals;
+- budget usage;
+- any analysis that depended on the transaction.
+
+## Understand managed transactions
+
+Some rows are generated or governed by another financial feature. Vestry blocks a direct edit or deletion when it would break that feature's lifecycle or evidence.
+
+| Transaction source | Where to make the change |
+| --- | --- |
+| Credit-card repayment | Credit-card account or statement workflow |
+| Goal contribution or release | Associated Goal |
+| Installment charge or fee | Installment plan |
+| Transaction preserved as installment source evidence | Associated installment and confirmation snapshot |
+| Subscription-generated charge | Subscription |
+| Balance reconciliation | Account reconciliation |
+
+A managed row can still be visible in Transactions. Depending on the row and client state, an action may also appear before the backend checks ownership. If saving or deletion is refused, do not work around it by creating an opposite transaction. Open the owning feature and correct the source record.
+
+Installment source evidence remains protected after a plan is completed or cancelled.
+
+## Read managed activity in totals
+
+Some managed payment and transfer rows are intentionally excluded from income and expense analysis, budget calculations, or both. This prevents an underlying purchase and its later repayment from being counted twice.
+
+The row can remain visible as account history even when it is not included in a summary. Treat the owning purchase, charge, or financial event as the economic activity and the managed row as its lifecycle movement.
+
+## Reconcile instead of inventing a correction
+
+If an account balance differs from a known provider balance and you cannot identify one incorrect transaction, use **Reconcile balance** from the account.
+
+Reconciliation creates a traceable balance correction. It should not be used to conceal a known wrong amount, account, transfer direction, or opening balance.
+
+Read [Balances and reconciliation](/docs/ledger/accounts/balances-and-reconciliation) for the complete workflow.
+
+## Preserve auditability
+
+Prefer the smallest correction that matches reality:
+
+- edit a wrong ordinary entry;
+- delete a record that never occurred;
+- correct a managed record from its owner;
+- reconcile only against a known source balance.
+
+This preserves the connection between account history, budgets, evidence, subscriptions, installments, Goals, and later Vestry Intelligence analysis.

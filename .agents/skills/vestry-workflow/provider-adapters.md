@@ -1,0 +1,510 @@
+# Vestry Model Provider Adapters
+
+Use this module when adding or changing an LLM provider, especially an
+OpenAI-compatible private deployment. It records the complete provider
+standard established during the Qwen3.6-27B and DeepSeek V4 integrations on
+July 25, 2026.
+
+## Contents
+
+1. [Complete adaptation means full chain parity](#complete-adaptation-means-full-chain-parity)
+2. [Provider isolation is a hard boundary](#provider-isolation-is-a-hard-boundary)
+3. [Research and live-probe order](#research-and-live-probe-order)
+4. [Chat Completions bridge contract](#chat-completions-bridge-contract)
+5. [Reasoning and tool continuation](#reasoning-and-tool-continuation)
+6. [Defensive compatibility](#defensive-compatibility)
+7. [DeepSeek V4 production contract](#deepseek-v4-production-contract)
+8. [Platform Credit accounting](#platform-credit-accounting)
+9. [Qwen3.6 baseline](#qwen36-baseline)
+10. [Private endpoint TLS](#private-endpoint-tls)
+11. [Proportional validation](#proportional-validation)
+
+## Complete Adaptation Means Full Chain Parity
+
+Do not frame a requested provider integration as a first version, MVP, quick
+adapter, or text-only compatibility layer when the user asks for parity with
+GLM and DeepSeek. Complete adaptation covers every product seam used by the
+existing first-class providers:
+
+```text
+configuration and credentials
+  -> provider contract, registry, prewarm, and routing
+  -> model catalog and Chat reasoning modes
+  -> request/stream protocol adapter
+  -> reasoning and tool continuation state
+  -> ModelToolLoop retry and runtime events
+  -> usage and latency telemetry
+  -> preferences API and generated contracts
+  -> Chat model picker and provider-key settings
+  -> targeted regression checks
+  -> real endpoint replay
+```
+
+Audit every seam before declaring parity. A successful one-shot text request
+does not prove tool use, continuation, streaming, user-managed credentials,
+history restoration, or frontend selection.
+
+When the user names a reference provider, reading this workflow is not a
+substitute for reading the reference implementation. For DeepSeek work that
+must match GLM, read the current `glm_responses.py`, its targeted tests,
+provider registry/routing, `ModelToolLoop`, usage accounting, and the current
+dirty DeepSeek diff before designing or editing. Build an explicit parity
+matrix and account for every behavioral difference. Do not infer the reference
+contract from this companion module alone.
+
+Treat "complete", "fully aligned", and "do not make a first version" as hard
+scope constraints. Do not deliberately omit background/non-stream callers,
+usage accounting, migrations, retries, generated contracts, or live-runtime
+verification and label the remainder an initial implementation.
+
+When the repository contains an in-progress adapter for another provider, use
+its corrected diff as a failure checklist. Read the current dirty source rather
+than `HEAD`; user fixes may encode newly discovered bugs. Transfer invariants,
+not provider-specific code or accidental behavior.
+
+## Provider Isolation Is A Hard Boundary
+
+Every first-class provider owns a new provider-specific client and adapter
+file. Qwen logic must live in Qwen files; do not put it in, import it from, or
+inherit it from `deepseek_responses.py` merely because both expose an
+OpenAI-compatible endpoint.
+
+Shared, genuinely provider-neutral behavior belongs in an existing neutral
+contract or a deliberately extracted shared module. Do not create a shared
+abstraction until at least two implementations demonstrate the same invariant
+without provider-specific conditionals.
+
+Before closeout, search the reference provider's files for the new provider
+name. A Qwen integration should leave no `qwen` branches in DeepSeek-specific
+files. Preserve all pre-existing DeepSeek dirty hunks unless the user explicitly
+requests changes to them.
+
+Frontend brand artwork is part of the model-picker integration only. Add or
+change a provider SVG when the picker needs the official brand mark; do not
+generate unrelated provider illustrations or treat visual assets as part of
+the protocol adapter.
+
+## Research And Live-Probe Order
+
+Use this order:
+
+1. Read the provider's official model card/API documentation and the primary
+   source or documentation of the serving engine.
+2. Search the provider and serving-engine issue trackers for current streaming,
+   reasoning-parser, tool-parser, continuation, cache, and empty-output defects.
+3. Inspect the repository's current provider clients and the user's dirty
+   reference-provider fixes.
+4. Before broad implementation, probe the supplied endpoint with `/models`, a
+   direct non-streaming completion, and a small stream.
+5. After the adapter exists, replay a native tool call and the following tool
+   result continuation through the adapter.
+
+If the user explicitly asks for broad community research, search beyond the
+first issue and compare reports by model/version, endpoint, finish reason,
+streaming mode, and serving engine. Record the primary issue that justifies
+each workaround. For DeepSeek, official API documentation owns supported
+limits and retry semantics, while the official repository issue tracker is the
+primary source for model-output defects.
+
+Official documentation owns supported parameters and recommended deployment.
+Primary GitHub issues establish known implementation defects. Community
+workarounds are evidence, not a reason to override official sampling or add an
+unbounded heuristic.
+
+Never print, log, commit, or place a supplied API key in a test fixture. Load it
+from an authorized credential scope or ignored local configuration. Redact
+authorization headers and sensitive prompts from diagnostic output.
+
+## Chat Completions Bridge Contract
+
+A private OpenAI-compatible server may expose only
+`/v1/chat/completions`, while Vestry consumes Responses-style events. The
+provider client owns this translation:
+
+- decode SSE frames across arbitrary HTTP chunk boundaries;
+- emit the first meaningful text or reasoning delta immediately;
+- normalize provider usage according to its accounting contract; missing usage
+  is non-fatal only for providers without strict cost receipts;
+- assemble fragmented native tool-call IDs, names, and JSON arguments by
+  index, including parallel calls;
+- validate tool names against the request's declared tool set;
+- emit stable `ResponseToolCall` and terminal `ResponseCompleted` events;
+- return a deep-copied, JSON-compatible continuation state;
+- commit conversation state only after a structurally valid terminal result;
+- preserve prior state when a request or stream fails.
+
+Do not treat HTTP 200 as a successful provider turn when it contains only
+reasoning, malformed tool markup, an undeclared tool, or no final content.
+Raise a retryable protocol error before committing the conversation. The
+runtime's bounded provider retry must retract any streamed draft/reasoning
+window without replaying an already committed tool.
+
+Non-streaming and streaming paths must enforce the same terminal validity and
+tool whitelist. Otherwise background/title/automation callers can silently
+accept a result that Chat correctly rejects.
+
+## Reasoning And Tool Continuation
+
+For interleaved-thinking providers, replay the exact assistant message needed
+by the server:
+
+```text
+assistant reasoning + assistant tool_calls
+  -> tool result with the original call_id
+  -> next assistant turn
+```
+
+Do not discard the assistant reasoning before a tool result. Do not convert
+`reasoning_content` to `reasoning`, or the reverse, unconditionally. Different
+OpenAI-compatible engines use different field names; remember the field
+actually returned on that response and replay the same field.
+
+Preserve exact tool-call IDs and argument JSON. Continuation state must support
+another client/process instance rather than depending only on an in-memory
+response ID. Tool result replay must not duplicate the originating user input
+or a previously consumed tool output.
+
+## Defensive Compatibility
+
+Known Qwen/vLLM failure modes justify bounded client-side defenses:
+
+- Some streaming builds put direct-mode final text in `delta.reasoning` while
+  leaving `delta.content` empty. When thinking is explicitly disabled, route
+  that channel to visible text.
+- Tool parsers may leak raw `<tool_call>` JSON or XML through content or
+  reasoning. Recover only complete, well-formed calls whose names are in the
+  declared tool set and whose arguments decode to a JSON object.
+- Raw and native versions of the same call may appear together. Deduplicate by
+  canonical tool name and arguments while preserving genuinely repeated or
+  parallel calls.
+- Reject or suppress malformed/unknown raw tool markup. Never display it as a
+  normal answer and never execute an undeclared tool.
+- Empty tool calls, reasoning-only completions, and streams with no visible
+  answer or valid tool call are retryable incomplete generations.
+- vLLM reasoning parsing can leak `</think>` when streaming with custom stop
+  sequences. Do not forward a custom `stop` in Qwen thinking mode; the model's
+  chat template owns termination. Direct mode may still use an explicit stop.
+
+Do not add an arbitrary short reasoning cap or client-side n-gram loop breaker
+as a default. Those heuristics can truncate valid analysis. Prefer the serving
+engine's supported thinking budget, total timeout, and output-token ceiling;
+keep them configurable and verify endpoint support before enabling them.
+
+Primary defect references:
+
+- Qwen tool-loop reasoning preservation:
+  <https://github.com/QwenLM/Qwen3.6/issues/26>
+- Qwen empty tool-call completion:
+  <https://github.com/QwenLM/Qwen3.6/issues/150>
+- vLLM raw streamed tool markup:
+  <https://github.com/vllm-project/vllm/issues/31871>
+- vLLM direct answer incorrectly routed to reasoning:
+  <https://github.com/vllm-project/vllm/issues/40816>
+- vLLM `</think>` leakage with streaming stop sequences:
+  <https://github.com/vllm-project/vllm/issues/38789>
+
+## DeepSeek V4 Production Contract
+
+DeepSeek is a platform-funded Vestry provider, not BYOK. Actor-supplied
+DeepSeek credentials must never override the deployment credential. Keep the
+provider account ID stable for billing and never expose the platform key in
+logs, tests, exception text, or live-probe output.
+
+Use these primary references before changing the contract:
+
+- Tool Calls: <https://api-docs.deepseek.com/guides/tool_calls/>
+- JSON Output: <https://api-docs.deepseek.com/guides/json_mode/>
+- Error Codes: <https://api-docs.deepseek.com/quick_start/error_codes/>
+- Intermittent plain-text tool-call defect:
+  <https://github.com/deepseek-ai/DeepSeek-V3/issues/1244>
+
+### First-class runtime and evidence parity
+
+DeepSeek must behave like GLM at the Responses-like runtime boundary, including
+unlabeled Chat Completions text routing, optimistic draft retraction, reasoning
+windows, fragmented native tool calls, durable continuation, and final-answer
+publication.
+
+On a thinking tool-call turn, replay `reasoning_content` exactly. If DeepSeek
+returns a valid tool call without that field, store and replay an explicit
+empty `reasoning_content` rather than omitting the field and breaking the next
+tool-result turn. Preserve the original tool-call ID and do not consume prior
+conversation state until the next request has succeeded.
+
+DeepSeek does not get a provider-specific citation shortcut. Its tool calls
+must enter the same `ModelToolLoop` tool-result, evidence-catalog,
+`AnswerVerifier`, canonical answer publication, persistence, WebSocket, and
+history-hydration path as GLM. If a DeepSeek answer has zero evidence, trace
+whether the required read tool ran and whether its typed evidence survived
+those shared boundaries; do not fabricate citations from answer prose or patch
+only the renderer.
+
+Strict platform accounting makes usage part of terminal validity. A completed
+DeepSeek response without trustworthy prompt/completion usage fails closed and
+is retained as uncertain; it must not be retried automatically because the
+first provider charge cannot be reconciled. Terminal finish reasons must also
+be handled before answer publication, as described below.
+
+### Tool-call recovery is terminal and fail-closed
+
+DeepSeek may return a tool call as plain assistant text such as:
+
+```text
+tool_name{"argument":"value"}
+```
+
+with `finish_reason=stop` and no native `tool_calls`. Recover this form only
+under all of these conditions:
+
+- the name exactly matches one tool declared in the current request;
+- arguments are one complete JSON object;
+- after surrounding whitespace, the entire assistant content is only that one
+  call;
+- there is no prose, prefix, suffix, second call, malformed JSON, or ambiguous
+  tool-name match;
+- a native call with the same canonical name and arguments is not already
+  present.
+
+Hold only a possible allowlisted prefix across stream chunks until EOF. Once
+the text can no longer be exactly one terminal call, pass it through as normal
+text. Never implement a general parser that searches arbitrary model prose for
+tool-like JSON; that creates a prompt-injection execution path.
+
+Existing DSML recovery follows the same whitelist, complete-JSON,
+deduplication, and fail-closed rules. If a candidate began as a possible
+terminal call but cannot be recovered unambiguously, record the provider usage,
+do not commit continuation state, and raise a retryable protocol error capped
+at two total attempts. The runtime must honor an exception's stricter
+`max_attempts` even when its global provider policy allows more. A malformed
+candidate must never be published as the final answer.
+
+### JSON mode is not native JSON Schema
+
+DeepSeek's public JSON mode guarantees a JSON object, not Vestry's requested
+JSON Schema. Never advertise `json_schema` as a native provider capability or
+silently discard the schema.
+
+For a Vestry `json_schema` request:
+
+1. validate the schema locally before opening a billable attempt;
+2. add an explicit system contract that says JSON, embeds the expected schema,
+   and gives a representative JSON shape;
+3. send only `response_format={"type":"json_object"}` to DeepSeek;
+4. reject empty content, non-JSON, non-object JSON, and schema violations;
+5. reject `finish_reason=length` before attempting to parse truncated JSON;
+6. record returned usage, then retry invalid output at most once without
+   committing failed continuation state.
+
+This contract applies to non-stream background callers such as memory
+extraction and semantic evaluation as well as Chat.
+
+### Tool schema capacity and strict-mode audit
+
+DeepSeek accepts at most 128 functions. Enforce that count before creating a
+provider usage attempt. Also serialize the actual request declarations and
+enforce a configurable UTF-8 byte budget; tool failures correlate with total
+context/schema size, not only function count.
+
+Log bounded dimensions sufficient to measure the deployment:
+
+- tool count;
+- serialized schema bytes and configured budget;
+- number of schemas compatible with DeepSeek strict mode;
+- whether strict beta is enabled;
+- exact-terminal plain-text recovery and rejection events.
+
+Do not globally enable strict mode. It uses the beta endpoint and supports only
+a restricted JSON Schema subset. Audit first: object properties must all be
+required, `additionalProperties` must be `false`, and unsupported constructs
+must be reported rather than silently rewritten. Do not prune tools with a
+guessing heuristic merely to fit the budget; relevance selection belongs at a
+tested capability-assembly layer, and budget overflow should fail before a
+billable request.
+
+### Structured errors and terminal completion
+
+Do not collapse provider failures into string-only `RuntimeError`s. A
+DeepSeek HTTP error carries:
+
+- HTTP status;
+- structured provider error code;
+- provider request ID;
+- parsed `Retry-After`;
+- an explicit retryable flag;
+- a whitespace-normalized, secret-redacted message.
+
+Retry only the documented transient HTTP statuses `429`, `500`, and `503`.
+Bound retained error bodies before decoding or logging them. Never retry a
+missing-usage completion: Vestry cannot safely create a strict Credit receipt
+or know whether another paid request would double-charge.
+
+Treat `content_filter` as terminal and fail closed.
+`insufficient_system_resource` is retryable. The runtime must retract any
+optimistic draft before retry or final failure, and it must not publish a
+failed completion as an answer.
+
+## Platform Credit Accounting
+
+Adding a platform-funded provider is incomplete until the application types,
+rate card, usage attempt, immutable Credit receipt, billing statement import,
+admin/read APIs, and database constraints all accept the provider.
+
+For DeepSeek, the July 25 contract uses one platform credential and stable
+provider account, records every billable request before network I/O, finalizes
+successful attempts atomically with `ai_usage_events` and
+`credit_cost_receipts`, and retains ambiguous failures as `uncertain`.
+
+Schema changes must cover all provider allowlist constraints:
+
+```text
+provider_usage_attempts.ck_provider_attempt_provider
+credit_cost_receipts.ck_credit_receipt_provider
+provider_billing_statements.ck_provider_statement_provider
+```
+
+The DeepSeek rollout migration is `20260725_0068`. A Python source change or
+Uvicorn hot reload does not run Alembic. Under `just vestry`, migrations run
+only when the Electron desktop sidecar starts. When runtime code accepts a
+provider but an insert hits an old check constraint:
+
+1. inspect the real sidecar log and embedded database, not Docker;
+2. query the actual `alembic_version` and `pg_get_constraintdef` values;
+3. distinguish a pending migration from an already-applied migration whose
+   file was later edited;
+4. apply a pending checked-in migration through the real local DSN, or create a
+   new forward repair revision if the old revision is already recorded;
+5. verify all three constraint definitions and perform an insert inside a
+   transaction followed by rollback.
+
+Do not claim success from the migration log alone. Prove the active
+`vestry_ledger` database has the expected revision and definitions.
+
+An authorized live Credit probe must bind the same real Chat actor and a valid
+usage scenario. A standalone probe without user context can be correctly
+rejected by `ai_usage_events` RLS after the provider has already billed the
+request, leaving an `uncertain` attempt. Do not delete or disguise that audit
+fact. For the successful probe, verify:
+
+```text
+adapter emits the expected tool call
+  -> ResponseCompleted reports usage
+  -> provider_usage_attempts.status = finalized
+  -> matching credit_cost_receipts row exists
+```
+
+## Qwen3.6 Baseline
+
+For Qwen3.6, use the official model card as the default contract:
+
+<https://huggingface.co/Qwen/Qwen3.6-27B/blob/main/README.md>
+
+Request behavior:
+
+- Use `chat_template_kwargs.enable_thinking`; `/think` and `/nothink` are not
+  the supported switch for Qwen3.6.
+- Enable `preserve_thinking` for Vestry's agent/tool scenarios. Qwen documents
+  this as improving decision consistency, reducing redundant reasoning, and
+  potentially improving KV-cache utilization.
+- General thinking sampling:
+  `temperature=1.0`, `top_p=0.95`, `top_k=20`, `min_p=0.0`,
+  `presence_penalty=0.0`, `repetition_penalty=1.0`.
+- Precise coding sampling, when the owning task route explicitly selects it:
+  use `temperature=0.6` with the same remaining thinking parameters.
+- Direct sampling:
+  `temperature=0.7`, `top_p=0.8`, `top_k=20`, `min_p=0.0`,
+  `presence_penalty=1.5`, `repetition_penalty=1.0`.
+- Keep the direct output ceiling at 32,768 by default. Qwen's documented
+  thinking example uses up to 81,920 output tokens; expose that ceiling through
+  configuration rather than hard-coding an unchangeable runtime limit.
+- Do not invent low/medium/max quality labels when the model/API does not
+  implement those effort levels. Vestry exposes direct/off and thinking/high.
+
+Recommended serving baselines:
+
+- vLLM `>=0.19.0` with `--reasoning-parser qwen3`,
+  `--enable-auto-tool-choice`, and `--tool-call-parser qwen3_coder`.
+- SGLang `>=0.5.10` with `--reasoning-parser qwen3` and
+  `--tool-call-parser qwen3_coder`.
+- Qwen3.6 has a native 262,144-token context. Qwen advises keeping at least
+  128K when reducing context for memory pressure so complex thinking is not
+  disproportionately impaired.
+
+The July 25 live replay against the supplied `Qwen3.6-27B` deployment proved:
+
+- non-streaming direct response;
+- streaming native tool selection with valid JSON arguments;
+- exact tool-call ID continuation through a tool result;
+- a final visible answer after continuation.
+
+That one replay is compatibility evidence, not a throughput SLA or a proof of
+all production concurrency/load behavior.
+
+## Private Endpoint TLS
+
+TLS has separate network, identity, and API layers:
+
+```text
+connect to configured host:port
+  -> validate the server certificate identity and issuer
+  -> send the authenticated API request
+```
+
+A certificate naming a different IP does not mean that IP will rotate, and it
+is not the network destination. Connectivity depends on the configured endpoint
+remaining reachable; certificate validation depends on the presented
+certificate matching that endpoint and chaining to a trusted issuer.
+
+For the July 25 partner deployment, Vestry connected to
+`36.134.172.6:5443`, while the server presented a self-signed certificate
+identifying `36.134.169.35`. With verification enabled, the connection fails
+because the issuer is untrusted and the identity does not match. Changing or
+losing `36.134.169.35` alone does not break the network connection; changing,
+closing, or firewalling `36.134.172.6:5443` does.
+
+The local diagnostic workaround is an explicit ignored configuration:
+
+```text
+QWEN_VERIFY_SSL=false
+```
+
+Never silently fall back to insecure TLS in code and never make disabled
+verification the production default. Log that verification is disabled
+without logging credentials. A process that already constructed its provider
+client must restart or reload configuration.
+
+Long-term options, in preferred order:
+
+1. Put the service behind a stable DNS name and install a trusted certificate
+   whose SAN matches that name.
+2. Issue a certificate whose SAN matches the stable endpoint IP.
+3. For a private PKI, configure `QWEN_TLS_CA_BUNDLE` with the trusted internal
+   CA and keep verification enabled.
+
+Ask the provider operator whether the host and port are the stable service
+entry point and why the presented certificate identifies a different address.
+Do not infer endpoint rotation merely from the certificate mismatch.
+
+## Proportional Validation
+
+“No redundant TDD” remains a hard preference. Cover materially different
+protocol seams, not every helper branch:
+
+- official direct-mode request parameters and non-stream response;
+- reasoning plus fragmented native tool call plus exact continuation;
+- one direct-mode misrouted-reasoning regression;
+- one raw fragmented tool-call recovery/deduplication regression;
+- for DeepSeek, exact terminal plain-text recovery plus one ambiguous
+  stream/non-stream fail-closed seam;
+- for DeepSeek JSON, one table-driven invalid-output retry contract rather than
+  a separate test for every validator helper;
+- structured HTTP retry metadata and a provider-level retry cap;
+- platform Credit migration constraints and one real finalized receipt;
+- one reasoning-only/empty terminal result rejected as retryable;
+- provider registry/routing/mode resolution;
+- model-picker and credential-setting integration.
+
+Then run one authorized live probe through direct response, streaming tool
+selection, and tool-result continuation. A DeepSeek probe additionally verifies
+usage plus Credit finalization under the real actor. Do not run a full
+repository suite or build by habit. Follow the main skill's
+no-autonomous-build rule and report unrelated existing failures separately.

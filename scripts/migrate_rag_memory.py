@@ -12,8 +12,7 @@ Usage:
 
 Safety:
     - Idempotent: safe to run multiple times
-    - Non-destructive: rag_conversations is preserved for rollback
-    - Rollback: set USE_TIERED_MEMORY=false to revert to flat table
+    - Copies only canonical document + attribution answer payloads
 """
 
 from __future__ import annotations
@@ -83,13 +82,16 @@ async def main(dry_run: bool = False, batch_size: int = 100) -> None:
                     f"""
                     INSERT INTO rag_memory_short
                     (id, session_id, query, response_summary, tools_used,
-                     output_schema, markdown, source_urls, thinking_steps,
-                     thinking_start_ms, "references", formulas, embedding,
-                     success, importance_weight, created_at, expires_at)
+                     output_schema, answer_plain_text, thinking_steps,
+                     thinking_start_ms, reasoning_text, interaction_kind,
+                     interaction_metadata, approvals, tool_permissions,
+                     document, attribution, embedding, success,
+                     importance_weight, created_at, expires_at)
                     SELECT id, session_id, query, response_summary, tools_used,
-                           output_schema, markdown, source_urls, thinking_steps,
-                           thinking_start_ms, "references", formulas, embedding,
-                           success, 1.0, created_at,
+                           output_schema, answer_plain_text, thinking_steps,
+                           thinking_start_ms, reasoning_text, interaction_kind,
+                           interaction_metadata, approvals, tool_permissions,
+                           document, attribution, embedding, success, 1.0, created_at,
                            created_at + INTERVAL '7 days'
                     FROM rag_conversations
                     ORDER BY created_at
@@ -172,7 +174,6 @@ async def main(dry_run: bool = False, batch_size: int = 100) -> None:
     print()
     print("Migration complete.")
     print("To enable tiered memory, set USE_TIERED_MEMORY=true in config/.env.local")
-    print("To rollback, set USE_TIERED_MEMORY=false (rag_conversations is preserved)")
 
     await pool.close()
     await svc.close()

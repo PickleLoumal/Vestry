@@ -41,7 +41,7 @@ def _decimal(value: Decimal | float | int | str) -> Decimal:
 def quantize_money(
     value: Decimal | float | int | str,
     *,
-    currency: str = "HKD",
+    currency: str,
 ) -> Decimal:
     return quantize_currency_amount(_decimal(value), currency)
 
@@ -78,7 +78,7 @@ def derive_fee_inputs(
     installments_total: int,
     fee_total: Decimal | None,
     fee_per_period: Decimal | None,
-    currency: str = "HKD",
+    currency: str,
 ) -> tuple[Decimal, Decimal]:
     validate_installment_tenor(installments_total)
     if fee_total is not None and fee_per_period is not None:
@@ -138,7 +138,7 @@ def validate_installment_contract(
     installment_amount: Decimal | float | int | str,
     fee_total: Decimal | None,
     fee_per_period: Decimal | None,
-    currency: str = "HKD",
+    currency: str,
 ) -> ValidatedInstallmentContract:
     """Validate the cash contract instead of accepting unrelated amount fields.
 
@@ -209,7 +209,7 @@ def scheduled_installment_amount(
     regular_amount: Decimal | float | int | str,
     installments_total: int,
     payment_number: int,
-    currency: str = "HKD",
+    currency: str,
 ) -> Decimal:
     """Return the exact amount for a 1-based payment number.
 
@@ -263,11 +263,14 @@ def derive_first_due_date(
         )
         candidate = date(year, month, day)
 
-    if scheduled_due_date(
-        anchor_date=candidate,
-        frequency=normalized,
-        payment_number=paid + 1,
-    ) != next_due_date:
+    if (
+        scheduled_due_date(
+            anchor_date=candidate,
+            frequency=normalized,
+            payment_number=paid + 1,
+        )
+        != next_due_date
+    ):
         raise ValueError("next_due_date cannot be reconciled to a first due anchor")
     return candidate
 
@@ -317,7 +320,7 @@ def resolve_installment_payment(
     payment_number: int,
     fee_total: Decimal | None,
     fee_per_period: Decimal | None,
-    currency: str = "HKD",
+    currency: str,
 ) -> InstallmentPaymentAllocation:
     """Allocate one scheduled cash payment between principal and fee."""
 
@@ -350,7 +353,7 @@ def resolve_fee_amount_for_payment(
     payment_number: int,
     fee_total: Decimal | None,
     fee_per_period: Decimal | None,
-    currency: str = "HKD",
+    currency: str,
 ) -> Decimal:
     validate_installment_tenor(installments_total)
     if fee_total is not None:

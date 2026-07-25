@@ -1,5 +1,4 @@
 import type { AccountsForTypeResponse, CategoryOption } from '@/components/transactions/types'
-import type { FactRow } from '@/shared/api/streaming'
 import type { BusinessTagsPayload } from '@/shared/businessTags'
 import type { ProposalGroupView } from '../proposals/types'
 
@@ -11,21 +10,6 @@ export const TOOL_PERMISSION_BUSINESS_TAGS_PAYLOAD = {
   ],
   total_transactions_with_business_tag: 38,
 }
-
-export const PROPOSAL_FACTS: FactRow[] = [
-  {
-    id: 'q_038',
-    source: 'quant',
-    kind: 'metric',
-    label: 'Average income',
-    display_value: '50,000 HKD',
-    numeric_value: 50000,
-    unit: 'HKD',
-    currency: 'HKD',
-    query_timestamp: '2026-05-01T00:00:00Z',
-    fact_scope: 'user_financial',
-  },
-]
 
 export function buildProposalGroup(tags?: string[]): ProposalGroupView {
   return {
@@ -550,7 +534,7 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
             month: '2026-05',
             currency: 'HKD',
             rationale:
-              '以月均收入 [ref:q_038] 为参考，将 2026 May 的总预算从 36,000 HKD 提高到 40,000 HKD。房租按 18,000 HKD 固定支出纳入总体预算，同时补给餐饮、交通与日常开支，并保留 1,200 HKD category buffer 和 3,000 HKD tag buffer，避免固定支出抬升后挤压意外支出储备。',
+              '以月均收入 50,000 HKD 为参考，将 2026 May 的总预算从 36,000 HKD 提高到 40,000 HKD。房租按 18,000 HKD 固定支出纳入总体预算，同时补给餐饮、交通与日常开支，并保留 1,200 HKD category buffer 和 3,000 HKD tag buffer，避免固定支出抬升后挤压意外支出储备。',
             total_amount: 40000,
             previous_total_amount: 36000,
             category_allocated_amount: 38800,
@@ -749,7 +733,7 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
             month: '2026-05',
             title: 'Raise global budget',
             rationale:
-              '以月均收入 [ref:q_038] 为参考，将 2026 May 的总预算从 36,000 HKD 提高到 40,000 HKD。房租按 18,000 HKD 固定支出纳入总体预算，同时补给餐饮、交通与日常开支，并保留 1,200 HKD category buffer 和 3,000 HKD tag buffer，避免固定支出抬升后挤压意外支出储备。',
+              '以月均收入 50,000 HKD 为参考，将 2026 May 的总预算从 36,000 HKD 提高到 40,000 HKD。房租按 18,000 HKD 固定支出纳入总体预算，同时补给餐饮、交通与日常开支，并保留 1,200 HKD category buffer 和 3,000 HKD tag buffer，避免固定支出抬升后挤压意外支出储备。',
             total_amount: 40000,
             currency: 'HKD',
             allocations: [

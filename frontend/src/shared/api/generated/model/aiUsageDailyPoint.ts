@@ -19,5 +19,13 @@ export interface AiUsageDailyPoint {
   reasoning_tokens?: number
   /** @minimum 0 */
   total_tokens?: number
+  /** @minimum 0 */
+  shadow_credit_microcredits?: number
+  /** @minimum 0 */
+  shadow_cost_usd_ticks?: number
+  /** @minimum 0 */
+  glm_credit_microcredits?: number
+  /** @minimum 0 */
+  voyage_credit_microcredits?: number
   date: string
 }

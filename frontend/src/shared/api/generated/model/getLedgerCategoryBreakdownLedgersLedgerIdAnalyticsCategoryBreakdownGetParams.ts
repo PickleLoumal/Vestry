@@ -5,7 +5,14 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CategoryView } from './categoryView'
 
 export type GetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetParams = {
   account_type?: string
+  /**
+   * @minimum 1
+   * @maximum 60
+   */
+  months?: number
+  category_view?: CategoryView
 }

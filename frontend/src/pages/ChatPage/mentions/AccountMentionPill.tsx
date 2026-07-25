@@ -1,11 +1,11 @@
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { AccountPreviewCard } from '@/components/accounts/AccountPreviewCard'
+import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
+import { useAccountPreview } from '@/components/accounts/accountPreviewApi'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { AccountPreviewCard } from './AccountPreviewCard'
-import { useAccountPreview } from './accountPreviewApi'
 import type { ChatMention } from './types'
 
 /** Same width as `@` cascade preview panel. */
@@ -99,20 +99,16 @@ export function AccountMentionPill({
         data-account-mention-id={mention.id}
         aria-label={`Account ${label}`}
       >
-        <AccountCardPill
+        <VestryAccountPill
           variant="account"
           value={label}
           accountName={label}
           cardLast4={cardLast4}
           network={cardNetwork}
-          size="sm"
+          size="inline"
+          interactive
+          muted={unavailable}
           fallbackToText={false}
-          className={cn(
-            // White + border shell; h-6 / 13px matches composer line box better than nested 0.92em + text-xs.
-            'h-6 gap-1.5 px-2.5 text-[13px] font-normal leading-none transition-colors group-hover:border-zinc-300 group-hover:bg-zinc-50',
-            unavailable && 'border-zinc-200/50 bg-zinc-50 text-zinc-400 group-hover:bg-zinc-50'
-          )}
-          logoClassName={cn('size-[15px]', unavailable && 'opacity-45 grayscale')}
           textClassName="max-w-[16rem]"
         />
       </button>

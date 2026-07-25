@@ -1,0 +1,78 @@
+---
+title: Subscriptions
+description: Track recurring services, understand their ongoing cost, and connect each billing cycle to the ledger.
+---
+
+Subscriptions are recurring expense definitions. Each subscription records what a service normally costs, how often it bills, which account it charges, and how its future billing dates should be calculated.
+
+Open **Subscriptions** from Core ledger.
+
+## Read the workspace
+
+The top of the page summarizes active commitments:
+
+- **Monthly burn** normalizes active subscriptions to a monthly amount;
+- **Annualized** estimates the cost of keeping the current active subscriptions for a year;
+- **Active** counts subscriptions that remain in service;
+- **Due in 7 days** counts active subscriptions whose next unpaid occurrence falls within the next seven days.
+
+Monthly burn and annualized cost are planning values derived from the current subscription definitions. They are not the same as the amount actually paid in the ledger.
+
+## Understand currency conversion
+
+Each subscription keeps its billing currency. Workspace totals convert active commitments to the ledger reporting currency using available market rates.
+
+When every amount can be converted, the page shows one complete total. If only part of the set can be converted, the displayed total includes a `+`. If none of the required rates are available, the page shows **FX pending**.
+
+The original subscription amount and currency remain unchanged by this presentation conversion.
+
+Subscription conversion is a reporting view. An auto-posted charge uses its occurrence date and settles into the selected account's native currency. See [Exchange rates and valuation](/docs/ledger/currency/exchange-rates-and-valuation) for the difference between current totals, dated settlement, and future projections.
+
+## Use the billing calendar
+
+The calendar projects active subscriptions from their billing anchor and frequency. An occurrence can appear as:
+
+- **Paid** when the subscription response contains that exact scheduled occurrence as paid;
+- **Pending** when its scheduled date has not passed;
+- **Overdue** when its scheduled date has passed without a related charge.
+
+Select a day to inspect the services expected on that date and their converted total. Select a subscription from the calendar to edit its definition.
+
+The calendar is a schedule view. It does not create transactions by itself. A nearby manually entered charge can appear in broader payment-obligation analysis without changing the calendar day to paid; inspect the subscription and transaction before auto-posting.
+
+## Filter the roster
+
+Use:
+
+- **Active** for subscriptions that can continue producing future occurrences;
+- **Due ≤ 7d** for active subscriptions due or overdue within the seven-day window;
+- **Paused** for retained definitions that no longer produce future active occurrences;
+- **All** for the complete subscription roster.
+
+Active and Paused describe whether the subscription definition can continue producing scheduled occurrences. They are not payment results. Paid, Pending, and Overdue describe individual calendar occurrences instead.
+
+Active subscriptions are grouped by weekly, monthly, quarterly, and yearly frequency. Each frequency group shows its monthly-equivalent subtotal in the reporting currency when conversion is available.
+
+## Open a subscription
+
+Open a row to inspect:
+
+- amount, currency, and cadence;
+- next calculated charge;
+- charged account;
+- category and tags;
+- monthly equivalent and annualized amount;
+- active or paused state;
+- automatic or manual posting behavior;
+- recently matched ledger transactions;
+- material price drift on the latest matched charge.
+
+A subscription definition and a posted charge are separate records. Editing the definition changes future behavior; it does not rewrite historical transactions.
+
+## Choose the next action
+
+- [Create and manage subscriptions](/docs/ledger/subscriptions/create-and-manage)
+- [Understand billing schedules and auto-post](/docs/ledger/subscriptions/billing-and-auto-post)
+- [Review charges and cost analysis](/docs/ledger/subscriptions/charges-and-cost-analysis)
+- [Work with Subscriptions using Vestry Intelligence](/docs/ledger/subscriptions/vestry-intelligence)
+- [Troubleshoot subscriptions](/docs/ledger/subscriptions/troubleshooting)

@@ -23,33 +23,34 @@ import { summarizeConvertedMoney } from '@/components/subscriptions'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { CompactTabs } from '@/components/ui/compact-tabs'
 import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { useListCategoriesCategoriesGet } from '@/shared/api/generated/endpoints/categories/categories'
-import { useListLedgersLedgersGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import type {
   AccountResponse,
   CategoryResponse,
   InstallmentResponse,
   InstallmentUpdateRequest,
-  LedgerResponse,
 } from '@/shared/api/generated/model'
 import { CreditCardIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Loader2, Plus, Zap } from 'lucide-react'
+import { Loader2, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
-type FilterMode = 'all' | 'active' | 'due-soon' | 'closed'
+type FilterMode = 'all' | 'active' | 'due-soon' | 'completed'
 
 const FILTERS: Array<{ value: FilterMode; label: string }> = [
   { value: 'active', label: 'Active' },
   { value: 'due-soon', label: 'Due ≤ 7d' },
-  { value: 'closed', label: 'Closed' },
+  { value: 'completed', label: 'Completed' },
   { value: 'all', label: 'All' },
 ]
 
@@ -64,35 +65,24 @@ function extractArray<T>(payload: unknown): T[] {
   return []
 }
 
-function getLedgerCreatedAtMs(createdAt: string | Date | null | undefined): number {
-  if (!createdAt) return Number.MAX_SAFE_INTEGER
-  const value = new Date(createdAt).getTime()
-  return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER
-}
-
-function getCanonicalLedger(ledgers: LedgerResponse[]): LedgerResponse | null {
-  return ledgers.reduce<LedgerResponse | null>((canonical, ledger) => {
-    if (canonical === null) return ledger
-    return getLedgerCreatedAtMs(ledger.created_at) < getLedgerCreatedAtMs(canonical.created_at)
-      ? ledger
-      : canonical
-  }, null)
-}
-
 interface InstallmentGroup {
-  frequency: (typeof FREQUENCY_ORDER)[number] | 'closed'
+  frequency: (typeof FREQUENCY_ORDER)[number] | 'inactive'
   label: string
   items: InstallmentResponse[]
   isClosed: boolean
 }
 
-function groupInstallments(plans: InstallmentResponse[], filter: FilterMode): InstallmentGroup[] {
-  const today = new Date().setHours(0, 0, 0, 0)
+function groupInstallments(
+  plans: InstallmentResponse[],
+  filter: FilterMode,
+  todayDate: Date
+): InstallmentGroup[] {
+  const today = todayDate.getTime()
 
   const filtered = plans.filter((plan) => {
     const status = plan.status ?? 'active'
     if (filter === 'active') return status === 'active'
-    if (filter === 'closed') return status !== 'active'
+    if (filter === 'completed') return status === 'completed'
     if (filter === 'due-soon') {
       if (status !== 'active' || !plan.next_due_date) return false
       const days = Math.round(
@@ -104,7 +94,7 @@ function groupInstallments(plans: InstallmentResponse[], filter: FilterMode): In
   })
 
   const sortByDue = (a: InstallmentResponse, b: InstallmentResponse) => {
-    return daysUntil(a.next_due_date) - daysUntil(b.next_due_date)
+    return daysUntil(a.next_due_date, todayDate) - daysUntil(b.next_due_date, todayDate)
   }
 
   const buckets = new Map<string, InstallmentResponse[]>()
@@ -137,8 +127,12 @@ function groupInstallments(plans: InstallmentResponse[], filter: FilterMode): In
 
   if (closed.length > 0 && filter !== 'active' && filter !== 'due-soon') {
     groups.push({
-      frequency: 'closed',
-      label: 'Closed',
+      frequency: 'inactive',
+      label: closed.every((plan) => plan.status === 'completed')
+        ? 'Completed'
+        : closed.every((plan) => plan.status === 'cancelled')
+          ? 'Cancelled'
+          : 'Completed and cancelled',
       items: [...closed].sort(sortByDue),
       isClosed: true,
     })
@@ -148,6 +142,11 @@ function groupInstallments(plans: InstallmentResponse[], filter: FilterMode): In
 }
 
 export function InstallmentsPage() {
+  const timezone = useProfileTimezone()
+  const today = useMemo(
+    () => dateFromLocalDateKey(getLocalDateKey(new Date(), timezone)),
+    [timezone]
+  )
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [isSheetOpen, setIsSheetOpen] = useState(false)
   const [filter, setFilter] = useState<FilterMode>('active')
@@ -159,7 +158,9 @@ export function InstallmentsPage() {
   const { data, isLoading, isError } = useInstallments(false)
   const { data: accountsRes } = useListAccountsAccountsGet()
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
-  const { data: ledgersRes } = useListLedgersLedgersGet()
+  const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
+    useReportingCurrency()
+  const pageLoading = isLoading || reportingCurrencyLoading || !reportingCurrency
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const previewInstallment = usePreviewInstallmentSettle()
   const settleInstallment = useSettleInstallment()
@@ -168,8 +169,6 @@ export function InstallmentsPage() {
 
   const accounts = useMemo(() => extractArray<AccountResponse>(accountsRes), [accountsRes])
   const categories = useMemo(() => extractArray<CategoryResponse>(categoriesRes), [categoriesRes])
-  const ledgers = useMemo(() => extractArray<LedgerResponse>(ledgersRes), [ledgersRes])
-  const reportingCurrency = getCanonicalLedger(ledgers)?.reporting_currency ?? 'HKD'
   const fxRates = layoutContext?.marketData?.fx_rates
 
   const accountsById = useMemo(
@@ -197,8 +196,23 @@ export function InstallmentsPage() {
     })
   }, [data])
 
-  const groups = useMemo(() => groupInstallments(installments, filter), [installments, filter])
-  const totalShown = groups.reduce((sum, g) => sum + g.items.length, 0)
+  const groups = useMemo(
+    () => groupInstallments(installments, filter, today),
+    [installments, filter, today]
+  )
+  const filterCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        FILTERS.map((option) => [
+          option.value,
+          groupInstallments(installments, option.value, today).reduce(
+            (total, group) => total + group.items.length,
+            0
+          ),
+        ])
+      ) as Record<FilterMode, number>,
+    [installments, today]
+  )
 
   const isEmpty = installments.length === 0
 
@@ -296,11 +310,18 @@ export function InstallmentsPage() {
       </Button>
       <Button
         type="button"
+        variant="outline"
         size="sm"
         onClick={openCreate}
-        className="h-8 px-2.5 text-[13px] font-medium shadow-none"
+        className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
       >
-        <Plus data-icon="inline-start" className="size-3.5" />
+        <HugeiconsIcon
+          icon={PlusSignIcon}
+          size={14}
+          strokeWidth={1.8}
+          className="shrink-0 text-zinc-500"
+          aria-hidden
+        />
         Settle installment
       </Button>
     </>
@@ -312,7 +333,7 @@ export function InstallmentsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex min-h-full w-full flex-col gap-8 p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Installments"
         >
           {/* ───────────── Banners ───────────── */}
@@ -325,147 +346,157 @@ export function InstallmentsPage() {
             </Alert>
           )}
 
-          {/* ───────────── KPI rail ───────────── */}
-          {isLoading ? (
-            <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {[0, 1, 2, 3].map((index) => (
-                <MetricCard
-                  key={index}
-                  layout="kpi"
-                  label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
-                >
-                  <Skeleton className="h-9 w-32 rounded-lg" />
-                  <Skeleton className="h-3 w-40 rounded" />
-                </MetricCard>
-              ))}
-            </div>
-          ) : (
-            <InstallmentStatRail installments={installments} baseCurrency={reportingCurrency} />
-          )}
-
-          <Separator className="bg-zinc-200/70" decorative />
-
-          {/* ───────────── Standing plans (Cards list) ───────────── */}
-          <div className="flex min-h-0 flex-1 flex-col gap-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <CompactTabs
-                value={filter}
-                onValueChange={(value) => setFilter(value as FilterMode)}
-                options={FILTERS}
-                ariaLabel="Filter installments"
-                animated={false}
+          {!pageLoading && !isError && isEmpty ? (
+            <output className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
+              <HugeiconsIcon
+                icon={CreditCardIcon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
               />
-              <span className="text-sm tabular-nums text-muted-foreground">
-                {totalShown} of {installments.length} shown
-              </span>
-            </div>
-
-            {isLoading ? (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                {[1, 2, 3, 4, 5, 6].map((index) => (
-                  <Card key={index} className="flex flex-col gap-4 p-6 shadow-none">
-                    <Skeleton className="h-5 w-32 rounded-md bg-zinc-100" />
-                    <div className="flex items-center gap-3">
-                      <Skeleton className="h-12 w-12 rounded-md bg-zinc-100" />
-                      <div className="flex flex-col gap-2">
-                        <Skeleton className="h-4 w-24 bg-zinc-100" />
-                        <Skeleton className="h-3 w-16 bg-zinc-100" />
-                      </div>
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            ) : isEmpty ? (
-              <div
-                className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
-                role="status"
-              >
-                <HugeiconsIcon
-                  icon={CreditCardIcon}
-                  size={20}
-                  strokeWidth={1.6}
-                  className="text-zinc-500"
-                  aria-hidden
-                />
-                <div className="flex max-w-sm flex-col gap-1.5">
-                  <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
-                    No installments yet
-                  </p>
-                  <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
-                    Convert a card statement into a staged payment plan.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={openCreate}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-                >
-                  <HugeiconsIcon
-                    icon={PlusSignIcon}
-                    size={14}
-                    strokeWidth={1.8}
-                    className="shrink-0 text-zinc-500"
-                    aria-hidden
-                  />
-                  Settle installment
-                </button>
-              </div>
-            ) : groups.length === 0 ? (
-              <div
-                className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
-                role="status"
-              >
-                <EmptyFilterIllustration />
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
-                  No installments matching this filter
+              <div className="flex max-w-sm flex-col gap-1.5">
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No installments yet</p>
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                  Convert a card statement into a staged payment plan.
                 </p>
               </div>
-            ) : (
-              <div className="flex flex-col gap-10">
-                {groups.map((group) => {
-                  const groupSubtotal = summarizeConvertedMoney(
-                    group.items,
-                    reportingCurrency,
-                    fxRates,
-                    (plan) => plan.installment_amount,
-                    (plan) => plan.currency
-                  )
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={openCreate}
+                className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+              >
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  size={14}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-500"
+                  aria-hidden
+                />
+                Settle installment
+              </Button>
+            </output>
+          ) : (
+            <>
+              {/* ───────────── KPI rail ───────────── */}
+              {pageLoading ? (
+                <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {[0, 1, 2, 3].map((index) => (
+                    <MetricCard
+                      key={index}
+                      layout="kpi"
+                      label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
+                    >
+                      <Skeleton className="h-9 w-32 rounded-lg" />
+                      <Skeleton className="h-3 w-40 rounded" />
+                    </MetricCard>
+                  ))}
+                </div>
+              ) : (
+                <InstallmentStatRail
+                  installments={installments}
+                  baseCurrency={reportingCurrency}
+                  fxRates={fxRates}
+                />
+              )}
 
-                  return (
-                    <section key={group.frequency} aria-label={`${group.label} installments`}>
-                      <header className="mb-4 flex items-baseline justify-between gap-4 border-b border-zinc-200/70 pb-2">
-                        <div className="flex items-baseline gap-3">
-                          <h2 className="text-sm font-medium text-zinc-900">{group.label}</h2>
-                          <span className="text-xs text-muted-foreground/70">
-                            {group.items.length} {group.items.length === 1 ? 'plan' : 'plans'}
-                          </span>
-                        </div>
-                        {!group.isClosed && groupSubtotal.convertedCount > 0 && (
-                          <p className="text-xs text-muted-foreground">
-                            <MoneyParts
-                              amount={groupSubtotal.amount}
-                              currency={groupSubtotal.targetCurrency}
-                              options={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
-                            />
-                            {groupSubtotal.convertedCount < groupSubtotal.totalCount ? '+' : null}
-                          </p>
-                        )}
-                      </header>
+              <Separator className="bg-zinc-200/70" decorative />
 
-                      <InstallmentCards
-                        installments={group.items}
-                        accountNameById={accountNameById}
-                        onEdit={(installment) => {
-                          setActionError(null)
-                          setEditingInstallment(installment)
-                        }}
+              {/* ───────────── Standing plans (Cards list) ───────────── */}
+              <div className="flex min-h-0 flex-1 flex-col gap-6">
+                <fieldset
+                  className="m-0 flex flex-wrap gap-2 border-0 p-0"
+                  aria-label="Filter installments"
+                >
+                  {FILTERS.map((option) => {
+                    const selected = filter === option.value
+                    const count = filterCounts[option.value]
+                    return (
+                      <VestryFilterPill
+                        key={option.value}
+                        label={option.label}
+                        count={count}
+                        selected={selected}
+                        onClick={() => setFilter(option.value)}
                       />
-                    </section>
-                  )
-                })}
+                    )
+                  })}
+                </fieldset>
+
+                {pageLoading ? (
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                    {[1, 2, 3, 4, 5, 6].map((index) => (
+                      <Card key={index} className="flex flex-col gap-4 p-6 shadow-none">
+                        <Skeleton className="h-5 w-32 rounded-md bg-zinc-100" />
+                        <div className="flex items-center gap-3">
+                          <Skeleton className="h-12 w-12 rounded-md bg-zinc-100" />
+                          <div className="flex flex-col gap-2">
+                            <Skeleton className="h-4 w-24 bg-zinc-100" />
+                            <Skeleton className="h-3 w-16 bg-zinc-100" />
+                          </div>
+                        </div>
+                      </Card>
+                    ))}
+                  </div>
+                ) : groups.length === 0 ? (
+                  <output className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
+                    <EmptyFilterIllustration />
+                    <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                      No installments matching this filter
+                    </p>
+                  </output>
+                ) : (
+                  <div className="flex flex-col gap-10">
+                    {groups.map((group) => {
+                      const groupSubtotal = summarizeConvertedMoney(
+                        group.items,
+                        reportingCurrency,
+                        fxRates,
+                        (plan) => plan.installment_amount,
+                        (plan) => plan.currency
+                      )
+
+                      return (
+                        <section key={group.frequency} aria-label={`${group.label} installments`}>
+                          <header className="mb-4 flex items-baseline justify-between gap-4 border-b border-zinc-200/70 pb-2">
+                            <div className="flex items-baseline gap-3">
+                              <h2 className="text-sm font-medium text-zinc-900">{group.label}</h2>
+                              <span className="text-xs text-muted-foreground/70">
+                                {group.items.length} {group.items.length === 1 ? 'plan' : 'plans'}
+                              </span>
+                            </div>
+                            {!group.isClosed && groupSubtotal.convertedCount > 0 && (
+                              <p className="text-xs text-muted-foreground">
+                                <MoneyParts
+                                  amount={groupSubtotal.amount}
+                                  currency={groupSubtotal.targetCurrency}
+                                  options={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
+                                />
+                                {groupSubtotal.convertedCount < groupSubtotal.totalCount
+                                  ? '+'
+                                  : null}
+                              </p>
+                            )}
+                          </header>
+
+                          <InstallmentCards
+                            installments={group.items}
+                            accountNameById={accountNameById}
+                            onEdit={(installment) => {
+                              setActionError(null)
+                              setEditingInstallment(installment)
+                            }}
+                          />
+                        </section>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
         </main>
       </div>
 

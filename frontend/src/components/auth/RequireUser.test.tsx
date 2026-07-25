@@ -23,16 +23,17 @@ function renderGate() {
 }
 
 describe('RequireUser', () => {
-  it('shows the main application skeleton while the user session is restored', () => {
+  it('shows the empty application shell while the user session is restored', () => {
     authState.status = 'loading'
 
-    renderGate()
+    const { container } = renderGate()
 
     expect(
       screen.getByRole('status', { name: 'Restoring your Vestry workspace' })
     ).toBeInTheDocument()
     expect(screen.getByTestId('user-auth-loading-sidebar')).toBeInTheDocument()
     expect(screen.getByTestId('user-auth-loading-content')).toBeInTheDocument()
+    expect(container.querySelector('.animate-pulse')).toBeNull()
     expect(screen.queryByText('Loading session…')).not.toBeInTheDocument()
     expect(screen.queryByText('Protected overview')).not.toBeInTheDocument()
   })

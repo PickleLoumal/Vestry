@@ -6,7 +6,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { automationScheduleLabel } from './AutomationCard'
+import { automationKeys } from './hooks'
 import type { Automation } from './types'
+
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
 
 const AUTOMATION = {
   id: 'automation-1',
@@ -96,10 +101,11 @@ function renderPage() {
   )
 }
 
-function renderDetailPage() {
+function renderDetailPage({ seedList = false }: { seedList?: boolean } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+  if (seedList) queryClient.setQueryData(automationKeys.list(), [AUTOMATION])
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/automations/automation-1']}>
@@ -238,28 +244,34 @@ describe('AutomationsPage', () => {
 
   it('renders weekly cron schedules as human-readable copy', () => {
     expect(
-      automationScheduleLabel({
-        ...AUTOMATION,
-        triggers: {
-          version: 1,
-          root: {
-            kind: 'schedule',
-            schedule: { kind: 'cron', expression: '0 20 * * 0', timezone: 'Asia/Hong_Kong' },
+      automationScheduleLabel(
+        {
+          ...AUTOMATION,
+          triggers: {
+            version: 1,
+            root: {
+              kind: 'schedule',
+              schedule: { kind: 'cron', expression: '0 20 * * 0', timezone: 'Asia/Hong_Kong' },
+            },
           },
-        },
-      } as Automation)
+        } as Automation,
+        'Asia/Hong_Kong'
+      )
     ).toBe('Sundays at 8:00 PM')
     expect(
-      automationScheduleLabel({
-        ...AUTOMATION,
-        triggers: {
-          version: 1,
-          root: {
-            kind: 'schedule',
-            schedule: { kind: 'cron', expression: '0 20 ** 0', timezone: 'Asia/Hong_Kong' },
+      automationScheduleLabel(
+        {
+          ...AUTOMATION,
+          triggers: {
+            version: 1,
+            root: {
+              kind: 'schedule',
+              schedule: { kind: 'cron', expression: '0 20 ** 0', timezone: 'Asia/Hong_Kong' },
+            },
           },
-        },
-      } as Automation)
+        } as Automation,
+        'Asia/Hong_Kong'
+      )
     ).toBe('Sundays at 8:00 PM')
   })
 
@@ -284,6 +296,16 @@ describe('AutomationsPage', () => {
       )
     })
     expect(screen.queryByRole('heading', { name: 'Edit automation' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the detail shell mounted while cached list data refreshes', async () => {
+    renderDetailPage({ seedList: true })
+
+    expect(screen.queryByText('Loading automation…')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: AUTOMATION.name })).toBeInTheDocument()
+    expect(
+      await screen.findByText('ledger.transaction.created: description contains Apple')
+    ).toBeInTheDocument()
   })
 
   it('renders Automation memory entries as a visible bulleted list', async () => {
@@ -511,9 +533,7 @@ describe('AutomationsPage', () => {
     fireEvent.change(screen.getByTestId('automation-once-at'), {
       target: { value: '2099-08-01T09:30' },
     })
-    fireEvent.change(screen.getByTestId('automation-timezone'), {
-      target: { value: 'Asia/Hong_Kong' },
-    })
+    expect(screen.getByTestId('automation-timezone')).toHaveTextContent('Asia/Hong_Kong')
     fireEvent.click(screen.getByTestId('automation-review-access'))
     await screen.findByText('No tool grants are required.')
     fireEvent.click(screen.getByTestId('automation-save'))

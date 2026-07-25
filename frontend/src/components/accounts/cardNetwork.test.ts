@@ -24,4 +24,8 @@ describe('cardNetwork', () => {
     expect(resolveCardNetwork('amex', 'Cash')).toBe('amex')
     expect(resolveCardNetwork('jcb', 'Cash')).toBe('jcb')
   })
+
+  it('treats persisted network data as authoritative', () => {
+    expect(resolveCardNetwork('visa', 'Amex Platinum')).toBe('visa')
+  })
 })

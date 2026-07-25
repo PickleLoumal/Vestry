@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from types import SimpleNamespace
 from typing import AsyncIterator
 from uuid import UUID
 
@@ -46,6 +47,24 @@ def _deterministic_embedding(text: str, dim: int) -> list[float]:
                 return vec[:dim]
         n += 1
     return vec[:dim]
+
+
+class _FakeVoyageEmbedder:
+    def __init__(self, dim: int) -> None:
+        self._dim = dim
+
+    async def embed(
+        self,
+        texts: list[str],
+        *,
+        input_type: str,
+        user_id: str | None,
+    ) -> SimpleNamespace:
+        return SimpleNamespace(
+            embeddings=[
+                _deterministic_embedding(text, self._dim) for text in texts
+            ]
+        )
 
 
 async def _rag_connect_or_skip() -> str:
@@ -78,9 +97,7 @@ async def curated_pair() -> AsyncIterator[tuple[MemoryService, CuratedMemoryServ
     # Stub the embedder so retrieve_similar has something to vectorize against
     # without requiring Voyage credentials in CI.
     dim = get_settings().rag_embedding_dim
-    memory._embedder = lambda texts: [  # noqa: E731
-        _deterministic_embedding(t, dim) for t in texts
-    ]
+    memory._embedder = _FakeVoyageEmbedder(dim)
 
     curated = CuratedMemoryService(memory_service=memory)
 

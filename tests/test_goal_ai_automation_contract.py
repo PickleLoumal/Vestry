@@ -6,7 +6,6 @@ import pytest
 
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.proposals_store import InMemoryProposalStore
-from vestry.orchestrator.langgraph.nodes import _derive_permission_summary
 from vestry.orchestrator.prompts.fragments import SystemPromptInputs
 from vestry.orchestrator.prompts.fragments.permissions import (
     render_permissions_fragment,
@@ -26,6 +25,7 @@ from vestry.orchestrator.tool_policy import (
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.orchestrator.tools.spec import _proposal_tool_def
+from vestry.runtime.loop.execution import _derive_permission_summary
 
 
 async def _noop_handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -55,11 +55,11 @@ def test_goal_prompt_and_permission_summary_use_single_proposal_confirmation() -
             interaction_kind="proposal",
         ),
     )
-    request = ToolPoolRequest(route="langgraph", mode="chat")
+    request = ToolPoolRequest(route="vestry_loop", mode="chat")
 
     without_proposal = _derive_permission_summary(
         ResponseToolRegistry(
-            tools=[],
+            tools=[direct_write.render_tool()],
             custom_tool_handlers={},
             tool_defs=(direct_write,),
             request_ctx=request,
@@ -71,7 +71,7 @@ def test_goal_prompt_and_permission_summary_use_single_proposal_confirmation() -
 
     with_proposal = _derive_permission_summary(
         ResponseToolRegistry(
-            tools=[],
+            tools=[direct_write.render_tool(), proposal.render_tool()],
             custom_tool_handlers={},
             tool_defs=(direct_write, proposal),
             request_ctx=request,
@@ -89,7 +89,7 @@ def test_goal_prompt_and_permission_summary_use_single_proposal_confirmation() -
     assert "do not ask for another confirmation" in fragment
 
     automation_request = ToolPoolRequest(
-        route="langgraph",
+        route="vestry_loop",
         mode="automation",
         enabled_tool_names=frozenset({proposal.name}),
         automation_id="automation-1",
@@ -104,7 +104,7 @@ def test_goal_prompt_and_permission_summary_use_single_proposal_confirmation() -
     )
     automation_summary = _derive_permission_summary(
         ResponseToolRegistry(
-            tools=[],
+            tools=[proposal.render_tool()],
             custom_tool_handlers={},
             tool_defs=(proposal,),
             request_ctx=automation_request,
@@ -192,18 +192,18 @@ async def test_automation_grant_prepares_goal_proposal_with_single_card_approval
     assert "business-date reference quote" in schema["description"]
     assert "without another tool-permission prompt" in schema["description"]
     assert "one ProposalCard" in schema["description"]
-    assert "debited account currency" in schema["parameters"]["properties"][
-        "fx_fee_currency"
-    ]["description"]
+    assert (
+        "debited account currency"
+        in schema["parameters"]["properties"]["fx_fee_currency"]["description"]
+    )
     ordinary_transaction = next(
         item for item in schemas if item["name"] == "propose_transaction"
     )
-    assert "existing real account bound to a savings Goal" in ordinary_transaction[
-        "description"
-    ]
-    assert "system-managed virtual Goal account" in ordinary_transaction[
-        "description"
-    ]
+    assert (
+        "existing real account bound to a savings Goal"
+        in ordinary_transaction["description"]
+    )
+    assert "system-managed virtual Goal account" in ordinary_transaction["description"]
     handler = handlers["propose_goal_funds_transfer"]
     tool_def = _proposal_tool_def(schema, handler=handler)
     catalog_item = _automation_tool_catalog_item(
@@ -222,7 +222,7 @@ async def test_automation_grant_prepares_goal_proposal_with_single_card_approval
         "amount": 3000,
     }
     request_kwargs = {
-        "route": "langgraph",
+        "route": "vestry_loop",
         "mode": "automation",
         "enabled_tool_names": frozenset({tool_def.name}),
         "automation_id": "automation-1",
@@ -236,7 +236,7 @@ async def test_automation_grant_prepares_goal_proposal_with_single_card_approval
             tool_name=tool_def.name,
             arguments=arguments,
             tool_def=tool_def,
-            request_ctx=ToolPoolRequest(route="langgraph", mode="chat"),
+            request_ctx=ToolPoolRequest(route="vestry_loop", mode="chat"),
         )
     )
     assert chat_decision.decision == "allow"

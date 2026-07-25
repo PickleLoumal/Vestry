@@ -11,7 +11,8 @@ import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBr
 import { useSubscriptions } from '@/components/subscriptions/api'
 import { useAccountsForType } from '@/components/transactions/api'
 import { MetricCard } from '@/components/ui/MetricCard'
-import { Skeleton } from '@/components/ui/skeleton'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import type { AccountOption, SubscriptionResponse } from '@/shared/api/generated/model'
 import { RepeatIcon } from '@hugeicons/core-free-icons'
@@ -66,7 +67,11 @@ function UpcomingPaymentsCalendar({
   selectedDateKey,
   onSelectDate,
 }: UpcomingPaymentsCalendarProps) {
-  const today = useMemo(() => new Date(), [])
+  const timezone = useProfileTimezone()
+  const today = useMemo(
+    () => dateFromLocalDateKey(getLocalDateKey(new Date(), timezone)),
+    [timezone]
+  )
   const monthDate = useMemo(() => new Date(today.getFullYear(), today.getMonth(), 1), [today])
   const dueDateMap = useMemo(
     () => buildSubscriptionDueDateMap(items, monthDate),
@@ -111,12 +116,26 @@ function EmptyPaymentPlaceholders() {
   )
 }
 
-export interface OverviewSidebarProps {
-  className?: string
-  baseCurrency?: string
+function UpcomingPaymentsLoading() {
+  return (
+    <div
+      className="pointer-events-none select-none opacity-[0.38]"
+      aria-label="Loading upcoming payments"
+    >
+      <UpcomingPaymentsCalendar items={[]} selectedDateKey={null} onSelectDate={() => {}} />
+      <ul className="flex flex-col">
+        <EmptyPaymentPlaceholders />
+      </ul>
+    </div>
+  )
 }
 
-export function OverviewSidebar({ className, baseCurrency = 'HKD' }: OverviewSidebarProps) {
+export interface OverviewSidebarProps {
+  className?: string
+  baseCurrency: string
+}
+
+export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProps) {
   const { data: subData, isLoading: subLoading } = useSubscriptions(true)
   const { data: accountsData } = useAccountsForType('expense')
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
@@ -159,12 +178,13 @@ export function OverviewSidebar({ className, baseCurrency = 'HKD' }: OverviewSid
       <MetricCard
         as="section"
         label="Upcoming payments"
+        labelClassName="vestry-type-small quant-overview-title"
         className={cn(isEmpty && 'opacity-[0.38]')}
         contentClassName="flex flex-col p-4 pt-0"
       >
         <div>
           {subLoading ? (
-            <Skeleton className="h-48 w-full rounded-md" />
+            <UpcomingPaymentsLoading />
           ) : (
             <div
               className={cn(isEmpty && 'pointer-events-none select-none')}
@@ -205,7 +225,7 @@ export function OverviewSidebar({ className, baseCurrency = 'HKD' }: OverviewSid
                             size="sm"
                             dimmed={!s.active}
                           />
-                          <div className="min-w-0 flex-1">
+                          <div className="vestry-type-small min-w-0 flex-1">
                             <div className="flex min-w-0 items-baseline justify-between gap-3">
                               <span className="min-w-0 truncate text-[13px] font-medium leading-tight text-foreground">
                                 {s.name}
@@ -216,7 +236,7 @@ export function OverviewSidebar({ className, baseCurrency = 'HKD' }: OverviewSid
                                 fxRates={fxRates}
                               />
                             </div>
-                            <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-snug text-muted-foreground">
+                            <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted-foreground">
                               <span className="flex min-w-0 items-center gap-x-2">
                                 <HugeiconsIcon
                                   icon={RepeatIcon}

@@ -43,10 +43,8 @@ class TestPromptRegistry:
             "orchestrator/system-v1",
             "scout/planner-v1",
             "scout/synthesizer-v1",
-            "nodes/ai-critic/system-v1",
+            "attribution/semantic-checker-v1",
             "nodes/memory-extractor/system-v1",
-            "nodes/memory-dream/system-v1",
-            "nodes/profile-dream/system-v1",
         }.issubset(prompt_ids)
 
     def test_all_manifest_sources_exist_and_render(self) -> None:
@@ -101,9 +99,10 @@ class TestPromptRegistry:
         prompt = get_prompt("strategist/unified-system-v1")
 
         assert "Analysis answer skeleton" in prompt
-        # The skeleton must model slot-replacement citations, not raw numbers.
-        assert "[ref:q_101]" in prompt
-        assert "six months [ref:" not in prompt
+        # The skeleton must model sourced value slots and claim-level citations.
+        assert "[value:e_a1b2c3d4e5f60718293a]" in prompt
+        assert "[cite:e_c1d2e3f40516273849ab,e_d1e2f30415263748a9bc]" in prompt
+        assert "[ref:" not in prompt
 
     def test_strategist_prompt_requires_quant_eval_formula_for_derived_arithmetic(
         self,
@@ -130,7 +129,7 @@ class TestPromptRegistry:
         assert "strategist" in categories
         assert "orchestrator" in categories
         assert "scout" in categories
-        assert "nodes/ai-critic" in categories
+        assert "attribution" in categories
 
     def test_fallback_registry_is_registry_rendered_compatibility_map(self) -> None:
         assert FALLBACK_REGISTRY["shared/persona/vestry-core-v1"] == get_prompt(

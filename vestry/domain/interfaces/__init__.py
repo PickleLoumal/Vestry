@@ -14,21 +14,17 @@ Client Interfaces:
         Contract for LLM API calls. Implemented by AsyncLLMClient (OpenAI/Anthropic).
 
     IMarketDataClient:
-        Contract for market data fetching. Implemented by MarketDataClient (Yahoo/Alpha).
+        Contract for market data fetching. Implemented by MarketDataClient
+        (Yahoo/Alpha).
 
 Agent Interfaces:
     IScoutAgent, IQuantAgent, IGuardianAgent:
         Contracts for AI agent implementations.
 
-    IOrchestrator:
-        Contract for intent classification and agent routing.
-
-    IPipelineService:
-        Contract for multi-agent pipeline execution.
-
 Design Pattern:
     These interfaces use Python's `Protocol` for structural subtyping (duck typing).
-    Implementations don't need to explicitly inherit - they just need matching signatures.
+    Implementations don't need to explicitly inherit; they only need matching
+    signatures.
 
 Example:
     Implementing a repository interface::
@@ -47,8 +43,6 @@ Example:
 
 from vestry.domain.interfaces.agents import (
     IGuardianAgent,
-    IOrchestrator,
-    IPipelineService,
     IQuantAgent,
     IScoutAgent,
 )
@@ -56,15 +50,10 @@ from vestry.domain.interfaces.clients import ILLMClient, IMarketDataClient
 from vestry.domain.interfaces.repositories import ITransactionRepository
 
 __all__ = [
-    # Repositories
-    "ITransactionRepository",
-    # Clients
+    "IGuardianAgent",
     "ILLMClient",
     "IMarketDataClient",
-    # Agents
-    "IGuardianAgent",
-    "IOrchestrator",
-    "IPipelineService",
     "IQuantAgent",
     "IScoutAgent",
+    "ITransactionRepository",
 ]

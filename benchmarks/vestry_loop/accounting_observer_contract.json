@@ -1,0 +1,63 @@
+{
+  "schema_version": "vestry-accounting-observer.v1",
+  "endpoint": "GET /agents/runs/{run_id}/accounting-barrier",
+  "runtime_contract": {
+    "contract_version": "vestry.run-accounting-barrier.v1",
+    "contract_fingerprint": "sha256:d8a31512088d2f85ea8dc5ecd993b428248df8b41cdb4c11c0bf9c4b73e5fa49"
+  },
+  "response": {
+    "contract_version": "vestry.run-accounting-barrier.v1",
+    "contract_fingerprint": "sha256:d8a31512088d2f85ea8dc5ecd993b428248df8b41cdb4c11c0bf9c4b73e5fa49",
+    "run_id": "string",
+    "session_id": "string",
+    "terminal_event": "run_completed|run_failed",
+    "sealed": "boolean",
+    "quiescent": "boolean",
+    "expected_jobs": "nonnegative_integer",
+    "registered_jobs": "nonnegative_integer",
+    "terminal_jobs": "nonnegative_integer",
+    "failed_jobs": "nonnegative_integer",
+    "cancelled_jobs": "nonnegative_integer",
+    "manifest_fingerprint": "sha256:<lowercase-hex>",
+    "job_kind_summaries": "object<string,job_kind_summary>",
+    "updated_at": "RFC3339_datetime"
+  },
+  "job_kind_summary": {
+    "expected_jobs": "nonnegative_integer",
+    "registered_jobs": "nonnegative_integer",
+    "terminal_jobs": "nonnegative_integer",
+    "failed_jobs": "nonnegative_integer",
+    "cancelled_jobs": "nonnegative_integer"
+  },
+  "canonical_job_kinds": [
+    "session_title",
+    "memory_extractor",
+    "shadow_evaluation"
+  ],
+  "acceptance_invariants": [
+    "contract version and fingerprint equal the frozen runtime contract",
+    "response.run_id equals requested run_id",
+    "response.session_id equals the owner-scoped benchmark session_id",
+    "sealed and quiescent are true",
+    "expected_jobs equals registered_jobs equals terminal_jobs",
+    "failed_jobs and cancelled_jobs equal zero",
+    "job-kind totals reconcile exactly to top-level totals",
+    "with memory extraction and shadow evaluation disabled, only session_title may be nonzero"
+  ],
+  "provider_attempt_reconciliation": [
+    "the immutable terminal provider_attempts summary covers chat and turn_prefetch only",
+    "every completed physical attempt has terminal provider-metered input, cached-input, output, and optional reasoning usage",
+    "provider_attempts.usage equals the terminal RunOutput usage exactly",
+    "terminal-scope ai_usage_events request and token totals equal provider_attempts exactly",
+    "session_title ai_usage_events row count equals completed session_title jobs",
+    "all run token totals equal terminal-scope tokens plus sealed session_title tokens",
+    "an unexpected scenario, provider, model, retry, failure, cancellation, in-flight attempt, missing or unknown terminal usage, or unattributed usage makes the run unevaluable"
+  ],
+  "observer_semantics": [
+    "usage correlation may add only user_id, session_id, run_id, and scenario context",
+    "job registration and sealing do not change routing, prompts, tool admission, model selection, retries, or tool execution",
+    "the run is sealed only after every expected post-turn accounting job has registered",
+    "a provider-bearing job becomes completed only after every physical attempt and its provider-metered ai_usage_events row have reconciled",
+    "failed, cancelled, partial, retried, unknown-usage, missing-usage, and unattributed provider attempts cannot be reported as a successful usage frontier"
+  ]
+}

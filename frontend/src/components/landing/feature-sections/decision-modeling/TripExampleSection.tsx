@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom'
 
+import { AttributedAnswerRenderer } from '@/components/widgets'
 import { DecisionModelingCarousel } from '../../DecisionModelingCarousel'
 import { EDUCATION_FEASIBILITY, EDUCATION_HONEST } from '../../educationCapitalModel'
 import { FeatureBlock, SectionTitle } from '../../primitives'
+import { APPLE_AFFORDABILITY_ANSWER } from '../demo-data/affordability'
 import { HkdAmount } from '../shared/HkdAmount'
 import { hkdKAmount, hkdMAmount } from '../shared/money'
-import { AffordabilityFactSpan } from './AffordabilityFactSpan'
 import { AppleVisionProVignette } from './AppleVisionProVignette'
 import { DecisionModelingChecklist } from './DecisionModelingChecklist'
 import { EducationGoalVignette } from './EducationGoalVignette'
@@ -77,13 +78,10 @@ export function TripExampleSection() {
           body="A major one-time purchase is not judged like groceries. Vestry tests post-spend emergency coverage, net-burn runway, recovery months, and concentration ratio before calling it affordable, to protect your long-term wealth trajectory."
           textFooter={
             <AffordabilityAnswerCard>
-              Yes, you can afford it, but only as a contained one-time shock. After the purchase,
-              liquid reserves still show <AffordabilityFactSpan name="appleReserveIntact" /> intact
-              and emergency coverage remains at{' '}
-              <AffordabilityFactSpan name="appleEmergencyCoverage" />. The main tradeoff is
-              recovery: the purchase is <AffordabilityFactSpan name="appleConcentrationRatio" /> of
-              current net worth and takes <AffordabilityFactSpan name="appleRecoveryTime" /> to
-              rebuild. Buy them only if the next two months do not already need that cash.
+              <AttributedAnswerRenderer
+                answer={APPLE_AFFORDABILITY_ANSWER}
+                className="[&_p]:!mb-0 [&_p]:!text-[13px] [&_p]:!leading-[1.75] [&_p]:!text-zinc-700"
+              />
             </AffordabilityAnswerCard>
           }
           reverse

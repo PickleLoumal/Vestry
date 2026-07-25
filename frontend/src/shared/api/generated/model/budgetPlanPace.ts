@@ -20,9 +20,6 @@ import type { BudgetPlanPaceHistoricalProjectedP75Amount } from './budgetPlanPac
 import type { BudgetPlanPaceHistoricalEtaDate } from './budgetPlanPaceHistoricalEtaDate'
 import type { BudgetPlanPaceHistoricalUnavailableReason } from './budgetPlanPaceHistoricalUnavailableReason'
 
-/**
- * Dynamic monthly budget pacing and historical run-out risk.
- */
 export interface BudgetPlanPace {
   status: BudgetPlanPaceStatus
   expected_amount: number

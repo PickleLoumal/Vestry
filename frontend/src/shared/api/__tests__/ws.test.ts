@@ -126,6 +126,7 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
       session_id: 's1',
       after_seq: 0,
       access_token: 'tok',
+      capabilities: ['work_activity'],
     })
 
     // A non-zero afterSeq is honored only on the very first (cold) connect,
@@ -136,6 +137,7 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
       op: 'subscribe',
       session_id: 's9',
       after_seq: 3,
+      capabilities: ['work_activity'],
     })
   })
 
@@ -148,6 +150,7 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
       op: 'subscribe',
       session_id: 's-local',
       after_seq: 0,
+      capabilities: ['work_activity'],
     })
     expect(lastSubscribe(socket)).not.toHaveProperty('access_token')
   })
@@ -166,6 +169,71 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
         globalSeq: 5,
         event: expect.objectContaining({ event: 'run_started' }),
       })
+    )
+  })
+
+  it('normalizes the removed run_started.graph field only at the replay boundary', async () => {
+    const onEnvelope = vi.fn()
+    const onProtocolViolation = vi.fn()
+    const client = new ChatWsClient({ onEnvelope, onProtocolViolation })
+    const socket = await drive(client, 's1')
+
+    socket.emit({
+      type: 'event',
+      seq: 5,
+      data: runStartedEvent({ graph: 'removed-runtime-identity' }),
+    })
+
+    expect(client.getLastSeq()).toBe(5)
+    expect(onProtocolViolation).not.toHaveBeenCalled()
+    expect(onEnvelope).toHaveBeenCalledWith({
+      globalSeq: 5,
+      event: expect.not.objectContaining({ graph: expect.anything() }),
+    })
+  })
+
+  it('dispatches live answer previews without advancing the replay cursor', async () => {
+    const onEnvelope = vi.fn()
+    const onTransientEvent = vi.fn()
+    const client = new ChatWsClient({ onEnvelope, onTransientEvent })
+    const socket = await drive(client, 's1')
+
+    socket.emit({
+      type: 'transient_event',
+      data: {
+        event: 'answer_preview_delta',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'synthesis',
+        delta: 'Hello',
+      },
+    })
+
+    expect(client.getLastSeq()).toBe(0)
+    expect(onEnvelope).not.toHaveBeenCalled()
+    expect(onTransientEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'answer_preview_delta', delta: 'Hello' })
+    )
+  })
+
+  it('surfaces invalid runtime contracts as protocol violations without consuming the cursor', async () => {
+    const onEnvelope = vi.fn()
+    const onProtocolViolation = vi.fn()
+    const client = new ChatWsClient({ onEnvelope, onProtocolViolation })
+    const socket = await drive(client, 's1')
+
+    socket.emit({
+      type: 'event',
+      seq: 7,
+      data: { event: 'run_started', run_id: 'run-corrupt', sequence: 0 },
+    })
+
+    expect(client.getLastSeq()).toBe(0)
+    expect(onEnvelope).not.toHaveBeenCalled()
+    expect(onProtocolViolation).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'ProtocolViolation' }),
+      'run-corrupt',
+      7
     )
   })
 
@@ -303,6 +371,29 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
     expect(client.getLastSeq()).toBe(5)
     expect(onEnvelope).toHaveBeenCalledTimes(1)
 
+    warn.mockRestore()
+  })
+
+  it('logs each invalid contract shape once without retaining the raw event object', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const client = new ChatWsClient({})
+    const socket = await drive(client, 's1')
+    const invalid = {
+      event: 'assistant_message',
+      run_id: 'run-1',
+      sequence: 1,
+      item_id: 'message-1',
+      phase: 'commentary',
+    }
+
+    socket.emit({ type: 'event', seq: 5, data: invalid })
+    socket.emit({ type: 'event', seq: 6, data: invalid })
+
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('assistant_message validation failed')
+    )
+    expect(warn.mock.calls[0]).toHaveLength(1)
     warn.mockRestore()
   })
 

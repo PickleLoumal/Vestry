@@ -1,4 +1,5 @@
 export interface DesktopTelemetryPreferences {
+  productAnalytics: boolean
   crashReports: boolean
   consentGranted: boolean
 }
@@ -68,6 +69,7 @@ export function normalizeTelemetryPreferences(value: unknown): DesktopTelemetryP
   const record = asRecord(value)
   const consentGranted = record?.consentGranted === true
   return {
+    productAnalytics: consentGranted && record?.productAnalytics === true,
     crashReports: consentGranted && record?.crashReports === true,
     consentGranted,
   }
@@ -126,9 +128,7 @@ function pickSafeRecord(
 ): Record<string, unknown> | undefined {
   const record = asRecord(value)
   if (!record) return undefined
-  const safe = Object.fromEntries(
-    Object.entries(record).filter(([key]) => allowedKeys.has(key))
-  )
+  const safe = Object.fromEntries(Object.entries(record).filter(([key]) => allowedKeys.has(key)))
   return Object.keys(safe).length ? safe : undefined
 }
 
@@ -142,9 +142,7 @@ function scrubContexts(value: unknown): Record<string, Record<string, unknown>> 
   return safe.length ? Object.fromEntries(safe) : undefined
 }
 
-export function scrubSentryEvent(
-  event: Record<string, unknown>
-): Record<string, unknown> {
+export function scrubSentryEvent(event: Record<string, unknown>): Record<string, unknown> {
   const user = asRecord(event.user)
   event.user = user && typeof user.id === 'string' ? { id: user.id } : undefined
 

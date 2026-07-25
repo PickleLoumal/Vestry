@@ -1,8 +1,6 @@
 import { Button } from '@/components/ui/Button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { FactSpan } from '@/components/widgets/FactSpan'
 import { cn } from '@/lib/utils'
-import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { ChevronDown, ChevronUp, MessageCircleQuestion } from 'lucide-react'
 import {
   type KeyboardEvent,
@@ -33,52 +31,6 @@ export type AskQuestionItem = {
   header: string
   multiSelect: boolean
   options: AskQuestionOption[]
-}
-
-type InlineFactRenderCtx = {
-  factLookup: ReadonlyMap<string, FactRow>
-  claimLookup: ReadonlyMap<string, VerifiedClaim>
-  selectedFactId?: string | null
-  onFactSelect?: (factId: string) => void
-}
-
-const INLINE_FACT_REF_RE = /(?:\[ref:([A-Za-z0-9_:-]+)\]|\{\{FACT:([^}]+)\}\})/g
-
-const renderInlineFactRefs = (
-  text: string,
-  ctx: InlineFactRenderCtx,
-  keyPrefix: string
-): ReactNode => {
-  const nodes: ReactNode[] = []
-  let cursor = 0
-
-  for (const [index, match] of Array.from(text.matchAll(INLINE_FACT_REF_RE)).entries()) {
-    const factId = (match[1] ?? match[2] ?? '').trim()
-    const tokenIndex = match.index ?? 0
-    if (tokenIndex > cursor) {
-      nodes.push(text.slice(cursor, tokenIndex))
-    }
-    const fact = ctx.factLookup.get(factId)
-    if (fact) {
-      nodes.push(
-        <FactSpan
-          key={`${keyPrefix}-fact-${index}-${factId}`}
-          fact={fact}
-          verification={ctx.claimLookup.get(factId) ?? null}
-          selected={ctx.selectedFactId === fact.id}
-          onSelect={ctx.onFactSelect}
-        />
-      )
-    } else {
-      nodes.push(match[0])
-    }
-    cursor = tokenIndex + match[0].length
-  }
-
-  if (cursor < text.length) {
-    nodes.push(text.slice(cursor))
-  }
-  return nodes.length > 0 ? nodes : text
 }
 
 function parseQuestions(args: Record<string, unknown>): AskQuestionItem[] | null {
@@ -151,15 +103,7 @@ function optionLetter(index: number): string {
   return String.fromCharCode(65 + index)
 }
 
-function OptionDescription({
-  description,
-  inlineFactCtx,
-  optionLabel,
-}: {
-  description: string
-  inlineFactCtx: InlineFactRenderCtx
-  optionLabel: string
-}) {
+function OptionDescription({ description }: { description: string }) {
   const descriptionRef = useRef<HTMLSpanElement | null>(null)
   const [isOverflowing, setIsOverflowing] = useState(false)
   const measureOverflow = useCallback(() => {
@@ -183,53 +127,37 @@ function OptionDescription({
         <span
           ref={descriptionRef}
           className={cn(
-            'block min-w-0 max-w-full overflow-hidden whitespace-nowrap text-zinc-400',
+            'block min-w-0 max-w-full overflow-hidden whitespace-nowrap text-[12px] text-zinc-400',
             isOverflowing &&
               '[mask-image:linear-gradient(to_right,#000_calc(100%_-_20px),transparent)]'
           )}
           onMouseEnter={measureOverflow}
         >
-          {renderInlineFactRefs(
-            description,
-            inlineFactCtx,
-            `option-description-preview-${optionLabel}`
-          )}
+          {description}
         </span>
       </TooltipTrigger>
       {isOverflowing ? (
         <TooltipContent
           side="top"
           align="end"
-          className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[11px] leading-snug text-zinc-600"
+          className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[12px] leading-snug text-zinc-600"
         >
-          {renderInlineFactRefs(
-            description,
-            inlineFactCtx,
-            `option-description-${optionLabel}`
-          )}
+          {description}
         </TooltipContent>
       ) : null}
     </Tooltip>
   )
 }
 
-function OptionCaption({
-  opt,
-  inlineFactCtx,
-}: {
-  opt: AskQuestionOption
-  inlineFactCtx: InlineFactRenderCtx
-}) {
+function OptionCaption({ opt }: { opt: AskQuestionOption }) {
   return (
     <span className="flex min-w-0 max-w-full items-center gap-2 align-middle">
       <span className="shrink-0 text-zinc-800">
-        {renderInlineFactRefs(opt.label, inlineFactCtx, `option-label-${opt.label}`)}
+        {opt.label}
       </span>
       {opt.description ? (
         <OptionDescription
           description={opt.description}
-          inlineFactCtx={inlineFactCtx}
-          optionLabel={opt.label}
         />
       ) : null}
     </span>
@@ -241,14 +169,14 @@ function OptionLetterTile({ active, letter }: { active: boolean; letter: string 
   return (
     <span
       className={cn(
-        'box-border grid h-5 w-5 shrink-0 place-items-center rounded-sm border text-[10px] font-semibold tabular-nums transition-colors',
+        'box-border flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border text-[12px] font-semibold tabular-nums transition-colors',
         active
           ? 'border-zinc-900 bg-zinc-900 text-white'
           : 'border-zinc-200 bg-transparent text-zinc-600'
       )}
       aria-hidden
     >
-      <span className="block leading-none">{letter}</span>
+      <span className="block -translate-y-px leading-none">{letter}</span>
     </span>
   )
 }
@@ -262,10 +190,6 @@ export interface AskQuestionCardProps {
   permission: ToolPermissionState
   disabled?: boolean
   className?: string
-  facts?: FactRow[]
-  verifiedClaims?: VerifiedClaim[]
-  selectedFactId?: string | null
-  onFactSelect?: (factId: string) => void
   onSubmit?: (answers: Record<string, string>) => Promise<void> | void
   onSkip?: (answers: Record<string, string>) => Promise<void> | void
   onCancel?: () => Promise<void> | void
@@ -275,10 +199,6 @@ export function AskQuestionCard({
   permission,
   disabled,
   className,
-  facts = [],
-  verifiedClaims = [],
-  selectedFactId,
-  onFactSelect,
   onSubmit,
   onSkip,
   onCancel,
@@ -296,20 +216,6 @@ export function AskQuestionCard({
   const [otherText, setOtherText] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const otherCustomInputId = useId()
-  const factLookup = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts])
-  const claimLookup = useMemo(
-    () => new Map(verifiedClaims.map((claim) => [claim.fact_id, claim])),
-    [verifiedClaims]
-  )
-  const inlineFactCtx = useMemo(
-    (): InlineFactRenderCtx => ({
-      factLookup,
-      claimLookup,
-      selectedFactId,
-      onFactSelect,
-    }),
-    [claimLookup, factLookup, onFactSelect, selectedFactId]
-  )
 
   useEffect(() => {
     setActiveIndex(0)
@@ -361,7 +267,7 @@ export function AskQuestionCard({
     return (
       <div
         className={cn(
-          'rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3 text-center text-[13px] text-zinc-500',
+          'rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3 text-center text-[12px] text-zinc-500',
           className
         )}
       >
@@ -412,29 +318,19 @@ export function AskQuestionCard({
         <div className="mt-3 space-y-3">
           {answeredQuestions.map((item) => (
             <div key={item.key} className="space-y-1">
-              <p className="m-0 text-[11px] font-medium text-zinc-500">{item.header}</p>
+              <p className="m-0 text-[12px] font-medium text-zinc-500">{item.header}</p>
               <div className="flex items-start gap-2.5">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
-                  <span className="block translate-y-px text-[13px] font-medium tabular-nums leading-none text-zinc-400">
+                  <span className="block translate-y-px text-[12px] font-medium tabular-nums leading-none text-zinc-400">
                     {item.index + 1}.
                   </span>
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="m-0 text-[13px] font-medium leading-snug text-zinc-900">
-                    {renderInlineFactRefs(
-                      item.question,
-                      inlineFactCtx,
-                      `answered-question-${item.index}`
-                    )}
+                    {item.question}
                   </p>
-                  <p className="mt-1 text-[13px] leading-snug text-zinc-600">
-                    {renderInlineFactRefs(
-                      item.answer === ASK_USER_QUESTION_SKIPPED_ANSWER
-                        ? 'Skipped'
-                        : item.answer,
-                      inlineFactCtx,
-                      `answered-answer-${item.index}`
-                    )}
+                  <p className="mt-1 text-[12px] leading-snug text-zinc-600">
+                    {item.answer === ASK_USER_QUESTION_SKIPPED_ANSWER ? 'Skipped' : item.answer}
                   </p>
                 </div>
               </div>
@@ -606,7 +502,7 @@ export function AskQuestionCard({
           >
             <ChevronUp className="size-3" />
           </Button>
-          <span className="min-w-[2.75rem] px-0.5 text-center text-[11px] tabular-nums text-zinc-500">
+          <span className="min-w-[2.75rem] px-0.5 text-center text-[12px] tabular-nums text-zinc-500">
             {safeIndex + 1} of {total}
           </span>
           <Button
@@ -624,15 +520,15 @@ export function AskQuestionCard({
       </div>
 
       <div className="mt-2 space-y-1">
-        <p className="m-0 py-[3px] text-[10px] font-medium text-zinc-400">{q.header}</p>
+        <p className="m-0 py-[3px] text-[12px] font-medium text-zinc-400">{q.header}</p>
         <p className="m-0 flex items-center gap-2.5">
           <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
-            <span className="block translate-y-px text-[13px] font-medium tabular-nums leading-none text-zinc-400">
+            <span className="block translate-y-px text-[12px] font-medium tabular-nums leading-none text-zinc-400">
               {safeIndex + 1}.
             </span>
           </span>
           <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug text-zinc-900">
-            {renderInlineFactRefs(q.question, inlineFactCtx, `question-${safeIndex}`)}
+            {q.question}
           </span>
         </p>
       </div>
@@ -665,7 +561,7 @@ export function AskQuestionCard({
                   onChange={() => toggleMulti(activeSelectionKey, opt.label)}
                 />
                 <span className="min-w-0 flex-1 text-[13px] leading-tight">
-                  <OptionCaption opt={opt} inlineFactCtx={inlineFactCtx} />
+                  <OptionCaption opt={opt} />
                 </span>
               </label>
             )
@@ -706,7 +602,7 @@ export function AskQuestionCard({
                   aria-checked={selected}
                 />
                 <span className="min-w-0 flex-1 text-[13px] leading-tight">
-                  <OptionCaption opt={opt} inlineFactCtx={inlineFactCtx} />
+                  <OptionCaption opt={opt} />
                 </span>
               </label>
             )
@@ -749,7 +645,7 @@ export function AskQuestionCard({
             <input
               id={otherCustomInputId}
               type="text"
-              className="min-w-0 flex-1 border-0 bg-transparent py-0.5 text-[13px] leading-tight text-zinc-900 outline-none ring-0 placeholder:text-zinc-400 focus:ring-0 disabled:opacity-50"
+              className="min-w-0 flex-1 border-0 bg-transparent py-0.5 text-[13px] leading-tight text-zinc-900 outline-none ring-0 placeholder:text-[12px] placeholder:text-zinc-400 focus:ring-0 disabled:opacity-50"
               placeholder="other..."
               value={otherText[activeSelectionKey] ?? ''}
               disabled={blocked}

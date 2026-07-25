@@ -1,0 +1,217 @@
+---
+title: Budgeting with Vestry Intelligence
+description: Understand how Vestry analyzes an existing budget, builds planning tiers, and prepares approval-gated replacement proposals.
+---
+
+Vestry Intelligence can analyze and redesign an existing effective monthly budget. It combines the authored plan, current execution, complete-month spending distributions, cash flow, and user decisions before proposing a change.
+
+It does not create the first plan from an empty workspace. Start with [Create and manage a budget](/docs/ledger/budgeting/create-and-manage), then use **Set with AI** or ask Vestry Intelligence to review the plan.
+
+## State the decision
+
+Specify:
+
+- the target month;
+- what is not working;
+- whether you want lower spending, better savings, less cash-flow stress, or minimal lifestyle disruption;
+- any category that must be protected or investigated;
+- any expected event that recent history cannot show.
+
+A useful request is:
+
+> Review my effective budget for this month. Compare it with recent complete months, explain which categories are structurally tight or volatile, and prepare balanced alternatives for approval. Do not assume a repeated payment is fixed without asking me.
+
+## Read the authoritative plan
+
+Vestry first reads the effective plan for the target month. This establishes:
+
+- the global amount;
+- reporting currency;
+- complete root-category allocations;
+- complete business-tag allocations;
+- monthly override or forward-template source;
+- effective month;
+- a revision identity;
+- the exact ledger, month, as-of date, timezone, and reporting scope.
+
+This read is the authored definition. It deliberately does not substitute current spending or forecasts for the saved targets.
+
+If no effective plan exists, Vestry stops instead of interpreting missing values as zero.
+
+## Analyze current execution
+
+When the decision depends on the current month, Vestry separately reads:
+
+- spent and remaining amounts;
+- utilization;
+- actual and expected pace;
+- reserve or deficit;
+- projected month-end spending;
+- daily allowance;
+- headroom;
+- run-out date and historical risk;
+- the complete category and business-tag execution views.
+
+Separating plan definition from execution prevents a temporary overspend from silently becoming the new target.
+
+## Analyze recent complete months
+
+For target setting, Vestry normally analyzes the three most recent complete calendar months and excludes the unfinished current month from the historical baseline.
+
+For each budgetable root category, the diagnostic record can include:
+
+- monthly amounts;
+- mean and median;
+- maximum;
+- variance and standard deviation;
+- coefficient of variation;
+- P75, P90, and P95;
+- active and zero-month counts;
+- anomalous months;
+- observed pattern type;
+- whether user confirmation is required.
+
+The financial context also includes:
+
+- average income;
+- average expense;
+- average net cash flow;
+- savings rate;
+- suspected fixed-cost share;
+- liquidity coverage.
+
+The point is not to make the budget imitate history. History describes what has been executable, volatile, sparse, or exceptional; the user still chooses the goal.
+
+## Understand the distribution anchors
+
+For a flexible recurring category:
+
+- **P75** is the normal target anchor;
+- **P90** is a reserve-planning bound;
+- **P95** is tail-risk evidence, not the default budget;
+- standard deviation and coefficient of variation show how stable the history is.
+
+Vestry can distinguish:
+
+- `reserve hint = P90 − P75`, the extra room between a normal target and a reserve bound;
+- `buffer need = max(0, P90 − proposed target)`, the reserve exposure left outside the category target.
+
+A volatile category should not automatically be raised to P90 or P95. Keeping part of the uncertainty in global buffer can preserve a realistic target without treating every tail event as normal.
+
+## Confirm fixed candidates
+
+A category is only a fixed candidate when the complete-month evidence shows the same positive amount across the observed window.
+
+That pattern is not proof of a contractual obligation. Vestry asks you to confirm before treating it as fixed.
+
+Names such as Housing, Rent, Tuition, or Insurance are not sufficient. A category name cannot establish amount, frequency, or contractual status.
+
+## Resolve sparse categories
+
+A category with one or fewer active months is treated as sparse.
+
+Sparse history can mean:
+
+- a new recurring cost;
+- an annual or periodic payment;
+- a one-time event;
+- missing ledger history;
+- a category that should remain at zero.
+
+Vestry asks before setting a sparse category to zero or materially reducing its existing floor.
+
+## Choose the primary goal
+
+A complete recommendation requires one dominant goal for the planning period. Vestry presents a finite choice rather than quietly optimizing for its own assumption.
+
+Typical goals include:
+
+- sustainable spending control;
+- savings improvement;
+- cash-flow stress reduction;
+- preserving lifestyle with minimal cuts.
+
+When goals conflict, the selected primary goal determines which trade-offs the proposal should prioritize.
+
+## Choose a total-budget tier
+
+Vestry combines income and history to produce three planning tiers:
+
+- **Loose** — remains close to executable history while trimming clear excess;
+- **Balanced** — aims to keep spending within average income and stop persistent net outflow;
+- **Tight** — prioritizes savings room and liquidity recovery.
+
+You choose the tier before Vestry finalizes category amounts. The system does not present one model-selected total as objectively correct.
+
+## Build complete scenarios
+
+After the goal, tier, fixed candidates, and sparse categories are resolved, Vestry can prepare one to three scenarios.
+
+Every scenario is a complete replacement snapshot containing:
+
+- global monthly amount;
+- every root expense category;
+- every supported business tag;
+- unchanged rows;
+- zero rows;
+- category and tag buffer;
+- rationale;
+- comparison with the existing plan and recent statistics.
+
+Complete snapshots prevent omitted categories from being interpreted as accidental deletions.
+
+Category allocations and tag allocations are each validated against the global total. They remain parallel views and are not added together.
+
+## Review the proposal
+
+Compare:
+
+- previous and proposed global amounts;
+- category changes;
+- business-tag changes;
+- category and tag buffer;
+- recent averages;
+- distribution statistics;
+- scenario rationale;
+- the selected month.
+
+Reject a proposal when the overall planning decision is wrong. Do not approve a scenario simply because one category looks correct.
+
+## Choose the effective scope
+
+When approving a scenario, choose:
+
+- **Only this month** for a one-month override;
+- **From this month onward** for a forward template.
+
+The scope is selected at approval because it determines how the complete plan affects future months.
+
+## Protection against stale proposals
+
+The proposal keeps the source revision and query scope from the authoritative plan read.
+
+At approval time, Vestry:
+
+- serializes the write for the ledger;
+- reads the effective plan again;
+- verifies that its revision has not changed;
+- verifies the ledger, month, as-of date, timezone, currency, and category grain;
+- rejects stale or cross-scope proposals;
+- saves the approved complete snapshot atomically.
+
+If the plan changed after the proposal was prepared, Vestry asks for a fresh analysis instead of overwriting newer work.
+
+## Verify after approval
+
+Return to **Settings → Budgeting** and open the target month. Confirm:
+
+- global amount;
+- source label;
+- category and tag allocations;
+- buffer;
+- effective scope;
+- next-month behavior for a forward template.
+
+Approval changes the plan. It does not rewrite the transactions used in the analysis.
+
+If the proposal or resulting figures are unexpected, continue to [Troubleshoot budget numbers](/docs/ledger/budgeting/troubleshooting).

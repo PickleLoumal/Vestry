@@ -13,6 +13,7 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { cn } from '@/lib/utils'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import { customFetch } from '@/shared/api'
 import type {
   SessionOrganizationResponse,
@@ -56,10 +57,13 @@ const formatRelativeTime = (dateString: string | undefined): string => {
   if (diffDays < 35) return `${Math.max(1, Math.floor(diffDays / 7))}w`
 
   // Format as date for older items
+  const timezone = getActiveProfileTimezone()
+  const yearFormatter = new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: timezone })
   return date.toLocaleDateString('en-US', {
+    timeZone: timezone,
     month: 'short',
     day: 'numeric',
-    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+    year: yearFormatter.format(date) !== yearFormatter.format(now) ? 'numeric' : undefined,
   })
 }
 
@@ -923,8 +927,8 @@ export function ChatSessionSidebar({
     ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
     : 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
   const hoverFromIdle = embedded
-    ? 'bg-gradient-to-l from-[#F3F3F4] via-[#F3F3F4]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
-    : 'bg-gradient-to-l from-[#F3F3F4] via-[#F3F3F4]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
+    ? 'bg-gradient-to-l from-[#FCFCFC] via-[#FCFCFC]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
+    : 'bg-gradient-to-l from-[#FCFCFC] via-[#FCFCFC]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
 
   const renderSessionRow = (session: SessionInfo, pinnedRow = false) => {
     const isEditing = editingSessionId === session.id

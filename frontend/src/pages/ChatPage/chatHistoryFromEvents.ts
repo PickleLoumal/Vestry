@@ -62,14 +62,6 @@ const groupEnvelopesByRun = (envelopes: RuntimeEnvelope[]): RunGroup[] => {
   for (const envelope of envelopes) {
     const { event } = envelope
     if (event.event === 'run_started') {
-      // A detached tool-permission continuation resumes the same logical run
-      // through LangGraph, whose bootstrap emits another run_started. Keep it
-      // on the existing row instead of splitting one interaction in two.
-      if (current?.runId === event.run_id) {
-        current.envelopes.push(envelope)
-        current.started ??= event
-        continue
-      }
       current = { runId: event.run_id, started: event, envelopes: [envelope] }
       groups.push(current)
       continue
@@ -131,6 +123,9 @@ export const buildChatHistoryFromEvents = (
       if (event.event === 'reasoning_delta' && typeof event.elapsed_ms === 'number') {
         maxElapsed = Math.max(maxElapsed, event.elapsed_ms)
       }
+      if (event.event === 'reasoning_window_completed') {
+        maxElapsed = Math.max(maxElapsed, event.duration_ms)
+      }
     }
     const thinkingStartTime = Date.now() - maxElapsed
 
@@ -154,6 +149,9 @@ export const buildChatHistoryFromEvents = (
     for (const { globalSeq, event } of group.envelopes) {
       if (event.event === 'reasoning_delta' && typeof event.elapsed_ms === 'number') {
         runningElapsed = event.elapsed_ms
+      }
+      if (event.event === 'reasoning_window_completed') {
+        runningElapsed = event.duration_ms
       }
       const result = projectRuntimeEvent(event, projection, {
         globalSeq,

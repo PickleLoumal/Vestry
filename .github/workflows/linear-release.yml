@@ -1,28 +1,32 @@
 name: Linear Release
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
-      release_level:
-        description: Version segment to increment
+      channel:
+        description: Desktop update channel to publish
         required: true
-        default: patch
+        default: beta
         type: choice
         options:
-          - patch
-          - minor
-          - major
+          - beta
+          - stable
+      rollout_percentage:
+        description: Percentage of installations offered this update
+        required: true
+        default: 10
+        type: number
 
 permissions:
   contents: write
 
 jobs:
-  linear-release:
-    name: Create Linear release
+  prepare-release:
+    name: Prepare immutable release
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release_version.outputs.version }}
+      tag: ${{ steps.release_version.outputs.tag }}
 
     steps:
       - name: Check out repository
@@ -30,68 +34,78 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Calculate release version
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate the single release version
         id: release_version
         shell: bash
-        env:
-          RELEASE_LEVEL: ${{ github.event.inputs.release_level || 'patch' }}
         run: |
           set -euo pipefail
 
-          current_tag="$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)"
-          if [[ "${GITHUB_EVENT_NAME}" == "push" && -n "$current_tag" ]]; then
-            version="${current_tag#v}"
-          else
-            latest_tag="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)"
-            if [[ -z "$latest_tag" ]]; then
-              if [[ "$RELEASE_LEVEL" == "major" ]]; then
-                version="1.0.0"
-              else
-                version="0.1.0"
-              fi
-            else
-              latest_version="${latest_tag#v}"
-              IFS=. read -r major minor patch <<< "$latest_version"
-              case "$RELEASE_LEVEL" in
-                major)
-                  version="$((major + 1)).0.0"
-                  ;;
-                minor)
-                  version="${major}.$((minor + 1)).0"
-                  ;;
-                patch)
-                  version="${major}.${minor}.$((patch + 1))"
-                  ;;
-                *)
-                  echo "Unsupported release level: $RELEASE_LEVEL" >&2
-                  exit 1
-                  ;;
-              esac
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "VERSION must contain a valid SemVer without a v prefix" >&2
+            exit 1
+          fi
+          node desktop/scripts/sync-release-version.mjs --check "$version"
+
+          tag="v${version}"
+          tag_created=true
+          if git rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null; then
+            tagged_commit="$(git rev-list -n 1 "$tag")"
+            if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
+              echo "$tag already points to $tagged_commit; bump VERSION before releasing $GITHUB_SHA" >&2
+              exit 1
             fi
+            tag_created=false
           fi
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "tag_created=$tag_created" >> "$GITHUB_OUTPUT"
 
-      - name: Tag release version
+      - name: Tag the validated release version
+        if: steps.release_version.outputs.tag_created == 'true'
         shell: bash
         run: |
           set -euo pipefail
-
           tag="${{ steps.release_version.outputs.tag }}"
-          if git rev-parse "$tag" >/dev/null 2>&1; then
-            echo "Tag $tag already exists; reusing it."
-            exit 0
-          fi
-
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "$tag"
+          git tag "$tag" "$GITHUB_SHA"
           git push origin "$tag"
 
-      - name: Create Linear continuous release
+  desktop-release:
+    name: Publish signed desktop release
+    needs: prepare-release
+    uses: ./.github/workflows/desktop-beta.yml
+    with:
+      channel: ${{ inputs.channel || 'beta' }}
+      rollout_percentage: ${{ inputs.rollout_percentage || 10 }}
+      release_tag: ${{ needs.prepare-release.outputs.tag }}
+    secrets: inherit
+
+  linear-release:
+    name: Complete Linear release
+    needs:
+      - prepare-release
+      - desktop-release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out release commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync completed release to Linear
         uses: linear/linear-release-action@v0
         with:
           access_key: ${{ secrets.LINEAR_ACCESS_KEY }}
-          name: Release ${{ steps.release_version.outputs.version }}
-          version: ${{ steps.release_version.outputs.version }}
+          name: Release ${{ needs.prepare-release.outputs.version }}
+          version: ${{ needs.prepare-release.outputs.version }}
+          links: |
+            GitHub Release=https://github.com/PickleLoumal/Vestry-Releases/releases/tag/${{ needs.prepare-release.outputs.tag }}

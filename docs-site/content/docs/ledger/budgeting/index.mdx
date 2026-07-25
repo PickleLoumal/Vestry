@@ -1,0 +1,99 @@
+---
+title: Budgeting
+description: Plan monthly spending, understand how the current month is pacing, and adjust the plan with Vestry Intelligence.
+---
+
+Budgeting connects one authored monthly plan to the spending recorded in your ledger. It shows what you intended to spend, what has been posted so far, how quickly the plan is being used, and whether the current trajectory is likely to remain within the limit.
+
+Open **Settings → Budgeting** to work with the plan for a selected month.
+
+## What a budget plan contains
+
+Every effective plan has:
+
+- one **global monthly budget** in the ledger reporting currency;
+- allocations to budgetable root expense categories;
+- allocations to business tags;
+- an unallocated remainder, shown as buffer;
+- an effective month;
+- a source: either a one-month override or a forward template.
+
+The global amount is the overall spending limit. It is authored by you or accepted through an approved proposal; Vestry does not silently replace it with income, historical spending, or a model-generated estimate.
+
+## Category and tag allocations are parallel views
+
+Category allocations answer **what was the spending for?** A root category such as Housing or Dining receives the spending from its child categories automatically.
+
+Business-tag allocations answer **what kind of commitment was it?** They divide the same plan across the supported budget tags used by transactions and recurring records.
+
+These are parallel views of the same spending, not two budgets added together:
+
+- the sum of category allocations must not exceed the global budget;
+- the sum of business-tag allocations must not exceed the global budget;
+- category and tag totals are validated independently;
+- one expense can appear in one category view and one business-tag view without being counted twice in the global spending total.
+
+An unallocated amount remains available as buffer. Category buffer and tag buffer are calculated independently because the two allocation views may have different levels of coverage.
+
+## The plan that applies to a month
+
+Vestry resolves one effective plan for the selected month.
+
+- A **This month** plan is an override for that month only.
+- A **From this month** plan is a template that applies from its effective month forward.
+- A later template supersedes an earlier template for later months.
+- A one-month override takes precedence over the template for its month.
+
+The source label below the month selector tells you whether you are viewing a monthly override or a template inherited from an earlier month.
+
+## Budget execution
+
+The Budgeting page combines the effective plan with eligible posted expense activity through the selected as-of date. It reports:
+
+- spent and remaining amounts;
+- overall utilization;
+- actual progress compared with expected pace;
+- reserve or deficit relative to that pace;
+- projected month-end spending;
+- likely projection range when enough history exists;
+- remaining daily allowance and headroom;
+- estimated budget run-out date;
+- historical run-out risk;
+- category and business-tag performance.
+
+The plan and its execution are related but distinct. Changing a target does not change any transaction. Correcting a transaction changes execution statistics but does not rewrite the authored plan.
+
+Continue to [Pace, forecasts, and risk](/docs/ledger/budgeting/pace-forecasts-and-risk) for the complete metric model.
+
+## Set a budget manually or with Vestry Intelligence
+
+Create the first plan manually from the Budgeting page. Enter a positive global amount and save it for the selected month or from that month onward. After the plan exists, add or revise its category and tag allocations.
+
+Vestry Intelligence can analyze an existing plan, current execution, recent complete-month distributions, income, cash flow, savings rate, and liquidity. It then helps you choose a planning goal and an overall budget tier before preparing one or more complete replacement proposals.
+
+It does not bypass your decision:
+
+- suspected fixed costs require confirmation;
+- sparse or newly observed categories are not silently reduced to zero;
+- proposed allocations remain reviewable;
+- you choose the scenario and effective scope;
+- no financial change is saved until the proposal is approved.
+
+Vestry Intelligence currently adjusts an existing effective plan. It does not create the first plan from an empty Budgeting workspace.
+
+Read [Budgeting with Vestry Intelligence](/docs/ledger/budgeting/vestry-intelligence) for the full analysis and approval chain.
+
+## What affects budget numbers
+
+Budget calculations use the ledger reporting currency and the ledger's user-local month and as-of date. Transfers are not spending. Child category activity rolls up to its budgetable root category. Transactions or recurring records configured to stay out of budget reporting do not contribute to live budget execution.
+
+Budget comparison amounts are created under a specific reporting-currency scope. Review [Native and reporting currency](/docs/ledger/currency/native-and-reporting#before-changing-it) before changing that currency after plans exist.
+
+When a number looks wrong, inspect the owning records before changing the budget merely to make the comparison look correct. Use [Troubleshoot budget numbers](/docs/ledger/budgeting/troubleshooting) to trace the effective plan, transactions, exclusions, category paths, tags, and historical data.
+
+## Continue
+
+- [Create and manage a budget](/docs/ledger/budgeting/create-and-manage)
+- [Understand pace, forecasts, and risk](/docs/ledger/budgeting/pace-forecasts-and-risk)
+- [Budgeting with Vestry Intelligence](/docs/ledger/budgeting/vestry-intelligence)
+- [Troubleshoot budget numbers](/docs/ledger/budgeting/troubleshooting)

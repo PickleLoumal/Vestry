@@ -2,9 +2,27 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from vestry.presentation.schemas.accounts import CardNetwork, normalize_card_last4
+
+
+class LedgerAccountIdentitySnapshot(BaseModel):
+    """Account identity captured with a ledger read result."""
+
+    model_config = ConfigDict(strict=True)
+
+    account_id: str
+    account_name: str
+    card_network: CardNetwork
+    card_last4: str | None = None
+
+    @field_validator("card_last4")
+    @classmethod
+    def validate_card_last4(cls, value: str | None) -> str | None:
+        return normalize_card_last4(value)
 
 
 class LedgerCurrencyTotal(BaseModel):
@@ -34,7 +52,7 @@ class LedgerRecentSpendingMatch(BaseModel):
     candidate_source: str
 
 
-class LedgerRecentSpendingItem(BaseModel):
+class LedgerRecentSpendingItem(LedgerAccountIdentitySnapshot):
     model_config = ConfigDict(strict=True)
 
     id: str
@@ -62,17 +80,17 @@ class LedgerRecentSpendingReadResponse(BaseModel):
     period: LedgerReadPeriod
 
 
-class LedgerAccountRepaymentSummary(BaseModel):
+class LedgerAccountRepaymentSummary(LedgerAccountIdentitySnapshot):
     model_config = ConfigDict(strict=True)
 
-    account_id: str
-    account_name: str
     currency: str
     due_date: str | None = None
     amount_due: float | None = None
     minimum_payment_due: float | None = None
     status: str
     source: str
+    amount_kind: Literal["open_cycle_forecast", "settlement_remaining_due"]
+    recommendation_allowed: bool
 
 
 class LedgerAccountReadItem(BaseModel):
@@ -81,7 +99,6 @@ class LedgerAccountReadItem(BaseModel):
     id: str
     name: str
     type: str
-    subtype: str | None = None
     currency_code: str
     current_balance: float
     current_balance_reporting: float | None = None
@@ -89,11 +106,16 @@ class LedgerAccountReadItem(BaseModel):
     account_role: str | None = None
     include_net_worth: bool
     notes: str | None = None
-    card_network: str = "generic"
+    card_network: CardNetwork = "generic"
     card_last4: str | None = None
     credit_card: dict[str, Any] | None = None
     last_activity_date: str | None = None
     repayment_summary: LedgerAccountRepaymentSummary | None = None
+
+    @field_validator("card_last4")
+    @classmethod
+    def validate_card_last4(cls, value: str | None) -> str | None:
+        return normalize_card_last4(value)
 
 
 class LedgerAccountsReadResponse(BaseModel):
@@ -104,21 +126,42 @@ class LedgerAccountsReadResponse(BaseModel):
     credit_card_repayment_summaries: list[LedgerAccountRepaymentSummary]
 
 
+class LedgerSubscriptionReadItem(LedgerAccountIdentitySnapshot):
+    model_config = ConfigDict(strict=False, extra="allow")
+
+    id: str
+    name: str
+    amount: float
+    currency: str
+
+
 class LedgerSubscriptionDuplicateGroup(BaseModel):
     model_config = ConfigDict(strict=False)
 
     group_id: str
     reason: str
-    subscriptions: list[dict[str, Any]]
+    subscriptions: list[LedgerSubscriptionReadItem]
+
+
+class LedgerSubscriptionFrequencyTotal(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    frequency: str
+    currency: str
+    amount: float
+    count: int
 
 
 class LedgerSubscriptionsReadResponse(BaseModel):
     model_config = ConfigDict(strict=False)
 
-    subscriptions: list[dict[str, Any]]
+    subscriptions: list[LedgerSubscriptionReadItem]
     count: int
     active_only: bool
     duplicate_groups: list[LedgerSubscriptionDuplicateGroup]
+    frequency_currency_totals: list[LedgerSubscriptionFrequencyTotal] = Field(
+        default_factory=list
+    )
 
 
 class LedgerCardStatementForecast(BaseModel):
@@ -148,11 +191,9 @@ class LedgerPendingCardStatement(BaseModel):
     is_confirmed: bool
 
 
-class LedgerCardStatementPreviewItem(BaseModel):
+class LedgerCardStatementPreviewItem(LedgerAccountIdentitySnapshot):
     model_config = ConfigDict(strict=True)
 
-    account_id: str
-    account_name: str
     currency: str
     forecast: LedgerCardStatementForecast
     pending_statement: LedgerPendingCardStatement | None = None
@@ -165,17 +206,106 @@ class LedgerCardStatementReadResponse(BaseModel):
     count: int
 
 
-class LedgerUpcomingPaymentItem(BaseModel):
+class LedgerSubscriptionObligationDetail(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    source_type: Literal["installment", "subscription", "card_statement"]
+    frequency: str
+    source_status: str
+    category_id: str | None = None
+    category_name: str | None = None
+    category_path: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    auto_post: bool
+    billing_anchor_date: str | None = None
+    source_url: str | None = None
+    active: bool
+
+
+class LedgerInstallmentObligationDetail(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    frequency: str
+    source_status: str
+    category_id: str | None = None
+    category_name: str | None = None
+    category_path: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    auto_post: bool
+    payment_number: int
+    installments_total: int
+    installments_paid: int
+    remaining_payments: int
+    total_amount: float | None = None
+    original_amount: float | None = None
+    fee_per_period: float | None = None
+    source_transaction_id: str | None = None
+
+
+class LedgerCardStatementObligationDetail(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    statement_id: str
+    source_status: str
+    settlement_remaining_due: float
+    remaining_due: float
+    statement_balance: float | None = None
+    minimum_payment_due: float | None = None
+    paid_amount: float | None = None
+    closing_date: str | None = None
+    is_confirmed: bool
+    cycle_state: str | None = None
+    obligation_state: str | None = None
+    reminder_reason: str | None = None
+    amount_kind: Literal["settlement_remaining_due"]
+
+
+class _LedgerUpcomingPaymentBase(LedgerAccountIdentitySnapshot):
+    model_config = ConfigDict(strict=True)
+
     source_id: str
+    occurrence_key: str
     name: str
     amount: float
     currency: str
     due_date: str
-    account_id: str
-    status: str
+    status: Literal["upcoming", "due", "overdue"]
+    scope_fingerprint: str
+
+
+class LedgerSubscriptionUpcomingPaymentItem(_LedgerUpcomingPaymentBase):
+    source_type: Literal["subscription"]
+    detail_snapshot: LedgerSubscriptionObligationDetail
+
+
+class LedgerInstallmentUpcomingPaymentItem(_LedgerUpcomingPaymentBase):
+    source_type: Literal["installment"]
+    detail_snapshot: LedgerInstallmentObligationDetail
+
+
+class LedgerCardStatementUpcomingPaymentItem(_LedgerUpcomingPaymentBase):
+    source_type: Literal["card_statement"]
+    detail_snapshot: LedgerCardStatementObligationDetail
+
+
+LedgerUpcomingPaymentItem = Annotated[
+    LedgerSubscriptionUpcomingPaymentItem
+    | LedgerInstallmentUpcomingPaymentItem
+    | LedgerCardStatementUpcomingPaymentItem,
+    Field(discriminator="source_type"),
+]
+
+
+class LedgerObligationQueryScope(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    entity_scope: str
+    as_of: str
+    horizon_start: str
+    horizon_date: str
+    timezone: str
+    include_overdue: bool
+    source_types: list[Literal["installment", "subscription", "card_statement"]]
+    scope_fingerprint: str
 
 
 class LedgerUpcomingPaymentSummary(BaseModel):
@@ -187,15 +317,37 @@ class LedgerUpcomingPaymentSummary(BaseModel):
     count: int
 
 
+class LedgerObligationProjectionIssue(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    source_type: Literal["installment", "subscription", "card_statement"]
+    source_id: str | None = None
+    code: str
+    reason: str
+
+
+class LedgerObligationAvailability(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    state: Literal["available", "partial", "unavailable"]
+    reason: str | None = None
+    issues: list[LedgerObligationProjectionIssue] = Field(default_factory=list)
+
+
 class LedgerUpcomingPaymentsReadResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
+    availability: LedgerObligationAvailability
     obligations: list[LedgerUpcomingPaymentItem]
     count: int
     horizon_days: int
     include_overdue: bool
     as_of: str
     horizon_date: str
+    timezone: str
+    source_types: list[Literal["installment", "subscription", "card_statement"]]
+    scope_fingerprint: str
+    query_scope: LedgerObligationQueryScope
     summary: list[LedgerUpcomingPaymentSummary]
 
 

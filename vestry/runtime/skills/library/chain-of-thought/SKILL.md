@@ -40,4 +40,4 @@ Follow this process when you choose to use it:
 - Summarize key supporting evidence
 - Note any caveats or limitations
 
-Remember: user-visible numbers from tools still require the **fact-citation** protocol (`[ref:…]` only, no raw digits from ledger data).
+Remember: user-visible tool quantities and factual claims still follow the system's inline attribution contract (`[value:e_…]` for exact quantities and `[cite:e_…,e_…]` for claim support).

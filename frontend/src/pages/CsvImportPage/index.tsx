@@ -16,17 +16,10 @@ import {
   uploadCsvImport,
 } from '@/features/csv-import'
 import type { CsvImportSession } from '@/features/csv-import'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useCallback, useEffect, useState } from 'react'
 
 const POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
-const UPDATED_AT_FORMATTER = new Intl.DateTimeFormat('en-HK', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-})
-
 function mergeSessionHistory(
   primary: CsvImportSession[],
   secondary: CsvImportSession[]
@@ -55,9 +48,18 @@ function formatRowCount(session: CsvImportSession): string {
   return `${count.toLocaleString()} ${count === 1 ? 'row' : 'rows'}`
 }
 
-function formatUpdatedAt(value: string): string {
+function formatUpdatedAt(value: string, timezone: string): string {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : UPDATED_AT_FORMATTER.format(date)
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat('en-HK', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: timezone,
+      }).format(date)
 }
 
 function historyActionLabel(status: CsvImportSession['status']): string {
@@ -65,6 +67,7 @@ function historyActionLabel(status: CsvImportSession['status']): string {
 }
 
 interface CsvImportHistoryProps {
+  timezone: string
   sessions: CsvImportSession[]
   loading: boolean
   error: string | null
@@ -76,6 +79,7 @@ interface CsvImportHistoryProps {
 }
 
 function CsvImportHistory({
+  timezone,
   sessions,
   loading,
   error,
@@ -126,7 +130,7 @@ function CsvImportHistory({
                   <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-500">
                     <CsvImportStatusBadge status={session.status} />
                     <span className="tabular-nums">{formatRowCount(session)}</span>
-                    <span>Updated {formatUpdatedAt(session.updated_at)}</span>
+                    <span>Updated {formatUpdatedAt(session.updated_at, timezone)}</span>
                   </p>
                 </div>
                 <div className="flex items-center justify-end gap-2">
@@ -163,6 +167,7 @@ function CsvImportHistory({
 }
 
 export function CsvImportPage() {
+  const profileTimezone = useProfileTimezone()
   const [file, setFile] = useState<File | null>(null)
   const [sessions, setSessions] = useState<CsvImportSession[]>([])
   const [activeSession, setActiveSession] = useState<CsvImportSession | null>(null)
@@ -301,7 +306,7 @@ export function CsvImportPage() {
 
             <section
               aria-labelledby="csv-upload-heading"
-              className="divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200"
+              className="overflow-hidden rounded-[16px] border border-zinc-200"
             >
               <div className="p-4 sm:p-5">
                 <h2
@@ -320,7 +325,7 @@ export function CsvImportPage() {
                 />
               </div>
 
-              <div className="flex items-center justify-end p-4 sm:p-5">
+              <div className="flex items-center justify-end px-4 py-3 sm:px-5">
                 <Button type="button" size="sm" disabled={!file || pending} onClick={handleUpload}>
                   {pending ? 'Uploading…' : 'Upload and analyze'}
                 </Button>
@@ -340,6 +345,7 @@ export function CsvImportPage() {
             ) : null}
 
             <CsvImportHistory
+              timezone={profileTimezone}
               sessions={sessions}
               loading={historyLoading}
               error={historyError}

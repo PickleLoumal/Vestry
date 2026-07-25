@@ -89,8 +89,8 @@ REMEMBER_TOOL_SCHEMA: dict[str, Any] = {
             "description": (
                 "Markdown body with separate paragraphs: durable fact, "
                 "'**Why:** ...', then '**How to apply:** ...'. ≤2000 "
-                "chars. Do NOT paste live numbers, [ref:...] tokens, "
-                "or transient state."
+                "chars. Do NOT paste live numbers, turn-local [value:...] "
+                "or [cite:...] aliases, or transient state."
             ),
         },
         "supersedes_id": {

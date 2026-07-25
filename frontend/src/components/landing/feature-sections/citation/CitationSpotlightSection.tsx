@@ -1,46 +1,15 @@
 import citationBackgroundUrl from '@/assets/landing/citation-background.png'
-import { StructuredDocumentRenderer } from '@/components/widgets'
-import { FactHoverCard } from '@/components/widgets/FactSpan'
-import { cn } from '@/lib/utils'
+import { AttributedAnswerRenderer } from '@/components/widgets'
 import { motion, useScroll, useTransform } from 'framer-motion'
 import { useLayoutEffect, useRef } from 'react'
 
 import { ScrollReveal } from '../../motion'
 import {
-  DEMO_CHECKUP_FACTS,
-  DEMO_CHECKUP_VERIFICATIONS,
+  DEMO_CHECKUP_ANSWER,
   LEDGER_ADVANTAGE_POINTS,
-  SPOTLIGHT_ANSWER_PARTS,
   SPOTLIGHT_ANSWER_TYPOGRAPHY,
-  SPOTLIGHT_STATIC_CARDS,
 } from '../demo-data/citation'
 import { setupCitationAdvantageTransitionAnimation } from './animation'
-
-const spotlightVerificationByFactId = new Map(
-  DEMO_CHECKUP_VERIFICATIONS.map((verification) => [verification.fact_id, verification])
-)
-
-function SpotlightStaticHoverCards() {
-  return (
-    <div className="pointer-events-none absolute inset-0 z-20 hidden lg:block" aria-hidden>
-      {SPOTLIGHT_STATIC_CARDS.map((card) => {
-        const fact = DEMO_CHECKUP_FACTS.find((item) => item.id === card.factId)
-        if (!fact) return null
-
-        return (
-          <div key={card.factId} className={cn('absolute origin-top-left', card.className)}>
-            <FactHoverCard
-              fact={fact}
-              verification={spotlightVerificationByFactId.get(card.factId)}
-              tone="glass"
-              className="w-[252px]"
-            />
-          </div>
-        )
-      })}
-    </div>
-  )
-}
 
 export function CitationSpotlightSection() {
   const revealRef = useRef<HTMLElement>(null)
@@ -102,15 +71,12 @@ export function CitationSpotlightSection() {
               }}
             >
               <div className={SPOTLIGHT_ANSWER_TYPOGRAPHY}>
-                <StructuredDocumentRenderer
-                  parts={SPOTLIGHT_ANSWER_PARTS}
-                  facts={DEMO_CHECKUP_FACTS}
-                  verifiedClaims={DEMO_CHECKUP_VERIFICATIONS}
-                  factHoverTone="dark"
+                <AttributedAnswerRenderer
+                  answer={DEMO_CHECKUP_ANSWER}
+                  initialOpenEvidenceId="liquid"
                 />
               </div>
             </div>
-            <SpotlightStaticHoverCards />
           </div>
         </ScrollReveal>
 

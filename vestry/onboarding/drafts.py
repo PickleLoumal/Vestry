@@ -22,7 +22,6 @@ from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.onboarding.models import OnboardingStep
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
-    AccountSubtype,
     CardNetwork,
     CreditCardProfileInput,
 )
@@ -186,8 +185,7 @@ class ProfileGoalsDraft(_DraftModel):
 class AccountDraft(_DraftModel):
     draft_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=255)
-    account_type: Literal["asset", "liability"] = "asset"
-    subtype: AccountSubtype | None = None
+    account_type: Literal["asset", "liability", "credit_card"] = "asset"
     currency_code: str = Field(min_length=3, max_length=3)
     opening_balance: float = 0.0
     include_net_worth: bool = True
@@ -198,8 +196,6 @@ class AccountDraft(_DraftModel):
 
     def to_application_payload(self) -> dict[str, Any]:
         raw = self.model_dump(exclude={"draft_id"})
-        if self.subtype in {"credit_card", "loan", "line_of_credit"}:
-            raw["account_type"] = "liability"
         validated = AccountCreateRequest.model_validate(raw)
         return {
             "draft_id": self.draft_id,
@@ -231,7 +227,6 @@ class LegacyAccountsDraft(_DraftModel):
 class CashAccountDraft(_DraftModel):
     draft_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=255)
-    subtype: Literal["cash", "checking", "savings", "e_wallet"] | None = None
     currency_code: str = Field(min_length=3, max_length=3)
     balance: float
 

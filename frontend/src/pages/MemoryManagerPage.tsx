@@ -6,27 +6,32 @@
  *   - MemoryCard list   → render rows for the active filter
  *   - Create dialog     → mutate via the admin endpoints
  *   - Detail dialog     → inspect the full memory body
- *   - Dream profile link → edit the profile maintained by the Dream automation
+ *   - Dream preview     → open the profile maintained by the Dream automation
  *
  * Auth gating happens upstream in `RequireUser`.
  */
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { MEMORY_CARD_SURFACE_CLASS, MemoryCard } from '@/components/memory/MemoryCard'
+import { DreamProfilePreview } from '@/components/memory/DreamProfilePreview'
+import { MemoryCard } from '@/components/memory/MemoryCard'
 import { MemoryCreateDialog } from '@/components/memory/MemoryCreateDialog'
 import { MemoryDetailDialog } from '@/components/memory/MemoryDetailDialog'
 import { MEMORY_TYPES } from '@/components/memory/memoryTypes'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent } from '@/components/ui/Card'
+import { CardContent } from '@/components/ui/Card'
+import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
+import { VestryCard } from '@/components/ui/VestryCard'
+import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
+import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useUserAuth } from '@/contexts/UserAuthContext'
-import { useCuratedList } from '@/hooks/useCuratedMemory'
+import { useCuratedList, useDreamProfile } from '@/hooks/useCuratedMemory'
 import { UserApiError } from '@/lib/userClient'
-import { cn } from '@/lib/utils'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
-import { Plus, RefreshCw, Sparkles } from 'lucide-react'
+import { Alert02Icon, BookOpen02Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 
 const ALL_TYPES_KEY = '__all__'
 
@@ -35,6 +40,7 @@ interface MemoryListBodyProps {
   error: unknown
   memories: CuratedMemoryItem[]
   memoryTypeFilter?: string
+  onCreate: () => void
   onOpen: (memory: CuratedMemoryItem) => void
 }
 
@@ -43,14 +49,15 @@ function MemoryListBody({
   error,
   memories,
   memoryTypeFilter,
+  onCreate,
   onOpen,
 }: MemoryListBodyProps) {
   if (isLoading) {
     return (
       <div className="space-y-3">
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-32 w-full" />
+        <Skeleton className="h-32 w-full rounded-[18px]" />
+        <Skeleton className="h-32 w-full rounded-[18px]" />
+        <Skeleton className="h-32 w-full rounded-[18px]" />
       </div>
     )
   }
@@ -58,19 +65,63 @@ function MemoryListBody({
     const message =
       error instanceof UserApiError ? error.message : 'Failed to load curated memories.'
     return (
-      <Card className={MEMORY_CARD_SURFACE_CLASS}>
-        <CardContent className="py-6 text-sm text-red-900">{message}</CardContent>
-      </Card>
+      <VestryCard>
+        <CardContent className="flex min-h-20 items-center justify-center py-6">
+          <VestryStatusPill
+            icon={<HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden />}
+          >
+            {message}
+          </VestryStatusPill>
+        </CardContent>
+      </VestryCard>
     )
   }
   if (memories.length === 0) {
-    const suffix = memoryTypeFilter ? ` of type "${memoryTypeFilter}"` : ''
     return (
-      <Card className={MEMORY_CARD_SURFACE_CLASS}>
-        <CardContent className="py-10 text-center text-sm text-zinc-500">
-          No curated memories{suffix} for your account.
+      <VestryCard>
+        <CardContent
+          className="flex min-h-44 flex-col items-center justify-center gap-4 px-6 py-10 text-center"
+          role="status"
+        >
+          {memoryTypeFilter ? (
+            <EmptyFilterIllustration />
+          ) : (
+            <HugeiconsIcon
+              icon={BookOpen02Icon}
+              size={20}
+              strokeWidth={1.6}
+              className="text-zinc-500"
+              aria-hidden
+            />
+          )}
+          <div className="space-y-1.5">
+            <p className="text-[13px] font-normal tracking-[-0.01em] text-zinc-500">
+              {memoryTypeFilter ? 'No memories matching this filter' : 'No memories yet'}
+            </p>
+            {!memoryTypeFilter ? (
+              <p className="text-[12px] leading-5 text-zinc-400">
+                Add details Vestry should remember for future conversations.
+              </p>
+            ) : null}
+          </div>
+          {!memoryTypeFilter ? (
+            <button
+              type="button"
+              onClick={onCreate}
+              className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+            >
+              <HugeiconsIcon
+                icon={PlusSignIcon}
+                size={14}
+                strokeWidth={1.8}
+                className="shrink-0 text-zinc-500"
+                aria-hidden
+              />
+              New memory
+            </button>
+          ) : null}
         </CardContent>
-      </Card>
+      </VestryCard>
     )
   }
   return (
@@ -90,6 +141,7 @@ export function MemoryManagerPage() {
   const [selectedMemory, setSelectedMemory] = useState<CuratedMemoryItem | null>(null)
 
   const list = useCuratedList({}, { enabled: Boolean(userId) })
+  const dreamProfile = useDreamProfile(userId, { enabled: Boolean(userId) })
   const allMemories = useMemo(() => list.data?.memories ?? [], [list.data?.memories])
 
   const groupedCounts = useMemo(() => {
@@ -128,29 +180,6 @@ export function MemoryManagerPage() {
     <div className="flex h-full w-full flex-col bg-white">
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Memory' }]}
-        actions={
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => list.refetch()}
-              disabled={!userId || list.isFetching}
-              data-testid="memory-refresh"
-            >
-              <RefreshCw
-                className={`mr-1.5 h-3.5 w-3.5 ${list.isFetching ? 'animate-spin' : ''}`}
-              />
-              Refresh
-            </Button>
-            <Button type="button" variant="outline" size="sm" asChild data-testid="dream-page-link">
-              <Link to="/settings/memory/dream">
-                <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-                Dream profile
-              </Link>
-            </Button>
-          </>
-        }
       />
       <main
         className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12"
@@ -164,52 +193,76 @@ export function MemoryManagerPage() {
             </p>
           </header>
 
+          {userId ? (
+            <div className="mb-8">
+              <DreamProfilePreview
+                profile={dreamProfile.data ?? null}
+                isLoading={dreamProfile.isLoading}
+                error={dreamProfile.error}
+              />
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2">
               {userId
                 ? filterOptions.map((filter) => {
                     const selected = activeType === filter.value
                     return (
-                      <Button
+                      <VestryFilterPill
                         key={filter.value}
-                        type="button"
-                        variant={selected ? 'secondary' : 'outline'}
-                        size="sm"
-                        aria-pressed={selected}
+                        label={filter.label}
+                        count={filter.count}
+                        selected={selected}
                         onClick={() => setActiveType(filter.value)}
                         data-testid={filter.testId}
-                        className={cn(
-                          'gap-2 rounded-full px-3',
-                          selected ? 'border-zinc-300 bg-zinc-100 text-zinc-950' : 'bg-white'
-                        )}
-                      >
-                        <span>{filter.label}</span>
-                        <span className="text-xs text-zinc-500">{filter.count}</span>
-                      </Button>
+                      />
                     )
                   })
                 : null}
             </div>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setCreateOpen(true)}
-              disabled={!userId}
-              data-testid="memory-create-open"
-              className="gap-2 rounded-full px-3"
-            >
-              <Plus className="size-3.5" />
-              New memory
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                onClick={() => {
+                  void list.refetch()
+                  void dreamProfile.refetch()
+                }}
+                disabled={!userId || list.isFetching || dreamProfile.isFetching}
+                data-testid="memory-refresh"
+                aria-label="Refresh memories"
+                title="Refresh"
+                className="rounded-full border-black/[0.06] text-zinc-400 hover:bg-zinc-50 hover:text-zinc-600"
+              >
+                <RefreshCw
+                  className={`size-3 ${
+                    list.isFetching || dreamProfile.isFetching ? 'animate-spin' : ''
+                  }`}
+                />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setCreateOpen(true)}
+                disabled={!userId}
+                data-testid="memory-create-open"
+                className="gap-2 rounded-full px-3"
+              >
+                <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+                New memory
+              </Button>
+            </div>
           </div>
 
           <div className="mt-6 min-w-0">
             {!userId ? (
-              <Card className={MEMORY_CARD_SURFACE_CLASS}>
+              <VestryCard>
                 <CardContent className="py-10 text-center text-sm text-zinc-500">
                   Sign in to view your curated memories.
                 </CardContent>
-              </Card>
+              </VestryCard>
             ) : (
               <div className="flex flex-col gap-4">
                 <MemoryListBody
@@ -217,6 +270,7 @@ export function MemoryManagerPage() {
                   error={list.error}
                   memories={displayedMemories}
                   memoryTypeFilter={memoryTypeFilter}
+                  onCreate={() => setCreateOpen(true)}
                   onOpen={setSelectedMemory}
                 />
               </div>

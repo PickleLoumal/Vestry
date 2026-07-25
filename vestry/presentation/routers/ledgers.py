@@ -7,11 +7,14 @@ Provides ledger settings and ledger-scoped analytics endpoints.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from vestry.application.services.ledger_reads import LedgerReadService
+from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
+from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.ledger import LedgerRepository
@@ -69,11 +72,16 @@ async def read_upcoming_payments(
     current_user: CurrentUser = Depends(get_current_user),
     horizon_days: int = Query(7, ge=0, le=365),
     include_overdue: bool = Query(True),
+    source_types: list[
+        Literal["subscription", "installment", "card_statement"]
+    ]
+    | None = Query(None),
 ) -> LedgerUpcomingPaymentsReadResponse:
     with ledger_owner_scope(current_user.actor):
         payload = await LedgerReadService().upcoming_payments(
             horizon_days=horizon_days,
             include_overdue=include_overdue,
+            source_types=source_types,
         )
     return LedgerUpcomingPaymentsReadResponse.model_validate(payload)
 
@@ -192,11 +200,16 @@ async def get_ledger_cashflow(
         ledger_id=ledger_id,
         owner_user_id=current_user.actor,
     )
+    window = CashFlowWindow.resolve(
+        mode=CashFlowWindowMode.TRAILING_MONTHS,
+        months=months,
+        as_of=ledger_business_date(),
+    )
     try:
-        items = await repo.get_monthly_cashflow(months=months)
+        items = await repo.get_monthly_cashflow(window=window)
     except MissingFxRatesError as exc:
         raise missing_fx_http_exception(exc) from exc
-    return {"items": items, "total": len(items)}
+    return {"items": items, "total": len(items), "window": window.metadata()}
 
 
 @router.get(
@@ -207,19 +220,33 @@ async def get_ledger_category_breakdown(
     current_user: CurrentUser = Depends(get_current_user),
     ledger_id: str = Path(..., description="Ledger ID"),
     account_type: str = Query("Expense"),
+    months: int = Query(6, ge=1, le=60),
+    category_view: CategoryView = Query(CategoryView.ROOT),
 ) -> dict[str, Any]:
     repo = LedgerAnalyticsRepository(
         ledger_id=ledger_id,
         owner_user_id=current_user.actor,
     )
     try:
-        rows = await repo.get_category_breakdown(account_type=account_type)
+        window = CashFlowWindow.resolve(
+            mode=CashFlowWindowMode.COMPLETE_MONTHS,
+            months=months,
+            as_of=ledger_business_date(),
+        )
+        scope = FinancialAnalysisScope.create(
+            ledger_id=await repo.resolved_ledger_id(),
+            window=window,
+            reporting_currency=await repo.get_reporting_currency(),
+            category_view=category_view,
+        )
+        rows = await repo.get_category_breakdown(
+            account_type=account_type,
+            scope=scope,
+        )
     except MissingFxRatesError as exc:
         raise missing_fx_http_exception(exc) from exc
     return {
-        "items": [
-            {"name": name, "amount_display": amount_display}
-            for name, amount_display in rows
-        ],
+        "items": rows,
         "total": len(rows),
+        "analysis_scope": scope.metadata(),
     }

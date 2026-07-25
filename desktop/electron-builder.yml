@@ -21,6 +21,8 @@ files:
   - package.json
 
 extraResources:
+  - from: assets
+    to: menubar
   - from: resources/backend
     to: backend
   - from: resources/python
@@ -34,11 +36,23 @@ extraResources:
 
 asar: true
 npmRebuild: false
+artifactName: "Vestry-${version}-${arch}.${ext}"
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
 
 mac:
+  icon: build/icon.png
   category: public.app-category.finance
   minimumSystemVersion: "12.0"
   hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.inherit.plist
   notarize: true
   target:
     - target: dmg
@@ -49,9 +63,11 @@ mac:
 dmg:
   writeUpdateInfo: false
 
-# electron-updater feed. Fill in the real owner/repo when the GitHub
-# repository is public, and set updates.enabled=true in app-config.json.
+# Signed beta updates are published as GitHub prereleases. Stable releases use
+# the same repository with the "latest" channel and releaseType=release.
 publish:
   provider: github
-  owner: VESTRY_GITHUB_OWNER
-  repo: VESTRY_GITHUB_REPO
+  owner: PickleLoumal
+  repo: Vestry-Releases
+  channel: beta
+  releaseType: prerelease

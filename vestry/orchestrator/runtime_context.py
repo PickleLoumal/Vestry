@@ -1,7 +1,7 @@
 """Per-request runtime identity carried via ``contextvars``.
 
 The orchestrator's tool dispatch path
-(``vestry.orchestrator.responses_loop.ResponsesAgentLoop``) calls handlers
+(``vestry.runtime.loop.model_loop.ModelToolLoop``) calls handlers
 with only the LLM-supplied ``arguments`` dict — there is no slot for
 request-scoped identity (``user_id``, ``session_id``).
 
@@ -40,6 +40,9 @@ _RUN_ID_CV: ContextVar[str | None] = ContextVar("vestry_runtime_run_id", default
 _AUTOMATION_ID_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_automation_id", default=None
 )
+_AUTOMATION_RUN_ID_CV: ContextVar[str | None] = ContextVar(
+    "vestry_runtime_automation_run_id", default=None
+)
 _AUTOMATION_ATTEMPT_ID_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_automation_attempt_id", default=None
 )
@@ -72,6 +75,10 @@ def get_runtime_automation_id() -> str | None:
     return _AUTOMATION_ID_CV.get()
 
 
+def get_runtime_automation_run_id() -> str | None:
+    return _AUTOMATION_RUN_ID_CV.get()
+
+
 def get_runtime_automation_attempt_id() -> str | None:
     return _AUTOMATION_ATTEMPT_ID_CV.get()
 
@@ -99,6 +106,7 @@ def set_runtime_identity(
     session_id: str | None,
     run_id: str | None = None,
     automation_id: str | None = None,
+    automation_run_id: str | None = None,
     automation_attempt_id: str | None = None,
     provider: str | None = None,
     provider_model: str | None = None,
@@ -115,6 +123,9 @@ def set_runtime_identity(
     session_token: Token[str | None] = _SESSION_ID_CV.set(session_id)
     run_token: Token[str | None] = _RUN_ID_CV.set(run_id)
     automation_token: Token[str | None] = _AUTOMATION_ID_CV.set(automation_id)
+    automation_run_token: Token[str | None] = _AUTOMATION_RUN_ID_CV.set(
+        automation_run_id
+    )
     attempt_token: Token[str | None] = _AUTOMATION_ATTEMPT_ID_CV.set(
         automation_attempt_id
     )
@@ -130,6 +141,7 @@ def set_runtime_identity(
         _SESSION_ID_CV.reset(session_token)
         _RUN_ID_CV.reset(run_token)
         _AUTOMATION_ID_CV.reset(automation_token)
+        _AUTOMATION_RUN_ID_CV.reset(automation_run_token)
         _AUTOMATION_ATTEMPT_ID_CV.reset(attempt_token)
         _USER_ID_CV.reset(user_token)
 
@@ -137,6 +149,7 @@ def set_runtime_identity(
 __all__ = [
     "get_runtime_automation_attempt_id",
     "get_runtime_automation_id",
+    "get_runtime_automation_run_id",
     "get_runtime_current_route",
     "get_runtime_provider",
     "get_runtime_provider_model",

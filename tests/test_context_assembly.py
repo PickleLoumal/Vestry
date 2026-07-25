@@ -1,0 +1,835 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.runtime.chat_run_events import (
+    ITEM_KIND_CONTEXT_CHECKPOINT,
+    ITEM_KIND_EMITTED_EVENT,
+    ITEM_KIND_RESPONSE_ITEM,
+)
+from vestry.runtime.contracts import RunOutput
+from vestry.runtime.loop.context_assembly import (
+    ChatRunEventsTranscriptStore,
+    ContextAssembler,
+    ConversationTurn,
+    TranscriptReplayPolicy,
+)
+from vestry.runtime.transcript_items import (
+    ContextCheckpointItem,
+    response_item_from_function_call,
+    response_item_from_function_call_output,
+    response_item_from_message,
+)
+
+
+class _FakeStore:
+    def __init__(self, turns):
+        self._turns = turns
+
+    def history_pairs(self):
+        return list(self._turns)
+
+
+class _FakeMessageStore:
+    def __init__(self, messages):
+        self._messages = messages
+
+    def history_messages(self):
+        return list(self._messages)
+
+    def history_pairs(self):
+        return []
+
+
+def test_context_assembler_assembles_system_history_query() -> None:
+    assembler = ContextAssembler(
+        system_prompt="SYS",
+        query="Q",
+        transcript_store=_FakeStore([
+            ConversationTurn(user="u1", assistant="a1"),
+            ConversationTurn(user="u2", assistant="a2"),
+        ]),
+    )
+    snapshot = assembler.assemble()
+    li = snapshot.provider_input()
+    assert li == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "u1"},
+        {"role": "assistant", "content": "a1"},
+        {"role": "user", "content": "u2"},
+        {"role": "assistant", "content": "a2"},
+        {"role": "user", "content": "Q"},
+    ]
+
+
+def test_context_snapshot_measures_exact_input_by_component():
+    snapshot = ContextAssembler(
+        system_prompt="SYS",
+        query="Q",
+        transcript_store=_FakeStore([]),
+    ).assemble()
+
+    assert snapshot.budget.item_count == 2
+    assert snapshot.budget.characters == len(snapshot.input_json)
+    assert snapshot.budget.component("system").item_count == 1
+    assert snapshot.budget.component("current_query").item_count == 1
+
+
+def _rec(run_id, item_kind, event):
+    return SimpleNamespace(run_id=run_id, item_kind=item_kind, event=event)
+
+
+def _response_item(run_id: str, role: str, content: str):
+    return _rec(
+        run_id,
+        ITEM_KIND_RESPONSE_ITEM,
+        response_item_from_message(
+            role=role,  # type: ignore[arg-type]
+            content=content,
+            run_id=run_id,
+            phase="final_answer" if role == "assistant" else None,
+        ).model_dump(mode="json", exclude_none=True),
+    )
+
+
+def _checkpoint(run_id: str, replacement_history):
+    return _rec(
+        run_id,
+        ITEM_KIND_CONTEXT_CHECKPOINT,
+        ContextCheckpointItem(
+            message="compacted",
+            replacement_history=replacement_history,
+            original_item_count=4,
+            reason="token_budget",
+            trigger="auto",
+            created_for_run_id=run_id,
+        ).model_dump(mode="json", exclude_none=True),
+    )
+
+
+def _started(run_id, text):
+    return _rec(
+        run_id, ITEM_KIND_EMITTED_EVENT, {"event": "run_started", "input": text}
+    )
+
+
+def _completed(run_id, text, visibility="user"):
+    attribution_run = AttributionRun.open(
+        run_id=run_id,
+        session_id="session-context",
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=text,
+        evidence=attribution_run.freeze(),
+        visibility=visibility,
+    )
+    return _rec(
+        run_id,
+        ITEM_KIND_EMITTED_EVENT,
+        {
+            "event": "run_completed",
+            "output": RunOutput(
+                document=answer.document,
+                attribution=answer.attribution,
+            ).model_dump(mode="json"),
+        },
+    )
+
+
+def _committed(run_id: str, user: str, assistant: str, visibility="user"):
+    records = [_started(run_id, user)]
+    if visibility == "user":
+        records.extend(
+            (
+                _response_item(run_id, "user", user),
+                _response_item(run_id, "assistant", assistant),
+            )
+        )
+    records.append(_completed(run_id, assistant, visibility=visibility))
+    return tuple(records)
+
+
+def test_chat_run_events_store_pairs_runs_in_order():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            *_committed("r1", "u1", "a1"),
+            _rec("r1", ITEM_KIND_EMITTED_EVENT, {"event": "work_activity"}),
+            *_committed("r2", "u2", "a2"),
+        )
+    )
+    assert store.history_pairs() == [
+        ConversationTurn(user="u1", assistant="a1"),
+        ConversationTurn(user="u2", assistant="a2"),
+    ]
+
+
+def test_chat_run_events_store_drops_incomplete_and_transient():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            # complete, user-visible
+            *_committed("r1", "u1", "a1"),
+            # transient answer -> dropped
+            *_committed("r2", "u2", "a2", visibility="transient"),
+            # no completion -> dropped (in-flight)
+            _started("r3", "u3"),
+        )
+    )
+    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+
+
+def test_chat_run_events_store_reverse_scans_checkpoint():
+    # Records before the newest context_checkpoint are pruned; only the
+    # replacement history plus forward-replayed suffix contributes turns.
+    replacement = [
+        response_item_from_message(role="user", content="kept-u", run_id="ckpt"),
+        response_item_from_message(role="assistant", content="kept-a", run_id="ckpt"),
+    ]
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            *_committed("r0", "old-u", "old-a"),
+            _checkpoint("ckpt", replacement),
+            *_committed("r1", "u1", "a1"),
+        )
+    )
+    assert store.history_pairs() == [
+        ConversationTurn(user="kept-u", assistant="kept-a"),
+        ConversationTurn(user="u1", assistant="a1"),
+    ]
+
+
+def test_chat_run_events_store_skips_checkpoint_owned_by_different_run():
+    valid_replacement = [
+        response_item_from_message(role="user", content="kept-u", run_id="valid"),
+        response_item_from_message(
+            role="assistant", content="kept-a", run_id="valid"
+        ),
+    ]
+    mismatched = _checkpoint(
+        "newer-record",
+        [response_item_from_message(role="user", content="injected", run_id="x")],
+    )
+    mismatched.event["created_for_run_id"] = "different-run"
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            *_committed("old", "old-u", "old-a"),
+            _checkpoint("valid", valid_replacement),
+            *_committed("suffix", "suffix-u", "suffix-a"),
+            mismatched,
+        )
+    )
+
+    assert store.history_pairs() == [
+        ConversationTurn(user="kept-u", assistant="kept-a"),
+        ConversationTurn(user="suffix-u", assistant="suffix-a"),
+    ]
+
+
+def test_chat_run_events_store_prefers_response_item_rollout():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _started("r1", "ignored-emitted-user"),
+            _response_item("r1", "user", "response-u"),
+            _response_item("r1", "assistant", "response-a"),
+            _completed("r1", "response-a"),
+        )
+    )
+    assert store.history_pairs() == [
+        ConversationTurn(user="response-u", assistant="response-a")
+    ]
+
+
+def test_chat_run_events_store_ignores_uncommitted_response_items():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _response_item("orphan", "user", "response-u"),
+            _response_item("orphan", "assistant", "response-a"),
+        )
+    )
+
+    assert store.history_pairs() == []
+
+
+def test_chat_run_events_store_drops_legacy_runs_without_typed_items():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _started("legacy-run", "legacy-u"),
+            _rec(
+                "legacy-run",
+                ITEM_KIND_EMITTED_EVENT,
+                {
+                    "event": "run_completed",
+                    "output": {
+                        "answer": {"text": "legacy-a", "visibility": "user"}
+                    },
+                },
+            ),
+            *_committed("new-run", "response-u", "response-a"),
+        )
+    )
+
+    assert store.history_pairs() == [
+        ConversationTurn(user="response-u", assistant="response-a"),
+    ]
+
+
+def test_chat_run_events_store_drops_typed_answer_that_disagrees_with_document():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _response_item("r1", "user", "u1"),
+            _response_item("r1", "assistant", "fabricated answer"),
+            _completed("r1", "canonical answer"),
+        )
+    )
+
+    assert store.history_messages() == []
+
+
+def test_chat_run_events_store_drops_malformed_typed_item_as_a_whole_run():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _response_item("r1", "user", "u1"),
+            _rec("r1", ITEM_KIND_RESPONSE_ITEM, {"type": "message"}),
+            _response_item("r1", "assistant", "a1"),
+            _completed("r1", "a1"),
+        )
+    )
+
+    assert store.history_messages() == []
+
+
+def test_context_assembler_keeps_financial_anxiety_context_for_budget_follow_up():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _response_item("r1", "user", "那我最近有点财务焦虑怎么办"),
+            _response_item(
+                "r1",
+                "assistant",
+                "先把财务焦虑拆成现金流、固定支出、缓冲金和可控消费。",
+            ),
+            _completed(
+                "r1",
+                "先把财务焦虑拆成现金流、固定支出、缓冲金和可控消费。",
+            ),
+        )
+    )
+    assembler = ContextAssembler(
+        system_prompt="SYS",
+        query="很好 现在再结合我的真实历史开支 给我一份合理的六月预算",
+        transcript_store=store,
+    )
+
+    assert assembler.assemble().provider_input() == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "那我最近有点财务焦虑怎么办"},
+        {
+            "role": "assistant",
+            "content": "先把财务焦虑拆成现金流、固定支出、缓冲金和可控消费。",
+            "phase": "final_answer",
+        },
+        {
+            "role": "user",
+            "content": "很好 现在再结合我的真实历史开支 给我一份合理的六月预算",
+        },
+    ]
+
+
+def test_context_assembler_replays_typed_tool_history_in_provider_order() -> None:
+    typed_items = (
+        response_item_from_message(
+            role="user",
+            content="晚餐 128",
+            run_id="r1",
+        ),
+        response_item_from_function_call(
+            call_id="call-1",
+            wire_tool_name="transaction_match",
+            effective_tool_name="transaction_match",
+            tool_ref="transaction_match@1",
+            arguments='{"amount":128}',
+            run_id="r1",
+            item_id="fc-1",
+            output_index=0,
+            provider_turn=0,
+        ),
+        response_item_from_function_call_output(
+            call_id="call-1",
+            output='{"matched":true}',
+            run_id="r1",
+            item_id="fc-1:output",
+            output_index=0,
+            provider_turn=0,
+        ),
+        response_item_from_message(
+            role="assistant",
+            content="已匹配。",
+            run_id="r1",
+            phase="final_answer",
+        ),
+    )
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            *[
+                _rec(
+                    "r1",
+                    ITEM_KIND_RESPONSE_ITEM,
+                    item.model_dump(mode="json", exclude_none=True),
+                )
+                for item in typed_items
+            ],
+            _completed("r1", "已匹配。"),
+        )
+    )
+
+    loop_input = ContextAssembler(
+        system_prompt="SYS",
+        query="继续",
+        transcript_store=store,
+    ).assemble().provider_input()
+
+    assert loop_input == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "晚餐 128"},
+        {
+            "type": "function_call",
+            "call_id": "call-1",
+            "name": "transaction_match",
+            "arguments": '{"amount":128}',
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "call-1",
+            "output": '{"matched":true}',
+        },
+        {
+            "role": "assistant",
+            "content": "已匹配。",
+            "phase": "final_answer",
+        },
+        {"role": "user", "content": "继续"},
+    ]
+
+
+def test_context_budget_counts_large_function_output_and_arguments() -> None:
+    large_output = '{"rows":"' + ("x" * 20_000) + '"}'
+    snapshot = ContextAssembler(
+        system_prompt="SYS",
+        query="继续",
+        transcript_store=_FakeMessageStore(
+            [
+                {"role": "user", "content": "查账"},
+                {
+                    "type": "function_call",
+                    "call_id": "call-large",
+                    "name": "ledger_search",
+                    "arguments": '{"query":"all"}',
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call-large",
+                    "output": large_output,
+                },
+                {
+                    "role": "assistant",
+                    "content": "已汇总。",
+                    "phase": "final_answer",
+                },
+            ]
+        ),
+    ).assemble()
+
+    output_budget = snapshot.budget.component("tool_outputs")
+    arguments_budget = snapshot.budget.component("tool_arguments")
+    assert output_budget is not None
+    assert output_budget.characters > len(large_output)
+    assert output_budget.estimated_tokens > 4_000
+    assert arguments_budget is not None
+    assert snapshot.budget.estimated_tokens > output_budget.estimated_tokens
+
+
+def test_context_assembler_excludes_unpaired_and_malformed_tool_fragments() -> None:
+    snapshot = ContextAssembler(
+        system_prompt="SYS",
+        query="继续",
+        transcript_store=_FakeMessageStore(
+            [
+                {"role": "user", "content": "查账"},
+                {
+                    "type": "function_call",
+                    "call_id": "orphan-call",
+                    "name": "ledger_search",
+                    "arguments": "{}",
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "orphan-output",
+                    "output": "{}",
+                },
+                {"type": "function_call", "call_id": "malformed"},
+                {"role": "assistant", "content": "已完成。"},
+            ]
+        ),
+    ).assemble()
+
+    assert snapshot.provider_input() == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "查账"},
+        {"role": "assistant", "content": "已完成。"},
+        {"role": "user", "content": "继续"},
+    ]
+    assert snapshot.budget.component("tool_arguments") is None
+    assert snapshot.budget.component("tool_outputs") is None
+
+
+def test_context_assembler_does_not_pair_tools_across_role_message() -> None:
+    snapshot = ContextAssembler(
+        system_prompt="SYS",
+        query="继续",
+        transcript_store=_FakeMessageStore(
+            [
+                {
+                    "type": "function_call",
+                    "call_id": "cross-boundary",
+                    "name": "ledger_search",
+                    "arguments": "{}",
+                },
+                {"role": "user", "content": "新的问题"},
+                {
+                    "type": "function_call_output",
+                    "call_id": "cross-boundary",
+                    "output": "{}",
+                },
+            ]
+        ),
+    ).assemble()
+
+    assert snapshot.provider_input() == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "新的问题"},
+        {"role": "user", "content": "继续"},
+    ]
+
+
+def _committed_tool_run(
+    run_id: str,
+    *,
+    user: str,
+    answer: str,
+    call_id: str,
+) -> tuple[SimpleNamespace, ...]:
+    items = (
+        response_item_from_message(role="user", content=user, run_id=run_id),
+        response_item_from_function_call(
+            call_id=call_id,
+            wire_tool_name="ledger_search",
+            effective_tool_name="ledger_search",
+            tool_ref="ledger_search@1",
+            arguments='{"query":"transactions"}',
+            run_id=run_id,
+        ),
+        response_item_from_function_call_output(
+            call_id=call_id,
+            output='{"count":3}',
+            run_id=run_id,
+        ),
+        response_item_from_message(
+            role="assistant",
+            content=answer,
+            run_id=run_id,
+            phase="final_answer",
+        ),
+    )
+    return (
+        *(
+            _rec(
+                run_id,
+                ITEM_KIND_RESPONSE_ITEM,
+                item.model_dump(mode="json", exclude_none=True),
+            )
+            for item in items
+        ),
+        _completed(run_id, answer),
+    )
+
+
+def test_old_completed_tool_rollout_projects_to_user_final_envelope() -> None:
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            *_committed_tool_run(
+                "old-tools",
+                user="查三月交易",
+                answer="三月共有三笔交易。",
+                call_id="call-old",
+            ),
+            *_committed("latest", "再解释一下", "结论来自已确认的三笔交易。"),
+        )
+    )
+
+    assert store.history_messages() == [
+        {"type": "message", "role": "user", "content": "查三月交易"},
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": "三月共有三笔交易。",
+            "phase": "final_answer",
+        },
+        {"type": "message", "role": "user", "content": "再解释一下"},
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": "结论来自已确认的三笔交易。",
+            "phase": "final_answer",
+        },
+    ]
+
+
+def test_latest_completed_tool_rollout_retains_exact_pair_order() -> None:
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            *_committed("old", "旧问题", "旧答案"),
+            *_committed_tool_run(
+                "latest-tools",
+                user="查最新交易",
+                answer="最新交易已汇总。",
+                call_id="call-latest",
+            ),
+        )
+    )
+
+    history = store.history_messages()
+    assert [item.get("type") for item in history] == [
+        "message",
+        "message",
+        "message",
+        "function_call",
+        "function_call_output",
+        "message",
+    ]
+    assert history[3]["call_id"] == history[4]["call_id"] == "call-latest"
+
+
+def test_explicit_active_intent_keeps_older_typed_tool_rollout() -> None:
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            *_committed_tool_run(
+                "active-intent",
+                user="执行预算调整",
+                answer="预算调整已准备。",
+                call_id="call-active-intent",
+            ),
+            *_committed("latest", "暂缓", "已暂缓。"),
+        ),
+        replay_policy=TranscriptReplayPolicy(
+            full_tool_run_ids=frozenset({"active-intent"})
+        ),
+    )
+
+    history = store.history_messages()
+    assert [
+        item["type"]
+        for item in history
+        if item.get("call_id") == "call-active-intent"
+    ] == ["function_call", "function_call_output"]
+
+
+def test_chat_run_events_store_dedups_when_completion_precedes_start():
+    # Defensive: even if rows arrive out of order (completion before its
+    # start), a run must yield exactly one turn, not a duplicate.
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _completed("r1", "a1"),
+            _started("r1", "u1"),
+            _response_item("r1", "user", "u1"),
+            _response_item("r1", "assistant", "a1"),
+        )
+    )
+    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+
+
+def test_chat_run_events_store_replays_typed_run_without_emitted_start():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _response_item("r1", "user", "u1"),
+            _response_item("r1", "assistant", "a1"),
+            _completed("r1", "a1"),
+        )
+    )
+    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+
+
+def test_chat_run_events_store_drops_completion_without_typed_items():
+    store = ChatRunEventsTranscriptStore(records=(_completed("r1", "a1"),))
+    assert store.history_pairs() == []
+
+
+def test_chat_run_events_store_empty_and_malformed_are_safe():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _rec("r1", ITEM_KIND_EMITTED_EVENT, None),
+            _rec("r1", ITEM_KIND_EMITTED_EVENT, {"event": "run_completed"}),
+            _rec("", ITEM_KIND_EMITTED_EVENT, {"event": "run_started", "input": "x"}),
+        )
+    )
+    assert store.history_pairs() == []
+    assert ChatRunEventsTranscriptStore().history_pairs() == []
+
+
+class _FakeEventStore:
+    def __init__(self, records):
+        self._records = records
+        self.calls: list[dict] = []
+
+    async def read_session_rollout(
+        self,
+        session_id,
+        *,
+        after_seq=0,
+        run_ids=None,
+        user_id=None,
+    ):
+        self.calls.append(
+            {
+                "session_id": session_id,
+                "after_seq": after_seq,
+                "run_ids": run_ids,
+                "user_id": user_id,
+            }
+        )
+        if run_ids is None:
+            return list(self._records)
+        allowed_run_ids = set(run_ids)
+        return [
+            record
+            for record in self._records
+            if getattr(record, "run_id", None) in allowed_run_ids
+        ]
+
+
+@pytest.mark.asyncio
+async def test_from_event_store_excludes_in_flight_run():
+    fake = _FakeEventStore(
+        [
+            *_committed("r1", "u1", "a1"),
+            # in-flight current run: started persisted, no completion yet
+            _started("current", "current-q"),
+        ]
+    )
+    store = await ChatRunEventsTranscriptStore.from_event_store(
+        fake, "sess-1", exclude_run_id="current"
+    )
+    assert fake.calls == [
+        {
+            "session_id": "sess-1",
+            "after_seq": 0,
+            "run_ids": None,
+            "user_id": None,
+        }
+    ]
+    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+
+
+@pytest.mark.asyncio
+async def test_from_event_store_filters_sibling_branch_and_preserves_tool_pair_order():
+    active_run = "active-run"
+    sibling_run = "sibling-run"
+    active_items = (
+        response_item_from_message(
+            role="user",
+            content="晚餐 128",
+            run_id=active_run,
+        ),
+        response_item_from_function_call(
+            call_id="call-active",
+            wire_tool_name="transaction_match",
+            effective_tool_name="transaction_match",
+            tool_ref="transaction_match@1",
+            arguments='{"amount":128}',
+            run_id=active_run,
+            item_id="fc-active",
+            output_index=0,
+            provider_turn=0,
+        ),
+        response_item_from_function_call_output(
+            call_id="call-active",
+            output='{"matched":true}',
+            run_id=active_run,
+            item_id="fc-active:output",
+            output_index=0,
+            provider_turn=0,
+        ),
+        response_item_from_message(
+            role="assistant",
+            content="已匹配。",
+            run_id=active_run,
+            phase="final_answer",
+        ),
+    )
+    active_records = [
+        _rec(
+            active_run,
+            ITEM_KIND_RESPONSE_ITEM,
+            item.model_dump(mode="json", exclude_none=True),
+        )
+        for item in active_items
+    ]
+    fake = _FakeEventStore(
+        [
+            active_records[0],
+            active_records[1],
+            *_committed(sibling_run, "sibling-u", "sibling-a"),
+            active_records[2],
+            active_records[3],
+            _completed(active_run, "已匹配。"),
+        ]
+    )
+
+    store = await ChatRunEventsTranscriptStore.from_event_store(
+        fake,
+        "sess-1",
+        run_ids=(active_run,),
+    )
+    loop_input = ContextAssembler(
+        system_prompt="SYS",
+        query="继续",
+        transcript_store=store,
+    ).assemble().provider_input()
+
+    assert fake.calls == [
+        {
+            "session_id": "sess-1",
+            "after_seq": 0,
+            "run_ids": (active_run,),
+            "user_id": None,
+        }
+    ]
+    assert loop_input == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "晚餐 128"},
+        {
+            "type": "function_call",
+            "call_id": "call-active",
+            "name": "transaction_match",
+            "arguments": '{"amount":128}',
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "call-active",
+            "output": '{"matched":true}',
+        },
+        {
+            "role": "assistant",
+            "content": "已匹配。",
+            "phase": "final_answer",
+        },
+        {"role": "user", "content": "继续"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_from_event_store_no_session_id_returns_empty():
+    fake = _FakeEventStore(list(_committed("r1", "u1", "a1")))
+    store = await ChatRunEventsTranscriptStore.from_event_store(fake, None)
+    assert fake.calls == []
+    assert store.history_pairs() == []

@@ -1,11 +1,11 @@
-"""
-Memory-backed session/history access for the LangGraph chat runtime.
-"""
+"""Memory-backed session/history access for the Vestry Loop runtime."""
 
 from __future__ import annotations
 
+import inspect
 from typing import TYPE_CHECKING, Any, Protocol
 
+from vestry.attribution.posthoc_verification import POSTHOC_ALGORITHM_VERSION
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
@@ -93,8 +93,12 @@ class SessionHistoryBackend(Protocol):
         ...
 
 
-def _interaction_to_history_row(interaction: Interaction) -> dict[str, Any]:
-    return {
+def _interaction_to_history_row(
+    interaction: Interaction,
+    *,
+    posthoc_verification: Any | None = None,
+) -> dict[str, Any]:
+    row = {
         "id": interaction.interaction_id,
         "parent_interaction_id": interaction.parent_interaction_id,
         "branch_id": interaction.branch_id,
@@ -103,28 +107,33 @@ def _interaction_to_history_row(interaction: Interaction) -> dict[str, Any]:
         "response_summary": interaction.response_summary,
         "tools_used": interaction.tools_used,
         "output_schema": interaction.output_schema,
-        "markdown": interaction.markdown,
-        "source_urls": interaction.source_urls,
         "thinking_steps": interaction.thinking_steps,
         "thinking_start_ms": interaction.thinking_start_ms,
         "reasoning_text": interaction.reasoning_text,
-        "references": interaction.references,
-        "formulas": interaction.formulas,
-        "parts": interaction.parts,
-        "document": interaction.document,
-        "facts": interaction.facts,
-        "verified_claims": interaction.verified_claims,
-        "formula_fact_ids": interaction.formula_fact_ids,
+        "document": (
+            interaction.document.model_dump(mode="json")
+            if interaction.document is not None
+            else None
+        ),
+        "attribution": (
+            interaction.attribution.model_dump(mode="json")
+            if interaction.attribution is not None
+            else None
+        ),
         "interaction_kind": interaction.interaction_kind,
         "interaction_metadata": interaction.interaction_metadata,
         "approvals": interaction.approvals,
         "tool_permissions": interaction.tool_permissions,
-        "stream_version": interaction.stream_version,
-        "markdown_compat": interaction.markdown_compat,
         "success": interaction.success,
         "feedback_vote": interaction.feedback_vote,
         "created_at": interaction.created_at.isoformat(),
     }
+    row["posthoc_verification"] = (
+        posthoc_verification.model_dump(mode="json")
+        if posthoc_verification is not None
+        else None
+    )
+    return row
 
 
 class MemorySessionHistoryBackend:
@@ -211,9 +220,36 @@ class MemorySessionHistoryBackend:
                 limit=limit,
                 user_id=user_id,
             )
+            ordered_interactions = list(reversed(interactions))
+            verifications: dict[str, Any] = {}
+            verification_lookup = getattr(
+                self._memory, "get_posthoc_verifications", None
+            )
+            if inspect.iscoroutinefunction(verification_lookup):
+                try:
+                    verifications = await verification_lookup(
+                        session_id=session_id,
+                        interaction_ids=[
+                            interaction.interaction_id
+                            for interaction in ordered_interactions
+                        ],
+                        user_id=user_id,
+                        algorithm_version=POSTHOC_ALGORITHM_VERSION,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "session_posthoc_verification_hydration_failed",
+                        error=str(exc),
+                        session_id=session_id,
+                    )
             return [
-                _interaction_to_history_row(interaction)
-                for interaction in reversed(interactions)
+                _interaction_to_history_row(
+                    interaction,
+                    posthoc_verification=verifications.get(
+                        interaction.interaction_id
+                    ),
+                )
+                for interaction in ordered_interactions
             ]
         except Exception as exc:
             logger.warning(
@@ -240,7 +276,7 @@ class MemorySessionHistoryBackend:
                 error=str(exc),
                 session_id=session_id,
             )
-            return 0
+            raise
 
     async def set_session_title(
         self,

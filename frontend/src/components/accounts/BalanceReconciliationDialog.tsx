@@ -1,3 +1,4 @@
+import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
@@ -8,6 +9,7 @@ import {
 import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { cn } from '@/lib/utils'
 import {
   currencyAmountInputToWire,
   currencyMoneyOptions,
@@ -111,9 +113,15 @@ export function BalanceReconciliationDialog({
               className="shrink-0 text-zinc-300"
               aria-hidden
             />
-            <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
-              {title}
-            </DialogTitle>
+            <VestryAccountPill
+              variant="account"
+              size="inline"
+              accountName={account.name}
+              cardLast4={account.card_last4}
+              network={account.card_network}
+              className="h-[26px] max-w-[18rem]"
+            />
+            <DialogTitle className="sr-only">{title}</DialogTitle>
             <DialogDescription className="sr-only">{description}</DialogDescription>
           </div>
           <button
@@ -121,7 +129,7 @@ export function BalanceReconciliationDialog({
             onClick={() => onOpenChange(false)}
             aria-label="Close balance adjustment"
             disabled={busy}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:opacity-40"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:opacity-40"
           >
             <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
           </button>
@@ -138,19 +146,10 @@ export function BalanceReconciliationDialog({
             amountAriaLabel="New balance"
             amountAriaInvalid={Boolean(error)}
             amountInputStep={inputStep}
-            amountLeadingContent={
-              <span
-                aria-label={`Current balance ${currentBalanceInputValue} ${currency.toUpperCase()}`}
-                className="relative inline-block whitespace-nowrap text-[22px] font-light leading-none tabular-nums tracking-[-0.02em] text-zinc-400 [font-family:var(--font-family-sans)] sm:text-[24px]"
-              >
-                {currentBalanceInputValue}
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-zinc-400"
-                />
-              </span>
-            }
-            amountInputClassName="min-w-[3ch] max-w-full flex-none text-[22px] font-light tracking-[-0.02em] [field-sizing:content] [font-family:var(--font-family-sans)] sm:text-[24px]"
+            amountInputClassName={cn(
+              'min-w-[3ch] max-w-full flex-none text-[22px] font-light tracking-[-0.02em] [field-sizing:content] [font-family:var(--font-family-sans)] sm:text-[24px]',
+              targetBalanceValue === currentBalanceInputValue && 'text-zinc-400'
+            )}
             currencyLabelClassName="text-[15px] font-light tracking-[-0.01em] [font-family:var(--font-family-sans)] sm:text-[16px]"
             onCurrencyChange={() => undefined}
             onAmountChange={onTargetBalanceChange}

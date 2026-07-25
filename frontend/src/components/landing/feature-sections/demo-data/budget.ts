@@ -1,39 +1,5 @@
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
-import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
-
-const FACT_TIMESTAMP = '2026-06-08T09:30:00Z'
-
-const verified = (fact: FactRow): VerifiedClaim => ({
-  fact_id: fact.id,
-  label: fact.label,
-  source: fact.source as 'quant' | 'calc' | 'scout',
-  display_value: fact.display_value,
-  numeric_value: fact.numeric_value ?? null,
-  unit: null,
-  match_type: 'exact',
-  confidence: 1.0,
-  tooltip: `Matches ${fact.tool_name ?? 'ledger'} output exactly`,
-})
-
-// --- Budget plan vignette (the budget-build permission component) -------------
-
-export const DEMO_BUDGET_FACTS: FactRow[] = [
-  {
-    id: 'demo-fact-income',
-    source: 'quant',
-    kind: 'metric',
-    label: 'Average monthly income, last 3 months',
-    display_value: 'HK$48,000',
-    numeric_value: 48_000,
-    currency: 'HKD',
-    query_timestamp: FACT_TIMESTAMP,
-    tool_name: 'get_income_statement',
-    fact_scope: 'user_financial',
-  },
-]
-
-export const DEMO_BUDGET_VERIFICATIONS: VerifiedClaim[] = DEMO_BUDGET_FACTS.map(verified)
 
 const catStat = (
   categoryId: string,
@@ -144,7 +110,7 @@ export const DEMO_BUDGET_GROUP: ProposalGroupView = {
           month: '2026-06',
           currency: 'HKD',
           rationale:
-            'Anchored to an average income of [ref:demo-fact-income], this raises the June cap from 34,000 to 36,500 HKD. Rent stays fixed at 16,800; food and travel get the room their P75 history says they need, while a 1,400 HKD category buffer and a 2,000 HKD tag buffer absorb tail months instead of breaking the plan.',
+            'Anchored to an average monthly income of HK$48,000, this raises the June cap from 34,000 to 36,500 HKD. Rent stays fixed at 16,800; food and travel get the room their P75 history says they need, while a 1,400 HKD category buffer and a 2,000 HKD tag buffer absorb tail months instead of breaking the plan.',
           total_amount: 36_500,
           previous_total_amount: 34_000,
           category_allocated_amount: 35_100,
@@ -177,7 +143,7 @@ export const DEMO_BUDGET_GROUP: ProposalGroupView = {
           month: '2026-06',
           title: 'Raise the monthly cap',
           rationale:
-            'Anchored to an average income of [ref:demo-fact-income], this raises the June cap from 34,000 to 36,500 HKD. Rent stays fixed at 16,800; food and travel get the room their P75 history says they need, while a 1,400 HKD category buffer and a 2,000 HKD tag buffer absorb tail months instead of breaking the plan.',
+            'Anchored to an average monthly income of HK$48,000, this raises the June cap from 34,000 to 36,500 HKD. Rent stays fixed at 16,800; food and travel get the room their P75 history says they need, while a 1,400 HKD category buffer and a 2,000 HKD tag buffer absorb tail months instead of breaking the plan.',
           total_amount: 36_500,
           currency: 'HKD',
           allocations: [
@@ -283,6 +249,22 @@ export const BUDGET_APPROVAL_DEMO = {
 } as const
 
 export const DEMO_APPROVAL_PACE_PLAN: BudgetPlanResponse = {
+  availability: 'available',
+  unavailable_reason: null,
+  issues: [],
+  query_scope: {
+    ledger_id: 'demo-ledger',
+    month: '2026-06',
+    as_of: '2026-06-15',
+    timezone: 'Asia/Hong_Kong',
+    reporting_currency: 'HKD',
+    category_grain: 'root_expense',
+    respect_budget_exclusion: true,
+  },
+  scope_fingerprint: 'demo-scope',
+  source_revision: 'demo-revision',
+  ledger_id: 'demo-ledger',
+  timezone: 'Asia/Hong_Kong',
   month: '2026-06',
   source_type: 'template',
   effective_month: '2026-06',
@@ -334,6 +316,7 @@ export const DEMO_APPROVAL_PACE_PLAN: BudgetPlanResponse = {
     historical_unavailable_reason: null,
   },
   categories: [],
+  leaf_allocations: [],
   tags: [],
 }
 

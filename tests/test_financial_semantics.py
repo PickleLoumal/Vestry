@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from vestry.domain.financial_metrics import SavingsRate
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
+from vestry.ledger.transaction_duplicates import (
+    ExistingTransaction,
+    detect_duplicate_review_groups,
+)
+
+
+def test_complete_cashflow_window_has_exact_zero_ambiguity_calendar_scope() -> None:
+    window = CashFlowWindow.resolve(
+        mode=CashFlowWindowMode.COMPLETE_MONTHS,
+        months=3,
+        as_of=date(2026, 7, 21),
+    )
+
+    assert window.periods == ("2026-06", "2026-05", "2026-04")
+    assert window.start_date == date(2026, 4, 1)
+    assert window.end_date == date(2026, 6, 30)
+    assert window.partial_periods == ()
+
+
+def test_savings_rate_exposes_ratio_and_percentage_points() -> None:
+    rate = SavingsRate.from_flows(net=2_500.0, income=10_000.0)
+
+    assert rate.ratio == 0.25
+    assert rate.percent == 25.0
+
+
+def test_existing_duplicate_detection_returns_one_non_overlapping_review_group() -> None:
+    transactions = (
+        ExistingTransaction(
+            transaction_id="tx-1",
+            account_id="cash",
+            booked_on=date(2026, 7, 4),
+            amount=Decimal("36"),
+            currency="HKD",
+            description="烘干衣服",
+        ),
+        ExistingTransaction(
+            transaction_id="tx-2",
+            account_id="cash",
+            booked_on=date(2026, 7, 4),
+            amount=Decimal("36"),
+            currency="HKD",
+            description="烘干衣服",
+        ),
+        ExistingTransaction(
+            transaction_id="tx-3",
+            account_id="cash",
+            booked_on=date(2026, 7, 4),
+            amount=Decimal("36"),
+            currency="HKD",
+            description="烘干衣服",
+        ),
+    )
+
+    (group,) = detect_duplicate_review_groups(transactions)
+
+    assert group.member_transaction_ids == ("tx-1", "tx-2", "tx-3")
+    assert group.strongest_match_kind == "exact_fingerprint"
+    assert group.confidence_tier == "high"
+    assert group.disposition == "manual_review"

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import hashlib
+import json
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+
+_SEARCH_PROTOCOL_TOOL_NAMES = frozenset({"tool_search", "use_tool"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,7 +18,6 @@ class ToolPoolRequest:
     mode: str | None = None
     enabled_tool_names: frozenset[str] = field(default_factory=frozenset)
     disabled_tool_names: frozenset[str] = field(default_factory=frozenset)
-    discovered_tool_names: frozenset[str] = field(default_factory=frozenset)
     allow_native_tools: bool = True
     automation_id: str | None = None
     automation_user_id: str | None = None
@@ -25,11 +28,58 @@ class ToolPoolRequest:
 class ToolRegistry:
     tool_defs: tuple[ToolDef, ...]
 
+    def __post_init__(self) -> None:
+        names = [tool_def.name for tool_def in self.tool_defs]
+        refs = [tool_def.tool_ref for tool_def in self.tool_defs]
+        if len(names) != len(set(names)):
+            raise ValueError(
+                "capability catalog contains duplicate canonical tool names"
+            )
+        if len(refs) != len(set(refs)):
+            raise ValueError(
+                "capability catalog contains duplicate versioned tool refs"
+            )
+        aliases: dict[str, str] = {}
+        canonical_names = set(names)
+        for tool_def in self.tool_defs:
+            for alias in tool_def.semantics.aliases:
+                owner = aliases.get(alias)
+                if alias in canonical_names or (
+                    owner is not None and owner != tool_def.name
+                ):
+                    raise ValueError(f"capability alias {alias!r} is ambiguous")
+                aliases[alias] = tool_def.name
+
     def get(self, name: str) -> ToolDef | None:
         for tool_def in self.tool_defs:
             if tool_def.matches_name(name):
                 return tool_def
         return None
+
+    def resolve_ref(self, tool_ref: str) -> ToolDef | None:
+        for tool_def in self.tool_defs:
+            if tool_def.tool_ref == tool_ref:
+                return tool_def
+        return None
+
+    @property
+    def catalog_revision(self) -> str:
+        manifest = [
+            {
+                "tool_ref": tool_def.tool_ref,
+                "schema_digest": tool_def.schema_digest,
+                "exposure": tool_def.catalog.exposure,
+                "namespace": tool_def.catalog.namespace,
+                "provider_compatibility": tool_def.catalog.provider_compatibility,
+                "permission_class": tool_def.catalog.permission_class,
+                "readiness": tool_def.catalog.readiness,
+            }
+            for tool_def in sorted(self.tool_defs, key=lambda item: item.tool_ref)
+        ]
+        encoded = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
+        return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +98,6 @@ def build_tool_pool_request(
     model: str | None = None,
     enabled_tool_names: frozenset[str] | None = None,
     disabled_tool_names: frozenset[str] | None = None,
-    discovered_tool_names: frozenset[str] | None = None,
     allow_native_tools: bool = True,
 ) -> ToolPoolRequest:
     return ToolPoolRequest(
@@ -58,38 +107,20 @@ def build_tool_pool_request(
         mode=mode,
         enabled_tool_names=enabled_tool_names or frozenset(),
         disabled_tool_names=disabled_tool_names or frozenset(),
-        discovered_tool_names=discovered_tool_names or frozenset(),
         allow_native_tools=allow_native_tools,
     )
 
 
-def build_orchestrator_tool_pool_request(
+def build_vestry_loop_tool_pool_request(
     *,
     provider: str | None = None,
     model: str | None = None,
-    discovered_tool_names: frozenset[str] | None = None,
 ) -> ToolPoolRequest:
     return build_tool_pool_request(
         provider=provider,
         model=model,
-        route="orchestrator",
-        mode="analysis",
-        discovered_tool_names=discovered_tool_names,
-    )
-
-
-def build_langgraph_tool_pool_request(
-    *,
-    provider: str | None = None,
-    model: str | None = None,
-    discovered_tool_names: frozenset[str] | None = None,
-) -> ToolPoolRequest:
-    return build_tool_pool_request(
-        provider=provider,
-        model=model,
-        route="langgraph",
+        route="vestry_loop",
         mode="chat",
-        discovered_tool_names=discovered_tool_names,
     )
 
 
@@ -101,9 +132,7 @@ def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
     if tool_def.is_native and not request.allow_native_tools:
         return False
 
-    explicitly_enabled = _matches_requested_name(
-        tool_def, request.enabled_tool_names
-    )
+    explicitly_enabled = _matches_requested_name(tool_def, request.enabled_tool_names)
     is_automation = request.mode == "automation" or request.automation_id is not None
     # Chat preserves the historical "empty means the default catalog" behavior.
     # An unattended Automation is the opposite: its frozen enabled-tool set is a
@@ -119,12 +148,16 @@ def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
     ):
         return False
 
-    if (
-        tool_def.semantics.should_defer
-        and not tool_def.semantics.always_load
-        and not (is_automation and explicitly_enabled)
-        and not _matches_requested_name(tool_def, request.discovered_tool_names)
-    ):
+    exposure = tool_def.catalog.exposure
+    if exposure == "internal" and not (is_automation and explicitly_enabled):
+        return False
+    # Searchable capabilities always execute through tool_search -> use_tool.
+    # Automation's enabled-tool snapshot admits the eventual target for policy
+    # evaluation; it must not project the target as a directly callable schema.
+    if exposure == "searchable":
+        return False
+
+    if not tool_def.supports_provider(request.provider):
         return False
 
     predicate = tool_def.semantics.is_enabled
@@ -136,6 +169,20 @@ def assemble_tool_pool(
     request: ToolPoolRequest | None = None,
 ) -> RequestScopedToolPool:
     resolved_request = request or ToolPoolRequest()
+    if resolved_request.enabled_tool_names and any(
+        tool_def.catalog.exposure == "searchable"
+        and _matches_requested_name(tool_def, resolved_request.enabled_tool_names)
+        for tool_def in registry.tool_defs
+    ):
+        resolved_request = replace(
+            resolved_request,
+            enabled_tool_names=frozenset(
+                {
+                    *resolved_request.enabled_tool_names,
+                    *_SEARCH_PROTOCOL_TOOL_NAMES,
+                }
+            ),
+        )
     selected_defs: list[ToolDef] = []
     rendered_tools: list[dict[str, Any]] = []
     custom_tool_handlers: dict[str, ToolHandler] = {}

@@ -51,6 +51,9 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
 
         if (action === "create") {
           const ledgerId = await resolveLedgerId(api, argv.ledgerId as string | undefined);
+          const ledger = await api.get("/ledgers/{ledger_id}", {
+            path: { ledger_id: ledgerId }
+          });
           const name = requireValue(argv.name as string | undefined, "Missing required option: --name");
           const accountId = requireValue(argv.accountId as string | undefined, "Missing required option: --account-id");
           const billingAnchorDate = requireValue(
@@ -67,7 +70,7 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
               ledger_id: ledgerId,
               name,
               amount,
-              currency: argv.currency ?? "HKD",
+              currency: argv.currency ?? ledger.reporting_currency,
               frequency,
               billing_anchor_date: billingAnchorDate,
               category_id: argv.categoryId,

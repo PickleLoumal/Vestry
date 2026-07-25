@@ -40,7 +40,9 @@ Design Pattern:
 from vestry.presentation.routers import (
     accounts,
     admin,
+    admin_credit_billing,
     agents,
+    attribution_evaluations,
     automations,
     budgets,
     categories,
@@ -59,7 +61,9 @@ from vestry.presentation.routers import (
 __all__ = [
     "accounts",
     "admin",
+    "admin_credit_billing",
     "agents",
+    "attribution_evaluations",
     "automations",
     "budgets",
     "categories",

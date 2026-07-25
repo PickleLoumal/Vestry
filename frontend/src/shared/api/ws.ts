@@ -7,26 +7,34 @@
  * handlers. Reconnects resume from the last `global_seq` via `after_seq`.
  */
 
+import {
+  adjustWebSocketQueuedOps,
+  recordWebSocketEvent,
+  recordWebSocketProtocolError,
+} from '@/lib/performanceMetrics'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
+import { ProtocolViolation } from './attribution'
 import { getApiBaseUrl, isLocalAppMode } from './runtime'
 import {
+  type RealtimeRuntimeEvent,
   type RuntimeEnvelope,
   type RuntimeStreamEvent,
-  RuntimeStreamEventSchema,
   type SseParserOptions,
+  safeParseRuntimeStreamEvent,
 } from './sse'
 
 export type ChatClientOp =
-  | { op: 'subscribe'; session_id: string; after_seq?: number; access_token?: string }
+  | {
+      op: 'subscribe'
+      session_id: string
+      after_seq?: number
+      access_token?: string
+      capabilities?: ['work_activity']
+    }
   | {
       op: 'user_turn'
       query: string
-      provider?: string | null
-      provider_model?: string | null
-      provider_options?: {
-        thinking?: boolean
-        reasoning_effort?: 'high' | 'max'
-      } | null
+      model_profile_id: string
       current_route?: string | null
       active_ledger_id?: string | null
       enable_web_search?: boolean
@@ -34,6 +42,15 @@ export type ChatClientOp =
       expected_active_tip_interaction_id?: string | null
       mode?: 'new' | 'edit' | 'regenerate'
       interaction_id?: string | null
+      client_turn_id: string
+      client_sent_at_ms?: number
+    }
+  | {
+      op: 'latency_observation'
+      run_id: string
+      client_turn_id: string
+      milestone: 'browser_first_preview_paint'
+      elapsed_ms: number
     }
   | { op: 'interrupt' }
   | { op: 'tool_permission'; call_id: string; approved: boolean; answers?: Record<string, string> }
@@ -56,6 +73,8 @@ export interface ChatWsHandlers extends SseParserOptions {
    * per-type `on*` handlers.
    */
   onEnvelope?: (envelope: RuntimeEnvelope) => void
+  /** Live-first state; durable reasoning copies follow with a replay cursor. */
+  onTransientEvent?: (event: RealtimeRuntimeEvent) => void
   /**
    * Highest persisted seq replayed completed; live tail follows.
    * `transcriptSource` distinguishes event-sourced sessions (`events`) from
@@ -63,10 +82,11 @@ export interface ChatWsHandlers extends SseParserOptions {
    * the REST `/history` rendering path for the latter.
    */
   onReplayComplete?: (seq: number, transcriptSource?: 'events' | 'legacy') => void
-  /** Session-state sidecar (active tip + feedback votes + proposal hydration). */
+  /** Session-state sidecar (active tip + mutable answer-state hydration). */
   onSessionState?: (message: SessionStateMessage) => void
   /** Proposal approve/reject result broadcast by the actor (B4). */
   onProposalDecision?: (message: ProposalDecisionMessage) => void
+  onProtocolViolation?: (error: ProtocolViolation, runId: string | null, seq: number) => void
   onServerError?: (detail: string) => void
   onStatusChange?: (status: ChatWsStatus) => void
 }
@@ -76,12 +96,13 @@ export interface SessionStateInteraction {
   interaction_id: string
   proposal_groups?: unknown[]
   approvals?: unknown[]
+  posthoc_verification?: unknown
 }
 
 /**
  * Sidecar frame (VES-168 a-session-state). Sent right after `replay_complete`,
  * carrying mutable metadata that does not live in the append-only event log:
- * the active branch tip, feedback votes, and hydrated proposal status.
+ * the active branch tip, feedback votes, hydrated proposals, and verification.
  */
 export interface SessionStateMessage {
   session_id: string
@@ -92,6 +113,34 @@ export interface SessionStateMessage {
 
 const WS_MARKER_SUBPROTOCOL = 'vestry.v1'
 const MAX_BACKOFF_MS = 15_000
+const MAX_DISTINCT_PROTOCOL_WARNINGS = 50
+
+/**
+ * Persisted sessions may contain the pre-contract `run_started.graph` field.
+ * Keep the canonical parser strict; normalize only this known replay envelope
+ * at the WebSocket compatibility boundary.
+ */
+const normalizePersistedRuntimeEvent = (value: unknown): unknown => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const event = value as Record<string, unknown>
+  if (event.event !== 'run_started' || !Object.hasOwn(event, 'graph')) return value
+  const { graph: _removedRuntimeIdentity, ...currentContract } = event
+  return currentContract
+}
+
+const isRealtimeRuntimeEvent = (event: RuntimeStreamEvent): event is RealtimeRuntimeEvent => {
+  switch (event.event) {
+    case 'answer_preview_delta':
+    case 'answer_preview_retract':
+    case 'answer_preview_reset':
+    case 'reasoning_window_started':
+    case 'reasoning_delta':
+    case 'reasoning_window_completed':
+      return true
+    default:
+      return false
+  }
+}
 
 const toWsUrl = (httpBase: string): string => {
   const base = httpBase.startsWith('http') ? httpBase : `${window.location.origin}${httpBase}`
@@ -109,11 +158,11 @@ const dispatchRuntimeEvent = (
     case 'run_started':
       handlers.onRunStarted?.(event)
       break
-    case 'phase':
-      handlers.onPhase?.(event)
-      break
     case 'work_update':
       handlers.onWorkUpdate?.(event)
+      break
+    case 'work_activity':
+      handlers.onWorkActivity?.(event)
       break
     case 'retrieval':
       handlers.onRetrieval?.(event)
@@ -133,11 +182,14 @@ const dispatchRuntimeEvent = (
     case 'verification':
       handlers.onVerification?.(event)
       break
+    case 'reasoning_window_started':
+      handlers.onReasoningWindowStarted?.(event)
+      break
     case 'reasoning_delta':
       handlers.onReasoningDelta?.(event)
       break
-    case 'reasoning':
-      handlers.onReasoning?.(event)
+    case 'reasoning_window_completed':
+      handlers.onReasoningWindowCompleted?.(event)
       break
     case 'assistant_message_started':
       handlers.onAssistantMessageStarted?.(event)
@@ -148,8 +200,17 @@ const dispatchRuntimeEvent = (
     case 'assistant_message':
       handlers.onAssistantMessage?.(event)
       break
-    case 'answer_delta':
-      handlers.onAnswerDelta?.(event)
+    case 'answer_preview_delta':
+      handlers.onAnswerPreviewDelta?.(event)
+      break
+    case 'answer_preview_retract':
+      handlers.onAnswerPreviewRetract?.(event)
+      break
+    case 'answer_preview_reset':
+      handlers.onAnswerPreviewReset?.(event)
+      break
+    case 'answer_document':
+      handlers.onAnswerDocument?.(event)
       break
     case 'artifact':
       handlers.onArtifact?.(event)
@@ -182,6 +243,7 @@ export class ChatWsClient {
   private connecting = false
   private closedByCaller = false
   private pendingOps: ChatClientOp[] = []
+  private loggedProtocolWarnings = new Set<string>()
 
   constructor(handlers: ChatWsHandlers = {}) {
     this.handlers = handlers
@@ -220,7 +282,7 @@ export class ChatWsClient {
     this.lastSeqBySession.clear()
     this.reconnectAttempts = 0
     this.connecting = false
-    this.pendingOps = []
+    this.clearPendingOps()
   }
 
   /** Connect (or re-point) to a session. Replays from `afterSeq`. */
@@ -286,9 +348,12 @@ export class ChatWsClient {
           op: 'subscribe',
           session_id: this.sessionId as string,
           after_seq: this.lastSeq,
+          capabilities: ['work_activity'],
           ...(token ? { access_token: token } : {}),
         })
-        for (const op of this.pendingOps.splice(0)) {
+        const queuedOps = this.pendingOps.splice(0)
+        adjustWebSocketQueuedOps(-queuedOps.length)
+        for (const op of queuedOps) {
           this.rawSend(op)
         }
       }
@@ -313,21 +378,47 @@ export class ChatWsClient {
   }
 
   private handleMessage(data: unknown): void {
-    if (typeof data !== 'string') return
+    if (typeof data !== 'string') {
+      recordWebSocketProtocolError()
+      return
+    }
     let message: { type?: string; seq?: number; data?: unknown; [k: string]: unknown }
     try {
       message = JSON.parse(data)
     } catch {
+      recordWebSocketProtocolError()
       return
     }
     switch (message.type) {
       case 'event': {
         const seq = typeof message.seq === 'number' ? message.seq : 0
         if (seq <= this.lastSeq) return
-        const parsed = RuntimeStreamEventSchema.safeParse(message.data)
+        const normalizedEvent = normalizePersistedRuntimeEvent(message.data)
+        const parsed = safeParseRuntimeStreamEvent(normalizedEvent)
         if (!parsed.success) {
+          recordWebSocketProtocolError()
+          const rawEvent =
+            message.data && typeof message.data === 'object' && !Array.isArray(message.data)
+              ? (message.data as Record<string, unknown>)
+              : null
+          this.handlers.onProtocolViolation?.(
+            new ProtocolViolation('Invalid runtime event contract', parsed.error.issues),
+            typeof rawEvent?.run_id === 'string' ? rawEvent.run_id : null,
+            seq
+          )
           if (import.meta.env?.DEV) {
-            console.warn('[ChatWs] event validation failed', parsed.error.format(), message.data)
+            const eventName = typeof rawEvent?.event === 'string' ? rawEvent.event : 'unknown'
+            const issueSummary = parsed.error.issues
+              .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
+              .join(' | ')
+            const warningKey = `${eventName}:${issueSummary}`
+            if (
+              this.loggedProtocolWarnings.size < MAX_DISTINCT_PROTOCOL_WARNINGS &&
+              !this.loggedProtocolWarnings.has(warningKey)
+            ) {
+              this.loggedProtocolWarnings.add(warningKey)
+              console.warn(`[ChatWs] ${eventName} validation failed: ${issueSummary}`)
+            }
           }
           return
         }
@@ -335,7 +426,36 @@ export class ChatWsClient {
         if (this.sessionId) {
           this.lastSeqBySession.set(this.sessionId, this.lastSeq)
         }
+        recordWebSocketEvent()
         dispatchRuntimeEvent(parsed.data, this.handlers, seq)
+        break
+      }
+      case 'transient_event': {
+        const parsed = safeParseRuntimeStreamEvent(message.data)
+        if (!parsed.success) {
+          recordWebSocketProtocolError()
+          const rawEvent =
+            message.data && typeof message.data === 'object' && !Array.isArray(message.data)
+              ? (message.data as Record<string, unknown>)
+              : null
+          this.handlers.onProtocolViolation?.(
+            new ProtocolViolation('Invalid transient runtime event contract', parsed.error.issues),
+            typeof rawEvent?.run_id === 'string' ? rawEvent.run_id : null,
+            this.lastSeq
+          )
+          return
+        }
+        if (!isRealtimeRuntimeEvent(parsed.data)) {
+          recordWebSocketProtocolError()
+          this.handlers.onProtocolViolation?.(
+            new ProtocolViolation('Non-realtime event sent through transient channel'),
+            parsed.data.run_id,
+            this.lastSeq
+          )
+          return
+        }
+        recordWebSocketEvent()
+        this.handlers.onTransientEvent?.(parsed.data)
         break
       }
       case 'replay_complete': {
@@ -371,6 +491,7 @@ export class ChatWsClient {
     }
     if (op.op !== 'subscribe') {
       this.pendingOps.push(op)
+      adjustWebSocketQueuedOps(1)
     }
     void this.open(this.connectEpoch)
   }
@@ -397,13 +518,18 @@ export class ChatWsClient {
     this.handlers.onStatusChange?.(status)
   }
 
+  private clearPendingOps(): void {
+    adjustWebSocketQueuedOps(-this.pendingOps.length)
+    this.pendingOps = []
+  }
+
   close(): void {
     this.closedByCaller = true
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
-    this.pendingOps = []
+    this.clearPendingOps()
     this.socket?.close()
     this.socket = null
     this.setStatus('closed')

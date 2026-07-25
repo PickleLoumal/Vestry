@@ -16,6 +16,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vestry.attribution.tool_evidence import MaterializedToolEvidence
+
 
 class ChatMention(BaseModel):
     """Structured entity mention carried alongside the user-visible query."""
@@ -33,11 +35,6 @@ class ChatMention(BaseModel):
     account_type: str | None = Field(
         default=None,
         description="Snapshot of the ledger account type, when the mention is an account.",
-        max_length=32,
-    )
-    subtype: str | None = Field(
-        default=None,
-        description="Snapshot of the account subtype, when available.",
         max_length=32,
     )
     currency_code: str | None = Field(
@@ -77,7 +74,6 @@ class ChatStreamRequest(BaseModel):
                         "id": "11111111-1111-4111-8111-111111111111",
                         "label_snapshot": "HSBC One",
                         "account_type": "asset",
-                        "subtype": "checking",
                         "currency_code": "HKD",
                     }
                 ],
@@ -97,9 +93,9 @@ class ChatStreamRequest(BaseModel):
         description="Session identifier for conversation memory. Auto-generated if not provided.",
     )
 
-    provider: Literal["xai", "gemini"] | None = Field(
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = Field(
         default=None,
-        description="LLM provider for the LangGraph runtime (xAI or Gemini).",
+        description="LLM provider for Vestry Loop.",
     )
 
     provider_model: str | None = Field(
@@ -178,9 +174,9 @@ class ChatBranchRegenerateRequest(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
 
-    provider: Literal["xai", "gemini"] | None = Field(
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = Field(
         default=None,
-        description="LLM provider for the LangGraph runtime (xAI or Gemini).",
+        description="LLM provider for Vestry Loop.",
     )
     provider_model: str | None = Field(
         default=None,
@@ -234,9 +230,9 @@ class ExecutionMetadata(BaseModel):
     model_config = ConfigDict(strict=True)
 
     session_id: str | None = Field(default=None, description="Session identifier")
-    executed_nodes: list[str] = Field(
+    execution_stages: list[str] = Field(
         default_factory=list,
-        description="List of graph nodes that were executed",
+        description="Ordered Vestry Loop stages that were executed",
     )
     status: str = Field(default="completed", description="Final execution status")
     total_duration_ms: int = Field(default=0, description="Total execution time in ms")
@@ -292,8 +288,15 @@ class ToolResultMetadata(BaseModel):
     never_persist: bool
     reference_kind: Literal["json_ref", "text_ref"]
     fetch_tool_name: str | None = None
-    extracts_facts: bool
-    fact_source_override: str | None = None
+    emits_evidence: bool
+    evidence_source_override: Literal[
+        "quant",
+        "calc",
+        "scout",
+        "ledger",
+        "web",
+        "user",
+    ] | None = None
     default_summary: str
 
 
@@ -318,8 +321,12 @@ class ToolCatalogItem(BaseModel):
     is_read_only: bool
     is_destructive: bool
     requires_user_interaction: bool
-    should_defer: bool
-    always_load: bool
+    tool_ref: str
+    namespace: str
+    contract_version: str
+    schema_digest: str
+    exposure: Literal["direct", "searchable", "internal"]
+    readiness: Literal["ready", "partial", "unavailable"]
     is_executable: bool
     disabled_reason: str | None = None
     result_metadata: ToolResultMetadata
@@ -340,6 +347,14 @@ class ToolExecuteRequest(BaseModel):
 
     tool_name: str = Field(min_length=1)
     arguments: dict[str, Any] = Field(default_factory=dict)
+    projection: Literal["analysis", "evidence_only", "full"] = "analysis"
+    attribution_token: str | None = Field(
+        default=None,
+        description=(
+            "Signed token returned by the previous playground call when several "
+            "tools must share one verifiable formula chain."
+        ),
+    )
 
 
 class ToolExecuteResponse(BaseModel):
@@ -348,12 +363,15 @@ class ToolExecuteResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     tool_name: str
+    run_id: str = Field(min_length=1)
+    call_id: str = Field(min_length=1)
     status: Literal["success", "error"]
     duration_ms: int = Field(ge=0)
     summary: str
     output: Any = None
     display: dict[str, Any] | None = None
-    facts: list[dict[str, Any]] = Field(default_factory=list)
+    evidence: list[MaterializedToolEvidence] = Field(default_factory=list)
+    attribution_token: str = Field(min_length=1)
 
 
 class InteractionFeedbackRequest(BaseModel):
@@ -428,7 +446,7 @@ class ProviderSelectionRequest(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
 
-    provider: Literal["xai", "gemini"] | None = None
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = None
     provider_model: str | None = None
 
     @field_validator("provider_model", mode="before")
@@ -440,11 +458,11 @@ class ProviderSelectionRequest(BaseModel):
 
 
 class ProviderSelectionResponse(BaseModel):
-    """Resolved provider selection for the new LangGraph chat runtime."""
+    """Resolved provider selection for Vestry Loop."""
 
     model_config = ConfigDict(strict=True)
 
-    provider: Literal["xai", "gemini"]
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"]
     provider_model: str
     status: Literal["ok"] = "ok"
 
@@ -474,7 +492,13 @@ class ChatStreamResponseV3(BaseModel):
                 },
                 "result": {},
                 "metadata": {
-                    "executed_nodes": ["entry", "scout", "quant", "guardian", "strategist"],
+                    "execution_stages": [
+                        "admission",
+                        "retrieval",
+                        "agent",
+                        "verification",
+                        "finalize",
+                    ],
                     "status": "completed",
                     "total_duration_ms": 1500,
                 },
@@ -584,6 +608,42 @@ class SessionReadStateResponse(BaseModel):
     last_read_global_seq: int = Field(..., ge=0)
     latest_attention_global_seq: int = Field(..., ge=0)
     is_unread: bool
+
+
+class AccountingJobKindSummaryResponse(BaseModel):
+    """Payload-free completion counts for one run-accounting job kind."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    expected_jobs: int = Field(..., ge=0)
+    registered_jobs: int = Field(..., ge=0)
+    terminal_jobs: int = Field(..., ge=0)
+    failed_jobs: int = Field(..., ge=0)
+    cancelled_jobs: int = Field(..., ge=0)
+
+
+class RunAccountingBarrierResponse(BaseModel):
+    """Owner-scoped post-terminal accounting and quiescence projection."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    contract_version: Literal["vestry.run-accounting-barrier.v1"]
+    contract_fingerprint: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    run_id: str
+    session_id: str
+    terminal_event: Literal["run_completed", "run_failed"]
+    sealed: bool
+    quiescent: bool
+    expected_jobs: int = Field(..., ge=0)
+    registered_jobs: int = Field(..., ge=0)
+    terminal_jobs: int = Field(..., ge=0)
+    failed_jobs: int = Field(..., ge=0)
+    cancelled_jobs: int = Field(..., ge=0)
+    manifest_fingerprint: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    job_kind_summaries: dict[str, AccountingJobKindSummaryResponse] = Field(
+        default_factory=dict
+    )
+    updated_at: datetime
 
 
 class SessionOrganizationUpdate(BaseModel):

@@ -1,6 +1,6 @@
 ---
 name: vestry-workflow
-description: Enforces Vestry-specific work boundaries, frontend design language, validation, closeout, commit hygiene, and Linear release handoff. Use when working in the Vestry repo, especially for frontend settings, category tables, forms, filters, UI polish, bug fixes, chat/SSE/orchestrator changes, generated API updates, preparing commits, creating PRs, merging release-tracked work, reviewing dirty work, or wrapping up a session.
+description: Enforces Vestry-specific work boundaries, frontend design language, validation, closeout, commit hygiene, and Linear release handoff. Use when working in the Vestry repo, especially for frontend settings, category tables, forms, filters, UI polish, bug fixes, chat/WebSocket/runtime changes, generated API updates, preparing commits, creating PRs, merging release-tracked work, reviewing dirty work, or wrapping up a session.
 ---
 
 # Vestry Workflow
@@ -10,12 +10,67 @@ Use this skill to keep Vestry work reviewable and recoverable. It complements im
 ## Companion Modules
 
 - **Frontend design**: For any Vestry frontend layout, settings, form, table,
-  filter, hover/focus, selection, model/effort picker, AI usage, Automations
-  chrome, or visual-polish task, read [frontend-design.md](frontend-design.md)
+  filter, hover/focus, selection, card-network mark normalization, model/effort
+  picker, AI usage, Automations chrome, or visual-polish task, read
+  [frontend-design.md](frontend-design.md)
   completely before editing UI. Treat it as the current Vestry design baseline;
   the user's latest explicit instruction always overrides an older recorded
   decision. When making persistent design decisions mid-session (padding
   ownership, catalog splits, cascade UX), update that module before closeout.
+- **Engineering method**: For diagnosis, architecture work, implementation,
+  review, or a bug that crosses layers, read
+  [engineering-method.md](engineering-method.md). It defines source-of-truth
+  investigation, hypothesis tracing, reference-code use, real-runtime replay,
+  proportional testing, and the ban on symptom-by-symptom patching.
+- **Chat runtime**: For Chat, WebSocket, session actor, Vestry/model-tool loops,
+  streaming, compaction, checkpoints, permissions, progress events, or
+  long-running user intents, read [chat-runtime.md](chat-runtime.md).
+- **Citation and provenance**: For evidence, facts, formulas, attribution,
+  Guardian, confidence, source snapshots, model projections, or final-answer
+  verification, read [citation-provenance.md](citation-provenance.md).
+- **Professional tool contracts**: For any new or changed read/query/search/
+  projection tool, its typed result, query scope, source identity, availability,
+  evidence adapter, snapshot verification, or L1/L2 presentation, read
+  [tool-contracts.md](tool-contracts.md). This is the cross-domain baseline;
+  domain modules add stricter rules rather than replacing it.
+- **Financial tool contracts**: For Quant, Ledger, Budget, cash-flow, account,
+  forecast, local financial data, or any tool that emits financial quantities,
+  read [financial-tools.md](financial-tools.md) after
+  [tool-contracts.md](tool-contracts.md).
+- **Chat presentation**: For Chat answer/draft rendering, Working timelines,
+  tool rows, citation underlines, Evidence L1/L2, hovercards, or verification
+  animation, read [chat-experience.md](chat-experience.md) in addition to
+  [frontend-design.md](frontend-design.md).
+- **Performance and resilience**: For startup latency, TTFT, provider
+  benchmarking, prompt caching, background enrichment, network timeouts,
+  loading stalls, or duplicated requests, read
+  [performance-resilience.md](performance-resilience.md).
+- **Model provider adapters**: For adding or changing an LLM provider,
+  OpenAI-compatible local/private deployments, Chat Completions bridges,
+  reasoning fields, native or recovered tool calls, provider continuation,
+  sampling profiles, TLS, model-picker integration, or provider live probes,
+  read [provider-adapters.md](provider-adapters.md). It records the complete
+  provider-parity contract plus the Qwen3.6 and DeepSeek V4 production
+  baselines established on July 25, 2026.
+- **Session precedence**: When two remembered decisions appear to conflict,
+  read [session-precedence.md](session-precedence.md). It records the normalized
+  July 21-22, 2026 decision order and explicitly marks superseded conclusions.
+
+## Authority And Conflict Resolution
+
+Apply guidance in this order:
+
+1. The user's latest explicit instruction in the current turn.
+2. A later dated decision in [session-precedence.md](session-precedence.md).
+3. The domain companion module for the touched layer.
+4. The general rules in this entry file.
+5. Legacy implementation behavior or older tests.
+
+Passing tests do not make an older contract authoritative. When a newer user
+decision intentionally changes a behavior, update the implementation, the
+targeted tests, and the relevant companion module together. Do not preserve a
+known-bad compatibility field, UI branch, or validator rule merely because an
+old test asserts it.
 
 ## Start Of Work
 
@@ -34,6 +89,39 @@ Classify existing dirty files as:
 - Local-only noise
 
 Do not mix unrelated dirty files into the current task. If the task maps to Linear, name the issue in the working summary.
+
+## Local Runtime Default — Hard Rule
+
+When the user reports a Vestry UI, browser-console, API, startup, or local-data
+problem, assume their active local runtime was launched with `just vestry`
+unless they explicitly say they are using the Docker/web-development stack or a
+standalone backend. The `just vestry` path is Electron + Vite + the Python
+desktop sidecar + embedded PostgreSQL; it is not the `docker compose` + manual
+`uvicorn` startup path documented for server/web development.
+
+Build the diagnostic feedback loop against that real desktop runtime:
+
+1. Read `Justfile` and `desktop/scripts/dev.sh` when the launch chain matters.
+2. Inspect the Electron sidecar log first. In development its normal location
+   is `~/Library/Logs/@vestry/desktop/vestry-backend.log`; if the Electron app
+   name or packaging mode differs, resolve the exact log path from
+   `desktop/src/main.ts` / Electron's `app.getPath("logs")` rather than guessing.
+3. Trace failures through the sidecar's embedded database and desktop data home
+   (`~/Library/Application Support/Vestry-Dev` in development) before checking
+   Docker services or server-mode DSNs.
+4. Correlate the user's failing request path and timestamp with the sidecar
+   traceback. Browser console status codes alone are symptoms, not root-cause
+   evidence.
+5. Do not start a separate `uvicorn`, Docker database, or replacement backend
+   and treat its behavior as reproduction of a `just vestry` failure. A
+   standalone process is allowed only as a clearly labeled isolated probe after
+   the desktop-runtime evidence has been captured; stop it afterward and do not
+   let it contend for the sidecar port.
+
+For `just vestry`, an unauthenticated `GET /admin/auth/me` probe may legitimately
+return `401` because the admin SPA uses a separate cookie session. Do not group
+that expected auth probe with user API `500` responses without traceback
+evidence that they share a cause.
 
 ## Preserve Existing Work — Hard Rule
 
@@ -127,6 +215,16 @@ import { HugeiconsIcon } from '@hugeicons/react'
 
 Do not introduce new `lucide-react` icon imports. If a touched component already uses lucide icons, migrate the icons touched by the current change to Hugeicons unless the user explicitly asks to preserve a specific existing icon. Existing legacy lucide usage can remain outside the current slice, but do not expand it.
 
+All frontend icons and brand marks must render without redundant outer
+containers. This applies to semantic, status, navigation, picker, empty-state,
+decorative, and brand icons. Do not wrap an icon in an extra `span`/`div` merely
+to add a pale fill, border, radius, fixed tile, or layout convenience. When an
+icon is actionable, the real `button` or `a` may own the accessible hit target
+and hover/focus state, but the icon must be its direct child; do not insert a
+second decorative icon container inside that control. A wrapper is acceptable
+only when it owns necessary non-redundant behavior that the icon itself cannot
+provide, and it must not create visible tile chrome by default.
+
 **Sharp arrows exception:** directional arrows (chevron left/right/up/down,
 left-right, reload, up-right, down-left) must use the sharp-cornered icons in
 `frontend/src/components/common/sharpArrowIcons.ts` instead of the rounded
@@ -170,16 +268,16 @@ Lead with Vestry's actual capability instead: history matching, professional sta
 When touching chat streaming, tool permissions, citations, or artifacts, verify the full chain:
 
 ```text
-LangGraph node -> Runtime event -> SSE schema -> useAgentAnalyzeStream -> reducer -> history hydration -> renderer
+ModelToolLoop / AnswerVerifier -> RunEventEmitter -> durable event store
+  -> SessionActor fan-out -> /agents/ws -> runtime projector
+  -> reducer -> history hydration -> renderer
 ```
 
-Do not assume the active chat surface is SSE. The current Vestry chat UI may be
-running through the WebSocket/session path, where facts pass through
-`vestry/runtime/chat_service.py` before hydration. For fact hovercards,
-citations, tool results, and source metadata, first identify the active transport:
-- SSE path: runtime event projector / `useAgentAnalyzeStream` / SSE schemas.
-- WS path: `LangGraphChatService` / runtime `EvidenceRecord` conversion /
-  session history hydration / chat reducer.
+The current Chat surface uses the WebSocket/session-actor path. The old Chat SSE
+routes are removed. For fact hovercards, citations, tool results, and source
+metadata, trace `TurnCoordinator` normalization, `chat_run_events` persistence,
+active-chain replay, the WebSocket runtime projector, history hydration, and the
+chat reducer before changing the renderer.
 
 If a field exists in the tool result but is missing in the UI, check both the
 tool fact extractor and the active transport's fact normalization layer before
@@ -198,6 +296,32 @@ When touching API response schemas, add both:
 ## Validation
 
 Always run the smallest meaningful checks for the touched layers. Prefer targeted tests over full-suite noise.
+
+## No Autonomous Build — Hard Rule
+
+Do not run builds unless the user explicitly asks for that exact build in the
+current turn. The agent must never start a build merely to validate its own
+changes, refresh a running app, preview UI, or complete a default closeout.
+
+This prohibition includes direct build commands and wrappers that invoke them,
+including:
+
+- `npm run build`, `npm run build:desktop`, `vite build`, and `tsup`.
+- Electron `pack`, `dist`, `electron-builder`, release, packaging, signing, and
+  notarization commands.
+- `just`, Make, CI, test, or shell-script targets that run any build step
+  internally.
+
+Before running a validation script, inspect its package/Justfile definition
+when there is any chance it wraps a build. If a test script runs a build first,
+invoke the underlying targeted test runner directly instead. Type checking,
+targeted tests, lint, formatting checks, `git diff --check`, and source
+inspection remain allowed when they do not transitively trigger a build.
+
+Do not bypass this rule by touching source files to trigger a watch build,
+starting a replacement dev process, or asking another agent/tool to run the
+build. If runtime verification requires rebuilt artifacts, report that a user
+run/restart is required and provide the exact command without executing it.
 
 Do not over-validate by habit. For narrow UI polish, copy, spacing, Tailwind class, or presentational-only changes, use the lightest relevant validation such as `git diff --check` or no command if the edit is visually obvious and low risk. Run TypeScript, Vitest, pytest, ruff, or Biome only when the change touches types, data flow, shared logic, API contracts, state transitions, or a bug seam where a targeted regression check is useful. Do not repeatedly run the same check after every tiny follow-up unless the follow-up could affect that check.
 

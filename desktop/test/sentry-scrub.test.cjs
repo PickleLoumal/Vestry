@@ -7,10 +7,29 @@ const {
 } = require('../dist/sentry-scrub.js')
 
 test('desktop telemetry defaults to no consent and no crash reporting', () => {
-  assert.deepEqual(normalizeTelemetryPreferences({ crashReports: true }), {
-    crashReports: false,
-    consentGranted: false,
-  })
+  assert.deepEqual(
+    normalizeTelemetryPreferences({ productAnalytics: true, crashReports: true }),
+    {
+      productAnalytics: false,
+      crashReports: false,
+      consentGranted: false,
+    }
+  )
+})
+
+test('desktop telemetry preserves independently consented Sentry signals', () => {
+  assert.deepEqual(
+    normalizeTelemetryPreferences({
+      productAnalytics: true,
+      crashReports: false,
+      consentGranted: true,
+    }),
+    {
+      productAnalytics: true,
+      crashReports: false,
+      consentGranted: true,
+    }
+  )
 })
 
 test('desktop crash events exclude local paths and free-form payloads', () => {

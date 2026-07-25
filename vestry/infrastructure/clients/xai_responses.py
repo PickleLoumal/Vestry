@@ -24,6 +24,7 @@ from vestry.infrastructure.clients.responses_types import (
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import resolve_provider_api_key
+from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
 logger = get_logger(__name__)
 
@@ -271,6 +272,18 @@ class XAIResponsesClient:
             )
         return self._http
 
+    async def prewarm_transport(self) -> None:
+        """Open the reusable provider HTTP/TLS connection without a model call."""
+
+        if not self.enabled:
+            return
+        response = await self._get_http().head(
+            self._base_url,
+            headers={"Authorization": f"Bearer {self._api_key()}"},
+            timeout=httpx.Timeout(5.0, connect=5.0),
+        )
+        await response.aread()
+
     def _build_body(
         self,
         *,
@@ -433,6 +446,13 @@ class XAIResponsesClient:
             content=json.dumps(body),
             headers={"Authorization": f"Bearer {self._api_key()}"},
         ) as resp:
+            run_id = run_id_from_metadata(metadata)
+            if run_id is not None:
+                run_latency_registry.mark(
+                    run_id,
+                    "provider_headers",
+                    attributes={"provider": "xai", "model": model},
+                )
             if resp.status_code >= 400:
                 error_body = await resp.aread()
                 raise RuntimeError(
@@ -440,7 +460,20 @@ class XAIResponsesClient:
                     f"{error_body.decode(errors='replace')[:1000]}"
                 )
             buffer = ""
+            provider_byte_observed = False
             async for chunk in resp.aiter_text():
+                if chunk and not provider_byte_observed:
+                    provider_byte_observed = True
+                    if run_id is not None:
+                        run_latency_registry.mark(
+                            run_id,
+                            "first_provider_byte",
+                            attributes={
+                                "provider": "xai",
+                                "model": model,
+                                "provider_byte_source": "raw_sse_chunk",
+                            },
+                        )
                 buffer += chunk
                 while "\n" in buffer:
                     line, buffer = buffer.split("\n", 1)

@@ -24,7 +24,7 @@ export function savingsGoalKpiUnavailableText(
  */
 export function aggregateSavingsGoalKpi(
   goals: Goal[] | undefined,
-  reportingCurrency: string
+  reportingCurrency: string | null | undefined
 ): SavingsGoalKpi {
   const savingsGoals = (goals ?? []).filter(
     (goal) =>
@@ -32,7 +32,7 @@ export function aggregateSavingsGoalKpi(
       goal.savings != null &&
       (goal.status === 'active' || goal.status === 'completed')
   )
-  const normalizedReportingCurrency = reportingCurrency.trim().toUpperCase()
+  const normalizedReportingCurrency = reportingCurrency?.trim().toUpperCase() ?? ''
   const nativeCurrencies = new Set(
     savingsGoals.map((goal) => goal.savings?.funding_account.currency_code.trim().toUpperCase())
   )

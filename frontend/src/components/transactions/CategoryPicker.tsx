@@ -1,16 +1,20 @@
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
   VestrySelectionMenuLabel,
   VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
+  VestrySelectionMenuSearchInput,
 } from '@/components/ui/vestry-selection-menu'
-import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import type { CategoryRecord } from '@/features/categories/types'
 import { cn } from '@/lib/utils'
 import { Layers01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
+  type ButtonHTMLAttributes,
+  type ChangeEvent,
+  type ReactElement,
   cloneElement,
   forwardRef,
   isValidElement,
@@ -21,9 +25,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ButtonHTMLAttributes,
-  type ChangeEvent,
-  type ReactElement,
 } from 'react'
 
 type CategoryCascadeGroup = { parent: CategoryRecord; items: CategoryRecord[] }
@@ -104,7 +105,13 @@ const DefaultCategoryTrigger = forwardRef<
       className
     )}
   >
-    <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} className="shrink-0" aria-hidden />
+    <HugeiconsIcon
+      icon={Layers01Icon}
+      size={14}
+      strokeWidth={1.7}
+      className="shrink-0"
+      aria-hidden
+    />
     <span
       className={cn(
         value && 'font-medium text-zinc-800',
@@ -369,9 +376,7 @@ export function CategoryPicker({
       setCascadeTopPx((prev) => (prev === 0 ? prev : 0))
       return
     }
-    const next = Math.round(
-      row.getBoundingClientRect().top - shell.getBoundingClientRect().top
-    )
+    const next = Math.round(row.getBoundingClientRect().top - shell.getBoundingClientRect().top)
     setCascadeTopPx((prev) => (prev === next ? prev : next))
   }, [activeGroupId, open])
 
@@ -402,20 +407,18 @@ export function CategoryPicker({
         onWheelCapture={(event) => event.stopPropagation()}
         onTouchMoveCapture={(event) => event.stopPropagation()}
       >
-          <div
-            ref={shellRef}
-            className="relative flex max-h-[min(20rem,var(--radix-popover-content-available-height,20rem))] flex-col [contain:layout]"
-            onMouseLeave={clearCascade}
-          >
-          <input
+        <div
+          ref={shellRef}
+          className="relative flex max-h-[min(20rem,var(--radix-popover-content-available-height,20rem))] flex-col [contain:layout]"
+          onMouseLeave={clearCascade}
+        >
+          <VestrySelectionMenuSearchInput
             value={search}
             onChange={handleSearchChange}
             onMouseEnter={clearCascade}
             placeholder="Search categories…"
             aria-label="Search categories"
-            className="h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-zinc-900 outline-none placeholder:text-zinc-400 focus-visible:outline-none"
           />
-          <div className="mb-1 h-px shrink-0 bg-zinc-200/80" aria-hidden />
 
           {/*
             Scrollport bleeds to the shell edges (-mx-3) then re-pads (px-1).

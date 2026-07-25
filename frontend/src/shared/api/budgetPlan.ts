@@ -60,10 +60,30 @@ export type BudgetPlanPace = {
   historical_unavailable_reason: string | null
 }
 
-export type BudgetPlanResponse = {
+type BudgetPlanIdentity = {
+  issues: string[]
+  query_scope: {
+    ledger_id: string
+    month: string
+    as_of: string
+    timezone: string
+    reporting_currency: string
+    category_grain: 'root_expense'
+    respect_budget_exclusion: boolean
+  }
+  scope_fingerprint: string
+  source_revision: string | null
+  ledger_id: string
+  timezone: string
   month: string
-  source_type: BudgetPlanSourceType
-  effective_month: string | null
+}
+
+export type BudgetPlanResponse = BudgetPlanIdentity & {
+  availability: 'available'
+  unavailable_reason: null
+  source_revision: string
+  source_type: Exclude<BudgetPlanSourceType, 'empty'>
+  effective_month: string
   total_amount: number
   currency: string
   allocated_amount: number
@@ -82,8 +102,24 @@ export type BudgetPlanResponse = {
   daily_budget_amount: number
   pace: BudgetPlanPace
   categories: BudgetPlanCategoryItem[]
+  leaf_allocations: Array<{
+    category_id: string
+    parent_category_id: string
+    name: string
+    amount: number
+  }>
   tags: BudgetPlanTagItem[]
 }
+
+export type BudgetPlanUnavailable = BudgetPlanIdentity & {
+  availability: 'unavailable'
+  unavailable_reason: 'no_effective_plan'
+  source_revision: null
+  source_type: 'empty'
+  effective_month: null
+}
+
+export type BudgetPlanReadResult = BudgetPlanResponse | BudgetPlanUnavailable
 
 export type BudgetPlanSaveRequest = {
   scope: BudgetPlanSaveScope
@@ -100,20 +136,17 @@ export type BudgetPlanSaveRequest = {
   }>
 }
 
-export function getBudgetPlanQueryKey(month: string, asOfDate?: string | null) {
-  return asOfDate
-    ? (['/budgets/plan', month, asOfDate] as const)
-    : (['/budgets/plan', month] as const)
+export function getBudgetPlanQueryKey(month: string, asOfDate: string) {
+  return ['/budgets/plan', month, asOfDate] as const
 }
 
 function localIsoDate(value = new Date(), timeZone?: string): string {
   return getLocalDateKey(value, timeZone)
 }
 
-export function getBudgetPlan(month: string, asOfDate?: string | null, options?: RequestInit) {
-  const query = new URLSearchParams({ month })
-  if (asOfDate) query.set('as_of_date', asOfDate)
-  return customFetch<BudgetPlanResponse>(`/budgets/plan?${query.toString()}`, {
+export function getBudgetPlan(month: string, asOfDate: string, options?: RequestInit) {
+  const query = new URLSearchParams({ month, as_of_date: asOfDate })
+  return customFetch<BudgetPlanReadResult>(`/budgets/plan?${query.toString()}`, {
     ...options,
     method: 'GET',
   })

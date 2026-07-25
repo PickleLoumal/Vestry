@@ -1,3 +1,5 @@
+import type { EvidenceObservation } from '@/shared/api/generated/model'
+
 export type AutomationStatus = 'active' | 'paused' | 'completed'
 
 export type AutomationRunStatus =
@@ -92,6 +94,8 @@ export type AutomationAttempt = {
   updated_at: string
 }
 
+export type AutomationTriggerEvidence = EvidenceObservation
+
 export type AutomationRun = {
   id: string
   automation_id: string
@@ -105,7 +109,7 @@ export type AutomationRun = {
   attempts: AutomationAttempt[]
   attempt_count: number
   coalesced_count: number
-  trigger_facts_snapshot: Record<string, unknown>[]
+  trigger_evidence_snapshot: AutomationTriggerEvidence[]
   contributing_event_ids: string[]
   created_at: string
   updated_at: string
@@ -127,7 +131,6 @@ export type AutomationUpsertInput = {
 export type AutomationTriggerCompileInput = {
   description?: string
   triggers?: AutomationTriggers
-  timezone?: string
 }
 
 export type AutomationTriggerCompileResult = {

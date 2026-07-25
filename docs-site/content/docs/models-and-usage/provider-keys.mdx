@@ -1,0 +1,59 @@
+---
+title: API keys
+description: Manage encrypted credentials for user-funded providers and understand which AI services Vestry funds during the beta.
+---
+
+Open **Settings → API Keys**. Provider credentials are stored separately from model choices.
+
+## Provider responsibility during the beta
+
+| Provider | Credential source | What you manage |
+| --- | --- | --- |
+| GLM / Z.ai | Vestry platform credential | No key required |
+| Voyage AI | Vestry platform credential | No key required |
+| DeepSeek | Vestry platform credential | No key required |
+| xAI | Your encrypted credential | Add, replace, or remove the key |
+| Google Gemini | Your encrypted credential | Add, replace, or remove the key |
+
+GLM, DeepSeek, and Voyage fields are intentionally absent. Vestry-funded requests use a platform credential and a stable provider billing account, regardless of a key saved by an earlier version.
+
+Saving an xAI or Gemini key does not automatically add that provider to every model picker. Each product surface still exposes only its supported model catalog.
+
+## Add a user-managed key
+
+### Obtain the key
+
+Create a current key in the provider's official account. Confirm that the account has access to the model or service you intend to use.
+
+### Open the matching field
+
+Paste the key into the xAI or Google Gemini field. Do not place one provider's credential in another provider's field.
+
+### Save changes
+
+Vestry encrypts the credential before storing it. After saving, the original value is not returned to the browser; the field displays only its saved state.
+
+### Test the dependent feature
+
+Use a product surface that supports the provider and run a small request. Check **Settings → AI usage** to confirm that the request was recorded.
+
+## Replace a key
+
+Paste the replacement into the same provider field and save. The new encrypted value replaces the previous one for your account.
+
+Test the features that depend on that provider. A saved key can still fail when it is revoked, lacks model access, or has reached a provider-side limit.
+
+## Remove a key
+
+Use **Remove saved key** under the provider field. Features that require that user-managed provider can become unavailable immediately.
+
+Removing an xAI or Gemini key does not affect Vestry-funded GLM, DeepSeek, or Voyage calls.
+
+## Protect provider credentials
+
+- Keep a separate secure recovery copy.
+- Never paste a provider key into Chat, an automation instruction, a tool argument, or a support screenshot.
+- Revoke the provider key immediately when exposure is suspected.
+- Treat provider-side access, billing, and rate limits separately from Vestry configuration.
+
+Vestry never reveals the full saved value after encryption. Store recovery information through your normal secrets-management practice.

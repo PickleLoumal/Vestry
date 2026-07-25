@@ -6,16 +6,102 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from vestry.application.services.facts import FactCollector
+from vestry.agents.ledger.evidence import extract_accounts_read_evidence
+from vestry.application.services.ledger_transaction_query_contract import (
+    make_ledger_transaction_query_scope,
+)
+from vestry.attribution.run import AttributionRun
+from vestry.ledger.payment_obligations import obligation_scope_fingerprint
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.handlers import ledger_reads as ledger_read_handlers
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import accounts, ledgers, subscriptions, transactions
-from vestry.runtime.chat_service import (
-    _evidence_from_runtime_facts,
-    _fact_rows_from_records,
-)
+
+
+def _obligation_scope(
+    *,
+    source_types: list[str] | None = None,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "entity_scope": "ledger:ledger-test",
+        "as_of": "2026-06-10",
+        "horizon_start": "2026-06-10",
+        "horizon_date": "2026-06-17",
+        "timezone": "Asia/Hong_Kong",
+        "include_overdue": True,
+        "source_types": source_types
+        or ["card_statement", "installment", "subscription"],
+    }
+    return {
+        **payload,
+        "scope_fingerprint": obligation_scope_fingerprint(payload),
+    }
+
+
+def _transaction_query_scope() -> dict[str, object]:
+    return make_ledger_transaction_query_scope(
+        ledger_id="ledger-test",
+        as_of=date(2026, 6, 10),
+        timezone="Asia/Hong_Kong",
+        start_date=None,
+        end_date=date(2026, 6, 10),
+        transaction_types=[
+            "expense",
+            "income",
+            "investment",
+            "transfer",
+        ],
+        text_query=None,
+        text_match="contains",
+        account_ids_any=[],
+        category_ids_any=[],
+        tags_any=[],
+        currencies_any=[],
+        amount_min=None,
+        amount_max=None,
+        sort_by="transaction_date",
+        sort_direction="desc",
+        cursor_offset=0,
+        limit=50,
+    )
+
+
+def test_accounts_fact_labels_profile_amount_as_forecast_not_due() -> None:
+    evidence = extract_accounts_read_evidence(
+        {
+            "accounts": [
+                {
+                    "id": "account-pulse",
+                    "name": "Pulse CNY",
+                    "currency_code": "CNY",
+                    "current_balance": -930.0,
+                    "repayment_summary": {
+                        "currency": "CNY",
+                        "amount_due": 930.0,
+                        "status": "forecast",
+                        "source": "profile_forecast",
+                        "account_id": "account-pulse",
+                        "due_date": "2026-08-02",
+                        "amount_kind": "open_cycle_forecast",
+                    },
+                }
+            ]
+        }
+    )
+
+    labels = [fact.label for fact in evidence]
+    assert "Pulse CNY next statement forecast" in labels
+    assert "Pulse CNY card amount due" not in labels
+    account = next(
+        fact for fact in evidence if fact.label == "Pulse CNY account balance"
+    )
+    forecast = next(
+        fact for fact in evidence if fact.label == "Pulse CNY next statement forecast"
+    )
+    assert account.metadata["source_record_key"] == "account-pulse"
+    assert forecast.metadata["entity_type"] == "statement"
+    assert forecast.metadata["due_date"] == "2026-08-02"
 
 
 class _FakeReadService:
@@ -51,6 +137,7 @@ class _FakeReadService:
         return {"cards": [], "count": 0}
 
     async def upcoming_payments(self, **_kwargs):
+        scope = _obligation_scope()
         return {
             "obligations": [],
             "count": 0,
@@ -58,7 +145,16 @@ class _FakeReadService:
             "include_overdue": True,
             "as_of": "2026-06-10",
             "horizon_date": "2026-06-17",
+            "timezone": "Asia/Hong_Kong",
+            "source_types": ["card_statement", "installment", "subscription"],
+            "scope_fingerprint": scope["scope_fingerprint"],
+            "query_scope": scope,
             "summary": [],
+            "availability": {
+                "state": "available",
+                "reason": None,
+                "issues": [],
+            },
         }
 
     async def payment_occurrences(self, **_kwargs):
@@ -150,9 +246,7 @@ def test_ledger_read_endpoints_return_response_models(monkeypatch) -> None:
         client.get("/transactions/recent-spending", headers=headers).status_code == 200
     )
     assert client.get("/accounts/read-summary", headers=headers).status_code == 200
-    assert (
-        client.get("/subscriptions/read-summary", headers=headers).status_code == 200
-    )
+    assert client.get("/subscriptions/read-summary", headers=headers).status_code == 200
     assert (
         client.get(
             "/accounts/credit-cards/statement-preview",
@@ -168,20 +262,32 @@ def test_ledger_read_endpoints_return_response_models(monkeypatch) -> None:
 
 def test_upcoming_payments_route_scopes_ledger_owner(monkeypatch) -> None:
     captured_owner_user_ids: list[str | None] = []
+    captured_kwargs: list[dict[str, object]] = []
 
     class _CapturingReadService(_FakeReadService):
         async def upcoming_payments(self, **kwargs):
             captured_owner_user_ids.append(get_ledger_owner_user_id())
+            captured_kwargs.append(kwargs)
             return await super().upcoming_payments(**kwargs)
 
     monkeypatch.setattr(ledgers, "LedgerReadService", _CapturingReadService)
     client = TestClient(_app())
     headers = {"Authorization": "Bearer dev-token"}
 
-    response = client.get("/ledgers/upcoming-payments", headers=headers)
+    response = client.get(
+        "/ledgers/upcoming-payments?source_types=subscription",
+        headers=headers,
+    )
 
     assert response.status_code == 200
     assert captured_owner_user_ids == ["test-user"]
+    assert captured_kwargs == [
+        {
+            "horizon_days": 7,
+            "include_overdue": True,
+            "source_types": ["subscription"],
+        }
+    ]
 
 
 def test_payment_occurrences_route_passes_date_window_and_as_of(monkeypatch) -> None:
@@ -234,11 +340,10 @@ def test_ledger_read_tools_register_as_read_only() -> None:
 
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
-        scout_agent=SimpleNamespace(),
         proposal_service=ProposalService(store=InMemoryProposalStore(), executors={}),
     )
     names = {
-        "ledger_recent_spending_read",
+        "ledger_transactions_query",
         "ledger_accounts_read",
         "ledger_subscriptions_read",
         "ledger_card_statement_read",
@@ -254,7 +359,43 @@ def test_ledger_read_tools_register_as_read_only() -> None:
 
 
 @pytest.mark.asyncio
-async def test_card_statement_read_materializes_forecast_facts(monkeypatch) -> None:
+async def test_upcoming_tool_passes_source_filter_to_canonical_query(
+    monkeypatch,
+) -> None:
+    captured_kwargs: list[dict[str, object]] = []
+
+    class _CapturingReadService(_FakeReadService):
+        async def upcoming_payments(self, **kwargs):
+            captured_kwargs.append(kwargs)
+            return await super().upcoming_payments(**kwargs)
+
+    monkeypatch.setattr(
+        ledger_read_handlers,
+        "LedgerReadService",
+        _CapturingReadService,
+    )
+
+    await ledger_read_handlers.build_ledger_read_handlers()[
+        "ledger_upcoming_payments_read"
+    ](
+        {
+            "horizon_days": 30,
+            "include_overdue": False,
+            "source_types": ["subscription", "installment"],
+        }
+    )
+
+    assert captured_kwargs == [
+        {
+            "horizon_days": 30,
+            "include_overdue": False,
+            "source_types": ["subscription", "installment"],
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -> None:
     class _FakeCardStatementReadService:
         async def card_statement_preview(self, **_kwargs):
             return {
@@ -262,8 +403,11 @@ async def test_card_statement_read_materializes_forecast_facts(monkeypatch) -> N
                     {
                         "account_id": "card-1",
                         "account_name": "HSBC Pulse HKD",
+                        "card_network": "visa",
+                        "card_last4": "4242",
                         "currency": "HKD",
                         "forecast": {
+                            "account_id": "card-1",
                             "statement_amount": 1200.0,
                             "new_charges": 300.0,
                             "cycle_start": "2026-05-18",
@@ -272,9 +416,17 @@ async def test_card_statement_read_materializes_forecast_facts(monkeypatch) -> N
                             "source": "open_cycle_forecast",
                         },
                         "pending_statement": {
+                            "id": "statement-1",
+                            "account_id": "card-1",
+                            "closing_date": "2026-05-18",
+                            "statement_balance": 100.0,
                             "remaining_due": 88.5,
+                            "minimum_payment_due": 20.0,
+                            "paid_amount": 11.5,
                             "due_date": "2026-06-12",
                             "status": "pending",
+                            "source": "persisted",
+                            "is_confirmed": True,
                         },
                     }
                 ],
@@ -286,24 +438,30 @@ async def test_card_statement_read_materializes_forecast_facts(monkeypatch) -> N
         "LedgerReadService",
         _FakeCardStatementReadService,
     )
-    collector = FactCollector(id_prefix="q")
+    attribution_run = AttributionRun.open(run_id="run-card", session_id="session")
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
-        fact_collector=collector,
+        attribution_run=attribution_run,
     )
 
-    output = await handlers["ledger_card_statement_read"]({})
+    output = await handlers["ledger_card_statement_read"]({}, call_id="call-card")
 
-    labels = [fact["label"] for fact in output["facts"]]
+    labels = [entry["item"]["label"] for entry in output["evidence"]]
     assert labels == [
+        "Credit-card statement preview count",
         "HSBC Pulse HKD next statement forecast",
         "HSBC Pulse HKD open-cycle new charges",
         "HSBC Pulse HKD pending statement remaining due",
     ]
-    assert output["facts"][0]["id"] == "q_0001"
-    assert output["facts"][0]["display_value"] == "HKD 1,200.00"
-    assert output["facts"][0]["field_path"] == "cards.0.forecast.statement_amount"
-    assert [fact.display_value for fact in collector.get_facts()] == [
+    first_item = output["evidence"][1]["item"]
+    assert first_item["evidence_id"].startswith("ev_run-card_")
+    assert first_item["display_value"] == "HKD 1,200.00"
+    assert first_item["locator"] == "cards.0.forecast.statement_amount"
+    assert first_item["metadata"]["source_record_key"] == "card-1"
+    pending_item = output["evidence"][3]["item"]
+    assert pending_item["metadata"]["source_record_key"] == "statement-1"
+    assert [item.display_value for item in attribution_run.freeze().evidence] == [
+        "1",
         "HKD 1,200.00",
         "HKD 300.00",
         "HKD 88.50",
@@ -311,32 +469,274 @@ async def test_card_statement_read_materializes_forecast_facts(monkeypatch) -> N
 
 
 @pytest.mark.asyncio
-async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) -> None:
+async def test_upcoming_payments_preserve_source_identity_and_total_formula(
+    monkeypatch,
+) -> None:
+    expected_scope = _obligation_scope()
+
+    class _FakeUpcomingReadService:
+        async def upcoming_payments(self, **_kwargs):
+            return {
+                "obligations": [
+                    {
+                        "source_type": "subscription",
+                        "source_id": "sub-spotify",
+                        "source_record_key": "subscription:sub-spotify:2026-06-12",
+                        "occurrence_key": "subscription:sub-spotify:2026-06-12",
+                        "name": "Spotify Premium",
+                        "amount": 19.41,
+                        "currency": "CNY",
+                        "due_date": "2026-06-12",
+                        "account_id": "card-cny",
+                        "account_name": "HSBC Pulse CNY",
+                        "card_network": "visa",
+                        "card_last4": "1234",
+                        "status": "upcoming",
+                        "scope_fingerprint": expected_scope["scope_fingerprint"],
+                        "detail_snapshot": {
+                            "source_status": "active",
+                            "frequency": "monthly",
+                            "billing_anchor_date": "2026-01-12",
+                            "category_id": "category-streaming",
+                            "category_name": "Media",
+                            "category_path": "App subscriptions / Media",
+                            "tags": ["media"],
+                            "auto_post": True,
+                            "source_url": "https://spotify.example/billing",
+                            "active": True,
+                        },
+                    },
+                    {
+                        "source_type": "subscription",
+                        "source_id": "sub-icloud",
+                        "occurrence_key": "subscription:sub-icloud:2026-06-15",
+                        "name": "iCloud+",
+                        "amount": 28.0,
+                        "currency": "CNY",
+                        "due_date": "2026-06-15",
+                        "account_id": "card-cny",
+                        "account_name": "HSBC Pulse CNY",
+                        "card_network": "visa",
+                        "card_last4": "1234",
+                        "status": "upcoming",
+                        "scope_fingerprint": expected_scope["scope_fingerprint"],
+                        "detail_snapshot": {
+                            "source_status": "active",
+                            "frequency": "monthly",
+                            "category_id": None,
+                            "category_name": None,
+                            "category_path": None,
+                            "tags": [],
+                            "auto_post": False,
+                            "billing_anchor_date": None,
+                            "source_url": None,
+                            "active": True,
+                        },
+                    },
+                    {
+                        "source_type": "installment",
+                        "source_id": "inst-phone",
+                        "occurrence_key": "installment:inst-phone:5",
+                        "name": "Phone installment",
+                        "amount": 500.0,
+                        "currency": "HKD",
+                        "due_date": "2026-06-16",
+                        "account_id": "card-hkd",
+                        "account_name": "HSBC Pulse HKD",
+                        "card_network": "visa",
+                        "card_last4": "5678",
+                        "status": "upcoming",
+                        "scope_fingerprint": expected_scope["scope_fingerprint"],
+                        "detail_snapshot": {
+                            "source_status": "active",
+                            "frequency": "monthly",
+                            "category_id": None,
+                            "category_name": None,
+                            "category_path": None,
+                            "tags": [],
+                            "auto_post": False,
+                            "payment_number": 5,
+                            "installments_total": 12,
+                            "installments_paid": 4,
+                            "remaining_payments": 8,
+                            "original_amount": 6000.0,
+                            "total_amount": 6000.0,
+                            "fee_per_period": 5.0,
+                            "source_transaction_id": None,
+                        },
+                    },
+                    {
+                        "source_type": "card_statement",
+                        "source_id": "statement-1",
+                        "occurrence_key": "card_statement:statement-1:2026-06-11",
+                        "name": "Amex statement",
+                        "amount": 670.01,
+                        "currency": "HKD",
+                        "due_date": "2026-06-11",
+                        "account_id": "card-amex",
+                        "account_name": "Amex Platinum",
+                        "card_network": "amex",
+                        "card_last4": "9999",
+                        "status": "upcoming",
+                        "scope_fingerprint": expected_scope["scope_fingerprint"],
+                        "detail_snapshot": {
+                            "source_status": "pending",
+                            "statement_id": "statement-1",
+                            "closing_date": "2026-05-27",
+                            "statement_balance": 700.01,
+                            "settlement_remaining_due": 670.01,
+                            "remaining_due": 670.01,
+                            "minimum_payment_due": 70.0,
+                            "paid_amount": 30.0,
+                            "is_confirmed": True,
+                            "cycle_state": None,
+                            "obligation_state": None,
+                            "reminder_reason": None,
+                            "amount_kind": "settlement_remaining_due",
+                        },
+                    },
+                ],
+                "count": 4,
+                "horizon_days": 7,
+                "include_overdue": True,
+                "as_of": "2026-06-10",
+                "horizon_date": "2026-06-17",
+                "timezone": "Asia/Hong_Kong",
+                "source_types": ["card_statement", "installment", "subscription"],
+                "scope_fingerprint": expected_scope["scope_fingerprint"],
+                "query_scope": expected_scope,
+                "summary": [
+                    {
+                        "source_type": "subscription",
+                        "currency": "CNY",
+                        "amount": 47.41,
+                        "count": 2,
+                    }
+                ],
+                "availability": {
+                    "state": "available",
+                    "reason": None,
+                    "issues": [],
+                },
+            }
+
+    monkeypatch.setattr(
+        ledger_read_handlers,
+        "LedgerReadService",
+        _FakeUpcomingReadService,
+    )
+    attribution_run = AttributionRun.open(
+        run_id="run-upcoming",
+        session_id="session",
+    )
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
+        attribution_run=attribution_run,
+    )
+
+    await handlers["ledger_upcoming_payments_read"]({}, call_id="call-upcoming")
+
+    snapshot = attribution_run.freeze()
+    by_label = {item.label: item for item in snapshot.evidence}
+    spotify = by_label["Spotify Premium due (2026-06-12)"]
+    assert spotify.metadata["entity_type"] == "subscription"
+    assert spotify.metadata["source_id"] == "sub-spotify"
+    assert spotify.metadata["source_record_key"] == (
+        "subscription:sub-spotify:2026-06-12"
+    )
+    assert spotify.metadata["occurrence_key"] == (
+        "subscription:sub-spotify:2026-06-12"
+    )
+    assert spotify.metadata["account_name"] == "HSBC Pulse CNY"
+    assert spotify.metadata["frequency"] == "monthly"
+    assert spotify.metadata["billing_anchor_date"] == "2026-01-12"
+    assert spotify.metadata["category"] == "App subscriptions / Media"
+    assert spotify.metadata["query_scope_fingerprint"] == (
+        expected_scope["scope_fingerprint"]
+    )
+    assert spotify.metadata["scope_fingerprint"] == expected_scope[
+        "scope_fingerprint"
+    ]
+    assert spotify.metadata["raw_fields"]["name"] == "Spotify Premium"
+
+    installment = by_label["Phone installment due (2026-06-16)"]
+    assert installment.metadata["entity_type"] == "installment"
+    assert installment.metadata["payment_number"] == 5
+    assert installment.metadata["remaining_payments"] == 8
+
+    statement = by_label["Amex statement due (2026-06-11)"]
+    assert statement.metadata["entity_type"] == "statement"
+    assert statement.metadata["statement_id"] == "statement-1"
+    assert statement.metadata["minimum_payment_due"] == "70.0"
+
+    total = by_label["Upcoming subscription total (CNY)"]
+    assert total.kind == "calculation"
+    assert total.quantity is not None
+    assert total.quantity.aggregation == "sum"
+    assert total.quantity.temporal_scope == "2026-06-10/2026-06-17"
+    assert total.metadata["obligation_count"] == 2
+    assert total.metadata["scope_fingerprint"] == expected_scope[
+        "scope_fingerprint"
+    ]
+    formula = next(
+        item
+        for item in snapshot.formulas
+        if item.output_evidence_id == total.evidence_id
+    )
+    assert formula.expression == "x0 + x1"
+    assert {
+        snapshot_item.label
+        for snapshot_item in snapshot.evidence
+        if snapshot_item.evidence_id in formula.input_evidence_ids
+    } == {
+        "Spotify Premium due (2026-06-12)",
+        "iCloud+ due (2026-06-15)",
+    }
+
+
+@pytest.mark.asyncio
+async def test_all_ledger_read_tools_materialize_financial_evidence(
+    monkeypatch,
+) -> None:
     class _FakeLedgerReadService:
-        async def recent_spending(self, **_kwargs):
+        async def query_transactions(self, **_kwargs):
+            scope = _transaction_query_scope()
             return {
                 "items": [
                     {
-                        "id": "tx-1",
-                        "amount": 42.5,
+                        "transaction_id": "tx-1",
+                        "transaction_type": "expense",
+                        "amount": "42.5",
                         "currency": "HKD",
                         "transaction_date": "2026-06-10",
                         "description": "Coffee",
                         "source_account_id": "acct-1",
                         "source_account": "HSBC Pulse HKD",
+                        "account_id": "acct-1",
+                        "account_name": "HSBC Pulse HKD",
+                        "card_network": "visa",
+                        "card_last4": "1234",
+                        "destination_account_id": None,
+                        "destination_account": None,
+                        "category_id": None,
+                        "category": None,
+                        "tags": [],
                     }
                 ],
-                "total": 1,
-                "limit": 20,
-                "currency_totals": [
-                    {"currency": "HKD", "amount": 42.5, "count": 1}
-                ],
-                "period": {
-                    "mode": "this_week",
-                    "start_date": "2026-06-08",
-                    "end_date": "2026-06-10",
-                    "timezone": "Asia/Hong_Kong",
+                "availability": "available",
+                "summary_text": "Transaction detail query completed.",
+                "query_scope": scope,
+                "scope_fingerprint": scope["scope_fingerprint"],
+                "source_revision": "a" * 64,
+                "match_frontier": {
+                    "algorithm": "ledger-transaction-frontier-v1",
+                    "source_revision": "a" * 64,
+                    "record_keys": ["tx-1"],
                 },
+                "matched_count": 1,
+                "returned_count": 1,
+                "next_cursor": None,
+                "has_more": False,
             }
 
         async def accounts_summary(self):
@@ -345,12 +745,12 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
                     {
                         "id": "acct-1",
                         "name": "HSBC Pulse HKD",
+                        "type": "credit_card",
                         "currency_code": "HKD",
                         "current_balance": -1200.0,
-                        "repayment_summary": {
-                            "currency": "HKD",
-                            "amount_due": 1200.0,
-                        },
+                        "include_net_worth": True,
+                        "card_network": "visa",
+                        "card_last4": "1234",
                     }
                 ],
                 "count": 1,
@@ -365,6 +765,10 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
                         "name": "Netflix",
                         "currency": "HKD",
                         "amount": 88.0,
+                        "account_id": "acct-1",
+                        "account_name": "HSBC Pulse HKD",
+                        "card_network": "visa",
+                        "card_last4": "1234",
                     }
                 ],
                 "count": 1,
@@ -379,6 +783,10 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
                                 "name": "Netflix",
                                 "currency": "HKD",
                                 "amount": 88.0,
+                                "account_id": "acct-1",
+                                "account_name": "HSBC Pulse HKD",
+                                "card_network": "visa",
+                                "card_last4": "1234",
                             }
                         ],
                     }
@@ -391,10 +799,13 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
                     {
                         "account_id": "card-1",
                         "account_name": "HSBC Pulse HKD",
+                        "card_network": "visa",
+                        "card_last4": "1234",
                         "currency": "HKD",
                         "forecast": {
                             "statement_amount": 1200.0,
                             "new_charges": 300.0,
+                            "source": "open_cycle_forecast",
                         },
                         "pending_statement": None,
                     }
@@ -403,14 +814,35 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
             }
 
         async def upcoming_payments(self, **_kwargs):
+            scope = _obligation_scope()
             return {
                 "obligations": [
                     {
                         "source_type": "subscription",
+                        "source_id": "sub-1",
+                        "occurrence_key": "subscription:sub-1:2026-06-12",
                         "name": "Netflix",
                         "amount": 88.0,
                         "currency": "HKD",
                         "due_date": "2026-06-12",
+                        "account_id": "acct-1",
+                        "account_name": "HSBC Pulse HKD",
+                        "card_network": "visa",
+                        "card_last4": "1234",
+                        "status": "upcoming",
+                        "scope_fingerprint": scope["scope_fingerprint"],
+                        "detail_snapshot": {
+                            "frequency": "monthly",
+                            "source_status": "active",
+                            "category_id": None,
+                            "category_name": None,
+                            "category_path": None,
+                            "tags": [],
+                            "auto_post": False,
+                            "billing_anchor_date": None,
+                            "source_url": None,
+                            "active": True,
+                        },
                     }
                 ],
                 "count": 1,
@@ -418,6 +850,10 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
                 "include_overdue": True,
                 "as_of": "2026-06-10",
                 "horizon_date": "2026-06-17",
+                "timezone": "Asia/Hong_Kong",
+                "source_types": ["card_statement", "installment", "subscription"],
+                "scope_fingerprint": scope["scope_fingerprint"],
+                "query_scope": scope,
                 "summary": [
                     {
                         "source_type": "subscription",
@@ -426,6 +862,11 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
                         "count": 1,
                     }
                 ],
+                "availability": {
+                    "state": "available",
+                    "reason": None,
+                    "issues": [],
+                },
             }
 
     monkeypatch.setattr(
@@ -433,55 +874,61 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
         "LedgerReadService",
         _FakeLedgerReadService,
     )
-    collector = FactCollector(id_prefix="q")
+    attribution_run = AttributionRun.open(
+        run_id="run-ledger",
+        session_id="session",
+    )
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
-        fact_collector=collector,
+        attribution_run=attribution_run,
     )
 
-    for tool_name in (
-        "ledger_recent_spending_read",
-        "ledger_accounts_read",
-        "ledger_subscriptions_read",
-        "ledger_card_statement_read",
-        "ledger_upcoming_payments_read",
+    for index, tool_name in enumerate(
+        (
+            "ledger_transactions_query",
+            "ledger_accounts_read",
+            "ledger_subscriptions_read",
+            "ledger_card_statement_read",
+            "ledger_upcoming_payments_read",
+        )
     ):
-        output = await handlers[tool_name]({})
-        assert output["facts"], tool_name
+        arguments = {"as_of": "2026-06-10"} if index == 0 else {}
+        output = await handlers[tool_name](arguments, call_id=f"call-{index}")
+        assert output.get("evidence"), (tool_name, output)
 
-    labels = [fact.label for fact in collector.get_facts()]
-    assert "Recent spending total (HKD)" in labels
+    evidence = attribution_run.freeze().evidence
+    labels = [item.label for item in evidence]
+    assert "Matched transaction count" in labels
+    assert "Coffee expense (2026-06-10)" in labels
     assert "HSBC Pulse HKD account balance" in labels
     assert "Netflix subscription amount" in labels
     assert "HSBC Pulse HKD next statement forecast" in labels
     assert "Netflix due (2026-06-12)" in labels
     recent_item = next(
-        fact
-        for fact in collector.get_facts()
-        if fact.label == "Coffee expense (2026-06-10)"
+        item for item in evidence if item.label == "Coffee expense (2026-06-10)"
     )
-    assert recent_item.metadata == {
+    expected_transaction_metadata = {
         "transaction_id": "tx-1",
         "transaction_description": "Coffee",
         "transaction_type": "expense",
         "transaction_date": "2026-06-10",
         "account_id": "acct-1",
         "account_name": "HSBC Pulse HKD",
+        "card_network": "visa",
+        "card_last4": "1234",
     }
-    evidence, provenance = _evidence_from_runtime_facts(
-        [recent_item.model_dump(mode="json")],
-        fallback_tool_name="ledger_recent_spending_read",
+    assert all(
+        recent_item.metadata[key] == value
+        for key, value in expected_transaction_metadata.items()
     )
-    ws_rows = _fact_rows_from_records(
-        evidence,
-        provenance,
-        fallback_tool_name="ledger_recent_spending_read",
-    )
-    assert ws_rows[0]["metadata"] == {
-        "transaction_id": "tx-1",
-        "transaction_description": "Coffee",
-        "transaction_type": "expense",
-        "transaction_date": "2026-06-10",
-        "account_id": "acct-1",
-        "account_name": "HSBC Pulse HKD",
-    }
+    for label in (
+        "HSBC Pulse HKD account balance",
+        "Netflix subscription amount",
+        "HSBC Pulse HKD next statement forecast",
+        "Netflix due (2026-06-12)",
+    ):
+        item = next(item for item in evidence if item.label == label)
+        assert item.metadata["account_id"] in {"acct-1", "card-1"}
+        assert item.metadata["account_name"] == "HSBC Pulse HKD"
+        assert item.metadata["card_network"] == "visa"
+        assert item.metadata["card_last4"] == "1234"

@@ -15,12 +15,11 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from vestry.presentation.schemas.agents import ChatMention
 
 _OP_CONFIG = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
-ProviderOptionValue = bool | str | int | float
 
 
 class SubscribeOp(BaseModel):
@@ -31,6 +30,14 @@ class SubscribeOp(BaseModel):
     session_id: str = Field(min_length=1)
     after_seq: int = Field(default=0, ge=0)
     access_token: str | None = Field(default=None, min_length=1, max_length=8192)
+    # Unknown names are intentionally accepted and ignored by older servers;
+    # capability negotiation must be forward-compatible within ``vestry.v1``.
+    capabilities: tuple[
+        Annotated[str, Field(min_length=1, max_length=64)], ...
+    ] = Field(
+        default_factory=tuple,
+        max_length=16,
+    )
 
 
 class UserTurnOpModel(BaseModel):
@@ -39,9 +46,7 @@ class UserTurnOpModel(BaseModel):
     model_config = _OP_CONFIG
     op: Literal["user_turn"] = "user_turn"
     query: str = Field(min_length=1, max_length=20000)
-    provider: Literal["xai", "gemini", "glm"] | None = None
-    provider_model: str | None = None
-    provider_options: dict[str, ProviderOptionValue] | None = None
+    model_profile_id: str = Field(min_length=1, max_length=128)
     current_route: str | None = Field(default=None, max_length=512)
     active_ledger_id: str | None = Field(default=None, max_length=128)
     enable_web_search: bool = False
@@ -49,6 +54,17 @@ class UserTurnOpModel(BaseModel):
     expected_active_tip_interaction_id: str | None = Field(default=None, max_length=128)
     mode: Literal["new", "edit", "regenerate"] = "new"
     interaction_id: str | None = Field(default=None, max_length=128)
+    client_turn_id: str | None = Field(default=None, min_length=1, max_length=128)
+    client_sent_at_ms: int | None = Field(default=None, ge=0)
+
+    @field_validator("model_profile_id")
+    @classmethod
+    def validate_model_profile_id(cls, value: str) -> str:
+        from vestry.orchestrator.chat_model_modes import chat_model_mode_ids
+
+        if value not in chat_model_mode_ids():
+            raise ValueError("Unknown chat model profile")
+        return value
 
 
 class InterruptOpModel(BaseModel):
@@ -56,6 +72,17 @@ class InterruptOpModel(BaseModel):
 
     model_config = _OP_CONFIG
     op: Literal["interrupt"] = "interrupt"
+
+
+class LatencyObservationOpModel(BaseModel):
+    """A browser-clock duration observed after React committed visible text."""
+
+    model_config = _OP_CONFIG
+    op: Literal["latency_observation"] = "latency_observation"
+    run_id: str = Field(min_length=1, max_length=128)
+    client_turn_id: str = Field(min_length=1, max_length=128)
+    milestone: Literal["browser_first_preview_paint"]
+    elapsed_ms: float = Field(ge=0, le=30 * 60 * 1000)
 
 
 class ToolPermissionOpModel(BaseModel):
@@ -79,6 +106,7 @@ class ProposalDecisionOpModel(BaseModel):
 ClientOp = Annotated[
     SubscribeOp
     | UserTurnOpModel
+    | LatencyObservationOpModel
     | InterruptOpModel
     | ToolPermissionOpModel
     | ProposalDecisionOpModel,
@@ -112,6 +140,7 @@ __all__ = [
     "CLIENT_OP_ADAPTER",
     "ClientOp",
     "InterruptOpModel",
+    "LatencyObservationOpModel",
     "ProposalDecisionOpModel",
     "ServerMessageType",
     "SubscribeOp",

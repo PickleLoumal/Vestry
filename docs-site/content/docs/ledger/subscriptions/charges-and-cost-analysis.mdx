@@ -1,0 +1,123 @@
+---
+title: Charges and cost analysis
+description: Compare expected subscription commitments with matched ledger charges, price changes, and upcoming payment dates.
+---
+
+Subscription analysis uses two related but different sources:
+
+- the subscription definition describes expected future cost;
+- matched ledger transactions describe what has actually been paid.
+
+Keep that distinction when reviewing monthly totals, historical spend, or price changes.
+
+## Monthly burn and annualized commitment
+
+Vestry normalizes each active subscription to comparable periods.
+
+For monthly burn:
+
+- weekly amount is multiplied by `52 ÷ 12`;
+- monthly amount is unchanged;
+- quarterly amount is divided by `3`;
+- yearly amount is divided by `12`.
+
+For annualized commitment:
+
+- weekly amount is multiplied by `52`;
+- monthly amount is multiplied by `12`;
+- quarterly amount is multiplied by `4`;
+- yearly amount is unchanged.
+
+These values estimate the cost of keeping the current definitions. They are not a forecast of provider price changes, failed payments, refunds, or cancellations.
+
+## Cross-currency totals
+
+Workspace totals use the reporting currency so subscriptions in different currencies can be compared.
+
+The page prefers direct market conversion and can use an HKD conversion path when the required currency pair is available. Missing rates are not silently treated as one-to-one:
+
+- a complete set produces a complete total;
+- a partially converted set displays the converted amount with `+`;
+- a set with no usable conversions displays **FX pending**.
+
+Open the individual subscription when the total is partial. Its periodic amount remains visible in the original billing currency.
+
+## Matched charge history
+
+Vestry relates ledger transactions to subscriptions using explicit subscription identity where available. Older subscription-charge entries can fall back to account, entry type, and name matching.
+
+The matched history supports:
+
+- recent transaction review;
+- paid-this-year totals;
+- lifetime matched totals within the loaded ledger window;
+- time since the latest charge;
+- comparison of the latest charge with the expected periodic amount.
+
+The Quant subscription preview can surface paid-this-year and lifetime-matched totals. The subscription detail page surfaces recent matched charges and material price drift.
+
+These figures depend on the transaction history available to the client. They should not be interpreted as a provider statement or as proof that older, imported, renamed, or differently described charges do not exist.
+
+## Price drift
+
+For a matched charge, Vestry compares the amount in the subscription billing currency with the current expected periodic amount.
+
+- less than 0.5% absolute difference is treated as no drift;
+- from 0.5% to less than 5% is minor drift;
+- 5% or more is major drift.
+
+The subscription detail page warns about major drift on the latest matched charge.
+
+Price drift can indicate:
+
+- a provider price increase or discount;
+- tax or fee changes;
+- a partial-period charge;
+- a different service tier;
+- an incorrect subscription amount;
+- a transaction matched to the wrong subscription.
+
+Inspect the provider record and ledger transaction before updating the expected amount. Updating the definition changes future comparisons; it does not rewrite the matched charge.
+
+## Read upcoming charges
+
+The billing calendar projects scheduled occurrences and labels them paid, pending, or overdue. Vestry Intelligence can also read canonical upcoming payment obligations across subscriptions, installments, and actionable card statements.
+
+For a subscription occurrence, the obligation retains:
+
+- source type and subscription identity;
+- occurrence date and status;
+- amount and currency;
+- account;
+- category and tags.
+
+This lets an answer distinguish an upcoming subscription from another recurring obligation and attribute totals to the correct source.
+
+## Interpret overdue
+
+Overdue means the canonical occurrence date has passed without a recognized paid occurrence.
+
+It does not by itself prove that:
+
+- the provider failed to charge;
+- the payment failed;
+- the external subscription remains active;
+- the user still owes the provider;
+- Vestry should create a transaction.
+
+Check the account activity, provider record, matching fields, and subscription schedule before posting or changing the anchor.
+
+## Review duplicate subscriptions
+
+Vestry Intelligence can return conservative possible-duplicate groups among active subscriptions.
+
+Two records are considered candidates only when they share:
+
+- currency;
+- frequency;
+- amounts within the larger of 1.00 currency unit or 2%;
+- either the same normalized source domain or highly similar normalized names.
+
+The result is a review prompt, not a deletion decision. Family plans, separate accounts, multiple service tiers, and intentionally duplicated memberships can satisfy similar patterns.
+
+Continue to [Subscriptions with Vestry Intelligence](/docs/ledger/subscriptions/vestry-intelligence) for analysis and approval-gated changes.

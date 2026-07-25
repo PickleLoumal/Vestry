@@ -17,6 +17,7 @@ import { Link } from 'react-router-dom'
 const ACCOUNT_TYPE_CONFIG = [
   { value: 'asset', label: 'Assets' },
   { value: 'liability', label: 'Liabilities' },
+  { value: 'credit_card', label: 'Credit cards' },
   { value: 'income', label: 'Income' },
   { value: 'expense', label: 'Expenses' },
 ] as const
@@ -43,7 +44,7 @@ function formatLastActivity(value: AccountResponse['last_activity_date']): strin
 }
 
 function CreditLimitDisplay({ account }: { account: AccountResponse }) {
-  if (account.subtype !== 'credit_card') {
+  if (account.type !== 'credit_card') {
     return <span className="text-[12px] text-zinc-300">—</span>
   }
 
@@ -96,7 +97,7 @@ function AccountRosterTableRow({
           className="block min-w-0 focus-visible:outline-none after:absolute after:inset-0 after:z-10 after:rounded-sm focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-zinc-400"
           aria-label={`Open ${account.name}`}
         >
-          <span className="block truncate text-[13px] font-medium tracking-tight text-zinc-900">
+          <span className="block truncate text-[13px] font-normal tracking-tight text-zinc-900">
             {account.name}
           </span>
         </Link>
@@ -215,6 +216,7 @@ export function AccountsRoster({ accounts, reportingCurrency }: AccountsRosterPr
     const grouped: Record<AccountTypeKey, AccountResponse[]> = {
       asset: [],
       liability: [],
+      credit_card: [],
       income: [],
       expense: [],
     }

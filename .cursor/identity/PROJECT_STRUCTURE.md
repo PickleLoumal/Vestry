@@ -1,24 +1,24 @@
 # Vestry Project Structure
 
-*Last scanned: 2026-04-08T06:27:41Z*
+*Last scanned: 2026-07-22*
 
-High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger + LangGraph / multi-agent reasoning), Clean Architecture on the backend, and a **pages + components + shared** web client (Feature-Sliced Design is aspirational, not strict).
+High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger + framework-free Vestry Loop reasoning), Clean Architecture on the backend, and a **pages + components + shared** web client (Feature-Sliced Design is aspirational, not strict).
 
 ## Backend (`vestry/`)
 
 ### Domain layer (`domain/`)
 
 - **`entities/`**: core finance types — `Transaction`, `Asset`, `Portfolio`, `PiggyBank`, cash-flow models; single source of truth for domain shapes used upward by application and agents.
-- **`interfaces/`**: protocols for orchestration, agents, repositories, and external clients (`IOrchestrator`, `IPipelineService`, repository and market/LLM interfaces). Surface is still narrower than the concrete ledger/repository API in places.
+- **`interfaces/`**: specialist agent, transaction-repository, and external-client protocols (`IScoutAgent`, `IQuantAgent`, `IGuardianAgent`, `ITransactionRepository`, market/LLM interfaces). The public chat runtime contract lives in `runtime/`, not in a second domain streaming interface.
 - **`identity/`**: markdown identity/docs adjacent to domain; not runtime code.
 - **`health.py`**: health and degradation contracts.
 
 ### Application layer (`application/`)
 
-- **`services/analysis.py`**: analysis entry used by agent-facing routes and orchestration wiring.
-- **`services/pipeline.py`**: historical / compatibility path for streamed AI runtime, reference capture, entity extraction, success-case learning, session persistence — coexists with LangGraph-first runtime in `runtime/`.
+- **`services/analysis.py`**: read-side analysis and session-history entry used by agent-facing routes.
 - **`services/session_history.py`**: session assembly, titles, and history contracts for chat.
-- **`services/chat_service` consumers**: chat streaming is wired through `runtime/chat_service.py` + DI (`get_langgraph_chat_service`); pipeline remains the deeper compatibility layer.
+- Live chat execution is owned by `runtime/`; the application layer supplies
+  domain services and read-side history rather than a second AI pipeline.
 - **`services/transaction_parse.py`**: natural-language bookkeeping and parse flow.
 - **`services/transaction_write.py`**: journal-backed transaction writes; **`resolve_expense_category_id`** validates expense categories by ledger + type. Categories are a **parent/child tree** (分类 → 子分类); postings may use **any depth**, not only deepest children. **`_resolve_category_id`** is shared by creates, updates, and recurring payloads.
 - **`services/references.py`**, **`reference_parser.py`**: provenance and reference normalization.
@@ -28,16 +28,21 @@ High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger
 - **`services/habit.py`**: recurring-finance / behavioral logic.
 - **`admin/`**: operator-only flows — `reset_ledger.py`, `import_cookie.py`, `diag.py` (admin router, destructive/diagnostic).
 
-### Runtime package (`runtime/`) — LangGraph-first streaming
+### Runtime package (`runtime/`) — Vestry Loop and session execution
 
-- **`contracts.py`**: **authoritative runtime event model** for LangGraph streaming (phases, tool call/result, permissions, verification, artifacts, retrieval, provenance). Intentionally separated from legacy presentation `streaming` schemas where types diverge.
-- **`graph_service.py`**: `GraphRuntimeService` — compiles/runs the LangGraph app, maps graph state to `RuntimeStreamEvent` frames, handles run lifecycle/errors.
-- **`chat_service.py`**: `LangGraphChatService` — session-aware chat orchestration over `GraphRuntimeService`; primary dependency for `presentation/routers/agents.py` SSE endpoints (`/analyze/sse`, tool-permission resolution streams). **`_tool_permissions_from_events`** thaws nested runtime JSON (`thaw_json_object`) before persisting `tool_permissions` on `chat_turn` rows so `json.dumps` / RAG memory storage cannot drop the real user prompt on permission resolve + refresh.
-- **`__init__.py`**: re-exports public contract types for routers and clients.
+- **`loop/engine.py`**: `VestryLoop` — one cancellable turn task: combined route/skill prefetch, optional retrieval, model/tool execution, deterministic verification, final publication.
+- **`loop/model_loop.py`**: `ModelToolLoop` — provider-native dynamic model → tools → model loop with frontier checkpoints, retries, permission continuation, and deterministic tool-result ordering.
+- **`loop/context_assembly.py`**, **`loop/compaction.py`**: exact provider-input accounting and active-chain history assembly. Older completed tool turns project to their canonical user/final envelope; retained calls always keep strict call/output pairs.
+- **`loop/event_stream.py`**, **`contracts.py`**: `RunEventEmitter` is the sole run-ID, gap-free sequence, and terminal owner over the authoritative runtime event contract.
+- **`turn_coordinator.py`**: `TurnCoordinator` — admission, actor/ledger scopes, tool-permission continuation, interaction persistence, and post-turn work around `VestryLoop`.
+- **`session_actor.py`**: resident `SessionActor` / `SessionManager`; serializes one active turn per session, persists structural events before WebSocket fan-out, replays after reconnect, and recovers durable continuations.
+- **`durable_intent.py`**, **`permission_session.py`**, **`chat_run_events.py`**: checkpoint-before-publication, lease-based recovery, execute/replay/uncertain tool ledger, and append-only active-branch event history.
+- **`providers/`**, **`retrieval/`**, **`post_turn/`**: provider registry/adapters, `ContextRetrievalService`, and `PostTurnMemoryExtractor`.
+- **`json_types.py`**: dependency-neutral recursive JSON normalize/freeze/thaw contract for immutable snapshots and wire/persistence values.
 
 ### Infrastructure layer (`infrastructure/`)
 
-- **`clients/`**: LLM and provider adapters — `llm.py` plus **Responses-API-style** clients (`gemini_responses.py`, `xai_responses.py`, `deepseek_responses.py`), shared `responses_types.py`; market/search and LangChain-related wiring as needed.
+- **`clients/`**: LLM and provider adapters — `llm.py` plus **Responses-API-style** clients (`gemini_responses.py`, `glm_responses.py`, `xai_sdk_responses.py`, `deepseek_responses.py`), shared `responses_types.py`; market/search wiring and `langchain-core` tool definitions where needed by Scout/Quant.
 - **`rag/`**: `RagStore`, `KnowledgeStore`, `MemoryService`, digest pipeline, `entity_extractor.py`, `loaders/`, tiered memory models.
 - **`repositories/`**: **stub only** (`__init__.py`); live persistence lives under `ledger/repositories/`.
 
@@ -46,7 +51,7 @@ High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger
 - **`app.py`**: FastAPI factory — routers, middleware, telemetry/logging, OpenAPI, startup hooks (ledger prewarm, background tasks such as subscription auto-post where configured).
 - **`routers/`**: `health`, `admin`, `agents`, `transactions`, `accounts`, `categories`, `budgets`, `subscriptions`, `installments`, `piggy_banks`, `ledgers`, `quant`, `market`, `context`.
 - **`schemas/`**: Pydantic DTOs per domain area, agent/chat payloads, streaming/OpenAPI helpers, `registry.py` where relevant.
-- **`dependencies/`**: auth (`auth.py`), cached provider graph — **composition root** in `providers.py` (agents, tools, memory, RAG, `LangGraphChatService`, `GraphRuntimeService`, ledger services). **`get_bookkeeping_schema_provider`** injects category lines for the model using **all** `full_path` / `name` rows (no `is_leaf` filter) so parent and child categories appear in the bookkeeping snippet.
+- **`dependencies/`**: auth (`auth.py`) and the cached **composition root** in `providers.py`: `get_provider_registry`, `get_context_retrieval_service`, `get_vestry_loop`, `get_turn_coordinator`, session manager, agents, tools, memory/RAG, and ledger services. **`get_bookkeeping_schema_provider`** injects category lines for the model using **all** `full_path` / `name` rows (no `is_leaf` filter) so parent and child categories appear in the bookkeeping snippet.
 
 ### Agents (`agents/`)
 
@@ -58,12 +63,12 @@ High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger
 
 ### Orchestrator (`orchestrator/`)
 
-- **`agent.py`**, **`models.py`**, **`tools.py`**: core orchestration models and tool registration.
-- **`langgraph/`**: **`graph.py`** (`LangGraphApp`), **`nodes.py`**, **`state.py`**, **`types.py`**; **`providers/`** (xAI, Gemini, base registry); **`retrieval/`** (provenance-aware retrieval service and types).
-- **Tool execution stack**: `tool_contract.py`, `tool_pool.py`, `tool_scheduler.py`, `tool_policy.py`, `tool_search.py`, `tool_result_store.py`, `tool_runtime_handlers.py`, `tool_runtime_state.py`, `tool_display.py` — permissioning, scheduling, display payloads, and result materialization for the graph.
-- **`responses_loop.py`**: provider loop integration for responses-style APIs.
-- **`citation_normalizer.py`**: citation cleanup for streamed answers.
+- **`models.py`**, **`tools/`**: provider-independent orchestration models, tool definitions, registry, handlers, and model projections.
+- **Tool execution stack**: `tool_contract.py`, `tool_pool.py`, `tool_scheduler.py`, `tool_policy.py`, `tool_search.py`, `tool_result_store.py`, `tool_runtime_handlers.py`, `tool_runtime_state.py`, `tool_display.py` — request-scoped exposure, permissioning, conflict-aware scheduling, durable dedupe, display payloads, and result materialization for `ModelToolLoop`.
 - **`prompts/`**: orchestrator runtime prompts (parallel to `vestry/prompts/` registry).
+
+The orchestrator package owns tools and prompt policy; turn lifecycle, provider
+selection, retrieval, context, events, and recovery belong to `runtime/`.
 
 ### Ledger subsystem (`ledger/`)
 
@@ -173,12 +178,15 @@ The tree is **`pages + components + shared + hooks + lib`**, not strict Feature-
 |------|------|
 | `vestry/presentation/app.py` | FastAPI application factory |
 | `vestry/presentation/dependencies/providers.py` | DI composition root |
-| `vestry/runtime/contracts.py` | LangGraph-first runtime event schemas |
-| `vestry/runtime/graph_service.py` | Graph execution → stream events |
-| `vestry/runtime/chat_service.py` | Chat SSE over graph runtime |
-| `vestry/presentation/routers/agents.py` | Chat/analyze SSE, proposals, tool permissions |
-| `vestry/orchestrator/langgraph/graph.py` | LangGraph app assembly |
-| `vestry/application/services/pipeline.py` | Legacy/compatibility AI pipeline services |
+| `vestry/runtime/loop/engine.py` | Framework-free `VestryLoop` turn lifecycle |
+| `vestry/runtime/loop/model_loop.py` | Dynamic provider/model/tool loop |
+| `vestry/runtime/loop/event_stream.py` | Single run event envelope and sequence owner |
+| `vestry/runtime/loop/context_assembly.py` | Active-chain provider input and exact context budget |
+| `vestry/runtime/turn_coordinator.py` | Admission, scopes, permission continuation, persistence |
+| `vestry/runtime/session_actor.py` | Resident per-session actor, event persistence/replay/fan-out |
+| `vestry/runtime/durable_intent.py` | Durable frontier leases and exact-once tool journal |
+| `vestry/runtime/contracts.py` | Authoritative runtime event schemas |
+| `vestry/presentation/routers/agents.py` | `/agents/ws`, proposal groups, model/skill preferences |
 | `vestry/ledger/repositories/base.py` | Canonical single-ledger resolution |
 | `vestry/ledger/repositories/transaction.py` | Transaction CRUD, tags, history, category resolution |
 | `vestry/ledger/repositories/subscription.py` | Subscriptions + isolated savepoint auto-post |
@@ -189,7 +197,9 @@ The tree is **`pages + components + shared + hooks + lib`**, not strict Feature-
 | `frontend/src/App.tsx` | Router, providers, GlobalNav, routes |
 | `frontend/src/components/layout/AppLayout.tsx` | App chrome; **`min-h-0`** flex children for correct overflow scrolling (e.g. chat column) |
 | `frontend/src/pages/ChatPage/proposalTableDisplay.ts` | Proposal table labels / display helpers for `ProposalTableCard` |
-| `tests/test_chat_service_reasoning_persistence.py` | Chat persistence regressions (e.g. tool-permissions JSON thaw for storage) |
+| `tests/test_turn_coordinator_persistence.py` | Coordinator interaction/event persistence contract |
+| `tests/test_turn_coordinator_event_ownership.py` | One gap-free, non-restamped run event sequence |
+| `tests/test_durable_tool_execution.py` | Tool execute/replay/uncertain and semantic read dedupe |
 | `frontend/src/shared/api/runtime.ts` | API base URL and auth token resolution |
 | `packages/cli/src/index.tsx` | Packaged `vestry` CLI entry |
 | `vestry/cli/entry.py` | Python CLI/TUI entry |
@@ -202,8 +212,8 @@ The tree is **`pages + components + shared + hooks + lib`**, not strict Feature-
 
 ## Primary data and AI paths
 
-1. **Chat / analyze (LangGraph-first)**  
-   `presentation/routers/agents.py` → `LangGraphChatService` → `GraphRuntimeService` → `orchestrator/langgraph/*` + `agents/*` + `infrastructure/rag/*` + `ledger` tools as invoked.
+1. **Chat / analyze (Vestry Loop)**
+   `presentation/routers/agents.py` → `SessionManager` / `SessionActor` → `TurnCoordinator` → `VestryLoop` → optional `ContextRetrievalService` → `ModelToolLoop` → `AnswerVerifier`; `RunEventEmitter` supplies the single ordered event stream persisted by the actor.
 
 2. **CRUD / reporting**  
    `presentation/routers/*` → `ledger/repositories/*` → PostgreSQL (often **direct** repository construction; application layer not always interposed).
@@ -216,7 +226,7 @@ The tree is **`pages + components + shared + hooks + lib`**, not strict Feature-
 ## Structural notes and risks
 
 - **Clean Architecture is partial**: many CRUD routers construct ledger repositories directly; some code still reaches `presentation.schemas` from lower layers.
-- **Two streaming schema families**: `runtime.contracts` (preferred for new LangGraph paths) vs older presentation streaming types — align codegen and frontend consumers when touching SSE payloads.
+- **Runtime event seam**: `runtime.contracts` is authoritative; align package CLI schemas and the WebSocket projector/hydration consumers when changing an event.
 - **Dual CLIs**: `packages/cli` (HTTP/OpenAPI) vs `vestry/cli` (in-process). Both are supported; contributors should pick by integration target.
 - **Frontend layering**: components-first with mixed data access (generated hooks, feature `api.ts`, raw streaming). `RuntimeInspectorPage` reflects tooling for debugging the new runtime path.
 - **`infrastructure/repositories`**: non-repository; avoid placing new persistence code there.
@@ -225,7 +235,7 @@ The tree is **`pages + components + shared + hooks + lib`**, not strict Feature-
 
 ## Recent changes (this scan / live stack notes)
 
-- **Chat turn persistence after tool permission** — `LangGraphChatService` / **`_tool_permissions_from_events`** deep-thaws **`ToolPermissionRequestEvent.arguments`** (and related snapshots) with **`thaw_json_object`** so `chat_turn.tool_permissions` is JSON-serializable; avoids losing the real user message on approve + refresh (regression: `tests/test_chat_service_reasoning_persistence.py`).
+- **Chat permission continuation** — `TurnCoordinator` and `PermissionSession` persist the private continuation checkpoint before publishing a permission request. The same `SessionActor` run identity resumes through `ModelToolLoop`; nested snapshots cross persistence/event seams through `vestry.runtime.json_types`.
 - **Ledger proposals in chat** — **`agents/ledger/tools.py`**: **`_resolve_transaction_references`** returns resolution metadata for UI; **`revision.details`** carries display-facing fields consumed by the proposal table path.
 - **Chat UI** — **`ProposalTableCard`** + **`proposalTableDisplay.ts`**; **`chatStreamUtils`** **`isToolPermissionHistoryRow`** and nearby replay helpers normalize history so permission rows do not masquerade as user prompts. **`AppLayout`** flex + **`min-h-0`** keeps the chat body scrollable inside the shell.
 - **Route table** — **`AccountsPage`**, **`AccountDetailPage`**, **`BudgetingPage`**, **`CategoriesPage`** are first-class **`App.tsx`** routes ( **`LedgerSettingsPage`** is no longer a dedicated route in this shell).

@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import String, and_, cast, func, or_, select
 
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.domain.entities import Transaction
@@ -34,6 +34,12 @@ from vestry.ledger.tag_query import (
     business_tag_literals_for_filter,
     extract_business_tag_from_stored,
     short_business_tag_label,
+)
+from vestry.ledger.transaction_query import (
+    LedgerTransactionQueryPage,
+    LedgerTransactionQueryRequest,
+    select_transaction_query_page,
+    validate_selected_transaction_snapshot,
 )
 
 
@@ -143,6 +149,135 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             )
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
+
+    async def query_transactions(
+        self,
+        request: LedgerTransactionQueryRequest,
+    ) -> LedgerTransactionQueryPage:
+        """Return one source-revision-bound page plus the complete match frontier."""
+
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            conditions: list[Any] = [
+                TransactionModel.ledger_id == ledger_id,
+                TransactionModel.date <= request.end_date,
+                TransactionModel.type.in_(request.transaction_types),
+            ]
+            if request.start_date is not None:
+                conditions.append(TransactionModel.date >= request.start_date)
+            if request.account_ids_any:
+                conditions.append(
+                    or_(
+                        cast(TransactionModel.account_id, String).in_(
+                            request.account_ids_any
+                        ),
+                        cast(TransactionModel.counter_account_id, String).in_(
+                            request.account_ids_any
+                        ),
+                    )
+                )
+            if request.category_ids_any:
+                conditions.append(
+                    cast(TransactionModel.category_id, String).in_(
+                        request.category_ids_any
+                    )
+                )
+            if request.tags_any:
+                tag_predicates: list[Any] = []
+                for requested_tag in request.tags_any:
+                    literals = business_tag_literals_for_filter(requested_tag)
+                    tag_predicates.extend(
+                        TransactionModel.tags.contains([literal])
+                        for literal in literals
+                    )
+                conditions.append(or_(*tag_predicates))
+            if request.currencies_any:
+                conditions.append(
+                    func.upper(TransactionModel.currency).in_(request.currencies_any)
+                )
+            if request.amount_min is not None:
+                conditions.append(TransactionModel.amount >= request.amount_min)
+            if request.amount_max is not None:
+                conditions.append(TransactionModel.amount <= request.amount_max)
+
+            frontier_rows = (
+                await session.execute(
+                    select(
+                        TransactionModel.id,
+                        TransactionModel.amount,
+                        TransactionModel.currency,
+                        TransactionModel.type,
+                        TransactionModel.date,
+                        TransactionModel.description,
+                        TransactionModel.account_id,
+                        TransactionModel.counter_account_id,
+                        TransactionModel.category_id,
+                        TransactionModel.tags,
+                    ).where(and_(*conditions))
+                )
+            ).all()
+            candidates = [
+                Transaction(
+                    id=str(row.id),
+                    amount=self._to_decimal(row.amount),
+                    currency=str(row.currency),
+                    transaction_type={
+                        "income": TransactionType.INCOME,
+                        "expense": TransactionType.EXPENSE,
+                        "transfer": TransactionType.TRANSFER,
+                        "investment": TransactionType.INVESTMENT,
+                    }.get(str(row.type), TransactionType.EXPENSE),
+                    date=row.date,
+                    description=str(row.description or ""),
+                    source_account_id=self._uuid_str(row.account_id),
+                    destination_account_id=self._uuid_str(row.counter_account_id),
+                    category_id=self._uuid_str(row.category_id),
+                    tags=list(row.tags or []),
+                )
+                for row in frontier_rows
+            ]
+            selection = select_transaction_query_page(candidates, request)
+            selected_ids = [
+                self._coerce_uuid(record_key)
+                for record_key in selection.selected_record_keys
+            ]
+            selected_ids = [value for value in selected_ids if value is not None]
+            if selected_ids:
+                models = (
+                    await session.execute(
+                        select(TransactionModel).where(
+                            TransactionModel.ledger_id == ledger_id,
+                            TransactionModel.id.in_(selected_ids),
+                        )
+                    )
+                ).scalars().all()
+                model_by_id = {str(row.id): row for row in models}
+                ordered_models = [
+                    model_by_id[record_key]
+                    for record_key in selection.selected_record_keys
+                    if record_key in model_by_id
+                ]
+                if len(ordered_models) != len(selection.selected_record_keys):
+                    raise ValueError(
+                        "transaction query source snapshot changed; "
+                        "restart pagination"
+                    )
+                mapped_rows = await self._map_many(session, ordered_models)
+                validate_selected_transaction_snapshot(
+                    candidates=candidates,
+                    selected_rows=mapped_rows,
+                    selected_record_keys=selection.selected_record_keys,
+                )
+            else:
+                mapped_rows = []
+            return LedgerTransactionQueryPage(
+                ledger_id=str(ledger_id),
+                rows=tuple(mapped_rows),
+                record_keys=selection.record_keys,
+                source_revision=selection.source_revision,
+                start_index=selection.start_index,
+                next_record_id=selection.next_record_id,
+            )
 
     async def get_transactions_by_ids(
         self, transaction_ids: list[str]
@@ -491,7 +626,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     LedgerModel.id == ledger_id
                 )
             )
-            return (currency or "HKD").upper()
+            if not currency:
+                raise RuntimeError("canonical ledger reporting currency is missing")
+            return currency.upper()
 
     async def get_all_accounts(self) -> list[dict[str, Any]]:
         repo = LedgerAccountRepository(ledger_id=self._ledger_id)
@@ -751,7 +888,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         return Transaction(
             id=str(payload.get("id") or ""),
             amount=self._to_decimal(payload.get("amount")),
-            currency=str(payload.get("currency") or "HKD"),
+            currency=str(payload["currency"]),
             transaction_type=tx_type,
             date=self._to_date(payload.get("date")),
             description=str(payload.get("description") or ""),

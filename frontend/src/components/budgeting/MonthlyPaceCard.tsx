@@ -104,8 +104,7 @@ function getPaceProjectionLabel(pace: BudgetPlanPace, currency: string): string 
   const amount = moneyDisplayString(pace.projected_month_end_amount, currency, {
     minimumFractionDigits: 2,
   })
-  const basis = pace.projection_method === 'historical' ? 'historical median' : 'current rate'
-  return `Projected ${amount} by month end · ${basis}`
+  return `Projected ${amount} by month end`
 }
 
 function getPaceProjectionRangeLabel(pace: BudgetPlanPace, currency: string): string | null {
@@ -417,17 +416,18 @@ function MonthlyPaceCompactBottomMeta({
 /** Empty / no-budget pace card: full geometry, muted body, chat CTA to set a budget. */
 export function MonthlyPaceCompactEmptyCard({
   spent = 0,
-  currency = 'HKD',
+  currency,
   className,
 }: {
   spent?: number
-  currency?: string
+  currency: string
   className?: string
 }) {
   return (
     <MetricCard
       as="section"
       label="Monthly pace"
+      labelClassName="vestry-type-small"
       className={cn('relative w-full', className)}
       headerClassName="px-4"
       contentClassName="px-4 pb-4 pt-2"
@@ -464,9 +464,11 @@ export function MonthlyPaceCompactEmptyCard({
 export function MonthlyPaceCompactCard({
   plan,
   className,
+  showForecastMeta = true,
 }: {
   plan: BudgetPlanResponse
   className?: string
+  showForecastMeta?: boolean
 }) {
   const pace = plan.pace
   const isNoBudget = pace.status === 'no_budget' || !(plan.total_amount > 0)
@@ -486,14 +488,15 @@ export function MonthlyPaceCompactCard({
   const deltaLabel = getPaceDeltaLabel(pace)
   const statusLabel = getPaceStatusLabel(pace, plan.currency)
   const positionLabel = getPacePositionAmountLabel(pace, plan.currency)
-  const outcomeLabel = getPaceOutcomeLabel(pace)
-  const projectionLabel = getPaceProjectionLabel(pace, plan.currency)
+  const outcomeLabel = showForecastMeta ? getPaceOutcomeLabel(pace) : null
+  const projectionLabel = showForecastMeta ? getPaceProjectionLabel(pace, plan.currency) : null
   const criticalRisk = pace.historical_risk_band === 'critical'
 
   return (
     <MetricCard
       as="section"
       label="Monthly pace"
+      labelClassName="vestry-type-small"
       className={cn('relative w-full', className)}
       headerClassName="px-4"
       contentClassName="px-4 pb-4 pt-2"

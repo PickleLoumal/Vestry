@@ -1,7 +1,8 @@
 'use client'
 
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { X } from 'lucide-react'
+import { Cancel01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import * as React from 'react'
 
 import { cn } from '@/lib/utils'
@@ -10,7 +11,13 @@ const Sheet = DialogPrimitive.Root
 
 const SheetTrigger = DialogPrimitive.Trigger
 
-const SheetClose = DialogPrimitive.Close
+const SheetClose = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Close>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Close>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Close ref={ref} className={cn('!rounded-full', className)} {...props} />
+))
+SheetClose.displayName = DialogPrimitive.Close.displayName
 
 const SheetPortal = DialogPrimitive.Portal
 
@@ -50,10 +57,10 @@ const SheetContent = React.forwardRef<
     >
       {children}
       {showClose ? (
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm text-zinc-400 opacity-80 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
-          <X className="h-4 w-4" />
+        <SheetClose className="absolute right-4 top-4 flex size-8 items-center justify-center text-zinc-400 opacity-80 transition-[color,background-color,transform,opacity] duration-150 hover:bg-zinc-100 hover:text-zinc-800 hover:opacity-100 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40">
+          <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
           <span className="sr-only">Close</span>
-        </DialogPrimitive.Close>
+        </SheetClose>
       ) : null}
     </DialogPrimitive.Content>
   </SheetPortal>

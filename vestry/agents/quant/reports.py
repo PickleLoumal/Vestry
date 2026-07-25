@@ -7,14 +7,15 @@ from __future__ import annotations
 from typing import Any
 
 from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis
+from vestry.domain.financial_metrics import SavingsRate
 from vestry.agents.quant.models import (
     AccountActivitySeries,
-    Anomaly,
     AnomalyReport,
     AssetBreakdownItem,
     BurnRate,
     CashFlowItem,
     ExpenseChartAverages,
+    ExpenseSpike,
     ExpenseMtdMonthComparison,
     ExpenseOverviewDayCategory,
     ExpenseOverviewDayPoint,
@@ -23,6 +24,7 @@ from vestry.agents.quant.models import (
     IncomeMtdMonthComparison,
     IncomeOverviewDayPoint,
     IncomeOverviewOneMonth,
+    DuplicateReviewGroup,
     MonteCarloResult,
     MonthlySnapshot,
     NetWorth,
@@ -59,8 +61,8 @@ def _expense_chart_averages(
 
 
 def build_report(
-    expenses: list[tuple[str, str]],
-    incomes: list[tuple[str, str]],
+    expenses: list[dict[str, Any]],
+    incomes: list[dict[str, Any]],
     cash_flow: list[dict[str, float]],
     burn_stats: dict[str, Any],
     runway: dict[str, Any],
@@ -78,6 +80,8 @@ def build_report(
     income_mtd_month: dict[str, Any] | None = None,
     resilience_floor: dict[str, Any] | None = None,
     baseline_resolution: dict[str, Any] | None = None,
+    analysis_scope: dict[str, Any] | None = None,
+    duplicate_scan: dict[str, Any] | None = None,
 ) -> QuantReport:
     """Assemble a structured report for Strategist consumption."""
 
@@ -85,8 +89,6 @@ def build_report(
 
     burn_rate_model = BurnRate(**burn_stats)
 
-    # Handle potential "Inf" in runway
-    # Pydantic handles "Inf" string to float conversion
     runway_model = SurvivalRunway(**runway)
 
     cash_flow_models = [CashFlowItem(**item) for item in cash_flow]
@@ -96,12 +98,12 @@ def build_report(
     net_worth_model = None
     if net_worth:
         items = [AssetBreakdownItem(**i) for i in net_worth.get("assets_breakdown", [])]
-        
+
         # Build financial_structure if present
         financial_structure = None
         if "financial_structure" in net_worth:
             financial_structure = FinancialStructure(**net_worth["financial_structure"])
-        
+
         # Quant is the SSOT for net-worth deltas. Use the latest cash-flow month
         # to infer the immediately preceding month-end net worth.
         mom_change = None
@@ -111,12 +113,12 @@ def build_report(
             prev_nw = current_nw - latest_month_net
             if prev_nw != 0:
                 mom_change = ((current_nw - prev_nw) / abs(prev_nw)) * 100
-        
+
         net_worth_model = NetWorth(
             total_assets=net_worth["total_assets"],
             total_liabilities=net_worth["total_liabilities"],
             net_worth=net_worth["net_worth"],
-            reporting_currency=net_worth.get("reporting_currency", "HKD"),
+            reporting_currency=str(net_worth["reporting_currency"]),
             mom_change=mom_change,
             assets_breakdown=items,
             financial_structure=financial_structure,
@@ -136,10 +138,17 @@ def build_report(
 
     anomaly_report = None
     if anomalies:
-        spikes = [Anomaly(**a) for a in anomalies.get("monthly_expense_spikes", [])]
-        dups = [Anomaly(**a) for a in anomalies.get("duplicate_transactions", [])]
+        spikes = [
+            ExpenseSpike(**item)
+            for item in anomalies.get("monthly_expense_spikes", [])
+        ]
+        groups = [
+            DuplicateReviewGroup(**item)
+            for item in anomalies.get("duplicate_review_groups", [])
+        ]
         anomaly_report = AnomalyReport(
-            monthly_expense_spikes=spikes, duplicate_transactions=dups
+            monthly_expense_spikes=spikes,
+            duplicate_review_groups=groups,
         )
 
     # Calculate averages
@@ -162,26 +171,36 @@ def build_report(
         avg_inc = float(baseline_resolution["monthly_income"])
         avg_exp = float(baseline_resolution["monthly_expense"])
         avg_net = avg_inc - avg_exp
-    
-    # Calculate savings rate: (avg_net_flow / avg_income) * 100
-    # Only calculate if there's positive income to avoid division by zero
-    savings_rate_val = (avg_net / avg_inc * 100) if avg_inc > 0 else None
+
+    savings_rate = SavingsRate.from_flows(net=avg_net, income=avg_inc)
 
     # Build monthly snapshots for trend visualization
     # Reconstruct historical net worth from cash flow data (working backwards from current)
     monthly_snapshots = None
     if net_worth and sorted_cash_flow_models:
         current_nw = net_worth["net_worth"]
-        
+
         # Month abbreviations for display
-        month_abbr = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", 
-                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        
+        month_abbr = [
+            "Jan",
+            "Feb",
+            "Mar",
+            "Apr",
+            "May",
+            "Jun",
+            "Jul",
+            "Aug",
+            "Sep",
+            "Oct",
+            "Nov",
+            "Dec",
+        ]
+
         # Work backwards from current net worth using net cash flow
         # Iterate from NEWEST to OLDEST to reconstruct historical values
         running_nw = current_nw
         snapshots = []
-        
+
         for cf in reversed(sorted_cash_flow_models):  # newest to oldest
             # Extract year and month from period (YYYY-MM format)
             try:
@@ -191,12 +210,14 @@ def build_report(
                 month_label = f"{month_abbr[month_num - 1]} '{year}"  # e.g., "Jan '25"
             except (IndexError, ValueError):
                 month_label = cf.period  # Fallback to full period string
-            
+
             # Insert at beginning to maintain chronological order (oldest first)
-            snapshots.insert(0, MonthlySnapshot(month=month_label, net_worth=running_nw))
+            snapshots.insert(
+                0, MonthlySnapshot(month=month_label, net_worth=running_nw)
+            )
             # Subtract this month's net flow to get previous month's net worth
             running_nw -= cf.net
-        
+
         # Add starting point (net worth BEFORE the first month of data)
         # This ensures the Total Change in the chart matches the Cash Flow Total
         if sorted_cash_flow_models:
@@ -215,10 +236,12 @@ def build_report(
                 start_label = f"{month_abbr[prev_month - 1]} '{str(prev_year)[-2:]}"
             except (IndexError, ValueError):
                 start_label = "Start"
-            
+
             # Insert starting point at the beginning
-            snapshots.insert(0, MonthlySnapshot(month=start_label, net_worth=running_nw))
-        
+            snapshots.insert(
+                0, MonthlySnapshot(month=start_label, net_worth=running_nw)
+            )
+
         # Return all snapshots in chronological order (oldest to newest)
         monthly_snapshots = snapshots
 
@@ -262,9 +285,7 @@ def build_report(
             current_mtd_expense=float(
                 expense_mtd_month.get("current_mtd_expense", 0.0)
             ),
-            prior_mtd_expense=float(
-                expense_mtd_month.get("prior_mtd_expense", 0.0)
-            ),
+            prior_mtd_expense=float(expense_mtd_month.get("prior_mtd_expense", 0.0)),
         )
 
     income_overview_model: IncomeOverviewOneMonth | None = None
@@ -300,12 +321,8 @@ def build_report(
     income_mtd_model: IncomeMtdMonthComparison | None = None
     if income_mtd_month is not None:
         income_mtd_model = IncomeMtdMonthComparison(
-            current_mtd_income=float(
-                income_mtd_month.get("current_mtd_income", 0.0)
-            ),
-            prior_mtd_income=float(
-                income_mtd_month.get("prior_mtd_income", 0.0)
-            ),
+            current_mtd_income=float(income_mtd_month.get("current_mtd_income", 0.0)),
+            prior_mtd_income=float(income_mtd_month.get("prior_mtd_income", 0.0)),
         )
 
     resilience_floor_model = (
@@ -328,7 +345,8 @@ def build_report(
         avg_monthly_expense=avg_exp,
         avg_monthly_net_flow=avg_net,
         resilience_floor=resilience_floor_model,
-        savings_rate=savings_rate_val,
+        savings_rate_ratio=savings_rate.ratio,
+        savings_rate_percent=savings_rate.percent,
         monthly_snapshots=monthly_snapshots,
         account_activity=account_activity,
         expense_overview_1m=expense_overview_model,
@@ -345,4 +363,8 @@ def build_report(
             "complete_month_count": baseline_resolution["complete_month_count"],
             "periods": baseline_resolution["periods"],
         }
+    if analysis_scope is not None:
+        meta["analysis_scope"] = dict(analysis_scope)
+    if duplicate_scan is not None:
+        meta["duplicate_scan"] = dict(duplicate_scan)
     return QuantReport(metrics=metrics, meta=meta)

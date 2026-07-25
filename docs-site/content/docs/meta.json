@@ -1,0 +1,14 @@
+{
+  "title": "Vestry",
+  "pages": [
+    "index",
+    "getting-started",
+    "vestry-intelligence",
+    "ledger",
+    "automations",
+    "models-and-usage",
+    "account-and-app",
+    "developer-tools",
+    "reference"
+  ]
+}

@@ -1,9 +1,14 @@
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatStreamProvider, useChatStream } from '../ChatStreamProvider'
+
+const telemetryMocks = vi.hoisted(() => ({ captureTelemetryEvent: vi.fn() }))
+
+vi.mock('@/lib/telemetry', () => telemetryMocks)
 
 const parseJson = <T,>(value: string): T => JSON.parse(value) as T
 
@@ -42,6 +47,10 @@ const wsMocks = vi.hoisted(() => {
       this.handlers.onEnvelope?.(envelope)
     }
 
+    emitTransient(event: RuntimeStreamEvent) {
+      this.handlers.onTransientEvent?.(event)
+    }
+
     replayComplete(seq = 0, source: 'events' | 'legacy' = 'events') {
       this.handlers.onReplayComplete?.(seq, source)
     }
@@ -74,24 +83,155 @@ const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: ++seq,
 const runStarted = (runId: string): RuntimeStreamEvent =>
   parseJson(`{
     "event": "run_started", "run_id": "${runId}", "sequence": 0,
-    "graph": "vestry_langgraph", "input": "historical question", "thread_id": "session-1", "metadata": {}
+    "input": "historical question", "thread_id": "session-1", "metadata": {}
   }`)
 
-const runCompleted = (runId: string): RuntimeStreamEvent =>
+const runCompleted = (
+  runId: string,
+  usage: {
+    input_tokens: number
+    cached_input_tokens: number
+    output_tokens: number
+    reasoning_tokens: number
+  } | null = null,
+  providerModel: string | null = null
+): RuntimeStreamEvent =>
+  ({
+    event: 'run_completed',
+    run_id: runId,
+    sequence: 1,
+    output: {
+      ...attributedAnswerFixture('historical answer'),
+      artifacts: [],
+      usage,
+      duration_ms: null,
+      provider_model: providerModel,
+    },
+  }) as RuntimeStreamEvent
+
+const runFailed = (
+  runId: string,
+  code = 'CHAT_STREAM_FAILED',
+  usage: {
+    input_tokens: number
+    cached_input_tokens: number
+    output_tokens: number
+    reasoning_tokens: number
+  } | null = null,
+  providerModel: string | null = null
+): RuntimeStreamEvent =>
   parseJson(`{
-    "event": "run_completed", "run_id": "${runId}", "sequence": 1,
-    "output": {
-      "answer": { "format": "markdown", "text": "historical answer", "visibility": "user" },
-      "evidence": { "records": [], "provenance": [] },
-      "artifacts": [], "usage": null, "duration_ms": null
-    }
+    "event": "run_failed", "run_id": "${runId}", "sequence": 1,
+    "error": { "code": "${code}", "message": "failed", "retryable": false,
+      "details": ${code === 'TURN_ABORTED' ? '{"reason":"interrupted"}' : '{}'} },
+    "usage": ${JSON.stringify(usage)}, "provider_model": ${JSON.stringify(providerModel)}
   }`)
 
 describe('ChatStreamProvider (event-sourced store)', () => {
   beforeEach(() => {
     wsMocks.FakeChatWsClient.latest = null
     wsMocks.FakeChatWsClient.instances = []
+    telemetryMocks.captureTelemetryEvent.mockReset()
     seq = 0
+  })
+
+  it('reports a background completion once with the full token and model dimensions', () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+
+    act(() => {
+      result.current.connect('session-a')
+    })
+    const sessionAClient = wsMocks.FakeChatWsClient.instances[0]
+    act(() => {
+      sessionAClient.replayComplete(0)
+      sessionAClient.emitEnvelope(env(runStarted('background-run')))
+      result.current.connect('session-b')
+      sessionAClient.emitEnvelope(
+        env(
+          runCompleted(
+            'background-run',
+            {
+              input_tokens: 120,
+              cached_input_tokens: 80,
+              output_tokens: 40,
+              reasoning_tokens: 10,
+            },
+            'glm-5.2'
+          )
+        )
+      )
+      sessionAClient.emitEnvelope(
+        env(
+          runCompleted(
+            'background-run',
+            {
+              input_tokens: 120,
+              cached_input_tokens: 80,
+              output_tokens: 40,
+              reasoning_tokens: 10,
+            },
+            'glm-5.2'
+          )
+        )
+      )
+    })
+
+    expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_started')
+    expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_completed', {
+      result: 'completed',
+      input_tokens: 120,
+      cached_input_tokens: 80,
+      output_tokens: 40,
+      reasoning_tokens: 10,
+    })
+    expect(
+      telemetryMocks.captureTelemetryEvent.mock.calls.filter(
+        ([name]) => name === 'chat_run_completed'
+      )
+    ).toHaveLength(1)
+  })
+
+  it('does not report historical replay and maps an aborted live run to cancellation', () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+
+    act(() => {
+      result.current.connect('session-1')
+    })
+    const client = wsMocks.FakeChatWsClient.latest
+    act(() => {
+      client?.emitEnvelope(env(runStarted('historical-run')))
+      client?.emitEnvelope(env(runCompleted('historical-run')))
+      client?.replayComplete(2)
+      client?.emitEnvelope(env(runStarted('live-run')))
+      client?.emitEnvelope(
+        env(
+          runFailed(
+            'live-run',
+            'TURN_ABORTED',
+            {
+              input_tokens: 20,
+              cached_input_tokens: 5,
+              output_tokens: 2,
+              reasoning_tokens: 1,
+            },
+            'grok-4.3-latest'
+          )
+        )
+      )
+    })
+
+    expect(telemetryMocks.captureTelemetryEvent).not.toHaveBeenCalledWith(
+      'chat_run_completed',
+      expect.anything()
+    )
+    expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_cancelled', {
+      result: 'user_cancelled',
+      error_code: 'TURN_ABORTED',
+      input_tokens: 20,
+      cached_input_tokens: 5,
+      output_tokens: 2,
+      reasoning_tokens: 1,
+    })
   })
 
   it('does not treat a replayed completed run as active', () => {
@@ -118,6 +258,61 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     })
 
     expect(result.current.store.getSnapshot('session-1').activeRunId).toBe('live-run')
+  })
+
+  it('correlates the first preview paint with the client turn', () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      callback(performance.now())
+      return 1
+    })
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+
+    act(() => {
+      result.current.connect('session-1')
+    })
+    const client = wsMocks.FakeChatWsClient.latest
+    act(() => {
+      client?.replayComplete(0)
+      result.current.sendUserTurn({
+        op: 'user_turn',
+        query: 'hi',
+        model_profile_id: 'glm-5.2-effort-high',
+        client_turn_id: 'turn-1',
+      })
+    })
+
+    expect(client?.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        op: 'user_turn',
+        client_turn_id: 'turn-1',
+        client_sent_at_ms: expect.any(Number),
+      })
+    )
+
+    act(() => {
+      client?.emitEnvelope(
+        env({
+          ...runStarted('run-1'),
+          metadata: { client_turn_id: 'turn-1' },
+        })
+      )
+      client?.emitTransient({
+        event: 'answer_preview_delta',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'synthesis',
+        delta: '你好',
+      })
+    })
+
+    expect(client?.send).toHaveBeenLastCalledWith({
+      op: 'latency_observation',
+      run_id: 'run-1',
+      client_turn_id: 'turn-1',
+      milestone: 'browser_first_preview_paint',
+      elapsed_ms: expect.any(Number),
+    })
+    vi.unstubAllGlobals()
   })
 
   it('keeps a replayed run active when replay ends before a terminal event', () => {

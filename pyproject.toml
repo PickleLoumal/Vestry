@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vestry"
-version = "0.11.0"
+version = "0.1.53"
 description = "AI-powered personal finance intelligence"
 requires-python = ">=3.10"
 dependencies = [
@@ -25,6 +25,7 @@ dependencies = [
     "duckduckgo-search>=5.3.0",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
+    "jsonschema>=4.25.0,<5.0.0",
     "rapidfuzz>=3.9.0",
     "asyncpg>=0.29.0",
     "sqlalchemy>=2.0.0",
@@ -36,7 +37,7 @@ dependencies = [
     "xai-sdk>=1.5.0", # x.ai Agent Tools SDK
     "voyageai>=0.3.7",
     "chromadb>=0.5.0",
-    "langchain>=0.3.0",
+    "langchain-core>=1.2.7",
     # Financial engineering libraries (P0)
     "scipy>=1.11.0",
     "numpy-financial>=1.0.0",

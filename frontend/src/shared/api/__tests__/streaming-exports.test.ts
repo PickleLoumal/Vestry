@@ -1,5 +1,6 @@
 import {
-  AnalysisPartSchema,
+  AttributedAnswerSchema,
+  LogChunkSchema,
   ToolDisplayPayloadSchema,
   ToolExecutionGroupSchema,
   normalizeToolDisplay,
@@ -7,6 +8,14 @@ import {
 import { describe, expect, it } from 'vitest'
 
 describe('shared runtime schema exports', () => {
+  it('keeps the local thinking-timeline log contract available', () => {
+    expect(LogChunkSchema.parse({ type: 'log', agent: 'quant', action: 'Computing' })).toEqual({
+      type: 'log',
+      agent: 'quant',
+      action: 'Computing',
+    })
+  })
+
   it('exports ToolExecutionGroupSchema as a runtime ESM value', () => {
     expect(
       ToolExecutionGroupSchema.parse({
@@ -23,7 +32,7 @@ describe('shared runtime schema exports', () => {
     })
   })
 
-  it('exports versioned tool display schemas and the runtime normalizer as ESM values', () => {
+  it('exports the canonical tool display schema and runtime normalizer as ESM values', () => {
     const display = normalizeToolDisplay({
       schema_version: 2,
       user_facing_name: 'Search',
@@ -44,16 +53,7 @@ describe('shared runtime schema exports', () => {
     })
   })
 
-  it('accepts canonical proposal references in structured answer parts', () => {
-    expect(
-      AnalysisPartSchema.parse({
-        type: 'proposal_ref',
-        group_id: 'proposal-group-1',
-      })
-    ).toEqual({
-      type: 'proposal_ref',
-      group_id: 'proposal-group-1',
-    })
-    expect(AnalysisPartSchema.safeParse({ type: 'proposal_ref', group_id: '' }).success).toBe(false)
+  it('exports the canonical attributed-answer schema as an ESM value', () => {
+    expect(AttributedAnswerSchema).toBeDefined()
   })
 })

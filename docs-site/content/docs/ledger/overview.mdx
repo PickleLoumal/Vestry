@@ -1,0 +1,98 @@
+---
+title: Overview
+description: Read net worth, cash flow, spending, budget pace, and recent activity from one workspace.
+---
+
+Open **Overview** from the Core ledger section of the sidebar. It is the fastest way to assess the current position, but it is a summary—not a substitute for checking the underlying account or transaction.
+
+## What the Overview shows
+
+The page combines:
+
+- key financial indicators;
+- net-worth movement;
+- assets and liabilities;
+- income, spending, and net cash flow;
+- spending composition and recent changes;
+- monthly budget usage and pace;
+- recent account and transaction activity;
+- a Vestry Intelligence dock for follow-up questions.
+
+Values are consolidated into your reporting currency where required. Native account balances remain in their own currencies.
+
+Read [Currency](/docs/ledger/currency) to distinguish native money, actual settlement, and converted reporting values.
+
+## Read the page in order
+
+### Check the reporting context
+
+Confirm that your profile timezone and reporting currency are correct. The timezone determines date boundaries; the reporting currency determines consolidated presentation.
+
+Treat reporting currency as a ledger-wide reporting convention rather than a cosmetic display preference. Review [Native and reporting currency](/docs/ledger/currency/native-and-reporting) before changing it after budgets or financial history exist.
+
+### Read the headline position
+
+Start with net worth and its period change. Net worth is assets minus liabilities. A positive change can come from income, market or currency movement, balance corrections, or a reduction in debt.
+
+### Compare income, spending, and cash flow
+
+Income and spending describe economic activity for the selected period. Net cash flow is the remaining movement after those flows. Transfers between owned accounts should not be counted as income or spending.
+
+### Review wealth and spending trends
+
+Use the wealth trajectory to see how account values change over time. Use the spending view to find categories or periods that explain a cash-flow change.
+
+### Check budget pace
+
+Compare used budget with the time already elapsed in the month. A high utilization early in the month deserves investigation even when the absolute amount is within budget.
+
+### Open recent activity
+
+Select an item to inspect the underlying transaction or account. Verify source records before making a correction.
+
+## Change the period
+
+Use the period controls available in the overview or chart to change the displayed range. A period change affects trend and activity comparisons; it does not change stored records.
+
+When comparing months:
+
+- use full calendar periods where possible;
+- compare equivalent elapsed days for an in-progress month;
+- account for annual, quarterly, or irregular charges;
+- remember that transactions are assigned to dates in your profile timezone.
+
+## Understand budget pace
+
+Budget pace combines the selected month, your saved budget plan, and posted activity.
+
+If no plan appears:
+
+1. open **Settings → Budgeting**;
+2. select the month;
+3. enter the global monthly budget;
+4. add category or business-tag allocations;
+5. choose whether to save only that month or from that month forward;
+6. return to Overview and refresh.
+
+## Use Vestry Intelligence from Overview
+
+Use the embedded Vestry Intelligence control for questions about the visible position. Good prompts include:
+
+Explain the three largest drivers of my net-worth change this month. Separate posted activity from balance or currency effects.
+
+My spending pace is ahead of the month. Identify which categories caused it and compare equivalent days last month. Do not change the ledger.
+
+## When a number looks wrong
+
+Trace the value through the owning surface:
+
+| Symptom | Check first |
+| --- | --- |
+| Net worth is too high or low | Account balances, liability direction, duplicate accounts |
+| Income or expense is inflated | Transfers recorded as income/expense, duplicate imports |
+| A category is wrong | Transaction category and category hierarchy |
+| Budget usage is missing | Effective month, global budget, allocation scope |
+| Trend jumps on one date | Opening balances, reconciliation, large transfer, currency |
+| Recent activity is missing | Transaction date, period, timezone, filters |
+
+Fix the source, not the chart. Overview is derived from ledger records. Correct the account, transaction, budget, or profile setting that owns the value; the summary will follow.

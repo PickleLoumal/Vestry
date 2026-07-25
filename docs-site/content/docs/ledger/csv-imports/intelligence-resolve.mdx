@@ -1,0 +1,92 @@
+---
+title: Intelligence Resolve
+description: Use selected, reviewable AI suggestions without giving the model authority to change staged rows or the ledger.
+---
+
+**Intelligence Resolve** is an explicit action on selected review rows. It is not the initial file analysis, and it is not automatic posting.
+
+## What a resolve run can inspect
+
+For the selected rows, Vestry builds a bounded request from:
+
+- description text;
+- amount and currency;
+- confirmed source account;
+- current transaction type and category;
+- structured review issues;
+- the allowed account and category catalog;
+- the exact checklist fields that remain unresolved.
+
+The configured model is asked only for allowed choices. It cannot invent an account or category outside the confirmed catalog and have it accepted as a valid destination.
+
+## What it can propose
+
+Depending on the row and available deterministic facts, a run can propose:
+
+- source currency confirmation;
+- Expense, Income, or Transfer type;
+- a compatible leaf category;
+- an existing destination account for a transfer;
+- settlement confirmation when received amount and currency are already supported;
+- completion of a recurring review using detector values already shown to you.
+
+Some fixes are deterministic even though they are returned through the Resolve workflow. Others come from the configured AI model. Each stored suggestion records its source, proposed value, confidence, evidence, and the row state on which it was based.
+
+## Resolve does not apply fixes
+
+The workflow is:
+
+1. select one or more rows;
+2. choose **Intelligence Resolve**;
+3. wait for the selected run;
+4. inspect which rows have safe fixes and which still need you;
+5. choose **Accept _n_ fixes** to apply the ready suggestions;
+6. continue manual review for unresolved rows.
+
+Completing step 3 does not modify staged rows. Accepting applies the suggestions to the import session, recomputes readiness, and still does not post to the ledger.
+
+You can reject an individual suggestion. Rejecting it does not exclude the row or complete the underlying checklist item.
+
+## Resolution states
+
+| State shown in review | Meaning | What to do |
+| --- | --- | --- |
+| Unprocessed | The row has not been through Intelligence Resolve | Resolve it or edit manually |
+| Queued | The selected run is waiting | Keep the session and wait |
+| Working | The selected run is active | Wait for the result |
+| Ready / Resolved | One or more fixes are ready to review | Inspect and accept or reject |
+| Needs user | Resolve could not safely complete the review | Edit the row manually |
+| Applied | Accepted fixes were applied to staged state | Confirm the checklist result |
+| Outdated / Stale | The row changed after the suggestion was based on it | Run Resolve again if still needed |
+| Failed | The run could not produce a valid result | Retry a smaller selection or fix manually |
+
+The row can remain **To review** after an AI state becomes Applied. A suggestion may resolve only some checklist items.
+
+## Selection and atomicity
+
+One run accepts at most **500 selected reviews**. Larger selections are rejected, and model work is internally divided into bounded batches.
+
+Related rows can form an atomic review group. In particular, a transfer destination is not proposed for only one side when the related selected unit is incomplete.
+
+A mixed run can return safe fixes for some rows and **Needs user** for others. **Accept _n_ fixes** applies only the ready subset; rows needing manual input remain selected for continued work.
+
+## Why suggestions become stale
+
+Every suggestion carries a fingerprint of the row state it reviewed. If you or another operation changes the row, the session version, or a fact needed for readiness, Vestry refuses to apply an invalidated result.
+
+When this happens:
+
+1. refresh the row;
+2. inspect its current checklist;
+3. select it again if a review remains;
+4. rerun Intelligence Resolve.
+
+This protects against applying a valid-looking answer to a different row state.
+
+## Privacy boundary
+
+Intelligence Resolve sends only the selected review payload and bounded ledger choices to the configured external AI provider. It is not a request to transmit the whole CSV by default.
+
+The selected payload can still contain sensitive transaction descriptions, amounts, currencies, and account labels. Use the feature only when that provider boundary is acceptable. Manual editing remains available.
+
+Continue to [Import, reconcile, and recover](/docs/ledger/csv-imports/import-and-recover).

@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from vestry.agents.quant.engine_facts import (
-    extract_market_facts,
-    extract_market_history_facts,
+from vestry.agents.quant.engine_evidence import (
+    extract_market_evidence,
+    extract_market_history_evidence,
 )
 from vestry.agents.quant.engines.market_data import MarketDataEngine
 from vestry.orchestrator.tools.handlers.market import build_market_handlers
@@ -43,7 +43,9 @@ async def test_price_history_coalesces_concurrent_requests(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_quote_history_emits_citable_quote_and_trend_facts(monkeypatch) -> None:
+async def test_quote_history_emits_citable_quote_and_trend_evidence(
+    monkeypatch,
+) -> None:
     engine = MarketDataEngine()
     monkeypatch.setattr(
         engine,
@@ -52,16 +54,16 @@ async def test_quote_history_emits_citable_quote_and_trend_facts(monkeypatch) ->
     )
 
     payload = await engine.get_quote_history(tickers=["BTC-USD"], period="3mo")
-    facts = [
-        *extract_market_facts(payload),
-        *extract_market_history_facts(payload),
+    evidence = [
+        *extract_market_evidence(payload),
+        *extract_market_history_evidence(payload),
     ]
 
     assert payload["market_data"]["BTC-USD"]["price"] == 110.0
     summary = payload["history_summary"]["BTC-USD"]
     assert summary["period_return_percent"] == pytest.approx(10.0)
     assert summary["max_drawdown_percent"] == pytest.approx(-10.0)
-    assert {fact["label"] for fact in facts} >= {
+    assert {fact.label for fact in evidence} >= {
         "BTC-USD Price",
         "BTC-USD 3mo Period Return",
         "BTC-USD 3mo Maximum Drawdown",
@@ -69,7 +71,9 @@ async def test_quote_history_emits_citable_quote_and_trend_facts(monkeypatch) ->
 
 
 @pytest.mark.asyncio
-async def test_market_handler_returns_facts_from_combined_result(monkeypatch) -> None:
+async def test_market_handler_returns_evidence_from_combined_result(
+    monkeypatch,
+) -> None:
     engine = MarketDataEngine()
     monkeypatch.setattr(
         engine,
@@ -78,12 +82,11 @@ async def test_market_handler_returns_facts_from_combined_result(monkeypatch) ->
     )
     handlers = build_market_handlers(
         SimpleNamespace(market_data_engine=engine),
-        scout_agent=SimpleNamespace(),
     )
 
     output = await handlers["market_quote_history"](
         {"tickers": ["BTC-USD"], "period": "3mo"}
     )
 
-    assert output["facts"]
+    assert output["evidence"]
     assert output["summary_text"].startswith("Latest quote")

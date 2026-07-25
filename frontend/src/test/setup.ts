@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom/vitest'
+import { setActiveProfileTimezone } from '@/shared/profileTimezone'
 import { cleanup } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
+
+setActiveProfileTimezone('Asia/Hong_Kong')
 
 afterEach(() => {
   cleanup()

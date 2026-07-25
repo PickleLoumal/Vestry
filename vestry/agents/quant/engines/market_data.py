@@ -62,10 +62,12 @@ class MarketDataEngine:
         """Check if cache is still valid."""
         if self._cache_timestamp is None:
             return False
-        return datetime.now() - self._cache_timestamp < timedelta(seconds=self._cache_ttl_seconds)
+        return datetime.now() - self._cache_timestamp < timedelta(
+            seconds=self._cache_ttl_seconds
+        )
 
     async def get_fx_rates(
-        self, base_currency: str = "HKD", *, allow_fallback: bool = True
+        self, base_currency: str, *, allow_fallback: bool = True
     ) -> dict[str, float]:
         """
         Get real-time FX rates from OpenBB/yfinance.
@@ -73,7 +75,7 @@ class MarketDataEngine:
         Falls back to cached values or hardcoded rates if unavailable.
 
         Args:
-            base_currency: Base currency code (default: HKD)
+            base_currency: Base currency code supplied from Settings by the caller.
 
         Returns:
             Dictionary of currency -> rate (vs base)
@@ -88,7 +90,11 @@ class MarketDataEngine:
         if self.scout:
             try:
                 # Fetch via Scout's snapshot method for each currency pair
-                pairs = [f"{base_currency}{curr}" for curr in self.COMMON_CURRENCIES if curr != base_currency]
+                pairs = [
+                    f"{base_currency}{curr}"
+                    for curr in self.COMMON_CURRENCIES
+                    if curr != base_currency
+                ]
                 snapshots = await self.scout.snapshot(pairs)
 
                 for pair, snapshot in snapshots.items():
@@ -256,7 +262,9 @@ class MarketDataEngine:
             )
         return result
 
-    def _fetch_fx_pair_yfinance(self, base_currency: str, quote_currency: str) -> float | None:
+    def _fetch_fx_pair_yfinance(
+        self, base_currency: str, quote_currency: str
+    ) -> float | None:
         """Fetch one FX pair through yfinance, trying inverse when needed."""
         if not yf:
             return None
@@ -469,9 +477,7 @@ class MarketDataEngine:
 
         normalized = tuple(
             dict.fromkeys(
-                str(ticker).strip().upper()
-                for ticker in tickers
-                if str(ticker).strip()
+                str(ticker).strip().upper() for ticker in tickers if str(ticker).strip()
             )
         )
         if not normalized:
@@ -552,9 +558,7 @@ class MarketDataEngine:
                 if previous is not None and previous > 0
                 else None
             )
-            period_return = (
-                ((latest / first) - 1.0) * 100.0 if first > 0 else None
-            )
+            period_return = ((latest / first) - 1.0) * 100.0 if first > 0 else None
             drawdowns = (closes / closes.cummax() - 1.0) * 100.0
             quote_currency = self._infer_quote_currency(symbol)
             as_of = closes.index[-1].date().isoformat()
@@ -677,12 +681,16 @@ class MarketDataEngine:
         # Use provided tickers or default diversified portfolio
         if not tickers:
             tickers = ["SPY", "TLT", "GLD", "VNQ"]  # Stocks, Bonds, Gold, REITs
-        
+
         # Add common proxies if user tickers are too specialized
         # This ensures we have fallback data for unknown tickers
-        extended_tickers = list(set(tickers + ["SPY"]))  # Always include SPY as fallback
+        extended_tickers = list(
+            set(tickers + ["SPY"])
+        )  # Always include SPY as fallback
 
-        return await asyncio.to_thread(self._fetch_crisis_yfinance, extended_tickers, start, end)
+        return await asyncio.to_thread(
+            self._fetch_crisis_yfinance, extended_tickers, start, end
+        )
 
     def _fetch_crisis_yfinance(
         self, tickers: list[str], start: str, end: str
@@ -692,7 +700,13 @@ class MarketDataEngine:
             return pd.DataFrame()
 
         try:
-            data = yf.download(tickers, start=start, end=end, progress=False)
+            data = yf.download(
+                tickers,
+                start=start,
+                end=end,
+                progress=False,
+                timeout=3,
+            )
 
             if data.empty:
                 return pd.DataFrame()
@@ -708,5 +722,7 @@ class MarketDataEngine:
 
             return returns
         except Exception as e:
-            logger.debug("market_data_crisis_error", error=str(e), scenario=f"{start}_to_{end}")
+            logger.debug(
+                "market_data_crisis_error", error=str(e), scenario=f"{start}_to_{end}"
+            )
             return pd.DataFrame()

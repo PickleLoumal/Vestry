@@ -66,14 +66,22 @@ const catalogResponse = JSON.parse(`{
       },
       "group": "market",
       "user_facing_name": "Market Fx Rates",
+      "capability_kind": "search",
+      "interaction_kind": "none",
+      "activity_surface": "work",
+      "result_surface": "work",
       "collapse_kind": "default",
       "result_kind": "text",
       "is_native": false,
       "is_read_only": true,
       "is_destructive": false,
       "requires_user_interaction": false,
-      "should_defer": false,
-      "always_load": false,
+      "tool_ref": "market_fx_rates@1",
+      "namespace": "vestry",
+      "contract_version": "1",
+      "schema_digest": "market-fx-schema-digest",
+      "exposure": "searchable",
+      "readiness": "ready",
       "is_executable": true,
       "disabled_reason": null,
       "result_metadata": {
@@ -83,8 +91,8 @@ const catalogResponse = JSON.parse(`{
         "never_persist": false,
         "reference_kind": "json_ref",
         "fetch_tool_name": "tool_result_fetch",
-        "extracts_facts": true,
-        "fact_source_override": null,
+        "emits_evidence": true,
+        "evidence_source_override": "web",
         "default_summary": "FX rates"
       }
     },
@@ -95,14 +103,22 @@ const catalogResponse = JSON.parse(`{
       "input_schema": { "type": "object", "properties": {} },
       "group": "proposal",
       "user_facing_name": "Propose Transaction",
+      "capability_kind": "action",
+      "interaction_kind": "proposal",
+      "activity_surface": "work",
+      "result_surface": "answer_body",
       "collapse_kind": "default",
       "result_kind": "approval",
       "is_native": false,
       "is_read_only": false,
       "is_destructive": false,
       "requires_user_interaction": false,
-      "should_defer": false,
-      "always_load": false,
+      "tool_ref": "propose_transaction@1",
+      "namespace": "vestry",
+      "contract_version": "1",
+      "schema_digest": "propose-transaction-schema-digest",
+      "exposure": "direct",
+      "readiness": "ready",
       "is_executable": false,
       "disabled_reason": "Approval/proposal tools must run through the proposal UI.",
       "result_metadata": {
@@ -112,8 +128,8 @@ const catalogResponse = JSON.parse(`{
         "never_persist": false,
         "reference_kind": "json_ref",
         "fetch_tool_name": "tool_result_fetch",
-        "extracts_facts": false,
-        "fact_source_override": null,
+        "emits_evidence": false,
+        "evidence_source_override": null,
         "default_summary": ""
       }
     }
@@ -142,6 +158,8 @@ describe('ToolPlaygroundPage', () => {
         return Promise.resolve(
           JSON.parse(`{
             "tool_name": "market_fx_rates",
+            "run_id": "run-fx-1",
+            "call_id": "call-fx-1",
             "status": "success",
             "duration_ms": 12,
             "summary": "FX rates loaded",
@@ -152,7 +170,25 @@ describe('ToolPlaygroundPage', () => {
             "display": {
               "user_facing_name": "Market Fx Rates"
             },
-            "facts": [{ "id": "fx_1", "value": 7.8 }]
+            "evidence": [
+              {
+                "handle": {
+                  "alias": "e_0123456789abcdef0123",
+                  "evidence_id": "fx_1",
+                  "display_value": "7.8 HKD per USD"
+                },
+                "item": {
+                  "evidence_id": "fx_1",
+                  "origin_run_id": "run-fx-1",
+                  "origin_call_id": "call-fx-1",
+                  "tool_name": "market_fx_rates",
+                  "source": "web",
+                  "kind": "metric",
+                  "label": "USD/HKD rate",
+                  "display_value": "7.8 HKD per USD"
+                }
+              }
+            ]
           }`)
         )
       }
@@ -163,6 +199,15 @@ describe('ToolPlaygroundPage', () => {
 
     expect((await screen.findAllByText('market_fx_rates')).length).toBeGreaterThan(0)
     expect(screen.getByText('propose_transaction')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Filter by tool state'), {
+      target: { value: 'searchable' },
+    })
+    expect(screen.queryByText('propose_transaction')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Filter by tool state'), {
+      target: { value: 'all' },
+    })
+
     const selectedToolRow = screen.getByRole('button', {
       name: 'market_fx_rates Market Fx Rates',
     })
@@ -175,13 +220,20 @@ describe('ToolPlaygroundPage', () => {
     expect(unselectedToolRow).not.toHaveClass('hover:bg-[#504B04]/[0.05]')
     expect(unselectedToolRow.querySelector('[data-tool-status-marker]')).toHaveClass('bg-zinc-300')
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Result' }))
+    expect(screen.getByText('Emits evidence')).toBeInTheDocument()
+    expect(screen.getByText('web')).toBeInTheDocument()
+
     fireEvent.change(screen.getByDisplayValue('HKD'), {
       target: { value: 'USD' },
     })
     fireEvent.click(screen.getByRole('button', { name: /^Run$/ }))
 
     await screen.findByText('FX rates loaded')
-    expect(screen.getByText(/"id": "fx_1"/)).toBeInTheDocument()
+    expect(screen.getByText('run run-fx-1 · call call-fx-1')).toBeInTheDocument()
+    expect(screen.getByText('Evidence')).toBeInTheDocument()
+    expect(screen.getByText(/"alias": "e_0123456789abcdef0123"/)).toBeInTheDocument()
+    expect(screen.getByText(/"origin_call_id": "call-fx-1"/)).toBeInTheDocument()
     expect(apiMocks.customFetch).toHaveBeenCalledWith('/agents/tools/execute', {
       method: 'POST',
       body: {
@@ -198,12 +250,14 @@ describe('ToolPlaygroundPage', () => {
         return Promise.resolve(
           JSON.parse(`{
             "tool_name": "market_fx_rates",
+            "run_id": "run-fx-2",
+            "call_id": "call-fx-2",
             "status": "success",
             "duration_ms": 8,
             "summary": "Shortcut run complete",
             "output": { "ok": true },
             "display": null,
-            "facts": []
+            "evidence": []
           }`)
         )
       }

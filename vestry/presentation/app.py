@@ -19,14 +19,13 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from structlog.contextvars import bind_contextvars, clear_contextvars
 
-import vestry.presentation.schemas.streaming  # noqa: F401 - triggers registration
+from vestry.application.services.profiles import ProfileService
 from vestry.config import settings
 from vestry.ledger import (
     close_ledger_engine,
     health_check_ledger_db,
     initialize_ledger_engine,
 )
-from vestry.application.services.profiles import ProfileService
 from vestry.ledger.business_date import (
     DEFAULT_LEDGER_TIMEZONE,
     actor_timezone_scope,
@@ -43,8 +42,10 @@ from vestry.presentation.routers import (
     accounts,
     admin,
     admin_auth,
+    admin_credit_billing,
     agents,
     ai_usage,
+    attribution_evaluations,
     auth,
     automations,
     budgets,
@@ -64,9 +65,6 @@ from vestry.presentation.routers import (
     subscriptions,
     transactions,
 )
-
-# Schema Registry - imports streaming schemas to trigger @agent_event registration
-from vestry.presentation.schemas import inject_schemas_to_openapi
 
 
 def _try_rag_dsn_configured(settings_obj) -> bool:
@@ -128,6 +126,22 @@ USER_DATA_WRITE_PREFIXES = (
     "/subscriptions",
     "/transactions",
 )
+
+
+async def _prewarm_provider_transports() -> None:
+    """Warm configured provider pools without delaying application readiness."""
+
+    try:
+        from vestry.presentation.dependencies.providers import (
+            get_provider_registry,
+        )
+
+        statuses = await get_provider_registry().prewarm_transports()
+        logger.info("provider_transport_prewarm_complete", statuses=statuses)
+    except Exception as exc:
+        logger.warning("provider_transport_prewarm_failed", error=str(exc))
+
+
 USER_DATA_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -242,14 +256,15 @@ def create_app() -> FastAPI:
         app.include_router(landing.router, tags=["Landing"])
         app.include_router(landing.admin_router, tags=["Admin"])
         logger.info("public_site_runtime_configured")
-        inject_schemas_to_openapi(app)
         return app
 
     app.include_router(auth.router)
     app.include_router(ai_usage.router)
+    app.include_router(attribution_evaluations.router)
     app.include_router(memory.router)
     app.include_router(admin_auth.router)
     app.include_router(admin.router, tags=["Admin"])
+    app.include_router(admin_credit_billing.router)
     app.include_router(
         transactions.router, prefix="/transactions", tags=["Transactions"]
     )
@@ -284,14 +299,6 @@ def create_app() -> FastAPI:
     )
 
     # =====================================================
-    # Schema Registry Injection
-    # =====================================================
-    # Inject @agent_event decorated models into OpenAPI schema.
-    # This makes streaming types (LogChunk, ResultChunk, etc.)
-    # visible to frontend codegen tools.
-    inject_schemas_to_openapi(app)
-
-    # =====================================================
     # Startup/Shutdown Events
     # =====================================================
     # Per-process set tracking fire-and-forget background tasks the chat
@@ -300,22 +307,26 @@ def create_app() -> FastAPI:
     # while they are still running. ``shutdown_event`` drains the set
     # with a bounded timeout so we don't strand a transaction.
     app.state.background_tasks: set[asyncio.Task] = set()  # type: ignore[attr-defined]
-    # Wire the per-process set into the chat service so its post-stream
+    # Wire the per-process set into the turn coordinator so its post-stream
     # extractor task references survive until the loop drains them.
     try:
         from vestry.presentation.dependencies.providers import (
-            get_langgraph_chat_service,
+            get_turn_coordinator,
         )
 
-        chat_service = get_langgraph_chat_service()
-        chat_service._background_tasks = app.state.background_tasks
+        turn_coordinator = get_turn_coordinator()
+        turn_coordinator._background_tasks = app.state.background_tasks
     except Exception as exc:
         logger.warning("background_tasks_wiring_failed", error=str(exc))
 
     @app.on_event("startup")
     async def startup_event():
-        """Pre-warm PostgreSQL ledger connection on startup."""
+        """Warm local services and start non-blocking provider transport prewarm."""
         logger.info("startup_prewarm_begin")
+        app.state.provider_transport_prewarm_task = asyncio.create_task(
+            _prewarm_provider_transports(),
+            name="provider-transport-prewarm",
+        )
         try:
             await initialize_ledger_engine()
             db_ok = await health_check_ledger_db()
@@ -374,6 +385,7 @@ def create_app() -> FastAPI:
                             "automation_scheduler_skipped",
                             reason="automation_service_unavailable",
                         )
+                    await session_manager.recover_durable_intents()
                 else:
                     logger.info(
                         "session_manager_skipped", reason="event_store_unavailable"
@@ -409,7 +421,15 @@ def create_app() -> FastAPI:
                 with contextlib.suppress(Exception):
                     await session_manager.shutdown()
 
-            # Drain in-flight chat-service background tasks (post-turn
+            provider_prewarm_task = getattr(
+                app.state, "provider_transport_prewarm_task", None
+            )
+            if provider_prewarm_task is not None and not provider_prewarm_task.done():
+                provider_prewarm_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await provider_prewarm_task
+
+            # Drain in-flight turn-coordinator background tasks (post-turn
             # memory extraction etc.) with a hard 30s ceiling so a stuck
             # task can't block process exit indefinitely.
             background = getattr(app.state, "background_tasks", None)
@@ -426,6 +446,14 @@ def create_app() -> FastAPI:
                             "background_tasks_drain_timeout",
                             pending=len(pending),
                         )
+
+            from vestry.presentation.dependencies.providers import close_vestry_runtime
+
+            with contextlib.suppress(Exception):
+                # VestryLoop owns both the shadow-evaluation task set and the
+                # shared provider registry.  Closing the registry directly can
+                # tear transports down underneath an in-flight shadow checker.
+                await close_vestry_runtime()
 
             await close_ledger_engine()
             logger.info("shutdown_cleanup_complete")

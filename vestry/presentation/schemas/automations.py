@@ -14,6 +14,7 @@ from pydantic import (
     field_validator,
 )
 
+from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.models import (
     AutomationAttemptStatus,
     AutomationMemoryStatus,
@@ -190,7 +191,7 @@ class AutomationRunResponse(BaseModel):
     coalesced_count: int
     reviewed_at: datetime | None
     error: str | None
-    trigger_facts_snapshot: list[dict[str, Any]] = Field(default_factory=list)
+    trigger_evidence_snapshot: list[EvidenceObservation] = Field(default_factory=list)
     contributing_event_ids: list[str] = Field(default_factory=list)
     attempts: list[AutomationAttemptResponse] = Field(default_factory=list)
     created_at: datetime
@@ -224,12 +225,6 @@ class TriggerCompileRequest(BaseModel):
 
     description: str | None = Field(default=None, min_length=1, max_length=2_000)
     triggers: AutomationTriggerExpression | None = None
-    timezone: str = Field(default="Asia/Hong_Kong", min_length=1, max_length=128)
-
-    @field_validator("timezone")
-    @classmethod
-    def _validate_compile_timezone(cls, value: str) -> str:
-        return _validated_timezone(value)
 
 
 class TriggerCompileResponse(BaseModel):

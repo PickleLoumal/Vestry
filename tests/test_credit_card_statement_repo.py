@@ -7,11 +7,41 @@ from types import SimpleNamespace
 
 import pytest
 
+import vestry.ledger.repositories.credit_card_statement as statement_repository_module
 from vestry.ledger.models import CreditCardProfileModel, CreditCardStatementModel
 from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
 from vestry.ledger.services.credit_card_statements import CardCycle, DraftStatement
+
+
+def _patch_statement_update_session(monkeypatch, row, repo) -> None:
+    class Result:
+        def scalars(self):
+            return self
+
+        def first(self):
+            return row
+
+    class Session:
+        async def execute(self, _statement):
+            return Result()
+
+        async def flush(self) -> None:
+            return None
+
+    class Scope:
+        async def __aenter__(self):
+            return Session()
+
+        async def __aexit__(self, *_args):
+            return None
+
+    async def load_account(_session, _account_id):
+        return SimpleNamespace(id=row.account_id, currency="CNY")
+
+    monkeypatch.setattr(statement_repository_module, "session_scope", Scope)
+    monkeypatch.setattr(repo, "_load_credit_card_account", load_account)
 
 
 @pytest.mark.asyncio
@@ -120,9 +150,15 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
         manual_close_date=date(2026, 6, 20),
         manual_close_note="Start July cycle early",
         manual_close_updated_at=datetime(2026, 6, 20, 9, 30, 0),
+        reminder_disposition="user_suppressed",
+        reminder_suppression_reason="carry_forward_disabled+manual_close",
+        reminder_disposition_updated_at=datetime(2026, 6, 20, 9, 30, 0),
+        reminder_suppressed_by_actor="user-1",
     )
 
-    payload = CreditCardStatementRepository()._statement_to_dict(row, is_open=False)
+    payload = CreditCardStatementRepository()._statement_to_dict(
+        row, is_open=False, currency="USD"
+    )
 
     assert payload["id"] == str(row.id)
     assert payload["cycle_start_date"] == "2026-04-16"
@@ -144,6 +180,17 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
     assert payload["manual_close_date"] == "2026-06-20"
     assert payload["manual_close_note"] == "Start July cycle early"
     assert payload["manual_close_updated_at"] == "2026-06-20T09:30:00"
+    assert payload["effective_paid_amount"] == 500.0
+    assert payload["settlement_remaining_due"] == 1000.0
+    assert payload["cycle_state"] == "manually_closed"
+    assert payload["obligation_state"] == "partially_paid"
+    assert payload["payment_attribution_basis"] == "effective_fifo_allocated"
+    assert payload["reminder_disposition"] == "user_suppressed"
+    assert payload["reminder_suppression_reason"] == (
+        "carry_forward_disabled+manual_close"
+    )
+    assert payload["reminder_state"] == "suppressed"
+    assert payload["recommendation_allowed"] is False
 
 
 def test_statement_repo_serializes_open_row_with_persisted_id() -> None:
@@ -167,12 +214,76 @@ def test_statement_repo_serializes_open_row_with_persisted_id() -> None:
         is_confirmed=False,
     )
 
-    payload = CreditCardStatementRepository()._statement_to_dict(row, is_open=True)
+    payload = CreditCardStatementRepository()._statement_to_dict(
+        row, is_open=True, currency="USD"
+    )
 
     assert payload["id"] == str(row.id)
     assert payload["status"] == "open"
     assert payload["is_open"] is True
     assert payload["statement_balance"] == 1500.0
+
+
+@pytest.mark.asyncio
+async def test_disable_carry_forward_persists_auditable_reminder_suppression(
+    monkeypatch,
+) -> None:
+    row = _persisted_statement_row(
+        date(2026, 7, 3),
+        due_date=date(2026, 7, 18),
+        statement_balance=Decimal("282.00"),
+    )
+
+    repo = CreditCardStatementRepository(owner_user_id="user-1")
+    _patch_statement_update_session(monkeypatch, row, repo)
+
+    payload = await repo.update_carry_forward(
+        account_id=str(row.account_id),
+        statement_id=str(row.id),
+        disabled=True,
+        note="Handled outside Vestry",
+        as_of=date(2026, 7, 20),
+    )
+
+    assert row.reminder_disposition == "user_suppressed"
+    assert row.reminder_suppression_reason == "carry_forward_disabled"
+    assert row.reminder_suppressed_by_actor == "user-1"
+    assert row.reminder_disposition_updated_at == row.carry_forward_updated_at
+    assert payload["reminder_state"] == "suppressed"
+    assert payload["recommendation_allowed"] is False
+
+
+@pytest.mark.asyncio
+async def test_manual_close_persists_reminder_suppression_without_settling_debt(
+    monkeypatch,
+) -> None:
+    row = _persisted_statement_row(
+        date(2026, 8, 3),
+        due_date=date(2026, 8, 18),
+        statement_balance=Decimal("282.00"),
+    )
+    row.cycle_start_date = date(2026, 7, 3)
+    row.status = "open"
+    repo = CreditCardStatementRepository(owner_user_id="user-1")
+    _patch_statement_update_session(monkeypatch, row, repo)
+
+    payload = await repo.update_manual_close(
+        account_id=str(row.account_id),
+        statement_id=str(row.id),
+        closed=True,
+        close_date=date(2026, 7, 7),
+        note="Close the cycle and stop reminders",
+        as_of=date(2026, 7, 7),
+    )
+
+    assert row.statement_balance == Decimal("282.00")
+    assert row.paid_amount == Decimal("0.00")
+    assert row.reminder_disposition == "user_suppressed"
+    assert row.reminder_suppression_reason == "manual_close"
+    assert row.reminder_suppressed_by_actor == "user-1"
+    assert payload["obligation_state"] == "unpaid"
+    assert payload["reminder_state"] == "suppressed"
+    assert payload["recommendation_allowed"] is False
 
 
 def test_row_is_open_tracks_closing_date_against_as_of() -> None:
@@ -229,11 +340,13 @@ def test_statement_payload_limits_manual_close_actions_to_active_window() -> Non
         row,
         is_open=True,
         as_of=date(2026, 7, 20),
+        currency="USD",
     )
     expired = repo._statement_to_dict(
         row,
         is_open=False,
         as_of=date(2026, 8, 9),
+        currency="USD",
     )
 
     assert actionable["manual_close_actionable"] is True
@@ -557,10 +670,13 @@ def test_closed_statement_from_previous_schedule_becomes_forward_anchor() -> Non
     )
     profile = CreditCardProfileModel(statement_day=28, payment_due_day=25)
 
-    assert CreditCardStatementRepository._row_matches_profile_schedule(
-        row,
-        profile,
-    ) is False
+    assert (
+        CreditCardStatementRepository._row_matches_profile_schedule(
+            row,
+            profile,
+        )
+        is False
+    )
 
 
 def test_latest_previous_schedule_row_is_selected_as_transition_anchor() -> None:

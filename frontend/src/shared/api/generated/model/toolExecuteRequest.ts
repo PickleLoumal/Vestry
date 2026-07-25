@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { ToolExecuteRequestArguments } from './toolExecuteRequestArguments'
+import type { ToolExecuteRequestProjection } from './toolExecuteRequestProjection'
+import type { ToolExecuteRequestAttributionToken } from './toolExecuteRequestAttributionToken'
 
 /**
  * Request schema for POST /agents/tools/execute.
@@ -14,4 +16,7 @@ export interface ToolExecuteRequest {
   /** @minLength 1 */
   tool_name: string
   arguments?: ToolExecuteRequestArguments
+  projection?: ToolExecuteRequestProjection
+  /** Signed token returned by the previous playground call when several tools must share one verifiable formula chain. */
+  attribution_token?: ToolExecuteRequestAttributionToken
 }

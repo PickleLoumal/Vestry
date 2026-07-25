@@ -1,0 +1,84 @@
+---
+title: Installments
+description: Track finite repayment contracts, understand remaining commitments, and connect each due period to the ledger.
+---
+
+An installment is a finite repayment contract. It records the contractual total, principal, fees, payment cadence, number of periods, first due date, settlement account, and posting policy.
+
+Open **Installments** from Core ledger.
+
+## Read the workspace
+
+The top of the page summarizes active installment commitments:
+
+- **Monthly equivalent** expresses each active regular payment as a comparable monthly amount;
+- **Outstanding** shows the contractual cash still scheduled to be paid;
+- **Active plans** counts plans that still have unpaid periods;
+- **Due in 7 days** counts active plans whose next due date falls between today and the next seven days.
+
+Monthly equivalent is calculated from the current contract:
+
+- weekly payment × `52 ÷ 12`;
+- monthly payment unchanged;
+- yearly payment ÷ `12`.
+
+These are commitment values, not a total of transactions already posted.
+
+## Understand currency conversion
+
+Each plan keeps its contractual currency. Workspace totals convert active commitments into the ledger reporting currency using available market rates.
+
+- A complete conversion set produces one complete total.
+- A partially converted set displays the converted amount with `+`.
+- If no required rate is available, the page displays **FX pending**.
+
+The conversion only changes how the workspace presents the total. It does not rewrite the contract, change an account's native currency, or determine the rate used for a real payment.
+
+## Filter plans
+
+Use:
+
+- **Active** for plans with unpaid contractual periods;
+- **Due ≤ 7d** for active plans due from today through the next seven days;
+- **Completed** for plans whose final period has been recorded;
+- **All** for the complete roster, including retained cancelled records where they exist.
+
+Active plans are grouped by monthly, yearly, and weekly frequency. Each active frequency group shows its converted regular-payment subtotal when the necessary rates are available.
+
+An overdue plan is still active. Passing the due date does not advance its progress.
+
+## Read a plan
+
+Each plan shows:
+
+- settlement account;
+- periods recorded and total periods;
+- progress through the contract;
+- booked contractual amount;
+- remaining contractual amount.
+
+**Booked amount** and **remaining amount** describe the contract's payment progress. They are not substitutes for the account balance or the card statement balance.
+
+Open a plan to edit its name, reference notes, or whether it participates when **Run auto-post** is used. Contractual amounts, cadence, tenor, first due date, and historical settlement terms remain immutable.
+
+## Understand the lifecycle
+
+An installment starts as **Active**. Each successfully posted period increases the periods-paid count and advances the canonical next due date.
+
+After the final period:
+
+- status becomes **Completed**;
+- next due date becomes empty;
+- the contract and its generated history remain in the ledger.
+
+The complete roster can also contain a retained **Cancelled** plan. Cancelled means the plan no longer has a next due date; unlike Completed, it does not assert that every contractual period was recorded.
+
+There is no ordinary manual complete or cancel action in the current workspace. Installment contracts also cannot be deleted after creation. If the provider agrees to an early payoff or other contract change, preserve the existing history and record the supported financial event rather than rewriting the original terms.
+
+## Choose the next page
+
+- [Create and manage installments](/docs/ledger/installments/create-and-manage)
+- [Understand schedules, payments, and fees](/docs/ledger/installments/schedules-payments-and-fees)
+- [Understand statements and card exposure](/docs/ledger/installments/statements-and-card-exposure)
+- [Work with Installments using Vestry Intelligence](/docs/ledger/installments/vestry-intelligence)
+- [Troubleshoot installments](/docs/ledger/installments/troubleshooting)

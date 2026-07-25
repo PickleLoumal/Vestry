@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import calendar
 from collections import defaultdict
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
@@ -11,9 +10,13 @@ from difflib import SequenceMatcher
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from sqlalchemy import select
-
-from vestry.application.services.bookkeeping_defaults import rank_matching_transactions
+from vestry.application.services.installment_policy import scheduled_due_date
+from vestry.application.services.ledger_transaction_query_contract import (
+    decode_ledger_transaction_cursor,
+    encode_ledger_transaction_cursor,
+    make_ledger_transaction_query_scope,
+    validate_ledger_transaction_query_result,
+)
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.business_date import (
     DEFAULT_LEDGER_TIMEZONE,
@@ -24,15 +27,35 @@ from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
 )
-from vestry.ledger.db import session_scope
-from vestry.ledger.models import CreditCardStatementModel
+from vestry.ledger.payment_obligations import (
+    ObligationProjectionIssue,
+    ObligationQueryScope,
+    ObligationSourceType,
+    PaymentObligation,
+    availability_payload,
+    project_card_statement_obligation,
+    project_installment_obligations,
+    project_subscription_obligations,
+)
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.repositories.category import LedgerCategoryRepository
+from vestry.ledger.repositories.credit_card_statement import (
+    CreditCardStatementRepository,
+)
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.services.credit_card_statements import compute_due_date
-from vestry.ledger.subscription_recurrence import effective_schedule_start_date
-from vestry.ledger.tag_query import normalize_tags_for_api
+from vestry.ledger.subscription_recurrence import (
+    effective_schedule_start_date,
+    occurrences_between,
+    paid_occurrence_slots,
+)
+from vestry.ledger.tag_query import (
+    long_business_tag_label,
+    normalize_tags_for_api,
+)
+from vestry.ledger.transaction_query import LedgerTransactionQueryRequest
 
 SpendingPeriod = Literal["this_week", "recent"]
 
@@ -45,18 +68,29 @@ class LedgerReadService:
         *,
         transaction_repo: LedgerTransactionRepository | None = None,
         account_repo: LedgerAccountRepository | None = None,
+        category_repo: LedgerCategoryRepository | None = None,
         subscription_repo: LedgerSubscriptionRepository | None = None,
         installment_repo: LedgerInstallmentRepository | None = None,
+        statement_repo: CreditCardStatementRepository | None = None,
         today_provider: Callable[[], date] | None = None,
     ) -> None:
         self._transaction_repo = transaction_repo or LedgerTransactionRepository()
         self._account_repo = account_repo or LedgerAccountRepository()
+        self._category_repo = category_repo or LedgerCategoryRepository()
         self._subscription_repo = subscription_repo or LedgerSubscriptionRepository()
         self._installment_repo = installment_repo or LedgerInstallmentRepository()
+        self._statement_repo = statement_repo or CreditCardStatementRepository()
         self._today_provider = today_provider or ledger_business_date
 
     def _today(self) -> date:
         return self._today_provider()
+
+    @staticmethod
+    def _required_currency(value: Any, *, source: str) -> str:
+        currency = str(value or "").strip().upper()
+        if not currency:
+            raise RuntimeError(f"{source} currency is missing")
+        return currency
 
     async def recent_spending(
         self,
@@ -78,57 +112,73 @@ class LedgerReadService:
         if effective_start is None and effective_end is None and mode == "this_week":
             effective_start = today - timedelta(days=today.weekday())
             effective_end = today
-
-        if effective_start is not None or effective_end is not None:
-            start = effective_start or date.min
-            end = effective_end or today
-            rows = await self._transaction_repo.get_by_date_range(
-                start_date=start,
-                end_date=end,
-                category_id=category_id,
-                include_descendants=True,
-            )
-        else:
-            rows = await self._transaction_repo.get_all(
-                limit=max(safe_limit, 50),
-                max_pages=20,
-            )
-
-        candidate_spending = [
-            tx
-            for tx in rows
-            if tx.transaction_type == TransactionType.EXPENSE
-            and self._matches_account(tx, account_id)
-            and (category_id is None or str(tx.category_id or "") == str(category_id))
-            and self._matches_category_names(tx, category_names)
-        ]
-        match_meta = None
-        if match_query and str(match_query).strip():
-            matched = rank_matching_transactions(
-                candidate_spending,
-                query=str(match_query),
-            )
-            candidate_spending = [item.tx for item in matched]
-            match_meta = {
-                "query": str(match_query).strip(),
-                "strategy": "bookkeeping_defaults_text_similarity",
-                "matched_count": len(matched),
-                "matched_terms": sorted(
-                    {term for item in matched for term in item.matched_terms}
-                )[:12],
-                "candidate_source": "ledger_recent_spending_rows",
+        category_ids = await self._recent_spending_category_ids(
+            category_id=category_id,
+            category_names=category_names,
+        )
+        normalized_match_query = str(match_query or "").strip() or None
+        query_result = await self.query_transactions(
+            as_of=today,
+            start_date=effective_start,
+            end_date=effective_end or today,
+            transaction_types=["expense"],
+            text_query=normalized_match_query,
+            text_match="fuzzy" if normalized_match_query else "contains",
+            account_ids_any=[account_id] if account_id else None,
+            category_ids_any=category_ids,
+            sort_by="relevance" if normalized_match_query else "transaction_date",
+            sort_direction="desc",
+            limit=safe_limit,
+        )
+        spending = [
+            {
+                "id": item["transaction_id"],
+                "amount": float(Decimal(str(item["amount"]))),
+                **{
+                    key: item.get(key)
+                    for key in (
+                        "currency",
+                        "transaction_date",
+                        "description",
+                        "source_account_id",
+                        "source_account",
+                        "destination_account_id",
+                        "destination_account",
+                        "account_id",
+                        "account_name",
+                        "card_network",
+                        "card_last4",
+                        "category_id",
+                        "category",
+                        "tags",
+                    )
+                },
             }
-        spending = candidate_spending[:safe_limit]
+            for item in query_result.get("items") or []
+            if isinstance(item, dict)
+        ]
 
         totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
         counts: dict[str, int] = defaultdict(int)
-        for tx in spending:
-            currency = tx.currency.upper()
-            totals[currency] += Decimal(str(tx.amount))
+        for item in spending:
+            currency = str(item.get("currency") or "").upper()
+            totals[currency] += Decimal(str(item.get("amount") or 0))
             counts[currency] += 1
-
+        query_scope = query_result.get("query_scope")
+        scope = query_scope if isinstance(query_scope, dict) else {}
+        match_meta = (
+            {
+                "query": normalized_match_query,
+                "strategy": "canonical_transaction_query_fuzzy",
+                "matched_count": int(query_result.get("matched_count") or 0),
+                "matched_terms": [],
+                "candidate_source": "ledger_transactions_query",
+            }
+            if normalized_match_query
+            else None
+        )
         return {
-            "items": [self._transaction_payload(tx) for tx in spending],
+            "items": spending,
             "total": len(spending),
             "limit": safe_limit,
             "match": match_meta,
@@ -142,49 +192,323 @@ class LedgerReadService:
             ],
             "period": {
                 "mode": mode,
-                "start_date": effective_start.isoformat() if effective_start else None,
-                "end_date": effective_end.isoformat() if effective_end else None,
-                "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+                "start_date": scope.get("start_date"),
+                "end_date": scope.get("end_date"),
+                "timezone": (
+                    scope.get("timezone")
+                    or get_actor_timezone()
+                    or DEFAULT_LEDGER_TIMEZONE
+                ),
             },
         }
 
-    @staticmethod
-    def _matches_account(tx: Transaction, account_id: str | None) -> bool:
-        if not account_id:
-            return True
-        needle = str(account_id)
-        return needle in {
-            str(tx.source_account_id or ""),
-            str(tx.destination_account_id or ""),
+    async def _recent_spending_category_ids(
+        self,
+        *,
+        category_id: str | None,
+        category_names: list[str] | None,
+    ) -> list[str] | None:
+        names = [
+            str(name).strip().casefold()
+            for name in category_names or []
+            if str(name).strip()
+        ]
+        if not names:
+            return [category_id] if category_id else None
+        matched_ids: list[str] = []
+        for category in await self._category_repo.list_categories():
+            category_key = str(category.get("id") or "").strip()
+            haystacks = [
+                str(value).strip().casefold()
+                for value in (category.get("name"), category.get("full_path"))
+                if str(value or "").strip()
+            ]
+            if category_key and any(
+                needle == haystack
+                or needle in haystack
+                or any(part.strip() == needle for part in haystack.split("/"))
+                for needle in names
+                for haystack in haystacks
+            ):
+                matched_ids.append(category_key)
+        if category_id:
+            return [category_id] if category_id in matched_ids else ["__no_match__"]
+        return matched_ids or ["__no_match__"]
+
+    async def query_transactions(
+        self,
+        *,
+        as_of: date,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        transaction_types: list[str] | None = None,
+        text_query: str | None = None,
+        text_match: Literal["exact", "contains", "fuzzy"] = "contains",
+        account_ids_any: list[str] | None = None,
+        category_ids_any: list[str] | None = None,
+        tags_any: list[str] | None = None,
+        currencies_any: list[str] | None = None,
+        amount_min: Decimal | None = None,
+        amount_max: Decimal | None = None,
+        sort_by: Literal[
+            "transaction_date", "amount", "description", "relevance"
+        ] = "transaction_date",
+        sort_direction: Literal["asc", "desc"] = "desc",
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """Execute the sole Chat-facing transaction detail query contract."""
+
+        effective_end = end_date or as_of
+        if effective_end > as_of:
+            raise ValueError("end_date must not be after as_of")
+        if start_date is not None and start_date > effective_end:
+            raise ValueError("end_date must be on or after start_date")
+        if any(
+            not amount.is_finite()
+            for amount in (amount_min, amount_max)
+            if amount is not None
+        ):
+            raise ValueError("amount filters must be finite")
+        if (
+            amount_min is not None
+            and amount_max is not None
+            and amount_min > amount_max
+        ):
+            raise ValueError("amount_max must be on or after amount_min")
+        if text_match not in {"exact", "contains", "fuzzy"}:
+            raise ValueError("unsupported text_match")
+        if sort_by not in {
+            "transaction_date",
+            "amount",
+            "description",
+            "relevance",
+        }:
+            raise ValueError("unsupported sort_by")
+        if sort_direction not in {"asc", "desc"}:
+            raise ValueError("unsupported sort_direction")
+
+        safe_limit = max(1, min(int(limit), 100))
+        (
+            cursor_after_transaction_id,
+            cursor_query_fingerprint,
+            cursor_source_revision,
+        ) = self._parse_transaction_query_cursor(cursor)
+        normalized_types = self._normalized_transaction_types(transaction_types)
+        normalized_accounts = self._normalized_values(account_ids_any)
+        normalized_categories = self._normalized_values(category_ids_any)
+        normalized_tags = self._normalized_transaction_tags(tags_any)
+        normalized_currencies = [
+            value.upper() for value in self._normalized_values(currencies_any)
+        ]
+        if any(
+            len(currency) != 3
+            or not currency.isascii()
+            or not currency.isalpha()
+            for currency in normalized_currencies
+        ):
+            raise ValueError("currencies_any must contain three-letter ISO codes")
+        if (
+            amount_min is not None
+            or amount_max is not None
+            or sort_by == "amount"
+        ) and len(normalized_currencies) != 1:
+            raise ValueError(
+                "amount filtering or sorting requires exactly one currency"
+            )
+        normalized_text_query = str(text_query or "").strip() or None
+        if sort_by == "relevance" and (
+            normalized_text_query is None or text_match != "fuzzy"
+        ):
+            raise ValueError(
+                "sort_by='relevance' requires text_match='fuzzy' and text_query"
+            )
+        timezone = get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE
+        ledger_id = await self._transaction_repo.resolved_ledger_id()
+        query_identity_scope = make_ledger_transaction_query_scope(
+            ledger_id=ledger_id,
+            as_of=as_of,
+            timezone=timezone,
+            start_date=start_date,
+            end_date=effective_end,
+            transaction_types=normalized_types,
+            text_query=normalized_text_query,
+            text_match=text_match,
+            account_ids_any=normalized_accounts,
+            category_ids_any=normalized_categories,
+            tags_any=normalized_tags,
+            currencies_any=normalized_currencies,
+            amount_min=amount_min,
+            amount_max=amount_max,
+            sort_by=sort_by,
+            sort_direction=sort_direction,
+            cursor_offset=0,
+            limit=safe_limit,
+        )
+        if (
+            cursor_query_fingerprint is not None
+            and cursor_query_fingerprint
+            != query_identity_scope["query_fingerprint"]
+        ):
+            raise ValueError("cursor does not belong to this transaction query")
+
+        page = await self._transaction_repo.query_transactions(
+            LedgerTransactionQueryRequest(
+                start_date=start_date,
+                end_date=effective_end,
+                transaction_types=tuple(normalized_types),
+                text_query=normalized_text_query,
+                text_match=text_match,
+                account_ids_any=tuple(normalized_accounts),
+                category_ids_any=tuple(normalized_categories),
+                tags_any=tuple(normalized_tags),
+                currencies_any=tuple(normalized_currencies),
+                amount_min=amount_min,
+                amount_max=amount_max,
+                sort_by=sort_by,
+                sort_direction=sort_direction,
+                after_transaction_id=cursor_after_transaction_id,
+                expected_source_revision=cursor_source_revision,
+                limit=safe_limit,
+            )
+        )
+        if page.ledger_id != ledger_id:
+            raise ValueError("transaction query producer changed ledger identity")
+        accounts = (
+            {
+                str(account.get("id") or ""): account
+                for account in await self._all_accounts()
+            }
+            if page.rows
+            else {}
+        )
+        query_scope = make_ledger_transaction_query_scope(
+            ledger_id=ledger_id,
+            as_of=as_of,
+            timezone=timezone,
+            start_date=start_date,
+            end_date=effective_end,
+            transaction_types=normalized_types,
+            text_query=normalized_text_query,
+            text_match=text_match,
+            account_ids_any=normalized_accounts,
+            category_ids_any=normalized_categories,
+            tags_any=normalized_tags,
+            currencies_any=normalized_currencies,
+            amount_min=amount_min,
+            amount_max=amount_max,
+            sort_by=sort_by,
+            sort_direction=sort_direction,
+            cursor_offset=page.start_index,
+            limit=safe_limit,
+        )
+        next_cursor = (
+            encode_ledger_transaction_cursor(
+                after_transaction_id=page.next_record_id,
+                query_fingerprint=query_scope["query_fingerprint"],
+                source_revision=page.source_revision,
+            )
+            if page.next_record_id is not None
+            else None
+        )
+        payload = {
+            "availability": "available",
+            "summary_text": (
+                (
+                    "Transaction detail query completed; additional matching rows "
+                    "are available."
+                )
+                if next_cursor is not None
+                else "Transaction detail query completed."
+            ),
+            "query_scope": query_scope,
+            "scope_fingerprint": query_scope["scope_fingerprint"],
+            "source_revision": page.source_revision,
+            "match_frontier": {
+                "algorithm": "ledger-transaction-frontier-v1",
+                "source_revision": page.source_revision,
+                "record_keys": list(page.record_keys),
+            },
+            "items": [
+                self._transaction_query_payload(tx, account_by_id=accounts)
+                for tx in page.rows
+            ],
+            "matched_count": len(page.record_keys),
+            "returned_count": len(page.rows),
+            "next_cursor": next_cursor,
+            "has_more": next_cursor is not None,
         }
+        return validate_ledger_transaction_query_result(payload)
 
     @staticmethod
-    def _matches_category_names(
-        tx: Transaction,
-        category_names: list[str] | None,
-    ) -> bool:
-        needles = [
-            str(name or "").strip().casefold()
-            for name in category_names or []
-            if str(name or "").strip()
-        ]
-        if not needles:
-            return True
-        haystacks = [
-            str(value or "").casefold()
-            for value in (tx.category_path, tx.category_name, tx.category)
-            if str(value or "").strip()
-        ]
-        return any(
-            needle == haystack
-            or needle in haystack
-            or any(part.strip() == needle for part in haystack.split("/"))
-            for needle in needles
-            for haystack in haystacks
+    def _parse_transaction_query_cursor(
+        cursor: str | None,
+    ) -> tuple[str | None, str | None, str | None]:
+        if cursor in (None, ""):
+            return None, None, None
+        decoded = decode_ledger_transaction_cursor(str(cursor))
+        return (
+            decoded.after_transaction_id,
+            decoded.query_fingerprint,
+            decoded.source_revision,
         )
 
     @staticmethod
-    def _transaction_payload(tx: Transaction) -> dict[str, Any]:
+    def _normalized_values(
+        values: list[str] | None,
+    ) -> list[str]:
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for raw in values or []:
+            value = str(raw or "").strip()
+            if not value:
+                continue
+            key = value.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            normalized.append(value)
+        return normalized
+
+    @staticmethod
+    def _normalized_transaction_types(values: list[str] | None) -> list[str]:
+        allowed = {item.value for item in TransactionType}
+        normalized = LedgerReadService._normalized_values(values)
+        if not normalized:
+            return sorted(allowed)
+        invalid = sorted(set(normalized) - allowed)
+        if invalid:
+            raise ValueError(
+                "unsupported transaction_types: " + ", ".join(invalid)
+            )
+        return sorted(normalized)
+
+    @staticmethod
+    def _normalized_transaction_tags(values: list[str] | None) -> list[str]:
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for value in LedgerReadService._normalized_values(values):
+            canonical = long_business_tag_label(value)
+            key = canonical.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            normalized.append(canonical)
+        return sorted(normalized, key=str.casefold)
+
+    @classmethod
+    def _transaction_payload(
+        cls,
+        tx: Transaction,
+        *,
+        account_by_id: Mapping[str, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        account_id = str(
+            tx.source_account_id or tx.destination_account_id or ""
+        ).strip()
+        account_name = str(
+            tx.source_account or tx.destination_account or ""
+        ).strip()
         return {
             "id": tx.id,
             "amount": float(tx.amount),
@@ -198,18 +522,53 @@ class LedgerReadService:
             "category_id": tx.category_id,
             "category": tx.category_path or tx.category_name or tx.category,
             "tags": normalize_tags_for_api(tx.tags),
+            **cls._account_identity(
+                account_by_id.get(account_id),
+                account_id=account_id,
+                account_name=account_name,
+            ),
+        }
+
+    @classmethod
+    def _transaction_query_payload(
+        cls,
+        tx: Transaction,
+        *,
+        account_by_id: Mapping[str, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Project one exact transaction row into the typed query contract."""
+
+        payload = cls._transaction_payload(tx, account_by_id=account_by_id)
+        return {
+            "transaction_id": str(tx.id),
+            "transaction_type": tx.transaction_type.value,
+            "amount": format(tx.amount, "f"),
+            "currency": tx.currency.upper(),
+            "transaction_date": tx.date.isoformat(),
+            "description": tx.description,
+            "source_account_id": tx.source_account_id,
+            "source_account": tx.source_account,
+            "destination_account_id": tx.destination_account_id,
+            "destination_account": tx.destination_account,
+            "account_id": payload["account_id"],
+            "account_name": payload["account_name"],
+            "card_network": payload["card_network"],
+            "card_last4": payload["card_last4"],
+            "category_id": tx.category_id,
+            "category": tx.category_path or tx.category_name or tx.category,
+            "tags": normalize_tags_for_api(tx.tags),
         }
 
     async def accounts_summary(self) -> dict[str, Any]:
         accounts = await self._all_accounts()
         card_accounts = [
-            account for account in accounts if account.get("subtype") == "credit_card"
+            account for account in accounts if account.get("type") == "credit_card"
         ]
         pending_by_account = await self._pending_card_statement_by_account(
             [str(account.get("id") or "") for account in card_accounts],
             currencies_by_account={
-                str(account.get("id") or ""): str(
-                    account.get("currency_code") or "HKD"
+                str(account.get("id") or ""): self._required_currency(
+                    account.get("currency_code"), source="account"
                 )
                 for account in card_accounts
             },
@@ -240,11 +599,46 @@ class LedgerReadService:
         rows = await self._subscription_repo.list(active_only=active_only)
         if active_only:
             rows = [row for row in rows if row.get("active", True) is not False]
+        account_by_id = {
+            str(account.get("id") or ""): account
+            for account in await self._all_accounts()
+        }
+        rows = [
+            {
+                **row,
+                **self._account_identity(
+                    account_by_id.get(str(row.get("account_id") or "")),
+                    account_id=str(row.get("account_id") or ""),
+                    account_name=str(row.get("account_name") or ""),
+                ),
+            }
+            for row in rows
+        ]
+        totals: dict[tuple[str, str], Decimal] = defaultdict(lambda: Decimal("0"))
+        counts: dict[tuple[str, str], int] = defaultdict(int)
+        for row in rows:
+            frequency = str(row.get("frequency") or "").strip().lower()
+            currency = str(row.get("currency") or "").strip().upper()
+            amount = row.get("amount")
+            if not frequency or not currency or amount is None:
+                continue
+            key = (frequency, currency)
+            totals[key] += Decimal(str(amount))
+            counts[key] += 1
         return {
             "subscriptions": rows,
             "count": len(rows),
             "active_only": active_only,
             "duplicate_groups": self._subscription_duplicate_groups(rows),
+            "frequency_currency_totals": [
+                {
+                    "frequency": frequency,
+                    "currency": currency,
+                    "amount": float(amount),
+                    "count": counts[(frequency, currency)],
+                }
+                for (frequency, currency), amount in sorted(totals.items())
+            ],
         }
 
     async def card_statement_preview(
@@ -255,14 +649,14 @@ class LedgerReadService:
         accounts = [
             account
             for account in await self._all_accounts()
-            if account.get("subtype") == "credit_card"
+            if account.get("type") == "credit_card"
             and (account_id is None or str(account.get("id")) == str(account_id))
         ]
         pending_by_account = await self._pending_card_statement_by_account(
             [str(account.get("id") or "") for account in accounts],
             currencies_by_account={
-                str(account.get("id") or ""): str(
-                    account.get("currency_code") or "HKD"
+                str(account.get("id") or ""): self._required_currency(
+                    account.get("currency_code"), source="account"
                 )
                 for account in accounts
             },
@@ -281,93 +675,174 @@ class LedgerReadService:
         *,
         horizon_days: int = 7,
         include_overdue: bool = True,
+        source_types: list[str] | tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
         today = self._today()
-        horizon = today + timedelta(days=max(0, min(int(horizon_days), 365)))
-        start = date.min if include_overdue else today
-        obligations: list[dict[str, Any]] = []
-
-        for row in await self._installment_repo.list(active_only=True):
-            due = self._parse_date(row.get("next_due_date"))
-            if due and start <= due <= horizon:
-                obligations.append(
-                    self._obligation_payload(
-                        source_type="installment",
-                        source_id=str(row.get("id") or ""),
-                        name=str(row.get("name") or "Installment"),
-                        amount=row.get("installment_amount"),
-                        currency=row.get("currency"),
-                        due_date=due,
-                        account_id=row.get("account_id"),
-                        status=str(row.get("status") or "active"),
-                    )
-                )
-
-        for row in await self._subscription_repo.list(active_only=True):
-            due = self._parse_date(row.get("next_due_date"))
-            if due and start <= due <= horizon:
-                obligations.append(
-                    self._obligation_payload(
-                        source_type="subscription",
-                        source_id=str(row.get("id") or ""),
-                        name=str(row.get("name") or "Subscription"),
-                        amount=row.get("amount"),
-                        currency=row.get("currency"),
-                        due_date=due,
-                        account_id=row.get("account_id"),
-                        status="active",
-                    )
-                )
-
-        accounts = [
-            account
-            for account in await self._all_accounts()
-            if account.get("subtype") == "credit_card"
-        ]
-        pending_by_account = await self._pending_card_statement_by_account(
-            [str(account.get("id") or "") for account in accounts],
-            currencies_by_account={
-                str(account.get("id") or ""): str(
-                    account.get("currency_code") or "HKD"
-                )
-                for account in accounts
-            },
+        ledger_id = await self._account_repo.resolved_ledger_id()
+        scope = ObligationQueryScope.create(
+            entity_scope=f"ledger:{ledger_id}",
+            as_of=today,
+            horizon_days=horizon_days,
+            timezone=get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+            include_overdue=include_overdue,
+            source_types=source_types,
         )
-        name_by_id = {
-            str(account.get("id") or ""): str(account.get("name") or "Credit card")
-            for account in accounts
+        obligations: list[PaymentObligation] = []
+        issues: list[ObligationProjectionIssue] = []
+
+        all_accounts = await self._all_accounts()
+        account_by_id = {
+            str(account.get("id") or ""): account
+            for account in all_accounts
         }
-        currency_by_id = {
-            str(account.get("id") or ""): str(account.get("currency_code") or "HKD")
-            for account in accounts
+        categories = await self._category_repo.list_categories()
+        category_by_id = {
+            str(category.get("id") or ""): category for category in categories
         }
-        for account_id, statement in pending_by_account.items():
-            due = self._parse_date(statement.get("due_date"))
-            if due and start <= due <= horizon:
-                obligations.append(
-                    self._obligation_payload(
-                        source_type="card_statement",
-                        source_id=str(statement.get("id") or account_id),
-                        name=f"{name_by_id.get(account_id, 'Credit card')} statement",
-                        amount=statement.get("remaining_due"),
-                        currency=currency_by_id.get(account_id, "HKD"),
-                        due_date=due,
-                        account_id=account_id,
-                        status=str(statement.get("status") or "pending"),
+
+        if scope.includes(ObligationSourceType.INSTALLMENT):
+            for row in await self._installment_repo.list(active_only=True):
+                account_id = str(row.get("account_id") or "")
+                try:
+                    obligations.extend(
+                        project_installment_obligations(
+                            row,
+                            scope=scope,
+                            account_name=str(
+                                account_by_id.get(account_id, {}).get("name") or ""
+                            ),
+                            category=category_by_id.get(
+                                str(row.get("category_id") or "")
+                            ),
+                        )
                     )
+                except (RuntimeError, ValueError) as exc:
+                    issues.append(
+                        ObligationProjectionIssue(
+                            source_type=ObligationSourceType.INSTALLMENT,
+                            source_id=str(row.get("id") or "") or None,
+                            code="invalid_source_snapshot",
+                            reason=str(exc),
+                        )
+                    )
+
+        if scope.includes(ObligationSourceType.SUBSCRIPTION):
+            for row in await self._subscription_repo.list(active_only=True):
+                account_id = str(row.get("account_id") or "")
+                try:
+                    obligations.extend(
+                        project_subscription_obligations(
+                            row,
+                            scope=scope,
+                            account_name=str(
+                                account_by_id.get(account_id, {}).get("name") or ""
+                            ),
+                            category=category_by_id.get(
+                                str(row.get("category_id") or "")
+                            ),
+                        )
+                    )
+                except (RuntimeError, ValueError) as exc:
+                    issues.append(
+                        ObligationProjectionIssue(
+                            source_type=ObligationSourceType.SUBSCRIPTION,
+                            source_id=str(row.get("id") or "") or None,
+                            code="invalid_source_snapshot",
+                            reason=str(exc),
+                        )
+                    )
+
+        if scope.includes(ObligationSourceType.CARD_STATEMENT):
+            accounts = [
+                account
+                for account in all_accounts
+                if account.get("type") == "credit_card"
+            ]
+            actionable_by_account = (
+                await self._actionable_card_statement_rows_by_account(
+                    [str(account.get("id") or "") for account in accounts]
                 )
+            )
+            for account in accounts:
+                account_id = str(account.get("id") or "")
+                for statement in actionable_by_account.get(account_id, []):
+                    due = self._parse_date(statement.get("due_date"))
+                    if due is None:
+                        issues.append(
+                            ObligationProjectionIssue(
+                                source_type=ObligationSourceType.CARD_STATEMENT,
+                                source_id=str(statement.get("id") or "") or None,
+                                code="invalid_source_snapshot",
+                                reason="card statement due date is missing or invalid",
+                            )
+                        )
+                        continue
+                    if not scope.contains(due):
+                        continue
+                    try:
+                        obligations.append(
+                            project_card_statement_obligation(
+                                statement,
+                                scope=scope,
+                                due_date=due,
+                                account_name=str(
+                                    account_by_id.get(account_id, {}).get("name")
+                                    or "Credit card"
+                                ),
+                                currency=self._required_currency(
+                                    account.get("currency_code"), source="account"
+                                ),
+                            )
+                        )
+                    except (RuntimeError, ValueError) as exc:
+                        issues.append(
+                            ObligationProjectionIssue(
+                                source_type=ObligationSourceType.CARD_STATEMENT,
+                                source_id=str(statement.get("id") or "") or None,
+                                code="invalid_source_snapshot",
+                                reason=str(exc),
+                            )
+                        )
 
         obligations.sort(
-            key=lambda item: (item["due_date"], item["source_type"], item["name"])
+            key=lambda item: (
+                item.due_date,
+                item.source_type.value,
+                item.occurrence_key,
+            )
+        )
+        serialized_obligations = []
+        for item in obligations:
+            payload = item.to_dict(scope_fingerprint=scope.fingerprint)
+            account_id = str(payload.get("account_id") or "")
+            payload.update(
+                self._account_identity(
+                    account_by_id.get(account_id),
+                    account_id=account_id,
+                    account_name=str(payload.get("account_name") or ""),
+                )
+            )
+            serialized_obligations.append(payload)
+        query_scope = scope.metadata()
+        availability = availability_payload(obligations=obligations, issues=issues)
+        summaries = (
+            self._obligation_summary(serialized_obligations)
+            if availability["state"] == "available"
+            else []
         )
         return {
-            "obligations": obligations,
-            "count": len(obligations),
-            "horizon_days": max(0, min(int(horizon_days), 365)),
-            "include_overdue": include_overdue,
-            "as_of": today.isoformat(),
-            "horizon_date": horizon.isoformat(),
-            "summary": self._obligation_summary(obligations),
+            "availability": availability,
+            "obligations": serialized_obligations,
+            "count": len(serialized_obligations),
+            "horizon_days": scope.horizon_days,
+            "include_overdue": scope.include_overdue,
+            "as_of": scope.as_of.isoformat(),
+            "horizon_date": scope.horizon_date.isoformat(),
+            "timezone": scope.timezone,
+            "source_types": [item.value for item in scope.source_types],
+            "scope_fingerprint": scope.fingerprint,
+            "query_scope": query_scope,
+            "summary": summaries,
         }
 
     async def payment_occurrences(
@@ -422,17 +897,35 @@ class LedgerReadService:
 
     async def _all_accounts(self) -> list[dict[str, Any]]:
         accounts: list[dict[str, Any]] = []
-        for account_type in ("asset", "liability", "expense", "income"):
+        for account_type in ("asset", "liability"):
             accounts.extend(await self._account_repo.list_accounts(account_type))
         return accounts
 
     @staticmethod
     def _json_safe_account(account: dict[str, Any]) -> dict[str, Any]:
         payload = dict(account)
-        last_activity = payload.get("last_activity_date")
-        if isinstance(last_activity, date):
-            payload["last_activity_date"] = last_activity.isoformat()
+        payload["card_network"] = str(payload.get("card_network") or "generic")
+        payload["card_last4"] = str(payload.get("card_last4") or "").strip() or None
+        for field_name in ("opening_balance_as_of", "last_activity_date"):
+            field_value = payload.get(field_name)
+            if isinstance(field_value, date):
+                payload[field_name] = field_value.isoformat()
         return payload
+
+    @staticmethod
+    def _account_identity(
+        account: Mapping[str, Any] | None,
+        *,
+        account_id: str = "",
+        account_name: str = "",
+    ) -> dict[str, Any]:
+        snapshot = account or {}
+        return {
+            "account_id": str(snapshot.get("id") or account_id).strip(),
+            "account_name": str(snapshot.get("name") or account_name).strip(),
+            "card_network": str(snapshot.get("card_network") or "generic").strip(),
+            "card_last4": str(snapshot.get("card_last4") or "").strip() or None,
+        }
 
     @staticmethod
     def _parse_date(value: Any) -> date | None:
@@ -462,7 +955,7 @@ class LedgerReadService:
 
     @staticmethod
     def _normalize_amount(value: Any, currency: Any) -> float:
-        code = str(currency or "HKD").upper()
+        code = LedgerReadService._required_currency(currency, source="money")
         amount = Decimal(str(value or 0))
         validate_currency_amount_precision(amount, code)
         return float(quantize_currency_amount(amount, code))
@@ -520,12 +1013,12 @@ class LedgerReadService:
             frequency=frequency,
             created_at=created_date or billing_anchor_date,
         )
-        paid_slots = self._subscription_paid_occurrence_slots(
+        paid_slots = paid_occurrence_slots(
             paid_dates=paid_dates,
             billing_anchor_date=billing_anchor_date,
             frequency=frequency,
-            created_date=schedule_floor,
-            end_date=end_date,
+            schedule_start=schedule_floor,
+            schedule_end=end_date,
         )
         occurrences: list[dict[str, Any]] = []
 
@@ -533,12 +1026,12 @@ class LedgerReadService:
             start_date,
             schedule_floor,
         )
-        current = self._first_occurrence_on_or_after(
-            anchor_date=billing_anchor_date,
+        for current in occurrences_between(
+            billing_anchor_date=billing_anchor_date,
             frequency=frequency,
             start=schedule_start,
-        )
-        while current <= end_date:
+            end=end_date,
+        ):
             is_paid = current in paid_slots
             if is_paid or row.get("active", True) is not False:
                 occurrences.append(
@@ -561,56 +1054,7 @@ class LedgerReadService:
                         transaction_id=None,
                     )
                 )
-            current = self._advance_schedule_date(
-                current,
-                frequency=frequency,
-                anchor_day=billing_anchor_date.day,
-                allow_quarterly=True,
-            )
-
         return occurrences
-
-    def _subscription_paid_occurrence_slots(
-        self,
-        *,
-        paid_dates: set[date],
-        billing_anchor_date: date,
-        frequency: str,
-        created_date: date,
-        end_date: date,
-    ) -> set[date]:
-        if not paid_dates:
-            return set()
-
-        schedule_end = max(end_date, max(paid_dates))
-        current = self._first_occurrence_on_or_after(
-            anchor_date=billing_anchor_date,
-            frequency=frequency,
-            start=created_date,
-        )
-        schedule: list[date] = []
-        while current <= schedule_end:
-            schedule.append(current)
-            current = self._advance_schedule_date(
-                current,
-                frequency=frequency,
-                anchor_day=billing_anchor_date.day,
-                allow_quarterly=True,
-            )
-
-        tolerance_days = self._paid_slot_match_tolerance_days(frequency)
-        paid_slots: set[date] = set()
-        for paid_date in paid_dates:
-            if not schedule:
-                continue
-            slot = min(schedule, key=lambda item: (abs((item - paid_date).days), item))
-            if abs((slot - paid_date).days) <= tolerance_days:
-                paid_slots.add(slot)
-        return paid_slots
-
-    @staticmethod
-    def _paid_slot_match_tolerance_days(frequency: str) -> int:
-        return 3 if (frequency or "monthly").lower().strip() == "weekly" else 7
 
     def _installment_payment_occurrences(
         self,
@@ -633,55 +1077,28 @@ class LedgerReadService:
         installments_paid = min(installments_paid, installments_total)
         occurrences: list[dict[str, Any]] = []
         frequency = str(row.get("frequency") or "monthly")
-        paid_due_date = first_due_date
-
-        for payment_number in range(1, installments_paid + 1):
-            if start_date <= paid_due_date <= end_date:
-                occurrences.append(
-                    self._payment_occurrence_payload(
-                        source_type="installment",
-                        source_id=str(row.get("id") or ""),
-                        occurrence_date=paid_due_date,
-                        status="posted",
-                        name=str(row.get("name") or "Installment"),
-                        amount=row.get("installment_amount"),
-                        currency=row.get("currency"),
-                        account_id=row.get("account_id"),
-                        category_id=row.get("category_id"),
-                        tags=row.get("tags"),
-                        payment_number=payment_number,
-                        installments_total=installments_total,
-                        transaction_id=None,
-                    )
-                )
-            paid_due_date = self._advance_schedule_date(
-                paid_due_date,
+        for payment_number in range(1, installments_total + 1):
+            due_date = scheduled_due_date(
+                anchor_date=first_due_date,
                 frequency=frequency,
-                anchor_day=None,
-                allow_quarterly=False,
+                payment_number=payment_number,
             )
-
-        remaining = installments_total - installments_paid
-        if str(row.get("status") or "active") != "active" or remaining <= 0:
-            return occurrences
-
-        due_date = self._parse_date(row.get("next_due_date"))
-        if due_date is None:
-            return occurrences
-
-        for offset in range(remaining):
-            payment_number = installments_paid + offset + 1
-            if due_date > end_date:
-                break
+            is_paid = payment_number <= installments_paid
+            if not is_paid and str(row.get("status") or "active") != "active":
+                continue
             if start_date <= due_date <= end_date:
                 occurrences.append(
                     self._payment_occurrence_payload(
                         source_type="installment",
                         source_id=str(row.get("id") or ""),
                         occurrence_date=due_date,
-                        status=self._open_status(
-                            occurrence_date=due_date,
-                            today=today,
+                        status=(
+                            "posted"
+                            if is_paid
+                            else self._open_status(
+                                occurrence_date=due_date,
+                                today=today,
+                            )
                         ),
                         name=str(row.get("name") or "Installment"),
                         amount=row.get("installment_amount"),
@@ -694,12 +1111,6 @@ class LedgerReadService:
                         transaction_id=None,
                     )
                 )
-            due_date = self._advance_schedule_date(
-                due_date,
-                frequency=frequency,
-                anchor_day=None,
-                allow_quarterly=False,
-            )
 
         return occurrences
 
@@ -727,7 +1138,9 @@ class LedgerReadService:
             "status": status,
             "name": name,
             "amount": LedgerReadService._normalize_amount(amount, currency),
-            "currency": str(currency or "HKD").upper(),
+            "currency": LedgerReadService._required_currency(
+                currency, source=source_type
+            ),
             "account_id": str(account_id or ""),
             "category_id": str(category_id) if category_id else None,
             "tags": normalize_tags_for_api(tags),
@@ -740,124 +1153,45 @@ class LedgerReadService:
     def _open_status(*, occurrence_date: date, today: date) -> str:
         return "overdue" if occurrence_date < today else "due"
 
-    @staticmethod
-    def _first_occurrence_on_or_after(
-        *,
-        anchor_date: date,
-        frequency: str,
-        start: date,
-    ) -> date:
-        normalized = (frequency or "monthly").lower().strip()
-        if normalized == "weekly":
-            days_until_anchor = (anchor_date.weekday() - start.weekday()) % 7
-            return start + timedelta(days=days_until_anchor)
-        if normalized == "yearly":
-            candidate = LedgerReadService._clamped_date(
-                start.year,
-                anchor_date.month,
-                anchor_date.day,
-            )
-            if candidate < start:
-                candidate = LedgerReadService._clamped_date(
-                    start.year + 1,
-                    anchor_date.month,
-                    anchor_date.day,
-                )
-            return candidate
-
-        month_step = 3 if normalized == "quarterly" else 1
-        for month_offset in range(0, month_step + 12):
-            month_index = start.month - 1 + month_offset
-            year = start.year + month_index // 12
-            month = month_index % 12 + 1
-            if normalized == "quarterly" and (month - anchor_date.month) % 3 != 0:
-                continue
-            candidate = LedgerReadService._clamped_date(
-                year,
-                month,
-                anchor_date.day,
-            )
-            if candidate >= start:
-                return candidate
-        raise RuntimeError("Unable to compute payment occurrence")
-
-    @staticmethod
-    def _advance_schedule_date(
-        current: date,
-        *,
-        frequency: str,
-        anchor_day: int | None,
-        allow_quarterly: bool,
-    ) -> date:
-        normalized = (frequency or "monthly").lower().strip()
-        if normalized == "weekly":
-            return current + timedelta(days=7)
-        if normalized == "yearly":
-            return LedgerReadService._add_months(
-                current,
-                12,
-                anchor_day=anchor_day,
-            )
-        if normalized == "quarterly" and allow_quarterly:
-            return LedgerReadService._add_months(
-                current,
-                3,
-                anchor_day=anchor_day,
-            )
-        return LedgerReadService._add_months(
-            current,
-            1,
-            anchor_day=anchor_day,
-        )
-
-    @staticmethod
-    def _add_months(
-        current: date,
-        months: int,
-        *,
-        anchor_day: int | None,
-    ) -> date:
-        month_index = current.month - 1 + months
-        year = current.year + month_index // 12
-        month = month_index % 12 + 1
-        day = anchor_day or current.day
-        return LedgerReadService._clamped_date(year, month, day)
-
-    @staticmethod
-    def _clamped_date(year: int, month: int, day: int) -> date:
-        return date(year, month, min(day, calendar.monthrange(year, month)[1]))
-
     def _repayment_summary(
         self,
         account: dict[str, Any],
         pending_statement: dict[str, Any] | None,
     ) -> dict[str, Any] | None:
-        if account.get("subtype") != "credit_card":
+        if account.get("type") != "credit_card":
             return None
         credit_card = account.get("credit_card")
         if not isinstance(credit_card, dict):
             return None
         if pending_statement is not None:
             return {
-                "account_id": str(account.get("id") or ""),
-                "account_name": str(account.get("name") or "Credit card"),
-                "currency": str(account.get("currency_code") or "HKD"),
+                "statement_id": str(pending_statement.get("id") or ""),
+                **self._account_identity(account),
+                "currency": self._required_currency(
+                    account.get("currency_code"), source="account"
+                ),
                 "due_date": pending_statement.get("due_date"),
                 "amount_due": pending_statement.get("remaining_due"),
                 "minimum_payment_due": pending_statement.get("minimum_payment_due"),
                 "status": pending_statement.get("status"),
                 "source": "pending_statement",
+                "amount_kind": "settlement_remaining_due",
+                "recommendation_allowed": True,
             }
         due_date = self._forecast_due_date(credit_card)
         return {
-            "account_id": str(account.get("id") or ""),
-            "account_name": str(account.get("name") or "Credit card"),
-            "currency": str(account.get("currency_code") or "HKD"),
+            "statement_id": None,
+            **self._account_identity(account),
+            "currency": self._required_currency(
+                account.get("currency_code"), source="account"
+            ),
             "due_date": due_date,
             "amount_due": credit_card.get("next_statement_amount"),
             "minimum_payment_due": None,
             "status": "forecast",
             "source": "profile_forecast",
+            "amount_kind": "open_cycle_forecast",
+            "recommendation_allowed": False,
         }
 
     def _card_statement_preview_payload(
@@ -871,6 +1205,7 @@ class LedgerReadService:
             else {}
         )
         forecast = {
+            "account_id": str(account.get("id") or ""),
             "statement_amount": credit_card.get("next_statement_amount"),
             "new_charges": credit_card.get("next_statement_new_charges"),
             "cycle_start": credit_card.get("next_statement_cycle_start"),
@@ -879,9 +1214,10 @@ class LedgerReadService:
             "source": "open_cycle_forecast",
         }
         return {
-            "account_id": str(account.get("id") or ""),
-            "account_name": str(account.get("name") or "Credit card"),
-            "currency": str(account.get("currency_code") or "HKD"),
+            **self._account_identity(account),
+            "currency": self._required_currency(
+                account.get("currency_code"), source="account"
+            ),
             "forecast": forecast,
             "pending_statement": pending_statement,
         }
@@ -905,57 +1241,98 @@ class LedgerReadService:
         *,
         currencies_by_account: Mapping[str, str] | None = None,
     ) -> dict[str, dict[str, Any]]:
-        ids = [
-            self._account_repo._coerce_uuid(account_id)
-            for account_id in account_ids
-            if account_id
-        ]
-        ids = [account_id for account_id in ids if account_id is not None]
+        ids = [str(account_id) for account_id in account_ids if str(account_id)]
         if not ids:
             return {}
-        async with session_scope() as session:
-            rows = (
-                (
-                    await session.execute(
-                        select(CreditCardStatementModel)
-                        .where(CreditCardStatementModel.account_id.in_(ids))
-                        .order_by(CreditCardStatementModel.due_date.asc())
-                    )
-                )
-                .scalars()
-                .all()
-            )
         pending: dict[str, dict[str, Any]] = {}
         currency_map = currencies_by_account or {}
         today = self._today()
-        for row in rows:
-            remaining = Decimal(str(row.statement_balance or 0)) - Decimal(
-                str(row.paid_amount or 0)
+        for account_id in ids:
+            currency = self._required_currency(
+                currency_map.get(account_id), source="account"
             )
-            if remaining <= Decimal("0.00"):
+            statements = await self._statement_repo.list_statements(
+                account_id,
+                as_of=today,
+            )
+            actionable = [
+                row
+                for row in statements
+                if row.get("recommendation_allowed") is True
+                and row.get("reminder_state") in {"upcoming", "overdue"}
+            ]
+            if not actionable:
                 continue
-            account_id = str(row.account_id)
-            currency = str(currency_map.get(account_id) or "HKD").upper()
-            status = "overdue" if row.due_date < today else "pending"
+            row = min(
+                actionable,
+                key=lambda item: self._parse_date(item.get("due_date")) or date.max,
+            )
+            remaining = Decimal(str(row.get("settlement_remaining_due") or 0))
             payload = {
-                "id": str(row.id),
+                "id": str(row.get("id") or ""),
                 "account_id": account_id,
-                "due_date": row.due_date.isoformat(),
-                "closing_date": row.closing_date.isoformat(),
+                "due_date": str(row.get("due_date") or ""),
+                "closing_date": str(row.get("closing_date") or ""),
                 "statement_balance": self._normalize_amount(
-                    row.statement_balance, currency
+                    row.get("statement_balance"), currency
                 ),
                 "remaining_due": self._normalize_amount(remaining, currency),
                 "minimum_payment_due": self._normalize_amount(
-                    row.minimum_payment_due, currency
+                    row.get("minimum_payment_due"), currency
                 ),
-                "paid_amount": self._normalize_amount(row.paid_amount, currency),
-                "status": status,
-                "source": row.source,
-                "is_confirmed": row.is_confirmed,
+                "paid_amount": self._normalize_amount(
+                    row.get("effective_paid_amount"), currency
+                ),
+                "status": str(row.get("reminder_state") or "upcoming"),
+                "source": row.get("source"),
+                "is_confirmed": bool(row.get("is_confirmed")),
+                "cycle_state": row.get("cycle_state"),
+                "obligation_state": row.get("obligation_state"),
+                "payment_attribution_basis": row.get("payment_attribution_basis"),
+                "reminder_reason": row.get("reminder_reason"),
+                "recommendation_allowed": True,
             }
-            pending.setdefault(account_id, payload)
+            pending[account_id] = payload
         return pending
+
+    async def _actionable_card_statement_rows_by_account(
+        self,
+        account_ids: list[str],
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Return every source-owned actionable finalized statement."""
+
+        ids = [str(account_id) for account_id in account_ids if str(account_id)]
+        actionable_by_account: dict[str, list[dict[str, Any]]] = {}
+        today = self._today()
+        for account_id in ids:
+            statements = await self._statement_repo.list_statements(
+                account_id,
+                as_of=today,
+            )
+            rows: list[dict[str, Any]] = []
+            for statement in statements:
+                if statement.get("recommendation_allowed") is not True:
+                    continue
+                if statement.get("reminder_state") not in {"upcoming", "overdue"}:
+                    continue
+                rows.append(
+                    {
+                        **statement,
+                        "account_id": account_id,
+                        "remaining_due": statement.get(
+                            "settlement_remaining_due"
+                        ),
+                        "paid_amount": statement.get("effective_paid_amount"),
+                        "status": statement.get("reminder_state"),
+                    }
+                )
+            if rows:
+                rows.sort(
+                    key=lambda item: self._parse_date(item.get("due_date"))
+                    or date.max
+                )
+                actionable_by_account[account_id] = rows
+        return actionable_by_account
 
     @staticmethod
     def _subscription_duplicate_groups(
@@ -994,13 +1371,15 @@ class LedgerReadService:
         left: dict[str, Any],
         right: dict[str, Any],
     ) -> str | None:
-        if str(left.get("currency") or "").upper() != str(
-            right.get("currency") or ""
-        ).upper():
+        if (
+            str(left.get("currency") or "").upper()
+            != str(right.get("currency") or "").upper()
+        ):
             return None
-        if str(left.get("frequency") or "").lower() != str(
-            right.get("frequency") or ""
-        ).lower():
+        if (
+            str(left.get("frequency") or "").lower()
+            != str(right.get("frequency") or "").lower()
+        ):
             return None
         left_amount = Decimal(str(left.get("amount") or 0))
         right_amount = Decimal(str(right.get("amount") or 0))
@@ -1039,29 +1418,6 @@ class LedgerReadService:
         if host.startswith("www."):
             host = host[4:]
         return host
-
-    @staticmethod
-    def _obligation_payload(
-        *,
-        source_type: str,
-        source_id: str,
-        name: str,
-        amount: Any,
-        currency: Any,
-        due_date: date,
-        account_id: Any,
-        status: str,
-    ) -> dict[str, Any]:
-        return {
-            "source_type": source_type,
-            "source_id": source_id,
-            "name": name,
-            "amount": LedgerReadService._normalize_amount(amount, currency),
-            "currency": str(currency or "HKD").upper(),
-            "due_date": due_date.isoformat(),
-            "account_id": str(account_id or ""),
-            "status": status,
-        }
 
     @staticmethod
     def _obligation_summary(obligations: list[dict[str, Any]]) -> list[dict[str, Any]]:

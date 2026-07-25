@@ -589,8 +589,9 @@ def build_virtual_accounts(ledger: LedgerState, authority: dict[str, Any]) -> li
             accounts.append(
                 {
                     "name": f"{profile.title()} Virtual Account {idx}",
-                    "type": "asset" if idx % 5 else "liability",
-                    "subtype": "checking" if idx % 3 else "credit_card",
+                    "type": (
+                        "credit_card" if idx % 3 == 0 else "liability" if idx % 5 == 0 else "asset"
+                    ),
                     "currency": currency,
                     "opening_balance": 10_000 + idx * 2_500,
                     "role": "simulated_profile_account",

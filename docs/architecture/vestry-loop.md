@@ -1,0 +1,216 @@
+# Vestry Loop runtime architecture
+
+Status: active architecture
+
+Vestry's chat runtime is a framework-free, turn-owned execution loop. It does
+not use LangGraph for control flow, streaming context, state reduction,
+checkpointing, or recovery. The loop retains Vestry's domain-specific
+attribution, permission, and durable-intent contracts while adopting proven
+session-loop ownership patterns from mature open-source agents.
+
+## Reference hierarchy
+
+Architecture decisions were made against pinned source revisions, in this
+priority order:
+
+1. OpenAI Codex, revision
+   [`65ae4c26`](https://github.com/openai/codex/tree/65ae4c26e088913176a50d6daeb742d00942caee),
+   especially
+   [`session/session.rs`](https://github.com/openai/codex/blob/65ae4c26e088913176a50d6daeb742d00942caee/codex-rs/core/src/session/session.rs),
+   [`session/turn_context.rs`](https://github.com/openai/codex/blob/65ae4c26e088913176a50d6daeb742d00942caee/codex-rs/core/src/session/turn_context.rs),
+   [`tasks/mod.rs`](https://github.com/openai/codex/blob/65ae4c26e088913176a50d6daeb742d00942caee/codex-rs/core/src/tasks/mod.rs),
+   and the rollout recorder.
+2. xAI grok-build, revision
+   [`3af4d5d3`](https://github.com/xai-org/grok-build/tree/3af4d5d39897855bdcc74f23e690024a5dc05573),
+   especially the session run loop, tool dispatch, terminal gate, prompt
+   history, and compaction crates.
+3. NousResearch Hermes Agent, revision
+   [`8967e73e`](https://github.com/NousResearch/hermes-agent/tree/8967e73e67838c8a67cc412e9c8eb9d791cc1f20),
+   especially native provider content, tool-result storage, session leases, and
+   compression state.
+
+The migration reuses ownership and lifecycle semantics. It does not copy source
+syntax or introduce a compatibility facade around the previous graph.
+
+## Runtime ownership
+
+```text
+SessionActor
+  persistence + subscriber fan-out (single writer)
+        |
+        v
+TurnCoordinator
+  admission + tenant scopes + permission continuation
+        |
+        v
+RunEventEmitter ------------------------+
+  run id + gap-free sequence + terminal | single public event authority
+        |                                |
+        v                                |
+VestryLoop                              |
+  admission plan -> optional retrieval  |
+  -> ModelToolLoop -> AnswerVerifier ----+
+        |
+        +-> durable intent frontier
+        +-> exact-once tool execution ledger
+        +-> active-branch transcript + context checkpoints
+```
+
+The fixed graph phases `planning` and `tool_execution` do not exist. Planning
+and tool choice happen inside the dynamic provider loop. Retrieval is an
+explicit service and is bypassed only by a fail-closed direct route.
+
+## Non-negotiable invariants
+
+1. **One event envelope owner.** Producers pass an event class and payload to
+   `RunEventEmitter`; they never assign or rewrite `run_id`, `sequence`, or the
+   event discriminator. One run has at most one start and one terminal event.
+2. **One turn task.** Every admitted turn has a cancellable owner. Background
+   prefetch, model calls, tools, and finalization cannot outlive it.
+3. **Immutable step context.** Provider, route, retrieval snapshot, tool state,
+   rollout identity, and emitter are carried by `TurnExecutionContext`; there is
+   no opaque reducer metadata or ambient stream writer.
+4. **One transcript truth.** Model history is rebuilt from committed
+   `chat_run_events` on the active branch only. Current-session interactions are
+   not injected a second time through semantic retrieval.
+5. **Strict provider pairs.** A historical function call is visible only with
+   its matching output and in provider order. Older completed tool payloads may
+   be projected to their canonical user/final envelope to control cost and
+   avoid stale tool-result reuse.
+6. **Checkpoint before publication.** A permission request or resumable tool
+   frontier becomes public only after its private recovery checkpoint commits.
+7. **Exactly-once side effects.** The durable tool execution ledger, argument
+   digest, lease, and committed result decide execute/replay/uncertain. A write
+   is never blindly retried. Safe reads may be retried only under a new lease
+   and are semantically deduplicated.
+8. **Terminal barrier.** The terminal and canonical rollout commit precede
+   subscriber delivery. No event may be emitted after a terminal.
+9. **Verification before answer publication.** Draft text may be previewed, but
+   the canonical `AnswerDocumentEvent` is published only after deterministic
+   attribution verification and proposal-anchor validation. Later post-hoc
+   verification resolves the exact Generation-time proof closure from each
+   cited evidence item's origin run and call; it never assumes every proof
+   belongs to the answer's current interaction and never copies an older proof
+   forward.
+10. **Post-terminal work is explicit.** Title generation, memory extraction,
+    and shadow evaluation are registered in a durable accounting manifest only
+    after the public terminal is durable. The manifest is sealed before any job
+    is dispatched, and every job reaches completed, failed, or cancelled.
+
+### Physical tool execution audit
+
+The canonical tool journal answers whether a result may execute, replay, or
+remain uncertain; it is not an execution counter. Every provider-visible call
+therefore owns a UUID `attempt_id` and appends payload-free facts to
+`rag_intent_tool_execution_attempts`:
+
+```text
+logical_admitted
+  +-> deduplicated --------------------------------------> terminal
+  +-> replay --------------------------------------------> terminal
+  +-> uncertain -----------------------------------------> terminal
+  +-> journal_claimed -> physical_started
+                            +-> physical_completed -------> terminal
+                            +-> physical_cancelled -------> terminal
+                            +-> physical_failed ----------> terminal
+```
+
+`(user_id, session_id, run_id, attempt_id, stage)` is unique. Journal decisions
+are appended in the same transaction as the canonical insert/update;
+`physical_completed` is appended in the same transaction as result commit.
+`physical_started` is committed before dispatch. Safe-read single-flight
+followers keep their own provider call ID and point to the leader attempt with
+`related_attempt_id`. The audit stores only tool name, argument digest,
+semantic key, optional source revision, and lifecycle metadata—never raw
+arguments or outputs. Production runtime credentials have `SELECT`/`INSERT`, not
+`UPDATE`/`DELETE`, so acceptance results cannot be rewritten.
+
+### Detached permission takeover
+
+A user decision is an authoritative execution frontier, not a request to start
+an unrelated async sequence. The permission row is claimed before the resume
+stream opens; that same UUID then fences the intent row in one PostgreSQL
+transaction:
+
+```text
+permission: pending -> resolved -> claimed(lease C)
+                                      |
+                                      | atomic takeover
+                                      v
+intent:     claimed(lease A) --------> claimed(lease C)
+                                      |
+                                      +-> paired heartbeat(C)
+                                      +-> journal/tool dispatch(C)
+```
+
+The takeover may replace a still-live intent lease only while the matching
+`(user, session, run, call, lease C)` permission claim is live. Ordinary intent
+recovery is suppressed for any run with a non-terminal permission frontier.
+Completion, release, and abandonment remain fenced by the claimed lease;
+lease-less permission completion exists only as a reconciliation repair after
+a canonical run terminal is already durable. A retryable failure releases the
+frontier for recovery. A non-retryable failure abandons it. If a write crossed
+`physical_started` before takeover but has no committed result, the next worker
+returns `tool_execution_uncertain` and does not dispatch the handler again.
+
+## Cost and latency controls
+
+- Closed-set greetings bypass the classifier, retrieval, skill catalog,
+  bookkeeping/goals/instructions, session transcript, and all tool schemas.
+- Ambiguous turns retain the pre-existing combined route-and-skill prefetch.
+  This is a frozen cost control, not a benefit attributed to the LangGraph
+  removal.
+- Agentic turns expose only request-scoped tools. The direct route exposes zero
+  tools.
+- When a request explicitly names canonical tool identifiers, admission emits
+  only those tools plus the bounded search/dispatch/result-fetch protocol. The
+  admitted name set is persisted in the durable frontier and its rendered
+  schema is covered by the intent contract hash; a provider cannot execute a
+  hidden direct tool by hallucinating its name during a later turn or resume.
+- Retrieval never duplicates the canonical current-session transcript.
+- Branch filtering happens at event-store read time, before checkpoint and
+  provider projection.
+- Context accounting measures the exact provider JSON, including tool arguments
+  and outputs. Compaction cannot ignore the largest payload class.
+- Independent tool calls retain conflict-aware parallel execution; provider
+  outputs are restored to deterministic call order.
+- Event persistence batches high-frequency deltas while structural events stay
+  persist-before-deliver.
+
+## Acceptance contract
+
+The offline baseline under `benchmarks/vestry_loop/` characterizes payloads and
+framework-local overhead only. It cannot substantiate cost or end-to-end
+latency. Release acceptance uses paired live old/new runs and must demonstrate:
+
+- the same GLM model, reasoning mode, fixture database, prompt cases, and
+  transport on both arms;
+- every physical provider attempt reconciled at terminal with explicit GLM
+  usage and no retry, fallback, failed, cancelled, missing, or in-flight
+  attempt in the measured sample;
+- at least 5% calculated-cost improvement from provider-returned input, cached
+  input, and output tokens, plus at least 5% P50/P90 end-to-end latency
+  improvement, with 20% as the stretch target and no material P95 regression;
+- zero sibling-branch sentinel leakage and zero duplicate mutations;
+- fewer duplicate safe-read executions with no tool-selection or answer-quality
+  regression;
+- all auxiliary model calls, retries, fallbacks, and background extractors
+  included in cost accounting.
+
+GLM usage comes from the terminal `usage.prompt_tokens`,
+`usage.prompt_tokens_details.cached_tokens`, and `usage.completion_tokens`
+fields documented by
+[Z.AI Chat Completion](https://docs.z.ai/api-reference/llm/chat-completion).
+The report applies a manifest-frozen rate card from the
+[official Z.AI pricing table](https://docs.z.ai/guides/overview/pricing) and
+labels the result `calculated_cost`; it is not a provider invoice or billing
+receipt. Reasoning tokens are a diagnostic subset of completion tokens and are
+not charged a second time.
+
+Latency and cost are measured on clean old/new runtimes. Any old-arm telemetry
+overlay is used only for duplicate/exactly-once accounting because its awaited
+append-only observations would otherwise bias latency against the old arm.
+
+LangGraph package imports, graph state types, graph-named composition helpers,
+and graph-specific tests are deletion-contract failures, not supported legacy
+surfaces.

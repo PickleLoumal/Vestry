@@ -1,0 +1,131 @@
+---
+title: Schedules, payments, and fees
+description: Understand canonical due dates, payment allocation, final-period rounding, auto-post, and progress.
+---
+
+An installment definition and an installment payment are separate records. The definition owns the contract and schedule; generated transactions record periods that have actually been posted.
+
+## How due dates are calculated
+
+The first due date is the schedule anchor.
+
+- Weekly plans repeat every seven days.
+- Monthly plans preserve the anchor day where possible.
+- Yearly plans preserve the anchor month and day where possible.
+
+If the first due date is the last day of its month, later monthly dates stay at month end. Otherwise, a shorter month uses its last valid day without causing the following periods to drift.
+
+Next due date is derived from the first due date, frequency, and periods paid. It is not a freely editable reminder date.
+
+## How each payment is calculated
+
+The regular amount applies to every period except the final one.
+
+The final period is:
+
+```text
+contractual total − regular amount × (total periods − 1)
+```
+
+This makes the complete schedule equal the contractual total in the currency's supported precision.
+
+For example, a JPY 1,001 contract over three periods can produce:
+
+| Period | Amount |
+| --- | ---: |
+| 1 | JPY 334 |
+| 2 | JPY 334 |
+| 3 | JPY 333 |
+
+The final JPY 333 is not an arbitrary adjustment. It is the deterministic rounding remainder required to close the contract exactly.
+
+## How principal and fees are allocated
+
+Each scheduled cash payment is separated into:
+
+- principal;
+- finance fee.
+
+When total fee is entered, Vestry distributes the currency-rounded base fee across the schedule and lets the final period absorb the fee remainder.
+
+When fee per period is entered, total fee is derived from that amount and the tenor.
+
+Principal entries use the installment's classification policy. Fee entries remain expenses and are not treated as an exchange-rate fee.
+
+## Record the first payment during settlement
+
+When settle date is on or after first due date, the confirmation preview marks period one for immediate posting.
+
+The first payment:
+
+- uses the supplied first payment date;
+- records principal;
+- records a separate fee transaction when the period contains a fee;
+- increases periods paid;
+- advances next due date or completes the plan.
+
+When settle date is earlier than first due date, no period is posted during settlement.
+
+## Use Run auto-post
+
+**Run auto-post** processes all active installment plans in the ledger that:
+
+- have **Include in Run auto-post** enabled;
+- have a next due date on or before the current ledger-local date;
+- still have unpaid periods.
+
+The action is ledger-wide, not limited to the plan you most recently opened.
+
+If a plan has several overdue periods, one run catches up each due period through the run date in canonical order. Every posted item uses its scheduled due date and advances progress.
+
+If nothing is eligible, the run creates no transactions.
+
+The Installments workspace does not independently run this process in the background. Enablement makes a plan eligible; the visible **Run auto-post** action starts the posting pass.
+
+## Understand duplicate safety
+
+Each generated principal payment uses stable installment and payment-number identity. Repeating an exact successful auto-post occurrence is not intended to create another canonical installment payment.
+
+Do not create an unrelated ordinary expense to simulate an installment period. It will not advance the installment's periods-paid count or canonical next due date.
+
+## Understand cross-currency behavior
+
+The dedicated settlement form only offers liability and credit-card accounts in the installment currency.
+
+At the repository level, a generated payment can preserve:
+
+- contract amount and currency;
+- settled amount and account currency;
+- executed exchange rate;
+- rate source.
+
+This information is used when a supported cross-currency contract exists. Workspace totals use current available market conversion for presentation; a posted payment uses the applicable payment-date conversion. These are different rates for different purposes.
+
+Read [Foreign purchases and transfers](/docs/ledger/currency/foreign-currency-activity) for original and settled values.
+
+## Read progress and amounts
+
+For an active plan:
+
+- **Progress** is periods paid ÷ total periods;
+- **Booked amount** is the portion of contractual cash assigned to recorded periods;
+- **Remaining amount** is contractual total minus the regular amounts represented by periods already paid;
+- **Outstanding** on the workspace is the sum of remaining contract amounts after reporting-currency conversion.
+
+Booked and remaining amounts follow the contract schedule. For the final period, the precise posted value can include the rounding remainder.
+
+## Verify a posting run
+
+After **Run auto-post**, confirm:
+
+- posted count;
+- affected plans;
+- payment number;
+- amount and currency;
+- posted date;
+- principal and fee transactions;
+- periods paid;
+- next due date;
+- status after the final period.
+
+Use [Troubleshoot installments](/docs/ledger/installments/troubleshooting) when a due period remains open or an amount does not match the provider contract.

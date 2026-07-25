@@ -3,7 +3,7 @@
     "total_income": 6770.0,
     "total_expenses": 2033.86,
     "net_savings": 4736.14,
-    "savings_rate": 69.95775480059085,
+    "savings_rate_percent": 69.95775480059085,
     "expense_by_category": {
       "Food": 237.07,
       "Health": 92.3,

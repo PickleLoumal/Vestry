@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import text
@@ -27,6 +29,27 @@ logger = get_logger(__name__)
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 _engine_lock = asyncio.Lock()
+
+LedgerDatabaseRole = Literal["credit_runtime", "credit_admin"]
+_DATABASE_ROLE_NAMES: dict[LedgerDatabaseRole, str] = {
+    "credit_runtime": "vestry_credit_runtime",
+    "credit_admin": "vestry_credit_admin",
+}
+_database_role: ContextVar[LedgerDatabaseRole | None] = ContextVar(
+    "vestry_ledger_database_role",
+    default=None,
+)
+
+
+@contextmanager
+def ledger_database_role_scope(role: LedgerDatabaseRole) -> Iterator[None]:
+    """Constrain a session to a dedicated non-BYPASSRLS database role."""
+
+    token = _database_role.set(role)
+    try:
+        yield
+    finally:
+        _database_role.reset(token)
 
 
 def _quote_schema_identifier(schema: str) -> str:
@@ -126,6 +149,11 @@ async def _apply_session_context(session: AsyncSession) -> None:
         await session.execute(
             text(f"SET search_path TO {_quote_schema_identifier(schema)}, public")
         )
+
+    database_role = _database_role.get()
+    if database_role is not None:
+        role_name = _DATABASE_ROLE_NAMES[database_role]
+        await session.execute(text(f'SET LOCAL ROLE "{role_name}"'))
 
     owner_user_id = get_ledger_owner_user_id()
     if owner_user_id:

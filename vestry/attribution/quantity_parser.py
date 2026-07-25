@@ -1,0 +1,146 @@
+"""Exact visible-quantity parsing for attribution leak detection."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+
+_CURRENCY = (
+    r"HKD|USD|CNY|RMB|EUR|GBP|JPY|INR|SGD|TWD|AUD|CAD|HK\$|US\$|"
+    r"[$¥€£₹]|港元|港幣|港币|人民币|人民幣|美元|美金|日元|日圓"
+)
+_NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+_MAGNITUDE = r"(?:[kKmM](?![A-Za-z])|万|萬)"
+_SUFFIX = r"%|months?|years?|days?|weeks?|个月|個月|年|天|周|週"
+_VISIBLE_QUANTITY_RE = re.compile(
+    rf"(?<![\w.])(?P<currency>(?:{_CURRENCY}))?\s*"
+    rf"(?P<sign>[-−])?(?P<number>{_NUMBER})\s*"  # noqa: RUF001
+    rf"(?P<magnitude>(?:{_MAGNITUDE}))?\s*"
+    rf"(?:(?P<suffix>(?:{_SUFFIX}))"
+    rf"|(?P<currency_after>(?:{_CURRENCY})(?![A-Za-z])))?",
+    re.IGNORECASE,
+)
+_CALENDAR_TOKEN_RE = re.compile(
+    r"(?<!\d)(?:"
+    r"\d{4}-(?:0?[1-9]|1[0-2])(?:-(?:0?[1-9]|[12]\d|3[01]))?"
+    r"|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])(?:/\d{2,4})?"
+    r")(?!\d)"
+)
+_UNIT_ALIASES = {
+    "%": "percent",
+    "percent": "percent",
+    "pct": "percent",
+    "month": "month",
+    "months": "month",
+    "个月": "month",
+    "個月": "month",
+    "year": "year",
+    "years": "year",
+    "年": "year",
+    "day": "day",
+    "days": "day",
+    "天": "day",
+    "week": "week",
+    "weeks": "week",
+    "周": "week",
+    "週": "week",
+    "hk$": "HKD",
+    "港元": "HKD",
+    "港幣": "HKD",
+    "港币": "HKD",
+    "us$": "USD",
+    "美元": "USD",
+    "美金": "USD",
+    "rmb": "CNY",
+    "人民币": "CNY",
+    "人民幣": "CNY",
+    "€": "EUR",
+    "£": "GBP",
+    "₹": "INR",
+    "日元": "JPY",
+    "日圓": "JPY",
+}
+_ISO_CURRENCIES = frozenset(
+    {"HKD", "USD", "CNY", "EUR", "GBP", "JPY", "INR", "SGD", "TWD", "AUD", "CAD"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedVisibleQuantity:
+    surface: str
+    decimal_value: Decimal
+    unit: str | None
+    start: int
+    end: int
+    scale: Decimal = Decimal("1")
+    granularity: Decimal = Decimal("1")
+
+
+def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
+    quantities: list[ParsedVisibleQuantity] = []
+    calendar_spans = tuple(
+        (match.start(), match.end()) for match in _CALENDAR_TOKEN_RE.finditer(text)
+    )
+    for match in _VISIBLE_QUANTITY_RE.finditer(text):
+        if any(
+            match.start() < calendar_end and match.end() > calendar_start
+            for calendar_start, calendar_end in calendar_spans
+        ):
+            continue
+        surface = match.group(0).strip()
+        if not surface:
+            continue
+        number_text = match.group("number").replace(",", "")
+        try:
+            value = Decimal(number_text)
+        except InvalidOperation:
+            continue
+        if match.group("sign"):
+            value = -value
+        magnitude = match.group("magnitude")
+        scale = {
+            "k": Decimal("1000"),
+            "m": Decimal("1000000"),
+            "万": Decimal("10000"),
+            "萬": Decimal("10000"),
+        }.get(magnitude.lower() if magnitude else "", Decimal("1"))
+        value *= scale
+        decimal_places = len(number_text.partition(".")[2])
+        granularity = scale / (Decimal("10") ** decimal_places)
+        # Financial prose writes the currency on either side of the amount
+        # ("HKD 100.00" and "100.00 HKD" are both canonical notation).
+        currency = match.group("currency") or match.group("currency_after")
+        suffix = match.group("suffix")
+        unit = currency.upper() if currency else suffix.lower() if suffix else None
+        leading = len(match.group(0)) - len(match.group(0).lstrip())
+        trailing = len(match.group(0)) - len(match.group(0).rstrip())
+        quantities.append(
+            ParsedVisibleQuantity(
+                surface=surface,
+                decimal_value=value,
+                unit=unit,
+                start=match.start() + leading,
+                end=match.end() - trailing,
+                scale=scale,
+                granularity=granularity,
+            )
+        )
+    return tuple(quantities)
+
+
+def normalize_visible_unit(unit: str | None) -> str | None:
+    if unit is None:
+        return None
+    stripped = unit.strip()
+    upper = stripped.upper()
+    if upper in _ISO_CURRENCIES:
+        return upper
+    return _UNIT_ALIASES.get(stripped.lower(), stripped)
+
+
+__all__ = [
+    "ParsedVisibleQuantity",
+    "normalize_visible_unit",
+    "parse_visible_quantities",
+]

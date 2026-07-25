@@ -22,7 +22,6 @@ def test_account_preview_route_returns_account_and_recent_transactions() -> None
                     "id": "acc-1",
                     "name": "HSBC One",
                     "type": "asset",
-                    "subtype": "checking",
                     "currency_code": "HKD",
                     "current_balance": 1200.5,
                     "account_role": "asset",

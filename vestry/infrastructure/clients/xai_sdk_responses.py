@@ -286,8 +286,9 @@ class XAISDKResponsesClient:
     """xAI SDK-backed Responses-style adapter for tool-heavy paths.
 
     The default xAI provider stays on the REST Responses API because it already
-    matches the LangGraph/SSE contract. This client is intentionally a narrow
-    adapter: it maps SDK chat chunks into Vestry's `ResponseStreamEvent` types
+    matches the canonical Vestry runtime event contract. This client is
+    intentionally a narrow adapter: it maps SDK chat chunks into Vestry's
+    `ResponseStreamEvent` types
     so callers can opt into SDK-native tools without changing upper layers.
     """
 

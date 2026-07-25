@@ -9,11 +9,15 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
+from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.models import AutomationRunTrigger
 from vestry.automation.service import AutomationService
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
-from vestry.orchestrator.chat_model_modes import expand_automation_provider_options
+from vestry.orchestrator.chat_model_modes import (
+    expand_automation_provider_options,
+    resolve_chat_model_mode,
+)
 
 logger = get_logger(__name__)
 
@@ -36,7 +40,7 @@ class AutomationDispatchRequest:
     grant_snapshot: tuple[dict[str, Any], ...]
     trigger: AutomationRunTrigger
     scheduled_for: datetime | None
-    trigger_facts: tuple[dict[str, Any], ...] = ()
+    trigger_evidence: tuple[EvidenceObservation, ...] = ()
     automation_name: str = "Automation"
     attempt_no: int = 1
     started_at: datetime | None = None
@@ -120,6 +124,10 @@ class AutomationScheduler:
         options = expand_automation_provider_options(
             raw_options if isinstance(raw_options, dict) else {}
         )
+        mode_id = options.get("mode")
+        profile = (
+            resolve_chat_model_mode(mode_id) if isinstance(mode_id, str) else None
+        )
         request = AutomationDispatchRequest(
             automation_id=claimed.run.automation_id,
             automation_name=automation.name,
@@ -131,8 +139,16 @@ class AutomationScheduler:
             session_id=claimed.attempt.session_id,
             user_id=claimed.run.user_id,
             instruction=claimed.run.instruction_snapshot,
-            provider=_optional_text(config.get("provider")),
-            model=_optional_text(config.get("model")),
+            provider=(
+                profile.provider.value
+                if profile is not None
+                else _optional_text(config.get("provider"))
+            ),
+            model=(
+                profile.provider_model
+                if profile is not None
+                else _optional_text(config.get("model"))
+            ),
             options=options,
             web_search=bool(config.get("web_search", False)),
             skill_ids=_string_tuple(config.get("skill_ids")),
@@ -140,9 +156,7 @@ class AutomationScheduler:
             grant_snapshot=tuple(
                 dict(grant) for grant in claimed.run.grants_snapshot
             ),
-            trigger_facts=tuple(
-                dict(fact) for fact in claimed.run.trigger_facts_snapshot
-            ),
+            trigger_evidence=claimed.run.trigger_evidence_snapshot,
             trigger=claimed.run.trigger,
             scheduled_for=claimed.run.scheduled_for,
         )

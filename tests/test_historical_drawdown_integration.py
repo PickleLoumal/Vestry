@@ -64,7 +64,10 @@ class TestHistoricalDrawdownFullChain:
             "financial_structure": {
                 "liquid_assets": 1000000.0,  # 100万流动性资产
                 "operational_net_worth": 1500000.0,
-                "liquidity_coverage_months": 12.0,
+                "liquidity_coverage": {
+                    "state": "available",
+                    "months": 12.0,
+                },
                 "debt_quality_score": 85.0,
             },
         }
@@ -293,7 +296,10 @@ class TestHistoricalDrawdownFullChain:
             "financial_structure": {
                 "liquid_assets": 100000.0,
                 "operational_net_worth": 100000.0,
-                "liquidity_coverage_months": 12.0,
+                "liquidity_coverage": {
+                    "state": "available",
+                    "months": 12.0,
+                },
                 "debt_quality_score": 100.0,
             },
         }
@@ -454,4 +460,3 @@ if __name__ == "__main__":
     python -m pytest tests/test_historical_drawdown_integration.py -v -s
     """
     pytest.main([__file__, "-v", "-s"])
-

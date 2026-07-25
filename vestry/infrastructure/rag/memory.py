@@ -12,10 +12,16 @@ import json
 import uuid
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Literal
 
 import asyncpg
 
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributedAnswer,
+    AttributionGraphSnapshot,
+)
 from vestry.config import get_settings
 from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
 from vestry.infrastructure.rag.models import (
@@ -27,10 +33,23 @@ from vestry.infrastructure.rag.models import (
 )
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
-from vestry.runtime.answer_parts import normalize_analysis_parts_json
 from vestry.runtime.chat_run_events import ATTENTION_RUNTIME_EVENTS
 
 if TYPE_CHECKING:
+    from vestry.attribution.evaluation import ShadowEvaluationResult
+    from vestry.attribution.observability import (
+        AttributionEvaluationAggregate,
+        AttributionEvaluationPage,
+        AttributionEvaluationRecord,
+    )
+    from vestry.attribution.posthoc_verification import (
+        PostHocVerificationRecord,
+        PostHocVerificationResult,
+    )
+    from vestry.attribution.source_snapshot import (
+        ToolResultProofRef,
+        ToolResultSnapshot,
+    )
     from vestry.infrastructure.rag.curated import CuratedMemoryService
 
 logger = get_logger(__name__)
@@ -219,6 +238,8 @@ class MemoryService:
         self._pool: asyncpg.Pool | None = None
         self._table_ensured: bool = False
         self._tiered_tables_ensured: bool = False
+        self._accounting_barrier_schema_ensured: bool = False
+        self._schema_bootstrap_lock = asyncio.Lock()
 
     async def initialize(self) -> None:
         """
@@ -249,16 +270,15 @@ class MemoryService:
                 response_summary TEXT NOT NULL,
                 tools_used TEXT[] DEFAULT '{{}}',
                 output_schema TEXT,
-                markdown TEXT,
-                source_urls TEXT[],
+                answer_plain_text TEXT,
                 thinking_steps JSONB,
                 thinking_start_ms BIGINT,
                 interaction_kind TEXT,
                 interaction_metadata JSONB,
                 approvals JSONB,
                 tool_permissions JSONB,
-                parts JSONB,
-                verified_claims JSONB,
+                document JSONB,
+                attribution JSONB,
                 embedding vector({self._embedding_dim}),
                 success BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
@@ -269,70 +289,31 @@ class MemoryService:
             ADD COLUMN IF NOT EXISTS user_id TEXT
         """)
 
-        # Migration: Add markdown column
+        # Search projection derived from AnswerDocument.plain_text.
         await conn.execute("""
-            ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS markdown TEXT
-        """)
-
-        # Migration: Add source_urls column
-        await conn.execute("""
-            ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS source_urls TEXT[]
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS answer_plain_text TEXT
         """)
 
         # Migration: Add thinking_steps column
         await conn.execute("""
-            ALTER TABLE rag_conversations 
+            ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS thinking_steps JSONB
         """)
 
         # Migration: Add thinking_start_ms column
         await conn.execute("""
-            ALTER TABLE rag_conversations 
+            ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS thinking_start_ms BIGINT
         """)
 
-        # Migration: Add references column for citation provenance
-        # Note: "references" must be quoted as it's a PostgreSQL reserved keyword
-        await conn.execute("""
-            ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS "references" JSONB
-        """)
-
-        # Migration: Add formulas column for Quant calculations
-        await conn.execute("""
-            ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS formulas JSONB
-        """)
-
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS parts JSONB
-        """)
         await conn.execute("""
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS document JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS facts JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS verified_claims JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS formula_fact_ids JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS stream_version TEXT
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS markdown_compat TEXT
+            ADD COLUMN IF NOT EXISTS attribution JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_conversations
@@ -365,6 +346,183 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS branch_origin_id TEXT
+        """)
+
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+                DROP CONSTRAINT IF EXISTS rag_conversations_attribution_pair,
+                DROP CONSTRAINT IF EXISTS rag_conversations_successful_answer
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+                ADD CONSTRAINT rag_conversations_attribution_pair CHECK (
+                    (document IS NULL) = (attribution IS NULL)
+                    AND (
+                        document IS NULL
+                        OR (
+                            document @> '{"schema_version": 2}'::jsonb
+                            AND attribution @> '{"schema_version": 2}'::jsonb
+                            AND document->>'document_id' = attribution->>'document_id'
+                            AND document->>'revision' = attribution->>'revision'
+                        )
+                    )
+                ),
+                ADD CONSTRAINT rag_conversations_successful_answer CHECK (
+                    success IS NOT TRUE
+                    OR COALESCE(interaction_kind, 'chat_turn') <> 'chat_turn'
+                    OR (document IS NOT NULL AND attribution IS NOT NULL)
+                )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_attribution_evaluations (
+                result_id TEXT PRIMARY KEY,
+                graph_id TEXT NOT NULL,
+                graph_hash TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                document_id TEXT NOT NULL,
+                document_revision INTEGER NOT NULL,
+                evaluator_version TEXT NOT NULL,
+                checker_version TEXT,
+                payload JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CONSTRAINT rag_attribution_evaluations_payload_shape CHECK (
+                    payload @> '{"schema_version": 1}'::jsonb
+                    AND payload->>'result_id' = result_id
+                    AND payload->>'graph_id' = graph_id
+                    AND payload->>'graph_hash' = graph_hash
+                    AND payload->>'run_id' = run_id
+                    AND payload->>'session_id' = session_id
+                    AND payload->>'document_id' = document_id
+                )
+            )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_attribution_evaluations
+                DROP CONSTRAINT IF EXISTS
+                    rag_attribution_evaluations_payload_shape,
+                ADD CONSTRAINT rag_attribution_evaluations_payload_shape CHECK (
+                    payload @> '{"schema_version": 1}'::jsonb
+                    AND payload->>'result_id' = result_id
+                    AND payload->>'graph_id' = graph_id
+                    AND payload->>'graph_hash' = graph_hash
+                    AND payload->>'run_id' = run_id
+                    AND payload->>'session_id' = session_id
+                    AND payload->>'document_id' = document_id
+                )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_attribution_evaluations_run
+            ON rag_attribution_evaluations (run_id, created_at DESC)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_attribution_evaluations_graph
+            ON rag_attribution_evaluations (graph_hash, created_at DESC)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_attribution_evaluations_session
+            ON rag_attribution_evaluations (session_id, created_at DESC)
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_tool_result_snapshots (
+                snapshot_id TEXT PRIMARY KEY,
+                interaction_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                call_id TEXT NOT NULL,
+                tool_name TEXT NOT NULL,
+                ledger_id TEXT,
+                arguments_hash TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                canonicalization_version TEXT NOT NULL,
+                extractor_version TEXT NOT NULL,
+                payload JSONB NOT NULL,
+                captured_at TIMESTAMPTZ NOT NULL,
+                CONSTRAINT rag_tool_result_snapshots_payload_shape CHECK (
+                    payload @> '{"schema_version": 1}'::jsonb
+                    AND payload->>'snapshot_id' = snapshot_id
+                    AND payload->>'interaction_id' = interaction_id
+                    AND payload->>'user_id' = user_id
+                    AND payload->>'session_id' = session_id
+                    AND payload->>'run_id' = run_id
+                    AND payload->>'call_id' = call_id
+                    AND payload->>'tool_name' = tool_name
+                    AND payload->>'arguments_hash' = arguments_hash
+                    AND payload->>'payload_hash' = payload_hash
+                    AND payload->>'canonicalization_version' =
+                        canonicalization_version
+                    AND payload->>'extractor_version' = extractor_version
+                ),
+                CONSTRAINT rag_tool_result_snapshots_run_binding CHECK (
+                    interaction_id = run_id
+                ),
+                CONSTRAINT rag_tool_result_snapshots_call_unique UNIQUE (
+                    user_id, run_id, call_id
+                )
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_tool_result_snapshots_interaction
+            ON rag_tool_result_snapshots (
+                user_id, session_id, interaction_id, call_id
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_posthoc_verifications (
+                verification_id TEXT PRIMARY KEY,
+                interaction_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                graph_id TEXT NOT NULL,
+                graph_hash TEXT NOT NULL,
+                algorithm_version TEXT NOT NULL,
+                input_digest TEXT NOT NULL,
+                payload JSONB NOT NULL,
+                verified_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CONSTRAINT rag_posthoc_verifications_payload_shape CHECK (
+                    payload @> '{"schema_version": 2}'::jsonb
+                    AND payload->>'verification_id' = verification_id
+                    AND payload->>'interaction_id' = interaction_id
+                    AND payload->>'session_id' = session_id
+                    AND payload->>'graph_id' = graph_id
+                    AND payload->>'graph_hash' = graph_hash
+                    AND payload->>'algorithm_version' = algorithm_version
+                    AND payload->>'input_digest' = input_digest
+                )
+            )
+        """)
+        await conn.execute("""
+            DELETE FROM rag_posthoc_verifications
+            WHERE payload->>'schema_version' IS DISTINCT FROM '2'
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_posthoc_verifications
+                DROP CONSTRAINT IF EXISTS
+                    rag_posthoc_verifications_payload_shape,
+                ADD CONSTRAINT rag_posthoc_verifications_payload_shape CHECK (
+                    payload @> '{"schema_version": 2}'::jsonb
+                    AND payload->>'verification_id' = verification_id
+                    AND payload->>'interaction_id' = interaction_id
+                    AND payload->>'session_id' = session_id
+                    AND payload->>'graph_id' = graph_id
+                    AND payload->>'graph_hash' = graph_hash
+                    AND payload->>'algorithm_version' = algorithm_version
+                    AND payload->>'input_digest' = input_digest
+                )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_posthoc_verifications_snapshot
+            ON rag_posthoc_verifications (
+                interaction_id, graph_hash, algorithm_version, input_digest
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_posthoc_verifications_latest
+            ON rag_posthoc_verifications (interaction_id, verified_at DESC)
         """)
 
         # Create indexes
@@ -503,6 +661,183 @@ class MemoryService:
         """)
 
         await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_intent_checkpoints (
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active', 'claimed', 'completed', 'abandoned')),
+                frontier_index BIGINT NOT NULL DEFAULT 0 CHECK (frontier_index >= 0),
+                checkpoint JSONB NOT NULL,
+                checkpoint_hash TEXT NOT NULL,
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0),
+                lease_id UUID,
+                lease_expires_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, session_id, run_id)
+            )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_intent_checkpoints
+            ADD COLUMN IF NOT EXISTS checkpoint_hash TEXT
+        """)
+        await conn.execute("""
+            UPDATE rag_intent_checkpoints
+            SET status = CASE
+                    WHEN status IN ('active', 'claimed') THEN 'abandoned'
+                    ELSE status
+                END,
+                checkpoint = '{}'::jsonb,
+                checkpoint_hash =
+                    'sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a',
+                lease_id = NULL,
+                lease_expires_at = NULL,
+                updated_at = NOW()
+            WHERE checkpoint_hash IS NULL
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_intent_checkpoints
+            ALTER COLUMN checkpoint_hash SET NOT NULL
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_intent_checkpoints_recoverable
+            ON rag_intent_checkpoints (
+                user_id, session_id, status, lease_expires_at, updated_at
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_intent_checkpoints_one_active_session
+            ON rag_intent_checkpoints (user_id, session_id)
+            WHERE status IN ('active', 'claimed')
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_intent_tool_executions (
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                call_id TEXT NOT NULL,
+                tool_name TEXT NOT NULL,
+                provider_turn BIGINT NOT NULL CHECK (provider_turn >= 0),
+                arguments_hash TEXT NOT NULL,
+                read_only BOOLEAN NOT NULL,
+                status TEXT NOT NULL DEFAULT 'executing'
+                    CHECK (status IN ('executing', 'completed', 'uncertain')),
+                lease_id UUID NOT NULL,
+                output JSONB,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, session_id, run_id, call_id),
+                FOREIGN KEY (user_id, session_id, run_id)
+                    REFERENCES rag_intent_checkpoints (user_id, session_id, run_id)
+                    ON DELETE CASCADE
+            )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_intent_tool_executions
+            ADD COLUMN IF NOT EXISTS provider_turn BIGINT
+        """)
+        await conn.execute("""
+            UPDATE rag_intent_tool_executions
+            SET provider_turn = 0
+            WHERE provider_turn IS NULL
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_intent_tool_executions
+            ALTER COLUMN provider_turn SET NOT NULL
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_intent_tool_executions_status
+            ON rag_intent_tool_executions (
+                user_id, session_id, run_id, status
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_intent_write_execution_once
+            ON rag_intent_tool_executions (
+                user_id, session_id, run_id, provider_turn,
+                tool_name, arguments_hash
+            )
+            WHERE read_only = FALSE
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_intent_tool_execution_attempts (
+                event_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                attempt_id UUID NOT NULL,
+                provider_call_id TEXT NOT NULL
+                    CHECK (btrim(provider_call_id) <> ''),
+                journal_call_id TEXT,
+                related_attempt_id UUID,
+                lease_id UUID NOT NULL,
+                provider_turn BIGINT NOT NULL CHECK (provider_turn >= 0),
+                tool_name TEXT NOT NULL CHECK (btrim(tool_name) <> ''),
+                arguments_hash TEXT NOT NULL
+                    CHECK (arguments_hash ~ '^sha256:[0-9a-f]{64}$'),
+                semantic_key TEXT NOT NULL CHECK (btrim(semantic_key) <> ''),
+                read_only BOOLEAN NOT NULL,
+                stage TEXT NOT NULL CHECK (stage IN (
+                    'logical_admitted', 'deduplicated', 'journal_claimed',
+                    'replay', 'physical_started', 'physical_completed',
+                    'physical_cancelled', 'physical_failed', 'uncertain'
+                )),
+                source_revision TEXT,
+                outcome TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (user_id, session_id, run_id, attempt_id, stage),
+                CHECK (
+                    (stage = 'logical_admitted'
+                        AND journal_call_id IS NULL
+                        AND related_attempt_id IS NULL
+                        AND source_revision IS NULL AND outcome IS NULL)
+                    OR (stage = 'deduplicated'
+                        AND journal_call_id IS NULL
+                        AND related_attempt_id IS NOT NULL
+                        AND source_revision IS NULL AND outcome IS NULL)
+                    OR (stage IN (
+                            'journal_claimed', 'replay',
+                            'physical_started', 'uncertain'
+                        )
+                        AND journal_call_id IS NOT NULL
+                        AND related_attempt_id IS NULL
+                        AND source_revision IS NULL AND outcome IS NULL)
+                    OR (stage = 'physical_completed'
+                        AND journal_call_id IS NOT NULL
+                        AND related_attempt_id IS NULL
+                        AND outcome IS NOT NULL
+                        AND outcome IN ('success', 'error'))
+                    OR (stage = 'physical_cancelled'
+                        AND journal_call_id IS NOT NULL
+                        AND related_attempt_id IS NULL
+                        AND source_revision IS NULL
+                        AND outcome IS NOT NULL AND outcome = 'cancelled')
+                    OR (stage = 'physical_failed'
+                        AND journal_call_id IS NOT NULL
+                        AND related_attempt_id IS NULL
+                        AND source_revision IS NULL
+                        AND outcome IS NOT NULL AND btrim(outcome) <> '')
+                )
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_intent_tool_attempts_run_time
+            ON rag_intent_tool_execution_attempts (
+                user_id, session_id, run_id, created_at, event_id
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_intent_tool_attempts_semantic_stage
+            ON rag_intent_tool_execution_attempts (
+                user_id, run_id, semantic_key, stage
+            )
+        """)
+
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_user_skill_preferences (
                 actor TEXT PRIMARY KEY,
                 payload JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -525,6 +860,7 @@ class MemoryService:
                 user_id TEXT NOT NULL UNIQUE,
                 title TEXT NOT NULL,
                 current_revision_id UUID,
+                current_revision_no BIGINT,
                 content_markdown TEXT NOT NULL DEFAULT '',
                 source TEXT,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -535,11 +871,14 @@ class MemoryService:
             CREATE TABLE IF NOT EXISTS rag_dream_profile_revisions (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                 user_id TEXT NOT NULL,
+                revision_no BIGINT,
                 source TEXT NOT NULL,
                 title TEXT NOT NULL,
+                title_before TEXT,
                 base_revision_id UUID,
                 content_before TEXT NOT NULL DEFAULT '',
                 content_after TEXT NOT NULL DEFAULT '',
+                evaluation_id UUID,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
@@ -594,11 +933,189 @@ class MemoryService:
             $$;
 
             ALTER TABLE rag_dream_profile_blocks
-                DROP COLUMN IF EXISTS sections;
+                DROP COLUMN IF EXISTS sections,
+                ADD COLUMN IF NOT EXISTS current_revision_no BIGINT;
             ALTER TABLE rag_dream_profile_revisions
                 DROP COLUMN IF EXISTS sections_before,
                 DROP COLUMN IF EXISTS sections_after,
-                DROP COLUMN IF EXISTS patches;
+                DROP COLUMN IF EXISTS patches,
+                ADD COLUMN IF NOT EXISTS revision_no BIGINT,
+                ADD COLUMN IF NOT EXISTS title_before TEXT,
+                ADD COLUMN IF NOT EXISTS evaluation_id UUID;
+        """)
+        await conn.execute("""
+            WITH ranked AS (
+                SELECT id,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY user_id ORDER BY created_at, id
+                       ) AS revision_no
+                FROM rag_dream_profile_revisions
+            )
+            UPDATE rag_dream_profile_revisions AS revision
+            SET revision_no = ranked.revision_no
+            FROM ranked
+            WHERE revision.id = ranked.id
+              AND revision.revision_no IS NULL
+        """)
+        await conn.execute("""
+            UPDATE rag_dream_profile_revisions AS revision
+            SET title_before = COALESCE(base.title, 'Dream financial profile')
+            FROM rag_dream_profile_revisions AS candidate
+            LEFT JOIN rag_dream_profile_revisions AS base
+              ON base.user_id = candidate.user_id
+             AND base.id = candidate.base_revision_id
+            WHERE revision.id = candidate.id
+              AND revision.title_before IS NULL
+        """)
+        await conn.execute("""
+            UPDATE rag_dream_profile_blocks AS block
+            SET current_revision_no = revision.revision_no
+            FROM rag_dream_profile_revisions AS revision
+            WHERE revision.user_id = block.user_id
+              AND revision.id = block.current_revision_id
+              AND block.current_revision_no IS NULL
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_dream_profile_revisions
+                ALTER COLUMN revision_no SET NOT NULL,
+                ALTER COLUMN title_before SET NOT NULL
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_dream_profile_revisions_owner_id
+            ON rag_dream_profile_revisions (user_id, id)
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_dream_profile_revisions_owner_no
+            ON rag_dream_profile_revisions (user_id, revision_no)
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_dream_profile_evaluations (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id TEXT NOT NULL,
+                base_revision_id UUID,
+                base_revision_no BIGINT NOT NULL CHECK (base_revision_no >= 0),
+                decision TEXT NOT NULL CHECK (
+                    decision IN ('update', 'no_change', 'blocked')
+                ),
+                status TEXT NOT NULL CHECK (
+                    status IN ('planned', 'recorded', 'committed')
+                ),
+                candidate_title TEXT,
+                candidate_content_markdown TEXT,
+                evaluated_claims JSONB NOT NULL DEFAULT '[]'::jsonb,
+                conflicts JSONB NOT NULL DEFAULT '[]'::jsonb,
+                stale_claims JSONB NOT NULL DEFAULT '[]'::jsonb,
+                evidence_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
+                context_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+                snapshot_id TEXT,
+                change_set_hash TEXT,
+                operations JSONB NOT NULL DEFAULT '[]'::jsonb,
+                automation_id TEXT,
+                automation_run_id TEXT,
+                automation_attempt_id TEXT,
+                committed_revision_id UUID,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                committed_at TIMESTAMPTZ,
+                CHECK (jsonb_typeof(evaluated_claims) = 'array'),
+                CHECK (jsonb_typeof(conflicts) = 'array'),
+                CHECK (jsonb_typeof(stale_claims) = 'array'),
+                CHECK (jsonb_typeof(evidence_refs) = 'array'),
+                CHECK (jsonb_typeof(context_snapshot) = 'object'),
+                CONSTRAINT dream_profile_evaluations_operations_array
+                    CHECK (jsonb_typeof(operations) = 'array'),
+                CHECK (
+                    (decision = 'update' AND candidate_title IS NOT NULL
+                        AND candidate_content_markdown IS NOT NULL)
+                    OR decision IN ('no_change', 'blocked')
+                ),
+                CONSTRAINT dream_profile_evaluations_base_revision_fkey
+                    FOREIGN KEY (user_id, base_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id)
+            )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_dream_profile_evaluations
+                ADD COLUMN IF NOT EXISTS snapshot_id TEXT,
+                ADD COLUMN IF NOT EXISTS change_set_hash TEXT,
+                ADD COLUMN IF NOT EXISTS operations JSONB NOT NULL DEFAULT '[]'::jsonb
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_dream_profile_evaluations_owner_id
+            ON rag_dream_profile_evaluations (user_id, id)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_dream_profile_evaluations_owner_created
+            ON rag_dream_profile_evaluations (user_id, created_at DESC)
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_dream_profile_evaluations_change_set
+            ON rag_dream_profile_evaluations (user_id, change_set_hash)
+            WHERE change_set_hash IS NOT NULL
+        """)
+        await conn.execute("""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_evaluations_operations_array'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_evaluations
+                    ADD CONSTRAINT dream_profile_evaluations_operations_array
+                    CHECK (jsonb_typeof(operations) = 'array');
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_blocks_current_revision_fkey'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_blocks
+                    ADD CONSTRAINT dream_profile_blocks_current_revision_fkey
+                    FOREIGN KEY (user_id, current_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id);
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_revisions_base_revision_fkey'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_revisions
+                    ADD CONSTRAINT dream_profile_revisions_base_revision_fkey
+                    FOREIGN KEY (user_id, base_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id);
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_revisions_evaluation_fkey'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_revisions
+                    ADD CONSTRAINT dream_profile_revisions_evaluation_fkey
+                    FOREIGN KEY (user_id, evaluation_id)
+                    REFERENCES rag_dream_profile_evaluations (user_id, id);
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_evaluations_committed_revision_fkey'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_evaluations
+                    ADD CONSTRAINT dream_profile_evaluations_committed_revision_fkey
+                    FOREIGN KEY (user_id, committed_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id);
+                END IF;
+            END
+            $$
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_dream_profile_read_cursors (
+                user_id TEXT PRIMARY KEY,
+                last_seen_revision_id UUID NOT NULL,
+                last_seen_revision_no BIGINT NOT NULL CHECK (last_seen_revision_no > 0),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CONSTRAINT dream_profile_read_cursors_revision_fkey
+                    FOREIGN KEY (user_id, last_seen_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id)
+                    ON DELETE CASCADE
+            )
         """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_dream_profile_revisions_user_created
@@ -662,6 +1179,81 @@ class MemoryService:
             CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_run_kind_seq
             ON chat_run_events (run_id, item_kind, seq)
         """)
+        # Older session actors could append a synthetic TURN_ABORTED after the
+        # loop had already committed its canonical terminal.  This is the only
+        # duplicate shape that can be repaired without guessing: the earlier
+        # terminal remains canonical and the later synthetic abort is redundant.
+        await conn.execute("""
+            DELETE FROM chat_run_events AS redundant
+            USING chat_run_events AS canonical
+            WHERE redundant.run_id = canonical.run_id
+              AND redundant.item_kind = 'emitted_event'
+              AND canonical.item_kind = 'emitted_event'
+              AND redundant.global_seq > canonical.global_seq
+              AND redundant.event->>'event' = 'run_failed'
+              AND redundant.event->'error'->>'code' = 'TURN_ABORTED'
+              AND canonical.event->>'event' IN ('run_completed', 'run_failed')
+        """)
+        # The legacy permission-resume path re-entered the loop after persisting
+        # its tool result and emitted another RunStartedEvent for the same run.
+        # A later start immediately following that run's tool_result is therefore
+        # a continuation marker, not a second lifecycle start.  Keep the original
+        # start; leave every other duplicate shape for the hard invariant below.
+        await conn.execute("""
+            DELETE FROM chat_run_events AS redundant
+            USING chat_run_events AS canonical,
+                  chat_run_events AS permission_result
+            WHERE redundant.run_id = canonical.run_id
+              AND permission_result.run_id = redundant.run_id
+              AND redundant.item_kind = 'emitted_event'
+              AND canonical.item_kind = 'emitted_event'
+              AND permission_result.item_kind = 'emitted_event'
+              AND redundant.global_seq > canonical.global_seq
+              AND redundant.event->>'event' = 'run_started'
+              AND canonical.event->>'event' = 'run_started'
+              AND permission_result.seq = redundant.seq - 1
+              AND permission_result.event->>'event' = 'tool_result'
+        """)
+        await conn.execute("""
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1
+                    FROM chat_run_events
+                    WHERE item_kind = 'emitted_event'
+                      AND event->>'event' IN ('run_completed', 'run_failed')
+                    GROUP BY run_id
+                    HAVING COUNT(*) > 1
+                ) THEN
+                    RAISE EXCEPTION
+                        'chat_run_events contains multiple terminals for one run';
+                END IF;
+                IF EXISTS (
+                    SELECT 1
+                    FROM chat_run_events
+                    WHERE item_kind = 'emitted_event'
+                      AND event->>'event' = 'run_started'
+                    GROUP BY run_id
+                    HAVING COUNT(*) > 1
+                ) THEN
+                    RAISE EXCEPTION
+                        'chat_run_events contains multiple starts for one run';
+                END IF;
+            END
+            $$
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_one_terminal
+            ON chat_run_events (run_id)
+            WHERE item_kind = 'emitted_event'
+              AND event->>'event' IN ('run_completed', 'run_failed')
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_one_start
+            ON chat_run_events (run_id)
+            WHERE item_kind = 'emitted_event'
+              AND event->>'event' = 'run_started'
+        """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_session_seq
             ON chat_run_events (session_id, global_seq)
@@ -678,6 +1270,16 @@ class MemoryService:
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_run
             ON chat_run_events (run_id, seq)
         """)
+
+        # Post-terminal job accounting is a separate runtime contract, but its
+        # terminal foreign key depends on the event log created immediately
+        # above. Cloud deployments install the same schema via migration.
+        from vestry.runtime.accounting_barrier import (
+            ensure_accounting_barrier_schema,
+        )
+
+        await ensure_accounting_barrier_schema(conn)
+        self._accounting_barrier_schema_ensured = True
 
         # A read state is a per-user consumer cursor over the durable session
         # event log. Keep it separate from rag_session_meta so lifecycle/title
@@ -752,7 +1354,15 @@ class MemoryService:
         # migration instead, keeping both installation modes aligned.
         from vestry.automation.schema import ensure_automation_schema
 
-        await ensure_automation_schema(conn)
+        memory_table_schema = await conn.fetchval("SELECT current_schema()")
+        if not isinstance(memory_table_schema, str) or not memory_table_schema:
+            raise RuntimeError(
+                "PostgreSQL did not report an active memory table schema"
+            )
+        await ensure_automation_schema(
+            conn,
+            memory_table_schema=memory_table_schema,
+        )
 
         logger.debug("rag_conversations_table_ensured")
 
@@ -769,18 +1379,15 @@ class MemoryService:
                 response_summary TEXT NOT NULL,
                 tools_used TEXT[] DEFAULT '{{}}',
                 output_schema TEXT,
-                markdown TEXT,
-                source_urls TEXT[],
+                answer_plain_text TEXT,
                 thinking_steps JSONB,
                 thinking_start_ms BIGINT,
                 interaction_kind TEXT,
                 interaction_metadata JSONB,
                 approvals JSONB,
                 tool_permissions JSONB,
-                "references" JSONB,
-                formulas JSONB,
-                parts JSONB,
-                verified_claims JSONB,
+                document JSONB,
+                attribution JSONB,
                 embedding vector({dim}),
                 success BOOLEAN DEFAULT TRUE,
                 importance_weight REAL DEFAULT 1.0,
@@ -914,31 +1521,36 @@ class MemoryService:
 
         await conn.execute("""
             ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS parts JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_memory_short
             ADD COLUMN IF NOT EXISTS document JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS facts JSONB
+            ADD COLUMN IF NOT EXISTS attribution JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS verified_claims JSONB
+                DROP CONSTRAINT IF EXISTS rag_memory_short_attribution_pair,
+                DROP CONSTRAINT IF EXISTS rag_memory_short_successful_answer
         """)
         await conn.execute("""
             ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS formula_fact_ids JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS stream_version TEXT
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS markdown_compat TEXT
+                ADD CONSTRAINT rag_memory_short_attribution_pair CHECK (
+                    (document IS NULL) = (attribution IS NULL)
+                    AND (
+                        document IS NULL
+                        OR (
+                            document @> '{"schema_version": 2}'::jsonb
+                            AND attribution @> '{"schema_version": 2}'::jsonb
+                            AND document->>'document_id' = attribution->>'document_id'
+                            AND document->>'revision' = attribution->>'revision'
+                        )
+                    )
+                ),
+                ADD CONSTRAINT rag_memory_short_successful_answer CHECK (
+                    success IS NOT TRUE
+                    OR COALESCE(interaction_kind, 'chat_turn') <> 'chat_turn'
+                    OR (document IS NOT NULL AND attribution IS NOT NULL)
+                )
         """)
 
         if self._use_curated:
@@ -1015,17 +1627,22 @@ class MemoryService:
     async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
         """Get a connection from the pool, ensuring table exists on first use."""
         await self._ensure_pool()
-        if not self._schema_bootstrap_enabled:
-            self._table_ensured = True
-            self._tiered_tables_ensured = True
-        if not self._table_ensured:
-            async with self._pool.acquire() as conn:  # type: ignore[union-attr]
-                await self._create_table_if_needed(conn)
-            self._table_ensured = True
-        if self._use_tiered and not self._tiered_tables_ensured:
-            async with self._pool.acquire() as conn:  # type: ignore[union-attr]
-                await self._create_tiered_tables_if_needed(conn)
-            self._tiered_tables_ensured = True
+        if not self._table_ensured or (
+            self._use_tiered and not self._tiered_tables_ensured
+        ):
+            async with self._schema_bootstrap_lock:
+                if not self._schema_bootstrap_enabled:
+                    self._table_ensured = True
+                    self._tiered_tables_ensured = True
+                else:
+                    if not self._table_ensured:
+                        async with self._pool.acquire() as conn:  # type: ignore[union-attr]
+                            await self._create_table_if_needed(conn)
+                        self._table_ensured = True
+                    if self._use_tiered and not self._tiered_tables_ensured:
+                        async with self._pool.acquire() as conn:  # type: ignore[union-attr]
+                            await self._create_tiered_tables_if_needed(conn)
+                        self._tiered_tables_ensured = True
         async with self._pool.acquire() as conn:  # type: ignore[union-attr]
             owner_user_id = get_ledger_owner_user_id()
             if owner_user_id:
@@ -1078,154 +1695,26 @@ class MemoryService:
         return None
 
     @staticmethod
-    def _document_from_jsonb(value: Any) -> dict[str, Any] | list[dict[str, Any]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        if isinstance(raw, dict):
-            return raw
-        if isinstance(raw, list):
-            out = [x for x in raw if isinstance(x, dict)]
-            return out
-        return None
-
-    @staticmethod
-    def _parts_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        return normalize_analysis_parts_json(raw)
-
-    @staticmethod
-    def _legacy_document_to_parts(value: Any) -> list[dict[str, Any]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        if not isinstance(raw, dict):
-            return None
-
-        blocks = raw.get("blocks")
-        if not isinstance(blocks, list):
-            return None
-
-        parts: list[dict[str, Any]] = []
-        previous_block_type: str | None = None
-
-        for block in blocks:
-            if not isinstance(block, dict):
-                continue
-
-            block_parts = block.get("parts")
-            if not isinstance(block_parts, list):
-                continue
-
-            block_type = block.get("type")
-            next_parts: list[dict[str, Any]] = []
-
-            if block_type == "heading":
-                next_parts.append({"type": "text", "text": "## "})
-            elif block_type == "bullet_item":
-                next_parts.append({"type": "text", "text": "- "})
-
-            for part in block_parts:
-                if not isinstance(part, dict):
-                    continue
-
-                if part.get("kind") == "text" and isinstance(part.get("text"), str):
-                    next_parts.append({"type": "text", "text": part["text"]})
-                    continue
-
-                if part.get("kind") == "fact_ref" and isinstance(part.get("fact_id"), str):
-                    fact_id = part["fact_id"].strip()
-                    if fact_id:
-                        next_parts.append({"type": "ref", "fact_id": fact_id})
-
-            if not next_parts:
-                continue
-
-            if parts:
-                separator = "\n" if block_type == "bullet_item" and previous_block_type == "bullet_item" else "\n\n"
-                parts.append({"type": "text", "text": separator})
-
-            parts.extend(next_parts)
-            previous_block_type = str(block_type) if isinstance(block_type, str) else None
-
-        return MemoryService._parts_list_from_jsonb(parts)
-
-    @staticmethod
-    def _canonical_parts(
+    def _attributed_answer_from_jsonb(
         *,
-        parts: Any,
-        document: Any,
-        markdown_compat: str | None,
-        markdown: str | None,
-    ) -> list[dict[str, Any]]:
-        canonical_parts = MemoryService._parts_list_from_jsonb(parts)
-        if canonical_parts is not None:
-            return canonical_parts
-
-        document_parts = MemoryService._parts_list_from_jsonb(document)
-        if document_parts is not None:
-            return document_parts
-
-        legacy_document_parts = MemoryService._legacy_document_to_parts(document)
-        if legacy_document_parts is not None:
-            return legacy_document_parts
-
-        text = markdown_compat if isinstance(markdown_compat, str) and markdown_compat.strip() else markdown
-        if isinstance(text, str) and text.strip():
-            return [{"type": "text", "text": text}]
-
-        return []
-
-    @staticmethod
-    def _facts_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        if raw is None:
+        document_value: Any,
+        attribution_value: Any,
+    ) -> AttributedAnswer | None:
+        raw_document = MemoryService._parse_jsonb(document_value)
+        raw_attribution = MemoryService._parse_jsonb(attribution_value)
+        if raw_document is None and raw_attribution is None:
             return None
-        if not isinstance(raw, list):
-            return None
-        out = [x for x in raw if isinstance(x, dict)]
-        return out
-
-    @staticmethod
-    def _verified_claims_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        if raw is None:
-            return None
-        if not isinstance(raw, list):
-            return None
-        return [x for x in raw if isinstance(x, dict)]
-
-    @staticmethod
-    def _formula_fact_ids_from_jsonb(value: Any) -> dict[str, list[str]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        if raw is None or not isinstance(raw, dict):
-            return None
-        out: dict[str, list[str]] = {}
-        for k, v in raw.items():
-            if isinstance(v, list):
-                out[str(k)] = [str(x) for x in v]
-            else:
-                out[str(k)] = []
-        return out
-
-    async def _maybe_backfill_parts(
-        self,
-        conn: asyncpg.Connection,
-        *,
-        table_name: str,
-        interaction_id: str,
-        existing_parts: Any,
-        canonical_parts: list[dict[str, Any]],
-    ) -> None:
-        if existing_parts is not None:
-            return
-
-        import json as json_lib
-
-        await conn.execute(
-            f"""
-            UPDATE {table_name}
-            SET parts = $2::jsonb
-            WHERE id = $1 AND parts IS NULL
-            """,
-            interaction_id,
-            json_lib.dumps(canonical_parts),
+        if raw_document is None or raw_attribution is None:
+            raise ValueError(
+                "Persisted document and attribution must be present together"
+            )
+        return AttributedAnswer(
+            document=AnswerDocument.model_validate_json(
+                json.dumps(raw_document, ensure_ascii=False)
+            ),
+            attribution=AttributionGraphSnapshot.model_validate_json(
+                json.dumps(raw_attribution, ensure_ascii=False)
+            ),
         )
 
     async def _ensure_legacy_branch_links(
@@ -1276,16 +1765,12 @@ class MemoryService:
     ) -> Interaction:
         """Build Interaction from a rag_conversations row (shared read shape)."""
         thinking_steps = self._parse_jsonb(row["thinking_steps"])
-        references = self._parse_jsonb(row["references"])
-        formulas = self._parse_jsonb(row["formulas"])
         approvals = self._parse_jsonb(row.get("approvals"))
         tool_permissions = self._parse_jsonb(row.get("tool_permissions"))
         interaction_metadata = self._parse_jsonb(row.get("interaction_metadata"))
-        parts = self._canonical_parts(
-            parts=row.get("parts"),
-            document=row.get("document"),
-            markdown_compat=row.get("markdown_compat"),
-            markdown=row.get("markdown"),
+        answer = self._attributed_answer_from_jsonb(
+            document_value=row.get("document"),
+            attribution_value=row.get("attribution"),
         )
         return Interaction(
             interaction_id=row["id"],
@@ -1297,8 +1782,6 @@ class MemoryService:
             response_summary=row["response_summary"],
             tools_used=row["tools_used"] or [],
             output_schema=row["output_schema"],
-            markdown=row.get("markdown"),
-            source_urls=row.get("source_urls") or [],
             thinking_steps=thinking_steps,
             thinking_start_ms=row.get("thinking_start_ms"),
             reasoning_text=row.get("reasoning_text"),
@@ -1306,38 +1789,524 @@ class MemoryService:
             interaction_metadata=interaction_metadata,
             approvals=approvals,
             tool_permissions=tool_permissions,
-            references=references,
-            formulas=formulas,
-            parts=parts,
-            document=self._document_from_jsonb(row.get("document")),
-            facts=self._facts_list_from_jsonb(row.get("facts")),
-            verified_claims=self._verified_claims_list_from_jsonb(
-                row.get("verified_claims")
-            ),
-            formula_fact_ids=self._formula_fact_ids_from_jsonb(
-                row.get("formula_fact_ids")
-            ),
-            stream_version=row.get("stream_version"),
-            markdown_compat=row.get("markdown_compat"),
+            document=answer.document if answer is not None else None,
+            attribution=answer.attribution if answer is not None else None,
             success=row["success"],
             feedback_vote=row.get("feedback_vote"),
             created_at=row["created_at"],
             similarity=similarity,
         )
 
-    async def _generate_embedding(self, text: str) -> str | None:
+    async def _generate_embedding(
+        self,
+        text: str,
+        *,
+        input_type: Literal["query", "document"],
+        user_id: str | None,
+    ) -> str | None:
         """Generate embedding string for a text, or None if no embedder."""
-        import asyncio
-
         if not self._embedder:
             return None
-        embedding = (await asyncio.to_thread(self._embedder, [text]))[0]
+        embedding = (
+            await self._embedder.embed(
+                [text],
+                input_type=input_type,
+                user_id=user_id,
+            )
+        ).embeddings[0]
         return f"[{','.join(str(x) for x in embedding)}]"
+
+    @staticmethod
+    def _tool_result_snapshot_from_row(
+        row: Mapping[str, Any],
+    ) -> ToolResultSnapshot:
+        from vestry.attribution.source_snapshot import ToolResultSnapshot
+
+        payload = MemoryService._parse_jsonb(row["payload"])
+        if not isinstance(payload, dict):
+            raise ValueError("Persisted tool result snapshot payload is invalid")
+        return ToolResultSnapshot.model_validate_json(
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        )
+
+    async def save_tool_result_snapshot(
+        self,
+        snapshot: ToolResultSnapshot,
+    ) -> ToolResultSnapshot:
+        """Persist one immutable provider-call proof with retry idempotency."""
+
+        payload = snapshot.model_dump(mode="json")
+        async with self._connection() as conn, conn.transaction():
+            await conn.execute(
+                """
+                INSERT INTO rag_tool_result_snapshots (
+                    snapshot_id, interaction_id, user_id, session_id, run_id,
+                    call_id, tool_name, ledger_id, arguments_hash, payload_hash,
+                    canonicalization_version, extractor_version, payload,
+                    captured_at
+                )
+                VALUES (
+                    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+                    $13::jsonb, $14
+                )
+                ON CONFLICT (user_id, run_id, call_id) DO NOTHING
+                """,
+                snapshot.snapshot_id,
+                snapshot.interaction_id,
+                snapshot.user_id,
+                snapshot.session_id,
+                snapshot.run_id,
+                snapshot.call_id,
+                snapshot.tool_name,
+                snapshot.ledger_id,
+                snapshot.arguments_hash,
+                snapshot.payload_hash,
+                snapshot.canonicalization_version,
+                snapshot.extractor_version,
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                snapshot.captured_at,
+            )
+            row = await conn.fetchrow(
+                """
+                SELECT payload
+                FROM rag_tool_result_snapshots
+                WHERE user_id = $1 AND run_id = $2 AND call_id = $3
+                """,
+                snapshot.user_id,
+                snapshot.run_id,
+                snapshot.call_id,
+            )
+        if row is None:
+            raise RuntimeError("Tool result snapshot was not persisted")
+        persisted = self._tool_result_snapshot_from_row(row)
+        persisted_proof = persisted.model_dump(exclude={"captured_at"})
+        requested_proof = snapshot.model_dump(exclude={"captured_at"})
+        if persisted_proof != requested_proof:
+            raise ValueError(
+                "Tool call identity was reused with a different result snapshot"
+            )
+        return persisted
+
+    async def get_tool_result_snapshots_for_proofs(
+        self,
+        *,
+        session_id: str,
+        proof_refs: tuple[ToolResultProofRef, ...],
+        user_id: str | None = None,
+    ) -> tuple[ToolResultSnapshot, ...]:
+        """Load an exact generation-proof closure after ownership validation."""
+
+        if not proof_refs:
+            return ()
+        ordered_refs = tuple(
+            sorted(
+                set(proof_refs),
+                key=lambda ref: (ref.run_id, ref.call_id),
+            )
+        )
+        run_ids = [ref.run_id for ref in ordered_refs]
+        call_ids = [ref.call_id for ref in ordered_refs]
+        owner = user_id or self._default_user_id
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                WITH requested_proofs(run_id, call_id) AS (
+                    SELECT *
+                    FROM unnest($1::text[], $2::text[])
+                )
+                SELECT snapshot.payload
+                FROM rag_tool_result_snapshots AS snapshot
+                JOIN requested_proofs AS requested
+                  ON requested.run_id = snapshot.run_id
+                 AND requested.call_id = snapshot.call_id
+                JOIN rag_conversations AS origin
+                  ON origin.id = snapshot.interaction_id
+                 AND origin.session_id = snapshot.session_id
+                 AND origin.user_id = snapshot.user_id
+                WHERE snapshot.session_id = $3
+                  AND snapshot.user_id = $4
+                ORDER BY snapshot.run_id, snapshot.call_id, snapshot.snapshot_id
+                """,
+                run_ids,
+                call_ids,
+                session_id,
+                owner,
+            )
+        return tuple(self._tool_result_snapshot_from_row(row) for row in rows)
+
+    @staticmethod
+    def _posthoc_verification_record_from_row(
+        row: Mapping[str, Any],
+    ) -> PostHocVerificationRecord:
+        from vestry.attribution.posthoc_verification import (
+            PostHocVerificationRecord,
+            PostHocVerificationResult,
+        )
+
+        payload = MemoryService._parse_jsonb(row["payload"])
+        if not isinstance(payload, dict):
+            raise ValueError("Persisted post-hoc verification payload is invalid")
+        verified_at = row["verified_at"]
+        if not isinstance(verified_at, datetime):
+            raise ValueError("Persisted post-hoc verification timestamp is invalid")
+        return PostHocVerificationRecord(
+            # JSONB arrays are returned as Python lists. Attribution models are
+            # strict and deliberately use tuples for immutable collections, so
+            # validating the already-decoded mapping rejects otherwise-valid
+            # persisted JSON. Re-enter through Pydantic's JSON boundary, where
+            # JSON arrays are canonically restored to tuples.
+            result=PostHocVerificationResult.model_validate_json(
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            ),
+            verified_at=verified_at,
+        )
+
+    async def save_posthoc_verification(
+        self,
+        result: PostHocVerificationResult,
+        *,
+        user_id: str | None = None,
+    ) -> PostHocVerificationRecord:
+        """Persist one idempotent snapshot verification without rewriting its graph."""
+
+        owner = user_id or self._default_user_id
+        payload = result.model_dump(mode="json")
+        async with self._connection() as conn, conn.transaction():
+            graph_hash = await conn.fetchval(
+                """
+                SELECT attribution->>'graph_hash'
+                FROM rag_conversations
+                WHERE id = $1 AND session_id = $2 AND user_id = $3
+                """,
+                result.interaction_id,
+                result.session_id,
+                owner,
+            )
+            if graph_hash is None:
+                raise KeyError(result.interaction_id)
+            if graph_hash != result.graph_hash:
+                raise ValueError(
+                    "Verification graph does not match persisted interaction"
+                )
+            await conn.execute(
+                """
+                INSERT INTO rag_posthoc_verifications (
+                    verification_id, interaction_id, user_id, session_id,
+                    graph_id, graph_hash, algorithm_version, input_digest, payload
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
+                ON CONFLICT (verification_id) DO NOTHING
+                """,
+                result.verification_id,
+                result.interaction_id,
+                owner,
+                result.session_id,
+                result.graph_id,
+                result.graph_hash,
+                result.algorithm_version,
+                result.input_digest,
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            )
+            row = await conn.fetchrow(
+                """
+                SELECT payload, verified_at
+                FROM rag_posthoc_verifications
+                WHERE verification_id = $1 AND user_id = $2
+                """,
+                result.verification_id,
+                owner,
+            )
+        if row is None:
+            raise RuntimeError("Post-hoc verification was not persisted")
+        record = self._posthoc_verification_record_from_row(row)
+        if record.result != result:
+            raise ValueError(
+                "Verification identity was reused with a different result"
+            )
+        return record
+
+    async def get_posthoc_verification(
+        self,
+        *,
+        session_id: str,
+        interaction_id: str,
+        user_id: str | None = None,
+        algorithm_version: str | None = None,
+    ) -> PostHocVerificationRecord | None:
+        """Return the newest compatible verification owned by the caller."""
+
+        owner = user_id or self._default_user_id
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT verification.payload, verification.verified_at
+                FROM rag_posthoc_verifications AS verification
+                JOIN rag_conversations AS interaction
+                  ON interaction.id = verification.interaction_id
+                 AND interaction.session_id = verification.session_id
+                WHERE verification.interaction_id = $1
+                  AND verification.session_id = $2
+                  AND verification.user_id = $3
+                  AND interaction.user_id = $3
+                  AND verification.graph_hash = interaction.attribution->>'graph_hash'
+                  AND ($4::text IS NULL OR verification.algorithm_version = $4)
+                ORDER BY
+                    verification.verified_at DESC,
+                    verification.verification_id DESC
+                LIMIT 1
+                """,
+                interaction_id,
+                session_id,
+                owner,
+                algorithm_version,
+            )
+        if row is None:
+            return None
+        return self._posthoc_verification_record_from_row(row)
+
+    async def get_posthoc_verifications(
+        self,
+        *,
+        session_id: str,
+        interaction_ids: list[str],
+        user_id: str | None = None,
+        algorithm_version: str | None = None,
+    ) -> dict[str, PostHocVerificationRecord]:
+        """Batch-load the newest compatible verification for history turns."""
+
+        if not interaction_ids:
+            return {}
+        owner = user_id or self._default_user_id
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT DISTINCT ON (verification.interaction_id)
+                    verification.interaction_id,
+                    verification.payload,
+                    verification.verified_at
+                FROM rag_posthoc_verifications AS verification
+                JOIN rag_conversations AS interaction
+                  ON interaction.id = verification.interaction_id
+                 AND interaction.session_id = verification.session_id
+                WHERE verification.session_id = $1
+                  AND verification.interaction_id = ANY($2::text[])
+                  AND verification.user_id = $3
+                  AND interaction.user_id = $3
+                  AND verification.graph_hash = interaction.attribution->>'graph_hash'
+                  AND ($4::text IS NULL OR verification.algorithm_version = $4)
+                ORDER BY
+                    verification.interaction_id,
+                    verification.verified_at DESC,
+                    verification.verification_id DESC
+                """,
+                session_id,
+                interaction_ids,
+                owner,
+                algorithm_version,
+            )
+        return {
+            str(row["interaction_id"]): self._posthoc_verification_record_from_row(
+                row
+            )
+            for row in rows
+        }
+
+    async def save_attribution_evaluation(
+        self,
+        result: ShadowEvaluationResult,
+    ) -> None:
+        """Persist one immutable shadow result without touching the answer graph."""
+
+        payload = result.model_dump(mode="json")
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_attribution_evaluations (
+                    result_id, graph_id, graph_hash, run_id, session_id,
+                    document_id, document_revision, evaluator_version,
+                    checker_version, payload
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+                ON CONFLICT (result_id) DO NOTHING
+                """,
+                result.result_id,
+                result.graph_id,
+                result.graph_hash,
+                result.run_id,
+                result.session_id,
+                result.document_id,
+                result.document_revision,
+                result.evaluator_version,
+                result.checker_version,
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            )
+
+    @staticmethod
+    def _attribution_evaluation_record_from_row(
+        row: Mapping[str, Any],
+    ) -> AttributionEvaluationRecord:
+        from vestry.attribution.evaluation import ShadowEvaluationResult
+        from vestry.attribution.observability import AttributionEvaluationRecord
+
+        payload = MemoryService._parse_jsonb(row["payload"])
+        if not isinstance(payload, dict):
+            raise ValueError("Persisted attribution evaluation payload is invalid")
+        created_at = row["created_at"]
+        if not isinstance(created_at, datetime):
+            raise ValueError("Persisted attribution evaluation timestamp is invalid")
+        result = ShadowEvaluationResult.model_validate(payload)
+        return AttributionEvaluationRecord.from_result(
+            result,
+            created_at=created_at,
+        )
+
+    async def get_attribution_evaluation_for_run(
+        self,
+        *,
+        run_id: str,
+        user_id: str | None = None,
+    ) -> AttributionEvaluationRecord | None:
+        """Return the newest evaluation for one run owned by the caller."""
+
+        owner = user_id or self._default_user_id
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT evaluation.payload, evaluation.created_at
+                FROM rag_attribution_evaluations AS evaluation
+                WHERE evaluation.run_id = $1
+                  AND EXISTS (
+                      SELECT 1
+                      FROM rag_session_meta AS session
+                      WHERE session.session_id = evaluation.session_id
+                        AND session.user_id = $2
+                  )
+                ORDER BY evaluation.created_at DESC, evaluation.result_id DESC
+                LIMIT 1
+                """,
+                run_id,
+                owner,
+            )
+        if row is None:
+            return None
+        return self._attribution_evaluation_record_from_row(row)
+
+    async def list_attribution_evaluations(
+        self,
+        *,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        evaluator_version: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> AttributionEvaluationPage:
+        """List immutable evaluation results within the caller's sessions."""
+
+        from vestry.attribution.observability import AttributionEvaluationPage
+
+        if not 1 <= limit <= 200:
+            raise ValueError("limit must be between 1 and 200")
+        if offset < 0:
+            raise ValueError("offset must be non-negative")
+        if since is not None and until is not None and since >= until:
+            raise ValueError("since must be earlier than until")
+        owner = user_id or self._default_user_id
+        predicate = """
+            EXISTS (
+                SELECT 1
+                FROM rag_session_meta AS session
+                WHERE session.session_id = evaluation.session_id
+                  AND session.user_id = $1
+            )
+            AND ($2::text IS NULL OR evaluation.session_id = $2)
+            AND ($3::text IS NULL OR evaluation.evaluator_version = $3)
+            AND ($4::timestamptz IS NULL OR evaluation.created_at >= $4)
+            AND ($5::timestamptz IS NULL OR evaluation.created_at < $5)
+        """
+        params = (owner, session_id, evaluator_version, since, until)
+        async with self._connection() as conn:
+            total = await conn.fetchval(
+                f"""
+                SELECT COUNT(*)
+                FROM rag_attribution_evaluations AS evaluation
+                WHERE {predicate}
+                """,
+                *params,
+            )
+            rows = await conn.fetch(
+                f"""
+                SELECT evaluation.payload, evaluation.created_at
+                FROM rag_attribution_evaluations AS evaluation
+                WHERE {predicate}
+                ORDER BY evaluation.created_at DESC, evaluation.result_id DESC
+                LIMIT $6 OFFSET $7
+                """,
+                *params,
+                limit,
+                offset,
+            )
+        return AttributionEvaluationPage(
+            items=tuple(
+                self._attribution_evaluation_record_from_row(row) for row in rows
+            ),
+            total=int(total or 0),
+            limit=limit,
+            offset=offset,
+        )
+
+    async def aggregate_attribution_evaluations(
+        self,
+        *,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        evaluator_version: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+    ) -> AttributionEvaluationAggregate:
+        """Aggregate all matching results exactly; no sampling or zero filling."""
+
+        from vestry.attribution.observability import (
+            AttributionEvaluationAccumulator,
+        )
+
+        if since is not None and until is not None and since >= until:
+            raise ValueError("since must be earlier than until")
+        owner = user_id or self._default_user_id
+        accumulator = AttributionEvaluationAccumulator()
+        async with self._connection() as conn, conn.transaction():
+            rows = conn.cursor(
+                """
+                SELECT evaluation.payload, evaluation.created_at
+                FROM rag_attribution_evaluations AS evaluation
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM rag_session_meta AS session
+                    WHERE session.session_id = evaluation.session_id
+                      AND session.user_id = $1
+                )
+                  AND ($2::text IS NULL OR evaluation.session_id = $2)
+                  AND ($3::text IS NULL OR evaluation.evaluator_version = $3)
+                  AND ($4::timestamptz IS NULL OR evaluation.created_at >= $4)
+                  AND ($5::timestamptz IS NULL OR evaluation.created_at < $5)
+                ORDER BY evaluation.created_at DESC, evaluation.result_id DESC
+                """,
+                owner,
+                session_id,
+                evaluator_version,
+                since,
+                until,
+                prefetch=100,
+            )
+            async for row in rows:
+                accumulator.record(self._attribution_evaluation_record_from_row(row))
+        return accumulator.snapshot()
 
     async def store_interaction(self, interaction: Interaction) -> None:
         """
-        Store an interaction. Dual-write mode when tiered memory is enabled:
-        writes to both rag_memory_short and rag_conversations for backward compat.
+        Store an interaction in canonical history and, when enabled, the
+        expiring short-term retrieval tier.
         """
         user_id = self._memory_owner_user_id(interaction)
         if self._use_tiered:
@@ -1779,47 +2748,34 @@ class MemoryService:
         interaction: Interaction,
         *,
         user_id: str | None = None,
+        advance_active_tip: bool = True,
     ) -> None:
-        """Legacy write path: store to rag_conversations."""
+        """Store one interaction in the canonical conversation table."""
         import json as json_lib
 
-        emb_str = await self._generate_embedding(interaction.query)
+        owner = user_id or self._interaction_user_id(interaction)
+        emb_str = await self._generate_embedding(
+            interaction.query,
+            input_type="document",
+            user_id=owner,
+        )
+        answer_plain_text = (
+            interaction.document.plain_text if interaction.document is not None else ""
+        )
 
         thinking_steps_json = (
             json_lib.dumps(interaction.thinking_steps)
             if interaction.thinking_steps
             else None
         )
-        references_json = (
-            json_lib.dumps(interaction.references)
-            if interaction.references
+        document_json = (
+            json_lib.dumps(interaction.document.model_dump(mode="json"))
+            if interaction.document is not None
             else None
         )
-        formulas_json = (
-            json_lib.dumps(interaction.formulas)
-            if interaction.formulas
-            else None
-        )
-        canonical_parts = self._canonical_parts(
-            parts=interaction.parts,
-            document=interaction.document,
-            markdown_compat=interaction.markdown_compat,
-            markdown=interaction.markdown,
-        )
-        parts_json = json_lib.dumps(canonical_parts)
-        facts_json = (
-            json_lib.dumps(interaction.facts)
-            if interaction.facts
-            else None
-        )
-        verified_claims_json = (
-            json_lib.dumps(interaction.verified_claims)
-            if interaction.verified_claims
-            else None
-        )
-        formula_fact_ids_json = (
-            json_lib.dumps(interaction.formula_fact_ids)
-            if interaction.formula_fact_ids
+        attribution_json = (
+            json_lib.dumps(interaction.attribution.model_dump(mode="json"))
+            if interaction.attribution is not None
             else None
         )
         approvals_json = (
@@ -1838,34 +2794,38 @@ class MemoryService:
             else None
         )
 
-        owner = user_id or self._interaction_user_id(interaction)
         async with self._connection() as conn:
             async with conn.transaction():
-                meta = await conn.fetchrow(
-                    """
-                    SELECT active_branch_id, active_tip_interaction_id
-                    FROM rag_session_meta
-                    WHERE session_id = $1 AND user_id = $2
-                    """,
-                    interaction.session_id,
-                    owner,
-                )
-                active_branch_id = meta["active_branch_id"] if meta else None
-                active_tip_interaction_id = meta["active_tip_interaction_id"] if meta else None
-                if active_tip_interaction_id is None:
-                    active_tip_interaction_id = await self._ensure_legacy_branch_links(
-                        conn,
-                        session_id=interaction.session_id,
-                    )
-                    active_branch_id = await conn.fetchval(
+                active_branch_id = None
+                active_tip_interaction_id = None
+                if advance_active_tip:
+                    meta = await conn.fetchrow(
                         """
-                        SELECT branch_id
-                        FROM rag_conversations
-                        WHERE session_id = $1 AND id = $2
+                        SELECT active_branch_id, active_tip_interaction_id
+                        FROM rag_session_meta
+                        WHERE session_id = $1 AND user_id = $2
                         """,
                         interaction.session_id,
-                        active_tip_interaction_id,
+                        owner,
                     )
+                    active_branch_id = meta["active_branch_id"] if meta else None
+                    active_tip_interaction_id = (
+                        meta["active_tip_interaction_id"] if meta else None
+                    )
+                    if active_tip_interaction_id is None:
+                        active_tip_interaction_id = await self._ensure_legacy_branch_links(
+                            conn,
+                            session_id=interaction.session_id,
+                        )
+                        active_branch_id = await conn.fetchval(
+                            """
+                            SELECT branch_id
+                            FROM rag_conversations
+                            WHERE session_id = $1 AND id = $2
+                            """,
+                            interaction.session_id,
+                            active_tip_interaction_id,
+                        )
                 has_explicit_branch = interaction.branch_id is not None
                 branch_id = interaction.branch_id or active_branch_id or f"branch-{uuid.uuid4()}"
                 parent_interaction_id = (
@@ -1894,15 +2854,14 @@ class MemoryService:
                     INSERT INTO rag_conversations
                     (id, session_id, parent_interaction_id, branch_id, branch_origin_id,
                      user_id, query, response_summary, tools_used, output_schema,
-                     markdown, source_urls, thinking_steps, thinking_start_ms,
+                     answer_plain_text, thinking_steps, thinking_start_ms,
                      reasoning_text, interaction_kind, interaction_metadata,
-                     approvals, tool_permissions, "references", formulas, parts, document, facts,
-                     verified_claims, formula_fact_ids, stream_version, markdown_compat, embedding,
-                     success, created_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb,
-                            $14, $15, $16, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb,
-                            $21::jsonb, $22::jsonb, NULL, $23::jsonb, $24::jsonb, $25::jsonb,
-                            $26, $27, $28::vector, $29, $30)
+                     approvals, tool_permissions, document, attribution,
+                     embedding, success, created_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                            $12::jsonb, $13, $14, $15, $16::jsonb, $17::jsonb,
+                            $18::jsonb, $19::jsonb, $20::jsonb, $21::vector,
+                            $22, $23)
                     ON CONFLICT (id) DO UPDATE SET
                         user_id = EXCLUDED.user_id,
                         parent_interaction_id = EXCLUDED.parent_interaction_id,
@@ -1911,8 +2870,7 @@ class MemoryService:
                         response_summary = EXCLUDED.response_summary,
                         tools_used = EXCLUDED.tools_used,
                         output_schema = EXCLUDED.output_schema,
-                        markdown = EXCLUDED.markdown,
-                        source_urls = EXCLUDED.source_urls,
+                        answer_plain_text = EXCLUDED.answer_plain_text,
                         thinking_steps = EXCLUDED.thinking_steps,
                         thinking_start_ms = EXCLUDED.thinking_start_ms,
                         reasoning_text = EXCLUDED.reasoning_text,
@@ -1920,15 +2878,8 @@ class MemoryService:
                         interaction_metadata = EXCLUDED.interaction_metadata,
                         approvals = EXCLUDED.approvals,
                         tool_permissions = EXCLUDED.tool_permissions,
-                        "references" = EXCLUDED."references",
-                        formulas = EXCLUDED.formulas,
-                        parts = EXCLUDED.parts,
                         document = EXCLUDED.document,
-                        facts = EXCLUDED.facts,
-                        verified_claims = EXCLUDED.verified_claims,
-                        formula_fact_ids = EXCLUDED.formula_fact_ids,
-                        stream_version = EXCLUDED.stream_version,
-                        markdown_compat = EXCLUDED.markdown_compat,
+                        attribution = EXCLUDED.attribution,
                         success = EXCLUDED.success
                     """,
                     interaction.interaction_id,
@@ -1938,11 +2889,10 @@ class MemoryService:
                     interaction.branch_origin_id,
                     owner,
                     interaction.query,
-                    interaction.response_summary,
+                    answer_plain_text,
                     interaction.tools_used,
                     interaction.output_schema,
-                    interaction.markdown,
-                    interaction.source_urls,
+                    answer_plain_text,
                     thinking_steps_json,
                     interaction.thinking_start_ms,
                     interaction.reasoning_text,
@@ -1950,44 +2900,40 @@ class MemoryService:
                     interaction_metadata_json,
                     approvals_json,
                     tool_permissions_json,
-                    references_json,
-                    formulas_json,
-                    parts_json,
-                    facts_json,
-                    verified_claims_json,
-                    formula_fact_ids_json,
-                    interaction.stream_version,
-                    None,
+                    document_json,
+                    attribution_json,
                     emb_str,
                     interaction.success,
                     interaction.created_at,
                 )
-                await conn.execute(
-                    """
-                    INSERT INTO rag_session_meta (
-                        session_id, user_id, title, active_branch_id,
-                        active_tip_interaction_id, updated_at
+                if advance_active_tip:
+                    await conn.execute(
+                        """
+                        INSERT INTO rag_session_meta (
+                            session_id, user_id, title, active_branch_id,
+                            active_tip_interaction_id, updated_at
+                        )
+                        VALUES ($1, $2, '', $3, $4, NOW())
+                        ON CONFLICT (session_id) DO UPDATE SET
+                            user_id = EXCLUDED.user_id,
+                            active_branch_id = EXCLUDED.active_branch_id,
+                            active_tip_interaction_id = EXCLUDED.active_tip_interaction_id,
+                            updated_at = NOW()
+                        WHERE rag_session_meta.user_id = EXCLUDED.user_id
+                        """,
+                        interaction.session_id,
+                        owner,
+                        interaction.branch_id,
+                        interaction.interaction_id,
                     )
-                    VALUES ($1, $2, '', $3, $4, NOW())
-                    ON CONFLICT (session_id) DO UPDATE SET
-                        user_id = EXCLUDED.user_id,
-                        active_branch_id = EXCLUDED.active_branch_id,
-                        active_tip_interaction_id = EXCLUDED.active_tip_interaction_id,
-                        updated_at = NOW()
-                    WHERE rag_session_meta.user_id = EXCLUDED.user_id
-                    """,
-                    interaction.session_id,
-                    owner,
-                    interaction.branch_id,
-                    interaction.interaction_id,
-                )
 
         logger.info(
             "interaction_stored",
             interaction_id=interaction.interaction_id,
             session_id=interaction.session_id,
             tools_used=interaction.tools_used,
-            markdown_len=len(interaction.markdown or ""),
+            answer_text_len=len(answer_plain_text),
+            active_tip_advanced=advance_active_tip,
         )
 
     # ------------------------------------------------------------------
@@ -2003,44 +2949,29 @@ class MemoryService:
         """Write an interaction to rag_memory_short with importance_weight and TTL."""
         import json as json_lib
 
-        emb_str = await self._generate_embedding(interaction.query)
         owner = user_id or self._memory_owner_user_id(interaction)
+        emb_str = await self._generate_embedding(
+            interaction.query,
+            input_type="document",
+            user_id=owner,
+        )
+        answer_plain_text = (
+            interaction.document.plain_text if interaction.document is not None else ""
+        )
 
         thinking_steps_json = (
             json_lib.dumps(interaction.thinking_steps)
             if interaction.thinking_steps
             else None
         )
-        references_json = (
-            json_lib.dumps(interaction.references)
-            if interaction.references
+        document_json = (
+            json_lib.dumps(interaction.document.model_dump(mode="json"))
+            if interaction.document is not None
             else None
         )
-        formulas_json = (
-            json_lib.dumps(interaction.formulas)
-            if interaction.formulas
-            else None
-        )
-        canonical_parts = self._canonical_parts(
-            parts=interaction.parts,
-            document=interaction.document,
-            markdown_compat=interaction.markdown_compat,
-            markdown=interaction.markdown,
-        )
-        parts_json = json_lib.dumps(canonical_parts)
-        facts_json = (
-            json_lib.dumps(interaction.facts)
-            if interaction.facts
-            else None
-        )
-        verified_claims_json = (
-            json_lib.dumps(interaction.verified_claims)
-            if interaction.verified_claims
-            else None
-        )
-        formula_fact_ids_json = (
-            json_lib.dumps(interaction.formula_fact_ids)
-            if interaction.formula_fact_ids
+        attribution_json = (
+            json_lib.dumps(interaction.attribution.model_dump(mode="json"))
+            if interaction.attribution is not None
             else None
         )
         approvals_json = (
@@ -2073,22 +3004,19 @@ class MemoryService:
                 """
                 INSERT INTO rag_memory_short
                 (id, session_id, query, response_summary, tools_used, output_schema,
-                 markdown, source_urls, thinking_steps, thinking_start_ms,
+                 answer_plain_text, thinking_steps, thinking_start_ms,
                  reasoning_text, interaction_kind, interaction_metadata,
-                 approvals, tool_permissions, "references", formulas, parts, document, facts,
-                 verified_claims, formula_fact_ids, stream_version, markdown_compat, embedding,
-                 success, importance_weight, created_at, expires_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11,
-                        $12, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb,
-                        $18::jsonb, NULL, $19::jsonb, $20::jsonb, $21::jsonb, $22, $23,
-                        $24::vector, $25, $26, $27::timestamptz,
-                        $27::timestamptz + INTERVAL '7 days')
+                 approvals, tool_permissions, document, attribution,
+                 embedding, success, importance_weight, created_at, expires_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10,
+                        $11, $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb,
+                        $16::jsonb, $17::vector, $18, $19, $20::timestamptz,
+                        $20::timestamptz + INTERVAL '7 days')
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
                     output_schema = EXCLUDED.output_schema,
-                    markdown = EXCLUDED.markdown,
-                    source_urls = EXCLUDED.source_urls,
+                    answer_plain_text = EXCLUDED.answer_plain_text,
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
                     reasoning_text = EXCLUDED.reasoning_text,
@@ -2096,25 +3024,17 @@ class MemoryService:
                     interaction_metadata = EXCLUDED.interaction_metadata,
                     approvals = EXCLUDED.approvals,
                     tool_permissions = EXCLUDED.tool_permissions,
-                    "references" = EXCLUDED."references",
-                    formulas = EXCLUDED.formulas,
-                    parts = EXCLUDED.parts,
                     document = EXCLUDED.document,
-                    facts = EXCLUDED.facts,
-                    verified_claims = EXCLUDED.verified_claims,
-                    formula_fact_ids = EXCLUDED.formula_fact_ids,
-                    stream_version = EXCLUDED.stream_version,
-                    markdown_compat = EXCLUDED.markdown_compat,
+                    attribution = EXCLUDED.attribution,
                     success = EXCLUDED.success
                 """,
                 interaction.interaction_id,
                 interaction.session_id,
                 interaction.query,
-                interaction.response_summary,
+                answer_plain_text,
                 interaction.tools_used,
                 interaction.output_schema,
-                interaction.markdown,
-                interaction.source_urls,
+                answer_plain_text,
                 thinking_steps_json,
                 interaction.thinking_start_ms,
                 interaction.reasoning_text,
@@ -2122,14 +3042,8 @@ class MemoryService:
                 interaction_metadata_json,
                 approvals_json,
                 tool_permissions_json,
-                references_json,
-                formulas_json,
-                parts_json,
-                facts_json,
-                verified_claims_json,
-                formula_fact_ids_json,
-                interaction.stream_version,
-                None,
+                document_json,
+                attribution_json,
                 emb_str,
                 interaction.success,
                 1.0,
@@ -2147,7 +3061,11 @@ class MemoryService:
         import json as json_lib
 
         embed_text = f"{digest.summary} {' '.join(digest.key_insights)}"
-        emb_str = await self._generate_embedding(embed_text)
+        emb_str = await self._generate_embedding(
+            embed_text,
+            input_type="document",
+            user_id=get_ledger_owner_user_id() or self._default_user_id,
+        )
         tool_runtime_state_json = (
             json_lib.dumps(digest.tool_runtime_state)
             if digest.tool_runtime_state
@@ -2206,7 +3124,9 @@ class MemoryService:
         import json as json_lib
 
         emb_str = await self._generate_embedding(
-            f"{entity.entity_name} {entity.entity_type} {entity.entity_value or ''}"
+            f"{entity.entity_name} {entity.entity_type} {entity.entity_value or ''}",
+            input_type="document",
+            user_id=get_ledger_owner_user_id() or self._default_user_id,
         )
         metadata_json = json_lib.dumps(entity.metadata) if entity.metadata else "{}"
 
@@ -2353,17 +3273,9 @@ class MemoryService:
                 owner,
             )
 
-            interactions = []
-            for row in rows:
-                interaction = self._interaction_from_rag_conversation_row(row)
-                await self._maybe_backfill_parts(
-                    conn,
-                    table_name="rag_conversations",
-                    interaction_id=interaction.interaction_id,
-                    existing_parts=row.get("parts"),
-                    canonical_parts=interaction.parts or [],
-                )
-                interactions.append(interaction)
+            interactions = [
+                self._interaction_from_rag_conversation_row(row) for row in rows
+            ]
 
         logger.debug(
             "session_history_retrieved",
@@ -2471,17 +3383,9 @@ class MemoryService:
                     user_id=owner,
                 )
 
-            interactions = []
-            for row in rows:
-                interaction = self._interaction_from_rag_conversation_row(row)
-                await self._maybe_backfill_parts(
-                    conn,
-                    table_name="rag_conversations",
-                    interaction_id=interaction.interaction_id,
-                    existing_parts=row.get("parts"),
-                    canonical_parts=interaction.parts or [],
-                )
-                interactions.append(interaction)
+            interactions = [
+                self._interaction_from_rag_conversation_row(row) for row in rows
+            ]
 
         logger.debug(
             "active_session_history_retrieved",
@@ -2613,15 +3517,205 @@ class MemoryService:
             )
             if row is None:
                 raise KeyError(interaction_id)
-            interaction = self._interaction_from_rag_conversation_row(row)
-            await self._maybe_backfill_parts(
-                conn,
-                table_name="rag_conversations",
-                interaction_id=interaction.interaction_id,
-                existing_parts=row.get("parts"),
-                canonical_parts=interaction.parts or [],
+            return self._interaction_from_rag_conversation_row(row)
+
+    async def recover_completed_interaction_from_events(
+        self,
+        *,
+        session_id: str,
+        interaction_id: str,
+        user_id: str | None = None,
+    ) -> Interaction:
+        """Repair a completed turn whose terminal event outlived its history row.
+
+        Recovery is intentionally narrow: the session must belong to the
+        caller, the requested interaction must equal the persisted run id, and
+        a valid ``run_completed`` event with an attributed output must exist.
+        No live ledger or model state is consulted.
+        """
+
+        from pydantic import TypeAdapter
+
+        from vestry.runtime.chat_run_events import ChatRunEventStore
+        from vestry.runtime.contracts import (
+            ReasoningDeltaEvent,
+            RunCompletedEvent,
+            RunStartedEvent,
+            RuntimeStreamEvent,
+            ToolCallEvent,
+            ToolResultEvent,
+        )
+
+        owner = user_id or self._default_user_id
+        async with self._connection() as conn:
+            owns_session = await conn.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM rag_session_meta
+                    WHERE session_id = $1 AND user_id = $2
+                )
+                """,
+                session_id,
+                owner,
             )
-            return interaction
+        if not owns_session:
+            raise KeyError(interaction_id)
+
+        store = ChatRunEventStore(memory=self)
+        records = await store.list_events(
+            run_id=interaction_id,
+            session_id=session_id,
+            user_id=owner,
+        )
+        if not records:
+            # Older local rows may predate event-level ownership. Session
+            # ownership above remains the authorization boundary.
+            records = await store.list_events(
+                run_id=interaction_id,
+                session_id=session_id,
+            )
+            if any(record.user_id not in (None, owner) for record in records):
+                raise KeyError(interaction_id)
+
+        adapter = TypeAdapter(RuntimeStreamEvent)
+        events = tuple(adapter.validate_python(record.event) for record in records)
+        terminal = next(
+            (
+                event
+                for event in reversed(events)
+                if isinstance(event, RunCompletedEvent)
+            ),
+            None,
+        )
+        if terminal is None or terminal.run_id != interaction_id:
+            raise KeyError(interaction_id)
+        started = next(
+            (event for event in events if isinstance(event, RunStartedEvent)),
+            None,
+        )
+        query = started.input if started is not None else ""
+        response_text = terminal.output.document.plain_text.strip()
+        tools_used: list[str] = []
+        for event in events:
+            if (
+                isinstance(event, (ToolCallEvent, ToolResultEvent))
+                and event.tool_name not in tools_used
+            ):
+                tools_used.append(event.tool_name)
+        reasoning_text = "".join(
+            event.delta for event in events if isinstance(event, ReasoningDeltaEvent)
+        ).strip()
+        created_at = records[0].created_at if records else None
+        started_metadata = dict(started.metadata) if started is not None else {}
+        mode = str(started_metadata.get("intent_mode") or "new")
+        target_interaction_id = started_metadata.get("intent_interaction_id")
+        expected_tip_id = started_metadata.get(
+            "intent_expected_active_tip_interaction_id"
+        )
+        predecessor = None
+        branch_origin_id = None
+        used_intent_lineage = False
+        async with self._connection() as conn:
+            if (
+                mode in {"edit", "regenerate"}
+                and isinstance(target_interaction_id, str)
+                and target_interaction_id
+            ):
+                target = await conn.fetchrow(
+                    """
+                    SELECT id, parent_interaction_id, branch_id
+                    FROM rag_conversations
+                    WHERE session_id = $1 AND user_id = $2 AND id = $3
+                    """,
+                    session_id,
+                    owner,
+                    target_interaction_id,
+                )
+                if target is not None:
+                    predecessor = {
+                        "id": target["parent_interaction_id"],
+                        "branch_id": None,
+                    }
+                    branch_origin_id = str(target["id"])
+                    used_intent_lineage = True
+            if (
+                predecessor is None
+                and isinstance(expected_tip_id, str)
+                and expected_tip_id
+            ):
+                predecessor = await conn.fetchrow(
+                    """
+                    SELECT id, branch_id
+                    FROM rag_conversations
+                    WHERE session_id = $1 AND user_id = $2 AND id = $3
+                    """,
+                    session_id,
+                    owner,
+                    expected_tip_id,
+                )
+                used_intent_lineage = predecessor is not None
+            if predecessor is None and created_at is not None:
+                predecessor = await conn.fetchrow(
+                    """
+                    SELECT id, branch_id
+                    FROM rag_conversations
+                    WHERE session_id = $1
+                      AND user_id = $2
+                      AND id <> $3
+                      AND created_at < $4
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    session_id,
+                    owner,
+                    interaction_id,
+                    created_at,
+                )
+        parent_interaction_id = None
+        if predecessor is not None and predecessor["id"]:
+            parent_interaction_id = str(predecessor["id"])
+        branch_id = (
+            str(predecessor["branch_id"])
+            if predecessor is not None and predecessor["branch_id"]
+            else f"branch-recovered-{interaction_id}"
+        )
+        interaction = Interaction(
+            interaction_id=interaction_id,
+            session_id=session_id,
+            parent_interaction_id=parent_interaction_id,
+            branch_id=branch_id,
+            branch_origin_id=branch_origin_id,
+            query=query,
+            response_summary=response_text[:1000],
+            tools_used=tools_used,
+            output_schema="attributed_answer_v2",
+            thinking_steps=[record.event for record in records],
+            reasoning_text=reasoning_text or None,
+            document=terminal.output.document,
+            attribution=terminal.output.attribution,
+            interaction_kind="chat_turn",
+            interaction_metadata={
+                "user_id": owner,
+                "recovered_from_terminal_events": True,
+                "recovery_lineage": (
+                    "intent_metadata"
+                    if used_intent_lineage
+                    else "predecessor_before_run_start"
+                ),
+            },
+            success=True,
+            **({"created_at": created_at} if created_at is not None else {}),
+        )
+        await self._store_to_conversations(
+            interaction,
+            user_id=owner,
+            advance_active_tip=False,
+        )
+        return await self.get_interaction(
+            session_id=session_id,
+            interaction_id=interaction_id,
+            user_id=owner,
+        )
 
     async def get_active_tip_interaction_id(
         self, session_id: str, *, user_id: str | None = None
@@ -2659,18 +3753,21 @@ class MemoryService:
         Returns:
             List of Interactions with similarity scores, ordered by similarity
         """
-        import asyncio
-
         if not self._embedder:
             logger.debug("similarity_search_skipped", reason="embedder_unavailable")
             return []
 
-        # Generate query embedding in a thread to avoid blocking the event loop
-        embedding = (await asyncio.to_thread(self._embedder, [query]))[0]
+        owner = user_id or self._default_user_id
+        embedding = (
+            await self._embedder.embed(
+                [query],
+                input_type="query",
+                user_id=owner,
+            )
+        ).embeddings[0]
         emb_str = f"[{','.join(str(x) for x in embedding)}]"
 
         async with self._connection() as conn:
-            owner = user_id or self._default_user_id
             if exclude_session_id:
                 rows = await conn.fetch(
                     """
@@ -2730,20 +3827,13 @@ class MemoryService:
                     owner,
                 )
 
-            interactions = []
-            for row in rows:
-                interaction = self._interaction_from_rag_conversation_row(
+            interactions = [
+                self._interaction_from_rag_conversation_row(
                     row,
                     similarity=float(row["similarity"]),
                 )
-                await self._maybe_backfill_parts(
-                    conn,
-                    table_name="rag_conversations",
-                    interaction_id=interaction.interaction_id,
-                    existing_parts=row.get("parts"),
-                    canonical_parts=interaction.parts or [],
-                )
-                interactions.append(interaction)
+                for row in rows
+            ]
 
         logger.debug(
             "similar_interactions_retrieved",
@@ -2858,12 +3948,11 @@ class MemoryService:
             rows = await conn.fetch(
                 f"""
                 SELECT id, session_id, query, response_summary, tools_used,
-                       output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, reasoning_text, interaction_kind, interaction_metadata,
+                       output_schema, answer_plain_text, thinking_steps,
+                       thinking_start_ms, reasoning_text, interaction_kind,
+                       interaction_metadata,
                        approvals, tool_permissions,
-                       "references", formulas,
-                       parts, document, facts, verified_claims, formula_fact_ids,
-                       stream_version, markdown_compat, success, created_at
+                       document, attribution, success, created_at
                 FROM rag_memory_short
                 WHERE session_id = $1
                   AND expires_at > NOW()
@@ -2877,53 +3966,7 @@ class MemoryService:
 
             interactions = []
             for row in rows:
-                interaction = Interaction(
-                    interaction_id=row["id"],
-                    session_id=row["session_id"],
-                    query=row["query"],
-                    response_summary=row["response_summary"],
-                    tools_used=row["tools_used"] or [],
-                    output_schema=row["output_schema"],
-                    markdown=row.get("markdown"),
-                    source_urls=row.get("source_urls") or [],
-                    thinking_steps=self._parse_jsonb(row["thinking_steps"]),
-                    thinking_start_ms=row.get("thinking_start_ms"),
-                    reasoning_text=row.get("reasoning_text"),
-                    interaction_kind=row.get("interaction_kind"),
-                    interaction_metadata=self._parse_jsonb(
-                        row.get("interaction_metadata")
-                    ),
-                    approvals=self._parse_jsonb(row.get("approvals")),
-                    tool_permissions=self._parse_jsonb(row.get("tool_permissions")),
-                    references=self._parse_jsonb(row["references"]),
-                    formulas=self._parse_jsonb(row["formulas"]),
-                    parts=self._canonical_parts(
-                        parts=row.get("parts"),
-                        document=row.get("document"),
-                        markdown_compat=row.get("markdown_compat"),
-                        markdown=row.get("markdown"),
-                    ),
-                    document=self._document_from_jsonb(row.get("document")),
-                    facts=self._facts_list_from_jsonb(row.get("facts")),
-                    verified_claims=self._verified_claims_list_from_jsonb(
-                        row.get("verified_claims")
-                    ),
-                    formula_fact_ids=self._formula_fact_ids_from_jsonb(
-                        row.get("formula_fact_ids")
-                    ),
-                    stream_version=row.get("stream_version"),
-                    markdown_compat=row.get("markdown_compat"),
-                    success=row["success"],
-                    created_at=row["created_at"],
-                )
-                await self._maybe_backfill_parts(
-                    conn,
-                    table_name="rag_memory_short",
-                    interaction_id=interaction.interaction_id,
-                    existing_parts=row.get("parts"),
-                    canonical_parts=interaction.parts or [],
-                )
-                interactions.append(interaction)
+                interactions.append(self._interaction_from_rag_conversation_row(row))
         return interactions
 
     async def retrieve_digests(
@@ -2944,7 +3987,12 @@ class MemoryService:
         if not self._embedder:
             return []
 
-        emb_str = await self._generate_embedding(query)
+        owner = user_id or self._default_user_id
+        emb_str = await self._generate_embedding(
+            query,
+            input_type="query",
+            user_id=owner,
+        )
         if emb_str is None:
             return []
 
@@ -2953,7 +4001,6 @@ class MemoryService:
         if exclude_session_id:
             params.append(exclude_session_id)
             where_clauses.append(f"l.session_id != ${len(params)}")
-        owner = user_id or self._default_user_id
         params.append(owner)
         where_clauses.append(
             "EXISTS ("
@@ -3086,7 +4133,12 @@ class MemoryService:
         if not self._embedder:
             return []
 
-        emb_str = await self._generate_embedding(query)
+        owner = user_id or self._default_user_id
+        emb_str = await self._generate_embedding(
+            query,
+            input_type="query",
+            user_id=owner,
+        )
         if emb_str is None:
             return []
 
@@ -3095,7 +4147,6 @@ class MemoryService:
         if entity_types:
             params.append(entity_types)
             filters.append(f"entity_type = ANY(${len(params)})")
-        owner = user_id or self._default_user_id
         params.append(owner)
         owner_param = len(params)
         filters.append(
@@ -3283,35 +4334,41 @@ class MemoryService:
             )
             session_history = _filter_session_context_interactions(session_history)
 
-        # 2. Past session digests (time-decayed)
-        digests = await self.retrieve_digests(
-            query, k=digest_limit, exclude_session_id=session_id, user_id=owner
-        )
-
-        # 3. Known entities
-        entities = await self.retrieve_entities(query, k=entity_limit, user_id=owner)
-
-        # 4. Similar interactions (cross-session, lower priority with tiered)
-        similar_filtered: list[Interaction] = []
-        if similar_limit > 0:
-            similar = await self.retrieve_similar(
-                query, k=similar_limit, exclude_session_id=session_id, user_id=owner
+        # The remaining tiers are independent once branch-aware session
+        # history has been resolved. Run their database/embedding round-trips
+        # together so chat admission pays the slowest tier rather than their
+        # sum.
+        async def _similar_interactions() -> list[Interaction]:
+            if similar_limit <= 0:
+                return []
+            return await self.retrieve_similar(
+                query,
+                k=similar_limit,
+                exclude_session_id=session_id,
+                user_id=owner,
             )
-            similar_filtered = [
-                i for i in similar
-                if i.similarity is not None and i.similarity >= similarity_threshold
-            ]
 
-        # 5. Curated memories (PR2). When _curated is None this returns []
-        # and ``MemoryContext.curated_memories`` stays empty — same as
-        # pre-PR2 behavior.
-        curated_memories = await self._retrieve_curated_for_context(
-            user_id=owner,
-            query=query,
+        digests, entities, similar, curated_memories, dream_profile = (
+            await asyncio.gather(
+                self.retrieve_digests(
+                    query,
+                    k=digest_limit,
+                    exclude_session_id=session_id,
+                    user_id=owner,
+                ),
+                self.retrieve_entities(query, k=entity_limit, user_id=owner),
+                _similar_interactions(),
+                self._retrieve_curated_for_context(user_id=owner, query=query),
+                self._retrieve_dream_profile_for_context(user_id=owner),
+            )
         )
-        dream_profile_title, dream_profile_markdown = (
-            await self._retrieve_dream_profile_for_context(user_id=owner)
-        )
+        similar_filtered = [
+            interaction
+            for interaction in similar
+            if interaction.similarity is not None
+            and interaction.similarity >= similarity_threshold
+        ]
+        dream_profile_title, dream_profile_markdown = dream_profile
 
         context = MemoryContext(
             session_interactions=session_history,
@@ -3443,7 +4500,7 @@ class MemoryService:
         Returns:
             Number of rows deleted from rag_conversations
         """
-        async with self._connection() as conn:
+        async with self._connection() as conn, conn.transaction():
             owner = user_id or self._default_user_id
             if self._use_tiered:
                 await conn.execute(
@@ -3488,12 +4545,12 @@ class MemoryService:
                     session_id,
                     owner,
                 )
-            # The event log is the source of both transcript replay and unread
-            # attention. It belongs to the session lifecycle and must not
-            # survive a user-owned session deletion.
+            # Continuations and durable intent frontiers are private session
+            # state. Delete the immutable physical-attempt audit first, then
+            # the checkpoint root (which cascades its execution journal).
             await conn.execute(
                 """
-                DELETE FROM chat_run_events
+                DELETE FROM rag_intent_tool_execution_attempts
                 WHERE session_id = $1 AND user_id = $2
                 """,
                 session_id,
@@ -3501,7 +4558,31 @@ class MemoryService:
             )
             await conn.execute(
                 """
-                DELETE FROM rag_session_meta
+                DELETE FROM rag_tool_continuations
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                """
+                DELETE FROM rag_intent_checkpoints
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                """
+                DELETE FROM rag_tool_result_snapshots
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                """
+                DELETE FROM rag_posthoc_verifications
                 WHERE session_id = $1 AND user_id = $2
                 """,
                 session_id,
@@ -3510,6 +4591,27 @@ class MemoryService:
             result = await conn.execute(
                 """
                 DELETE FROM rag_conversations
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            # Session metadata is the lifecycle root for read cursors and the
+            # post-terminal accounting tree. Its cascade removes that tree
+            # before the accounting terminal FK would block event deletion.
+            await conn.execute(
+                """
+                DELETE FROM rag_session_meta
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            # The event log owns transcript replay and unread attention. It
+            # must not survive a successful user-owned session deletion.
+            await conn.execute(
+                """
+                DELETE FROM chat_run_events
                 WHERE session_id = $1 AND user_id = $2
                 """,
                 session_id,
@@ -3993,8 +5095,15 @@ class MemoryService:
                       AND (SELECT cnt FROM completed_turns) = 0
                       AND COALESCE(title_source, '') <> 'manual'
                       AND (
-                        COALESCE(title, '') = ''
-                        OR COALESCE(title_status, '') IN ('', 'pending', 'failed')
+                        (
+                            COALESCE(title, '') = ''
+                            AND title_updated_at IS NULL
+                        )
+                        OR COALESCE(title_status, '') IN ('', 'failed')
+                        OR (
+                            COALESCE(title_status, '') = 'pending'
+                            AND title_updated_at < NOW() - INTERVAL '5 minutes'
+                        )
                       )
                     RETURNING 1
                 )
@@ -4015,29 +5124,25 @@ class MemoryService:
         title_error: str | None,
         user_id: str | None = None,
     ) -> bool:
-        """Write generated title output unless a manual title won the race."""
+        """Complete a live session title unless deletion or a manual title won."""
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
             row = await conn.fetchrow(
                 """
-                INSERT INTO rag_session_meta (
-                    session_id, user_id, title, title_status, title_source,
-                    title_error, title_updated_at, updated_at
-                )
-                VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
-                ON CONFLICT (session_id) DO UPDATE SET
-                    user_id = EXCLUDED.user_id,
-                    title = EXCLUDED.title,
-                    title_status = EXCLUDED.title_status,
-                    title_source = EXCLUDED.title_source,
-                    title_error = EXCLUDED.title_error,
+                UPDATE rag_session_meta
+                SET
+                    title = $3,
+                    title_status = $4,
+                    title_source = $5,
+                    title_error = $6,
                     title_updated_at = NOW(),
                     updated_at = NOW()
-                WHERE rag_session_meta.user_id = EXCLUDED.user_id
-                  AND COALESCE(rag_session_meta.title_source, '') <> 'manual'
+                WHERE session_id = $1
+                  AND user_id = $2
+                  AND COALESCE(title_source, '') <> 'manual'
                   AND (
-                    COALESCE(rag_session_meta.title, '') = ''
-                    OR COALESCE(rag_session_meta.title_status, '') IN ('pending', 'failed')
+                    COALESCE(title, '') = ''
+                    OR COALESCE(title_status, '') IN ('pending', 'failed')
                   )
                 RETURNING 1 AS did_write
                 """,
@@ -4116,7 +5221,7 @@ class MemoryService:
                         c.query AS first_user_query,
                         COALESCE(
                             c.response_summary,
-                            c.markdown,
+                            c.answer_plain_text,
                             ''
                         ) AS assistant_response_excerpt
                     FROM rag_conversations AS c

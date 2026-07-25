@@ -5,21 +5,16 @@ These tests are pure string assertions — they do not exercise the LLM. The
 goal is to guarantee that:
 
 1. The four memory types are present in the taxonomy block.
-2. ``WHAT_NOT_TO_SAVE`` explicitly forbids ``[ref:...]`` tokens (the most
-   common foot-gun for a financial assistant).
+2. ``WHAT_NOT_TO_SAVE`` explicitly forbids turn-local evidence aliases and
+   attribution authoring markers.
 3. ``build_unified_system_prompt`` only injects the hygiene block when
    real memory content is available (cold-start prompts must stay lean).
-4. ``AI_CRITIC_SYSTEM_PROMPT`` enforces Rule F (memory-sourced numbers
-   are errors).
-5. ``SCOUT_SYNTHESIZER`` carries a MEMORY HANDLING contract so memory
+4. ``SCOUT_SYNTHESIZER`` carries a MEMORY HANDLING contract so memory
    never leaks into ``extracted_price`` / citations.
 """
 
 from __future__ import annotations
 
-import re
-
-from vestry.orchestrator.prompts.ai_critic import AI_CRITIC_SYSTEM_PROMPT
 from vestry.orchestrator.prompts.memory_taxonomy import (
     MEMORY_FRESHNESS_TEMPLATE,
     MEMORY_HYGIENE_SECTION,
@@ -51,8 +46,10 @@ def test_taxonomy_section_lists_four_types() -> None:
         )
 
 
-def test_what_not_to_save_blocks_ref_tokens() -> None:
-    assert "[ref:" in WHAT_NOT_TO_SAVE_SECTION
+def test_what_not_to_save_blocks_local_attribution_syntax() -> None:
+    assert "[value:" in WHAT_NOT_TO_SAVE_SECTION
+    assert "[cite:" in WHAT_NOT_TO_SAVE_SECTION
+    assert "global evidence IDs" in " ".join(WHAT_NOT_TO_SAVE_SECTION.split())
     # Live numbers (balances, runway) must also be explicitly out of bounds —
     # this is the most common reason agents over-save.
     lowered = WHAT_NOT_TO_SAVE_SECTION.lower()
@@ -65,7 +62,10 @@ def test_what_not_to_save_blocks_tax_legal_conclusions() -> None:
 
 def test_trusting_recall_demands_tool_reverification() -> None:
     assert "quant_" in TRUSTING_RECALL_SECTION
-    assert "[ref:" in TRUSTING_RECALL_SECTION
+    assert "[value:" in TRUSTING_RECALL_SECTION
+    assert "Memory is never an acceptable evidence source" in " ".join(
+        TRUSTING_RECALL_SECTION.split()
+    )
 
 
 def test_memory_hygiene_section_combines_all_three() -> None:
@@ -119,26 +119,6 @@ def test_build_system_prompt_includes_hygiene_when_memory_present() -> None:
     # Memory content must precede the hygiene block; otherwise the rules
     # arrive without the data they are meant to discipline.
     assert prompt.index(fake_memory) < prompt.index(MEMORY_HYGIENE_PROMPT_SECTION)
-
-
-# ---------------------------------------------------------------------------
-# AI critic
-# ---------------------------------------------------------------------------
-
-
-def test_ai_critic_prompt_has_memory_rule_f() -> None:
-    # Rule F is the bridge between PR1's prompt taxonomy and the critic's
-    # ability to reject drafts that quote memory as fact. The prompt is
-    # word-wrapped, so we match on whitespace-tolerant regex.
-    assert "F." in AI_CRITIC_SYSTEM_PROMPT
-    assert "Conversation History" in AI_CRITIC_SYSTEM_PROMPT
-    assert re.search(r"Memory\s+is\s+context", AI_CRITIC_SYSTEM_PROMPT) is not None
-
-
-def test_ai_critic_verdict_rules_include_rule_f() -> None:
-    # Without this update the critic would still parse Rule F's intent but
-    # never escalate to revise — defeating the point of adding it.
-    assert "B, C, D, or F" in AI_CRITIC_SYSTEM_PROMPT
 
 
 # ---------------------------------------------------------------------------

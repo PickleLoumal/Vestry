@@ -886,7 +886,6 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 name=f"{goal.title} savings ({str(goal.id)[:6]})",
                 type="asset",
-                subtype="goal_savings",
                 currency=currency,
                 opening_balance=Decimal("0"),
                 include_in_net_worth=True,

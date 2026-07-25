@@ -9,6 +9,9 @@ vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
   AccountsWorkspaceHeader: () => null,
 }))
 vi.mock('@/shared/api', () => ({ customFetch }))
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
 vi.mock('recharts', () => ({
   Bar: () => null,
   BarChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -22,8 +25,10 @@ vi.mock('recharts', () => ({
 import {
   AiUsagePage,
   fillUsageDays,
+  formatShadowCredits,
   formatUsageCost,
   formatUsageModelLabel,
+  formatUsageTableValue,
   resolveUsageRecentTotal,
   usageShowingRange,
 } from './AiUsagePage'
@@ -39,6 +44,11 @@ const usageResponse = {
     output_tokens: 20,
     reasoning_tokens: 3,
     total_tokens: 120,
+    shadow_credit_microcredits: 83_520,
+    shadow_cost_usd_ticks: 2_088_000,
+    glm_credit_microcredits: 83_520,
+    voyage_credit_microcredits: 0,
+    deepseek_credit_microcredits: 0,
   },
   daily: [
     {
@@ -49,6 +59,11 @@ const usageResponse = {
       output_tokens: 20,
       reasoning_tokens: 3,
       total_tokens: 120,
+      shadow_credit_microcredits: 83_520,
+      shadow_cost_usd_ticks: 2_088_000,
+      glm_credit_microcredits: 83_520,
+      voyage_credit_microcredits: 0,
+      deepseek_credit_microcredits: 0,
     },
   ],
   recent: [
@@ -57,6 +72,7 @@ const usageResponse = {
       created_at: '2026-07-18T08:00:00Z',
       scenario: 'chat',
       provider: 'glm',
+      provider_request_id: 'glm-provider-request-1',
       model: 'glm-5.2',
       model_label: 'glm-5.2-max',
       reasoning_effort: 'max',
@@ -68,6 +84,15 @@ const usageResponse = {
       cost_usd_ticks: 2_088_000,
       cost_source: 'estimated',
       duration_ms: 400,
+      run_id: 'run-1',
+      session_id: 'session-1',
+      credit_receipt_id: 'credit-receipt-1',
+      credit_microcredits: 83_520,
+      usage_kind: 'inference',
+      input_type: null,
+      credit_pricing_version: 'vestry-credit-usd-0.0025-v1',
+      provider_pricing_version: 'zai-on-demand-2026-07-18',
+      billing_scope: 'user',
     },
   ],
   recent_total: 603,
@@ -131,12 +156,14 @@ describe('AiUsagePage', () => {
       'Feature',
       'Model',
       'Tokens',
+      'Credits',
       'Cost',
     ])
     expect(tableView.getByText('glm-5.2-max')).toBeInTheDocument()
     expect(tableView.getByText('Chat')).toBeInTheDocument()
     expect(tableView.getByText('Session titles')).toBeInTheDocument()
     expect(tableView.getAllByText('120').length).toBeGreaterThan(0)
+    expect(tableView.getAllByText('0.084').length).toBeGreaterThan(0)
     expect(tableView.getAllByText('~$0.0002').length).toBeGreaterThan(0)
     // Default 30d includes both June + July fixture rows from the mock.
     expect(screen.getByText('Showing 1-2 of 2')).toBeInTheDocument()
@@ -209,6 +236,11 @@ describe('AiUsagePage', () => {
           output_tokens: 2,
           reasoning_tokens: 0,
           total_tokens: 12,
+          shadow_credit_microcredits: 0,
+          shadow_cost_usd_ticks: 0,
+          glm_credit_microcredits: 0,
+          voyage_credit_microcredits: 0,
+          deepseek_credit_microcredits: 0,
         },
         {
           date: '2026-07-18',
@@ -218,6 +250,11 @@ describe('AiUsagePage', () => {
           output_tokens: 3,
           reasoning_tokens: 1,
           total_tokens: 23,
+          shadow_credit_microcredits: 0,
+          shadow_cost_usd_ticks: 0,
+          glm_credit_microcredits: 0,
+          voyage_credit_microcredits: 0,
+          deepseek_credit_microcredits: 0,
         },
       ],
       '2026-07-16',
@@ -233,6 +270,15 @@ describe('AiUsagePage', () => {
     expect(formatUsageCost(37_756_000, 'estimated')).toBe('~$0.0038')
     expect(formatUsageCost(0, 'estimated')).toBe('Free')
     expect(formatUsageCost(null, null)).toBe('—')
+    expect(formatShadowCredits(83_520)).toBe('0.084')
+    expect(formatShadowCredits(48)).toBe('<0.001')
+    expect(formatShadowCredits(null)).toBe('—')
+  })
+
+  it('shows unavailable request charges as free in the usage table', () => {
+    expect(formatUsageTableValue('—')).toBe('Free')
+    expect(formatUsageTableValue('0.084')).toBe('0.084')
+    expect(formatUsageTableValue('~$0.0002')).toBe('~$0.0002')
   })
 
   it('formats model labels with effort suffixes', () => {

@@ -146,9 +146,10 @@ Do not put `Why:` or `How to apply:` in the same paragraph as the fact.
     "2026-05") before saving.</when_to_save>
     <how_to_use>Use to interpret ledger numbers and to choose which
     `quant_*` tools to call. Do not quote the numbers stored here in a
-    user-facing answer — re-fetch via tools and cite via `[ref:...]`.
-    The memory tells you what to look for; the tool gives you the
-    number.</how_to_use>
+    user-facing answer — re-fetch via tools. The synthesis layer renders
+    the live evidence value with a current-turn `[value:e_…]` alias and
+    the runtime persists the resulting claim/evidence graph. The memory
+    tells you what to look for; it is never the evidence.</how_to_use>
     <body_structure>Use the global Markdown body format. Lead with the
     fact and the date learned, then **Why:** (the reason or source) and
     **How to apply:** (which scenarios this should shape). Always note
@@ -232,8 +233,10 @@ Do not put `Why:` or `How to apply:` in the same paragraph as the fact.
 - Live numbers. Balances, PnL, exposure, runway months, recent expense
   totals — these belong to `quant_*` tools, not memory. They go stale
   within hours.
-- `[ref:...]` tokens or fact-row ids. Those identifiers only live for
-  the turn that produced them; they are meaningless next session.
+- Turn-local evidence aliases and authoring markers such as `[value:e_…]`
+  or `[cite:e_…,e_…]`. They are meaningful only during the current
+  synthesis turn. The runtime, not memory, resolves them to global
+  evidence IDs and persists the claim/evidence graph.
 - Single transactions or one-off purchases. Save the *pattern* if one
   exists; don't save the row.
 - Tax, legal, or regulatory advice as if it were settled. Jurisdictions
@@ -257,9 +260,9 @@ allocations, and life events captured weeks ago may have moved. Before
 acting on a recalled memory:
 
 - If the memory names a number (allocation, balance, threshold,
-  obligation amount): re-fetch via `quant_*` and cite the live number
-  via `[ref:...]`. Memory is never an acceptable citation source for
-  a number in the user-facing answer.
+  obligation amount): re-fetch via `quant_*` and render the live tool
+  evidence with its current-turn `[value:e_…]` alias. Memory is never an
+  acceptable evidence source for a quantity in the user-facing answer.
 - If the memory names an account, an account class, or a recurring
   cashflow: confirm it still exists in the ledger before recommending
   actions against it.

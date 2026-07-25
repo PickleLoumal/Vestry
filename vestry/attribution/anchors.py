@@ -1,0 +1,69 @@
+"""Canonical answer-anchor grammar for the attribution pipeline.
+
+Single source of truth for the authoring syntax the attribution compiler
+parses out of model/tool answer text:
+
+- inline anchors: ``[value:<alias>]`` and ``[cite:<alias>[,<alias>...]]``
+- block anchors:  ``[artifact:<artifact_id>]`` and ``[proposal:<group_id>]``,
+  which must be the only content of their Markdown block and compile into
+  ``ArtifactRefBlock`` / ``ProposalRefBlock``.
+
+Every producer of an anchor (proposal tools, artifact tools, server-owned
+answer construction) must author it through these helpers. No other module
+may spell the grammar by hand; the compiler imports ``MARKER_RE`` from here
+so parsing and authoring can never diverge again.
+"""
+
+from __future__ import annotations
+
+import re
+
+MARKER_RE = re.compile(
+    r"\[(?P<kind>value|cite|artifact|proposal):(?P<ids>[^\]\n]+)\]",
+    re.IGNORECASE,
+)
+
+# Block anchors are standalone Markdown paragraphs. Producers that emit more
+# than one anchor must separate them with a blank line so each parses as its
+# own block.
+BLOCK_ANCHOR_SEPARATOR = "\n\n"
+
+BLOCK_ANCHOR_RENDER_CONTRACT = (
+    "Place answer_token exactly once in the final answer, on its own line "
+    "with a blank line before and after it, at the semantic position where "
+    "the card belongs. Text before the token renders above the card and text "
+    "after it renders below; keep any relative wording consistent with that "
+    "position."
+)
+
+
+def _validated_reference_id(reference_id: str, *, kind: str) -> str:
+    normalized = reference_id.strip()
+    if not normalized or re.search(r"[\]\n,]", normalized):
+        raise ValueError(f"Invalid {kind} anchor reference id: {reference_id!r}")
+    return normalized
+
+
+def proposal_anchor(group_id: str) -> str:
+    """Author the canonical block anchor for a proposal group."""
+    return f"[proposal:{_validated_reference_id(group_id, kind='proposal')}]"
+
+
+def artifact_anchor(artifact_id: str) -> str:
+    """Author the canonical block anchor for an inline artifact."""
+    return f"[artifact:{_validated_reference_id(artifact_id, kind='artifact')}]"
+
+
+def value_anchor(alias: str) -> str:
+    """Author the canonical inline anchor for one evidence value."""
+    return f"[value:{_validated_reference_id(alias, kind='value')}]"
+
+
+__all__ = [
+    "BLOCK_ANCHOR_RENDER_CONTRACT",
+    "BLOCK_ANCHOR_SEPARATOR",
+    "MARKER_RE",
+    "artifact_anchor",
+    "proposal_anchor",
+    "value_anchor",
+]

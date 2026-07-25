@@ -133,7 +133,6 @@ async def test_categories_review_seeds_a_complete_cent_exact_budget_draft() -> N
             {
                 "draft_id": "cash-chase",
                 "name": "Chase checking",
-                "subtype": "checking",
                 "currency_code": "USD",
                 "balance": 8000,
             }

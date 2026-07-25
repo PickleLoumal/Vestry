@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -13,16 +13,11 @@ from vestry.agents.travel.calcs import (
     compare_travel_scenarios,
     compute_recovery_plan,
 )
-from vestry.orchestrator.models import ScoutDirectives
-
-if TYPE_CHECKING:
-    from vestry.agents.scout import ScoutAgent
-
-_BUDGET_SCENARIO_MULTIPLIERS: tuple[tuple[str, float, float, float], ...] = (
-    ("minimum", 0.60, 0.75, 0.90),
-    ("economy", 0.90, 1.00, 1.20),
-    ("comfortable", 1.20, 1.45, 1.80),
+from vestry.attribution.anchors import (
+    BLOCK_ANCHOR_RENDER_CONTRACT,
+    artifact_anchor,
 )
+
 _TRAVEL_AFFORDABILITY_SCENARIO_ORDER = (
     "user_budget",
     "minimum",
@@ -160,176 +155,9 @@ def _travel_affordability_artifact_id(destination: str | None = None) -> str:
     return f"travel_budget_affordability_{slug}"
 
 
-def _source_rows(payload: Any) -> list[dict[str, str]]:
-    if not isinstance(payload, dict):
-        return []
-    rows: list[dict[str, str]] = []
-    for url in payload.get("source_urls") or []:
-        if isinstance(url, str) and url:
-            rows.append({"url": url, "title": payload.get("query", "")})
-    return rows
-
-
-def _daily_cost_estimate(payload: dict[str, Any]) -> dict[str, Any] | None:
-    breakdown = payload.get("price_breakdown")
-    amount = None
-    if isinstance(breakdown, dict):
-        amount = breakdown.get("daily_cost") or breakdown.get("daily_budget")
-    numeric_amount = _coerce_float(amount)
-    if numeric_amount is None:
-        return None
-    source = (_source_rows(payload) or [{}])[0]
-    return {
-        "label": "Destination Daily Cost",
-        "amount": numeric_amount,
-        "currency": "",
-        "source": source,
-    }
-
-
-def _budget_scenarios_from_daily_cost(
-    *,
-    daily_cost_estimates: list[dict[str, Any]],
-    duration_days: int | None,
-    currency: str,
-    confidence: str,
-    sources: list[dict[str, str]],
-    style: str,
-) -> list[dict[str, Any]]:
-    if duration_days is None or duration_days <= 0:
-        return []
-
-    daily_values = [
-        amount
-        for estimate in daily_cost_estimates
-        if (amount := _coerce_float(estimate.get("amount"))) is not None
-    ]
-    if not daily_values:
-        return []
-
-    base_daily = sum(daily_values) / len(daily_values)
-    base_total = base_daily * duration_days
-    source_urls = [
-        url
-        for source in sources
-        if isinstance((url := source.get("url")), str) and url
-    ]
-
-    scenarios: list[dict[str, Any]] = []
-    for (
-        name,
-        low_multiplier,
-        mid_multiplier,
-        high_multiplier,
-    ) in _BUDGET_SCENARIO_MULTIPLIERS:
-        scenarios.append(
-            {
-                "name": name,
-                "amount_low": _money(base_total * low_multiplier),
-                "amount_mid": _money(base_total * mid_multiplier),
-                "amount_high": _money(base_total * high_multiplier),
-                "currency": currency,
-                "confidence": confidence,
-                "source_urls": source_urls,
-                "assumptions": [
-                    (
-                        "Rough trip-level estimate derived from destination daily-cost "
-                        f"evidence over {duration_days} days."
-                    ),
-                    f"Travel style requested: {style}.",
-                    (
-                        "Use as a budget band for affordability simulation, "
-                        "not as a booking quote."
-                    ),
-                ],
-            }
-        )
-    return scenarios
-
-
-async def travel_destination_cost_search_impl(
-    scout_agent: ScoutAgent,
-    destination: str,
-    origin: str = "",
-    duration_days: int | None = None,
-    style: str = "base",
-    lodging_style: str = "normal hotel",
-    currency: str = "HKD",
-    include_flights: bool = True,
-) -> dict[str, Any]:
-    queries = [
-        (
-            f"{destination} travel cost daily budget food hotel local transport "
-            f"activities {style} traveler"
-        ),
-        (
-            f"{destination} cost of living restaurant prices public transport "
-            f"tourist attractions {currency}"
-        ),
-    ]
-    if include_flights and origin:
-        queries.append(
-            f"{origin} to {destination} flights price tracking booking window "
-            f"{duration_days or ''} days"
-        )
-
-    sources: list[dict[str, str]] = []
-    research_summaries: list[dict[str, str]] = []
-    daily_cost_estimates: list[dict[str, Any]] = []
-    for query in queries:
-        payload = await scout_agent.execute(
-            ScoutDirectives(should_search=True, search_topic=query)
-        )
-        normalized = _normalize_output(payload)
-        if isinstance(normalized, dict):
-            sources.extend(_source_rows(normalized))
-            estimate = _daily_cost_estimate(normalized)
-            if estimate is not None:
-                estimate["currency"] = currency
-                daily_cost_estimates.append(estimate)
-            research_summaries.append(
-                {
-                    "query": query,
-                    "summary": str(normalized.get("summary") or ""),
-                }
-            )
-
-    unique_sources = list({row["url"]: row for row in sources}.values())
-    confidence = "medium" if len(unique_sources) >= 2 else "low"
-    budget_scenarios = _budget_scenarios_from_daily_cost(
-        daily_cost_estimates=daily_cost_estimates,
-        duration_days=duration_days,
-        currency=currency,
-        confidence=confidence,
-        sources=unique_sources,
-        style=style,
-    )
-    missing_inputs = [] if budget_scenarios else ["budget_scenarios"]
-    return {
-        "destination": destination,
-        "origin": origin,
-        "duration_days": duration_days,
-        "style": style,
-        "lodging_style": lodging_style,
-        "currency": currency,
-        "sources": unique_sources,
-        "research_summaries": research_summaries,
-        "budget_scenarios": budget_scenarios,
-        "daily_cost_estimates": daily_cost_estimates,
-        "lodging_estimates": [],
-        "food_estimates": [],
-        "local_transport_estimates": [],
-        "activity_estimates": [],
-        "hidden_cost_notes": [],
-        "seasonality_notes": [],
-        "confidence": confidence,
-        "missing_inputs": missing_inputs,
-    }
-
-
 async def travel_budget_builder_impl(
     scenarios: list[dict[str, Any]],
-    currency: str = "HKD",
+    currency: str,
 ) -> dict[str, Any]:
     built = [
         _normalize_output(build_travel_budget(TravelBudgetInput(**scenario)))
@@ -356,7 +184,7 @@ async def travel_scenario_compare_impl(
 async def travel_budget_affordability_table_impl(
     scenarios: list[dict[str, Any]],
     *,
-    currency: str = "HKD",
+    currency: str,
     liquid_assets: float | None = None,
     prepaid_amount: float = 0.0,
     monthly_recovery_capacity: float | None = None,
@@ -456,14 +284,13 @@ async def travel_budget_affordability_table_impl(
             "rows": rows,
             "currency": currency,
         },
-        "provenance_ids": [],
+        "source_ids": [],
         "metadata": {
             "inline": True,
             "placement": "after_intro",
             "table_kind": "travel_budget_affordability",
         },
     }
-    answer_token = f"{{{{ARTIFACT:{artifact['artifact_id']}}}}}"
     return {
         "table_kind": "travel_budget_affordability",
         "currency": currency,
@@ -477,16 +304,16 @@ async def travel_budget_affordability_table_impl(
             "type": "artifact_ref",
             "artifact_id": artifact["artifact_id"],
         },
-        "answer_token": answer_token,
+        "answer_token": artifact_anchor(str(artifact["artifact_id"])),
         "render_contract": (
-            "Place answer_token exactly once in the final answer where this GenUI "
-            "table should appear. Do not recreate these rows as a Markdown table."
+            BLOCK_ANCHOR_RENDER_CONTRACT
+            + " Do not recreate these rows as a Markdown table."
         ),
     }
 
 
 async def travel_recovery_plan_impl(**kwargs: Any) -> dict[str, Any]:
-    currency = str(kwargs.pop("currency", "HKD"))
+    currency = str(kwargs.pop("currency"))
     recovery = compute_recovery_plan(**kwargs)
     return {
         "currency": currency,

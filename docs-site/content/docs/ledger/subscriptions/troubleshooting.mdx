@@ -1,0 +1,134 @@
+---
+title: Troubleshoot subscriptions
+description: Diagnose schedule, matching, cost, currency, posting, and Vestry Intelligence proposal issues.
+---
+
+Start with the subscription definition, then inspect the owning ledger transactions. Changing the schedule should not be the first response to an unexplained charge.
+
+## Next charge looks wrong
+
+Check:
+
+- billing anchor;
+- frequency;
+- active state;
+- subscription creation date;
+- paid occurrence dates;
+- recently matched transactions;
+- profile timezone and ledger-local date.
+
+A month-end anchor can move to the last valid day of a shorter month. An overdue occurrence remains next until Vestry recognizes it as paid or the underlying definition is corrected.
+
+## A charge is still overdue
+
+Open the account activity and look for the provider charge.
+
+If it exists, compare:
+
+- charged account;
+- transaction description;
+- amount;
+- billing or original currency;
+- transaction date relative to the canonical occurrence.
+
+A transaction with different wording, amount, currency, or account may not satisfy conservative matching. Do not move the anchor solely to remove the warning.
+
+If no provider charge exists, determine whether the service was cancelled, payment failed, auto-post was disabled, or the scheduled date is incorrect.
+
+## Auto-post created no charge
+
+Confirm that the subscription is:
+
+- active;
+- configured for auto-post;
+- due on or before the run date;
+- associated with a valid ledger account;
+- not already represented by a paid occurrence.
+
+For cross-currency subscriptions, verify that Vestry can obtain an occurrence-date FX rate for the billing and account currencies.
+
+Run auto-post again only after checking whether a transaction was already created. Repeated runs are idempotent for exact recognized occurrences, but a manually entered charge that does not match the canonical occurrence date can still leave the schedule open.
+
+## Auto-post processed more than the open subscription
+
+This is expected behavior. **Run auto-post** invokes the ledger-wide subscription posting pass, including when selected from a subscription detail page.
+
+Review the returned count and every affected transaction. The action is not scoped to the currently displayed subscription.
+
+## Only some due charges posted
+
+Each occurrence is processed independently. A failure for one subscription does not roll back successful transactions for other subscriptions.
+
+Inspect which subscriptions advanced and which remain overdue. Check account validity, currency conversion, schedule fields, and transaction validation for the failed item.
+
+## A duplicate charge appeared
+
+Determine whether one charge came from:
+
+- subscription auto-post;
+- manual transaction entry;
+- another import or bookkeeping workflow;
+- a second subscription definition for the same provider.
+
+Auto-posted occurrences use stable identifiers. Manual activity only suppresses a scheduled occurrence when it satisfies the matching rules and is recorded on the canonical occurrence date. A nearby manual date may be associated in Vestry Intelligence's payment projection without suppressing the stricter auto-post occurrence.
+
+Correct or remove the unintended transaction through the transaction workflow. Then verify the subscription's paid occurrence and next charge. Do not delete the subscription merely to conceal the duplicate.
+
+## Monthly burn looks wrong
+
+Check:
+
+- periodic amount;
+- frequency;
+- active state;
+- billing currency;
+- reporting currency;
+- availability of the required FX rates.
+
+The normalized monthly factors are `52 ÷ 12` for weekly, `1` for monthly, `1 ÷ 3` for quarterly, and `1 ÷ 12` for yearly subscriptions.
+
+A `+` beside the total means only part of the active set was converted. **FX pending** means none of the required conversions were available.
+
+## Paid totals look incomplete
+
+Paid-this-year and lifetime-matched values depend on transactions the client can load and associate with the subscription.
+
+Older activity can be missed when:
+
+- the description changed;
+- the charged account changed;
+- imported rows lack subscription identity;
+- amount or currency differs;
+- the available transaction window does not include the charge.
+
+Use the ledger transaction view for a complete manual investigation. Do not treat an empty matched history as proof that the provider was never paid.
+
+## Price drift looks wrong
+
+Inspect the latest matched transaction and confirm it belongs to the service. Check original and settled currencies for cross-currency charges.
+
+A partial-period bill, refund, discount, tax adjustment, or plan change can produce real drift without requiring the expected periodic amount to change.
+
+Update the subscription amount only when it describes the provider's new recurring price.
+
+## Vestry Intelligence selected the wrong record
+
+Do not approve the proposal.
+
+Ask Vestry to search again and identify the subscription using its name, source URL, amount, frequency, and account. Weak or multiple matches should be presented for your selection rather than guessed.
+
+## A proposal is missing required information
+
+A new subscription proposal should contain name, amount, currency, frequency, billing anchor, account, category, tags, auto-post, and active state.
+
+Reject an incomplete or incorrectly scoped proposal. Provide the missing decision and ask Vestry to prepare a new one.
+
+## The provider keeps charging after pause or delete
+
+Vestry controls the ledger definition, not the external service.
+
+Pause and delete do not contact the provider. Cancel or modify the service through the provider's own account, then update Vestry to reflect the real state.
+
+## Historical transactions remain after deletion
+
+This is expected. Subscription deletion removes the recurring definition only. Historical transactions and journal entries remain part of the ledger unless separately corrected through their owning workflows.

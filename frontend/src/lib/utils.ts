@@ -21,7 +21,7 @@ function normalizeCurrencyDisplayValue(value: number, maximumFractionDigits: num
 
 export function formatCurrency(
   num: number,
-  currency = 'HKD',
+  currency: string,
   options?: FormatCurrencyOptions
 ): string {
   const minFD = options?.minimumFractionDigits ?? 0
@@ -35,8 +35,11 @@ export function formatCurrency(
   }).format(normalizedValue)
 }
 
-export function parseLedgerAmount(str: string): { amount: number; currency: string } {
-  if (!str) return { amount: 0, currency: 'HKD' }
+export function parseLedgerAmount(
+  str: string,
+  reportingCurrency: string
+): { amount: number; currency: string } {
+  if (!str) return { amount: 0, currency: reportingCurrency }
 
   // Match numbers with optional commas, decimals, and negative sign
   // Examples: "90,000.00 HKD", "-1,234.56 USD", "1234 CNY"
@@ -51,10 +54,10 @@ export function parseLedgerAmount(str: string): { amount: number; currency: stri
   const numMatch = str.match(/([-]?[\d,]+\.?\d*)/)
   if (numMatch) {
     const numStr = numMatch[1].replace(/,/g, '')
-    return { amount: Number.parseFloat(numStr), currency: 'HKD' }
+    return { amount: Number.parseFloat(numStr), currency: reportingCurrency }
   }
 
-  return { amount: 0, currency: 'HKD' }
+  return { amount: 0, currency: reportingCurrency }
 }
 
 export function delay(ms: number): Promise<void> {

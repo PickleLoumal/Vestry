@@ -4,6 +4,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -11,14 +12,14 @@ from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     normalize_ask_user_question_arguments,
 )
-from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+from vestry.orchestrator.tool_contract import ResourceClaim, ToolDef, ToolHandler
 from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
     prepare_tool_result,
-    project_model_output,
+    project_tool_model_output,
 )
 from vestry.orchestrator.tool_runtime_context import (
     reset_active_tool_runtime_state,
@@ -32,12 +33,14 @@ from vestry.runtime.skills.hooks import SkillHookEngine, get_skill_hook_engine
 class BufferedToolCall:
     index: int
     call_id: str
-    tool_name: str
+    wire_tool_name: str
+    effective_tool_name: str
+    tool_ref: str
     arguments: dict[str, Any]
     tool_def: ToolDef | None
     handler: ToolHandler
     permission: PermissionDecision | None
-    is_concurrent_safe: bool | None = None
+    resource_claims: tuple[ResourceClaim, ...] = ()
     interrupt_behavior: Literal["cancel", "block"] | None = None
     deadline_seconds: float | None = None
     item_id: str | None = None
@@ -95,7 +98,7 @@ class SchedulerToolResult:
     output: Any
     model_output: Any
     duration_ms: int
-    facts: list[dict[str, Any]] | None = None
+    evidence: list[dict[str, Any]] | None = None
     execution_group: SchedulerExecutionGroup | None = None
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
     item_id: str | None = field(default=None, compare=False)
@@ -120,6 +123,14 @@ SchedulerEvent = (
     | SchedulerToolResult
 )
 SchedulerEventSink = Callable[[SchedulerEvent], None]
+_active_provider_turn: ContextVar[int] = ContextVar(
+    "vestry_active_tool_provider_turn",
+    default=0,
+)
+
+
+def get_active_tool_provider_turn() -> int:
+    return _active_provider_turn.get()
 
 
 def _emit_scheduler_event(
@@ -158,14 +169,14 @@ class ToolSchedulerV2:
         tool_result_store: FileToolResultStore | None = None,
         aggregate_result_budget_chars: int | None = 60_000,
         max_concurrency: int = 4,
-        record_discovered_tool_names: Callable[[Any], None] | None = None,
+        record_discovery_grants: Callable[[Any, int], None] | None = None,
         skill_hook_engine: SkillHookEngine | None = None,
     ) -> None:
         self._tool_runtime_state = tool_runtime_state
         self._tool_result_store = tool_result_store
         self._aggregate_result_budget_chars = aggregate_result_budget_chars
         self._max_concurrency = max(1, max_concurrency)
-        self._record_discovered_tool_names = record_discovered_tool_names
+        self._record_discovery_grants = record_discovery_grants
         self._skill_hook_engine = skill_hook_engine or get_skill_hook_engine()
 
     async def execute_turn(
@@ -200,12 +211,12 @@ class ToolSchedulerV2:
         index = 0
         while index < len(calls):
             call = calls[index]
-            if _should_defer_proposal_until_after_ask(call, calls[index + 1 :]):
+            if _should_sequence_proposal_after_ask(call, calls[index + 1 :]):
                 _emit_scheduler_event(
                     ordered_events,
                     SchedulerToolStart(
                         call_id=call.call_id,
-                        tool_name=call.tool_name,
+                        tool_name=call.effective_tool_name,
                         arguments=dict(call.arguments),
                         tool_def=call.tool_def,
                         item_id=call.item_id,
@@ -220,10 +231,10 @@ class ToolSchedulerV2:
                         output={
                             "kind": "tool_deferred",
                             "status": "not_executed",
-                            "tool_name": call.tool_name,
+                            "tool_name": call.effective_tool_name,
                             "reason": "requires_clarification",
                             "summary": (
-                                f"{call.tool_name} was deferred until the "
+                                f"{call.effective_tool_name} was deferred until the "
                                 "requested clarification is answered."
                             ),
                         },
@@ -244,7 +255,7 @@ class ToolSchedulerV2:
                     ordered_events,
                     SchedulerPermissionResolved(
                         call_id=call.call_id,
-                        tool_name=call.tool_name,
+                        tool_name=call.effective_tool_name,
                         decision="deny",
                         reason=permission.reason,
                         matched_rule=permission.rule_id,
@@ -259,7 +270,7 @@ class ToolSchedulerV2:
                     ToolOutcomeAdapter.function_call_output(
                         call_id=call.call_id,
                         output=ToolOutcomeAdapter.permission_payload(
-                            tool_name=call.tool_name,
+                            tool_name=call.effective_tool_name,
                             decision=permission,
                         ),
                     )
@@ -275,7 +286,7 @@ class ToolSchedulerV2:
                         ordered_events,
                         SchedulerToolStart(
                             call_id=call.call_id,
-                            tool_name=call.tool_name,
+                            tool_name=call.effective_tool_name,
                             arguments=dict(call.arguments),
                             tool_def=call.tool_def,
                             item_id=call.item_id,
@@ -287,7 +298,9 @@ class ToolSchedulerV2:
                     turn_result_chars = self._record_raw_result(
                         _RawToolExecution(
                             call=call,
-                            output=_execution_error_output(call.tool_name, exc),
+                            output=_execution_error_output(
+                                call.effective_tool_name, exc
+                            ),
                             duration_ms=0,
                         ),
                         ordered_events=ordered_events,
@@ -300,7 +313,9 @@ class ToolSchedulerV2:
                     continue
                 request = {
                     "call_id": call.call_id,
-                    "tool_name": call.tool_name,
+                    "tool_name": call.effective_tool_name,
+                    "wire_tool_name": call.wire_tool_name,
+                    "tool_ref": call.tool_ref,
                     "arguments": request_arguments,
                     "reason": permission.reason,
                     "matched_rule": permission.rule_id,
@@ -317,7 +332,7 @@ class ToolSchedulerV2:
                     ordered_events,
                     SchedulerPermissionRequest(
                         call_id=call.call_id,
-                        tool_name=call.tool_name,
+                        tool_name=call.effective_tool_name,
                         arguments=request_arguments,
                         reason=permission.reason,
                         matched_rule=permission.rule_id,
@@ -333,7 +348,6 @@ class ToolSchedulerV2:
 
             group = [call]
             index += 1
-            current_is_concurrent_safe = _is_concurrent_safe(call)
             while index < len(calls):
                 next_call = calls[index]
                 next_permission = next_call.permission
@@ -342,7 +356,7 @@ class ToolSchedulerV2:
                     "deny",
                 }:
                     break
-                if _is_concurrent_safe(next_call) != current_is_concurrent_safe:
+                if any(_claims_conflict(next_call, grouped) for grouped in group):
                     break
                 group.append(next_call)
                 index += 1
@@ -391,11 +405,10 @@ class ToolSchedulerV2:
         ordered_events: list[SchedulerEvent] = []
         output_map: dict[str, dict[str, Any]] = {}
         execution_groups = {
-            call.call_id: _execution_group_for_call(group, call)
-            for call in group
+            call.call_id: _execution_group_for_call(group, call) for call in group
         }
 
-        if group and _is_concurrent_safe(group[0]):
+        if len(group) > 1:
             for call in group:
                 permission = call.permission
                 if permission is not None and permission.decision == "passthrough":
@@ -403,7 +416,7 @@ class ToolSchedulerV2:
                         ordered_events,
                         SchedulerPermissionResolved(
                             call_id=call.call_id,
-                            tool_name=call.tool_name,
+                            tool_name=call.effective_tool_name,
                             decision="passthrough",
                             reason=permission.reason,
                             matched_rule=permission.rule_id,
@@ -414,34 +427,16 @@ class ToolSchedulerV2:
                         ),
                         event_sink=event_sink,
                     )
-            for call in group:
-                _emit_scheduler_event(
-                    ordered_events,
-                    SchedulerToolStart(
-                        call_id=call.call_id,
-                        tool_name=call.tool_name,
-                        arguments=dict(call.arguments),
-                        execution_group=execution_groups[call.call_id],
-                        tool_def=call.tool_def,
-                        item_id=call.item_id,
-                        output_index=call.output_index,
-                        provider_turn=call.provider_turn,
-                    ),
-                    event_sink=event_sink,
-                )
             raw_results_by_call_id: dict[str, _RawToolExecution] = {}
             async for raw_result in self._stream_parallel_group(
                 group,
                 has_permission_interrupt=has_permission_interrupt,
                 execution_groups=execution_groups,
+                ordered_events=ordered_events,
+                session_id=session_id,
+                event_sink=event_sink,
             ):
                 raw_results_by_call_id[raw_result.call.call_id] = raw_result
-                self._emit_raw_result_event(
-                    raw_result,
-                    ordered_events=ordered_events,
-                    session_id=session_id,
-                    event_sink=event_sink,
-                )
 
             # UI lifecycle follows actual completion time. Provider outputs and
             # aggregate-result budgeting remain deterministic in the model's
@@ -463,7 +458,7 @@ class ToolSchedulerV2:
                     ordered_events,
                     SchedulerPermissionResolved(
                         call_id=call.call_id,
-                        tool_name=call.tool_name,
+                        tool_name=call.effective_tool_name,
                         decision="passthrough",
                         reason=permission.reason,
                         matched_rule=permission.rule_id,
@@ -478,7 +473,7 @@ class ToolSchedulerV2:
                 ordered_events,
                 SchedulerToolStart(
                     call_id=call.call_id,
-                    tool_name=call.tool_name,
+                    tool_name=call.effective_tool_name,
                     arguments=dict(call.arguments),
                     execution_group=execution_groups[call.call_id],
                     tool_def=call.tool_def,
@@ -538,14 +533,14 @@ class ToolSchedulerV2:
         event_sink: SchedulerEventSink | None,
     ) -> None:
         output = raw_result.output
-        if self._record_discovered_tool_names is not None:
-            self._record_discovered_tool_names(output)
+        if self._record_discovery_grants is not None:
+            self._record_discovery_grants(output, raw_result.call.provider_turn)
 
         summary = ToolOutcomeAdapter.summary(
-            raw_result.call.tool_name,
+            raw_result.call.effective_tool_name,
             raw_result.output,
         )
-        facts = ToolOutcomeAdapter.facts(raw_result.output)
+        evidence = ToolOutcomeAdapter.evidence(raw_result.output)
         event_output = raw_result.output
         event_model_output = raw_result.output
         results = (
@@ -561,9 +556,9 @@ class ToolSchedulerV2:
             and self._tool_result_store is not None
             and len(
                 json.dumps(
-                    project_model_output(
+                    project_tool_model_output(
                         raw_result.output,
-                        results.model_view if results is not None else "full",
+                        raw_result.call.tool_def,
                     ),
                     ensure_ascii=False,
                     separators=(",", ":"),
@@ -574,7 +569,7 @@ class ToolSchedulerV2:
         ):
             live_prepared = prepare_tool_result(
                 call_id=raw_result.call.call_id,
-                tool_name=raw_result.call.tool_name,
+                tool_name=raw_result.call.effective_tool_name,
                 output=raw_result.output,
                 tool_def=raw_result.call.tool_def,
                 tool_result_store=self._tool_result_store,
@@ -588,12 +583,12 @@ class ToolSchedulerV2:
             event_model_output = live_prepared.model_output
         result_event = SchedulerToolResult(
             call_id=raw_result.call.call_id,
-            tool_name=raw_result.call.tool_name,
+            tool_name=raw_result.call.effective_tool_name,
             summary=summary,
             output=event_output,
             model_output=event_model_output,
             duration_ms=raw_result.duration_ms,
-            facts=facts,
+            evidence=evidence,
             execution_group=raw_result.execution_group,
             tool_def=raw_result.call.tool_def,
             item_id=raw_result.call.item_id,
@@ -615,12 +610,12 @@ class ToolSchedulerV2:
         current_turn_chars: int,
     ) -> int:
         summary = ToolOutcomeAdapter.summary(
-            raw_result.call.tool_name,
+            raw_result.call.effective_tool_name,
             raw_result.output,
         )
         prepared_output = prepare_tool_result(
             call_id=raw_result.call.call_id,
-            tool_name=raw_result.call.tool_name,
+            tool_name=raw_result.call.effective_tool_name,
             output=raw_result.output,
             tool_def=raw_result.call.tool_def,
             tool_result_store=self._tool_result_store,
@@ -643,12 +638,29 @@ class ToolSchedulerV2:
         *,
         has_permission_interrupt: bool,
         execution_groups: Mapping[str, SchedulerExecutionGroup | None],
+        ordered_events: list[SchedulerEvent],
+        session_id: str | None,
+        event_sink: SchedulerEventSink | None,
     ) -> AsyncIterator[_RawToolExecution]:
         semaphore = asyncio.Semaphore(self._max_concurrency)
 
         async def _run(call: BufferedToolCall) -> _RawToolExecution:
             async with semaphore:
-                return await self._execute_call(
+                _emit_scheduler_event(
+                    ordered_events,
+                    SchedulerToolStart(
+                        call_id=call.call_id,
+                        tool_name=call.effective_tool_name,
+                        arguments=dict(call.arguments),
+                        execution_group=execution_groups[call.call_id],
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
+                    ),
+                    event_sink=event_sink,
+                )
+                raw_result = await self._execute_call(
                     call,
                     cancel_on_interrupt=(
                         has_permission_interrupt
@@ -656,6 +668,17 @@ class ToolSchedulerV2:
                     ),
                     execution_group=execution_groups[call.call_id],
                 )
+                # Publish completion before releasing the execution slot. This
+                # keeps ``tool_start`` truthful and prevents a queued tool from
+                # appearing to overlap a handler that has already finished but
+                # whose result has not yet reached the runtime stream.
+                self._emit_raw_result_event(
+                    raw_result,
+                    ordered_events=ordered_events,
+                    session_id=session_id,
+                    event_sink=event_sink,
+                )
+                return raw_result
 
         tasks = [asyncio.create_task(_run(call)) for call in group]
         try:
@@ -674,23 +697,40 @@ class ToolSchedulerV2:
         cancel_on_interrupt: bool,
         execution_group: SchedulerExecutionGroup | None = None,
     ) -> _RawToolExecution:
+        token = _active_provider_turn.set(call.provider_turn)
+        try:
+            return await self._execute_call_body(
+                call,
+                cancel_on_interrupt=cancel_on_interrupt,
+                execution_group=execution_group,
+            )
+        finally:
+            _active_provider_turn.reset(token)
+
+    async def _execute_call_body(
+        self,
+        call: BufferedToolCall,
+        *,
+        cancel_on_interrupt: bool,
+        execution_group: SchedulerExecutionGroup | None = None,
+    ) -> _RawToolExecution:
         started_at = time.perf_counter()
 
         decision = self._skill_hook_engine.pre_tool_call(
-            call.tool_name,
+            call.effective_tool_name,
             dict(call.arguments),
             state=self._tool_runtime_state,
         )
         if not decision.allow:
             duration_ms = int((time.perf_counter() - started_at) * 1000)
             blocked_output = decision.error_output or _skill_block_output(
-                tool_name=call.tool_name,
+                tool_name=call.effective_tool_name,
                 reason=decision.reason,
             )
             return _RawToolExecution(
                 call=call,
                 output=self._skill_hook_engine.post_tool_call(
-                    call.tool_name,
+                    call.effective_tool_name,
                     blocked_output,
                     state=self._tool_runtime_state,
                 ),
@@ -704,7 +744,9 @@ class ToolSchedulerV2:
         )
 
         if cancel_on_interrupt:
-            task = asyncio.create_task(call.handler(effective_arguments))
+            task = asyncio.create_task(
+                call.handler(effective_arguments, call_id=call.call_id)
+            )
             for _ in range(2):
                 await asyncio.sleep(0)
                 if task.done():
@@ -718,8 +760,8 @@ class ToolSchedulerV2:
                 return _RawToolExecution(
                     call=call,
                     output=self._skill_hook_engine.post_tool_call(
-                        call.tool_name,
-                        _cancelled_output(call.tool_name),
+                        call.effective_tool_name,
+                        _cancelled_output(call.effective_tool_name),
                         state=self._tool_runtime_state,
                     ),
                     duration_ms=duration_ms,
@@ -730,8 +772,8 @@ class ToolSchedulerV2:
                 return _RawToolExecution(
                     call=call,
                     output=self._skill_hook_engine.post_tool_call(
-                        call.tool_name,
-                        _execution_error_output(call.tool_name, exc),
+                        call.effective_tool_name,
+                        _execution_error_output(call.effective_tool_name, exc),
                         state=self._tool_runtime_state,
                     ),
                     duration_ms=duration_ms,
@@ -741,7 +783,7 @@ class ToolSchedulerV2:
             return _RawToolExecution(
                 call=call,
                 output=self._skill_hook_engine.post_tool_call(
-                    call.tool_name,
+                    call.effective_tool_name,
                     output,
                     state=self._tool_runtime_state,
                 ),
@@ -753,21 +795,24 @@ class ToolSchedulerV2:
             deadline_seconds = _deadline_seconds(call)
             if deadline_seconds is not None:
                 output = await asyncio.wait_for(
-                    call.handler(effective_arguments),
+                    call.handler(effective_arguments, call_id=call.call_id),
                     timeout=deadline_seconds,
                 )
             else:
-                output = await call.handler(effective_arguments)
+                output = await call.handler(
+                    effective_arguments,
+                    call_id=call.call_id,
+                )
         except asyncio.TimeoutError:
-            output = _timeout_output(call.tool_name, deadline_seconds)
+            output = _timeout_output(call.effective_tool_name, deadline_seconds)
         except Exception as exc:
-            output = _execution_error_output(call.tool_name, exc)
+            output = _execution_error_output(call.effective_tool_name, exc)
 
         duration_ms = int((time.perf_counter() - started_at) * 1000)
         return _RawToolExecution(
             call=call,
             output=self._skill_hook_engine.post_tool_call(
-                call.tool_name,
+                call.effective_tool_name,
                 output,
                 state=self._tool_runtime_state,
             ),
@@ -788,7 +833,7 @@ def _execution_group_for_call(
         candidate
         for candidate in group
         if not is_user_hidden_tool_call(
-            tool_name=candidate.tool_name,
+            tool_name=candidate.effective_tool_name,
             arguments=candidate.arguments,
         )
     )
@@ -800,7 +845,7 @@ def _execution_group_for_call(
         if call in group:
             return None
         raise ValueError("tool call does not belong to execution group") from exc
-    is_parallel = len(group) > 1 and _is_concurrent_safe(group[0])
+    is_parallel = len(group) > 1
     if not is_parallel:
         return None
     return SchedulerExecutionGroup(
@@ -862,7 +907,7 @@ def _skill_block_output(*, tool_name: str, reason: str | None) -> dict[str, Any]
 
 
 def _normalize_permission_request_arguments(call: BufferedToolCall) -> dict[str, Any]:
-    if call.tool_name == ASK_USER_QUESTION_TOOL_NAME:
+    if call.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME:
         return normalize_ask_user_question_arguments(
             call.arguments,
             request_id=call.call_id,
@@ -877,14 +922,14 @@ def _normalize_permission_request_arguments(call: BufferedToolCall) -> dict[str,
     return dict(call.arguments)
 
 
-def _should_defer_proposal_until_after_ask(
+def _should_sequence_proposal_after_ask(
     call: BufferedToolCall,
     remaining_calls: tuple[BufferedToolCall, ...],
 ) -> bool:
     if not _is_proposal_call(call):
         return False
     return any(
-        candidate.tool_name == ASK_USER_QUESTION_TOOL_NAME
+        candidate.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME
         for candidate in remaining_calls
     )
 
@@ -896,12 +941,21 @@ def _is_proposal_call(call: BufferedToolCall) -> bool:
     )
 
 
-def _is_concurrent_safe(call: BufferedToolCall) -> bool:
-    if call.is_concurrent_safe is not None:
-        return call.is_concurrent_safe
-    if call.tool_def is not None:
-        return bool(call.tool_def.semantics.is_concurrent_safe(None))
-    return True
+def _claims_conflict(left: BufferedToolCall, right: BufferedToolCall) -> bool:
+    for left_claim in left.resource_claims:
+        for right_claim in right.resource_claims:
+            if left_claim.resource_type != right_claim.resource_type:
+                continue
+            ids_overlap = (
+                left_claim.resource_id == "*"
+                or right_claim.resource_id == "*"
+                or left_claim.resource_id == right_claim.resource_id
+            )
+            if ids_overlap and (
+                left_claim.access == "write" or right_claim.access == "write"
+            ):
+                return True
+    return False
 
 
 def _interrupt_behavior(call: BufferedToolCall) -> Literal["cancel", "block"]:

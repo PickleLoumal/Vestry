@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  CHAT_MODEL_PROVIDERS,
+  chatModelIdForEffort,
+  chatModelReasoningEffort,
+  getModelById,
+  isAllowedChatModelId,
+  providerForChatModel,
+} from './chatModelSelection'
+
+describe('DeepSeek V4 chat model selection', () => {
+  it('keeps provider, model, and effort in one canonical profile id', () => {
+    const provider = CHAT_MODEL_PROVIDERS.find((item) => item.key === 'deepseek-v4-pro')
+    if (!provider) throw new Error('DeepSeek V4 Pro is missing from the chat catalog')
+
+    const modeId = chatModelIdForEffort(provider, 'max')
+    expect(modeId).toBe('deepseek-v4-pro-effort-max')
+    expect(isAllowedChatModelId(modeId)).toBe(true)
+    expect(chatModelReasoningEffort(modeId)).toBe('max')
+    expect(providerForChatModel(modeId).key).toBe('deepseek-v4-pro')
+    expect(getModelById(modeId)).toEqual({
+      id: modeId,
+      provider: 'deepseek',
+      providerModel: 'deepseek-v4-pro',
+      label: 'DeepSeek V4 Pro',
+    })
+  })
+})
+
+describe('Qwen 3.6 chat model selection', () => {
+  it('exposes the provider-native direct and thinking profiles', () => {
+    const provider = CHAT_MODEL_PROVIDERS.find((item) => item.key === 'qwen3.6-27b')
+    if (!provider) throw new Error('Qwen 3.6 27B is missing from the chat catalog')
+
+    expect(chatModelIdForEffort(provider, 'off')).toBe('qwen3.6-27b')
+    const thinkingMode = chatModelIdForEffort(provider, 'high')
+    expect(thinkingMode).toBe('qwen3.6-27b-thinking')
+    expect(isAllowedChatModelId(thinkingMode)).toBe(true)
+    expect(chatModelReasoningEffort(thinkingMode)).toBe('high')
+    expect(providerForChatModel(thinkingMode).key).toBe('qwen3.6-27b')
+    expect(getModelById(thinkingMode)).toEqual({
+      id: thinkingMode,
+      provider: 'qwen',
+      providerModel: 'Qwen3.6-27B',
+      label: 'Qwen 3.6 27B',
+    })
+  })
+})

@@ -5,7 +5,7 @@ import {
   type DesktopApiKeysSaveState,
 } from '@/components/desktop/DesktopApiKeysCard'
 import { Button } from '@/components/ui/Button'
-import { AiSettingIcon } from '@hugeicons/core-free-icons'
+import { Key01Icon } from '@hugeicons/core-free-icons'
 import { useState } from 'react'
 
 const INITIAL_SAVE_STATE: DesktopApiKeysSaveState = { hasChanges: false, isSaving: false }
@@ -15,7 +15,7 @@ export function AiProviderKeysPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'AI providers', icon: AiSettingIcon }]} />
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'API Keys', icon: Key01Icon }]} />
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-10 lg:px-16 lg:pt-12">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
@@ -35,6 +35,7 @@ export function AiProviderKeysPage() {
         <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
           <Button
             type="submit"
+            size="sm"
             form={DESKTOP_API_KEYS_FORM_ID}
             disabled={!saveState.hasChanges || saveState.isSaving}
           >

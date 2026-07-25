@@ -75,32 +75,80 @@ def test_format_skill_catalog_names_only_fallback() -> None:
 
 
 def test_skill_runtime_section_has_general_blocking_mandate() -> None:
-    # Layer 2: beyond the fact-citation rule, the protocol must carry a
-    # Claude-Code-style general mandate so that matching ANY listed skill is a
-    # blocking requirement before user-visible conclusions.
+    # Claim attribution is an internal, always-loaded protocol. It must not
+    # depend on the classifier recommending it or on the model electing to call
+    # Skill before it starts writing tool-backed conclusions.
     section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
     assert "BLOCKING REQUIREMENT" in section
     assert "user-visible conclusions" in section
-    # The original fact-citation rule (rule 1) must still be present.
-    assert "fact-citation" in section
+    assert "Always-loaded internal protocols" in section
+    assert "`fact-citation`" in section
+    assert "## Evidence authoring contract" in section
+    assert "[value:<alias>]" in section
+    assert "Do not call `Skill` again for an always-loaded protocol" in section
     # No recommendations passed -> no "Recommended for this turn" block.
     assert "Recommended for this turn" not in section
 
 
 def test_skill_runtime_section_injects_recommended_ids() -> None:
-    # Layer 3 injection: classifier matches count as matched skills under
-    # blocking rule 2 — loading them is a blocking requirement, and loading
-    # fact-citation alone must not satisfy it.
+    # Layer 3 remains responsible only for domain skills. The required
+    # fact-citation protocol is already present independently of this list.
     section = skill_runtime_section(
         catalog_markdown="- `demo`: demo skill",
-        recommended_ids=["inv-stock-eval", "fs-dcf-model"],
+        recommended_ids=["fact-citation", "inv-stock-eval", "fs-dcf-model"],
     )
     assert "Recommended for this turn" in section
     assert "inv-stock-eval" in section
     assert "fs-dcf-model" in section
     recommended_block = section.split("Recommended for this turn", 1)[1]
     assert "BLOCKING REQUIREMENT" in recommended_block
-    assert "`fact-citation` alone does NOT satisfy" in recommended_block
+    assert "fact-citation" not in recommended_block
+
+
+def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() -> None:
+    from vestry.orchestrator.prompts.system import (
+        UNIFIED_AGENT_SYSTEM_PROMPT,
+        build_unified_system_prompt,
+    )
+
+    # The static base delegates authoring to one compact server-owned protocol
+    # instead of repeating its syntax or backend implementation details.
+    assert "Load the **fact-citation**" not in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Apply the always-loaded Evidence authoring contract" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "do not restart or rewrite the answer merely to self-audit" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "render that alias directly; do not call another calculator merely to wrap it"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "When you must combine existing Evidence inputs into a new exact result"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert (
+        "including sums, differences, ratios, averages, rounding, conversions, "
+        "forecasts, and scenario outputs"
+        not in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "Never present an unverified financial conclusion" not in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "state the uncertainty and continue" in UNIFIED_AGENT_SYSTEM_PROMPT
+
+    runtime_section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
+    prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
+    assert "`fact-citation` (already loaded)" in prompt
+    assert "## Evidence authoring contract" in prompt
+    assert "**Exact values use value handles.**" in prompt
+    assert "**Qualitative claims use citation handles.**" in prompt
+    assert "**Never hand-write an unbound exact value.**" in prompt
+    assert "**Derived exact values use backend calculation results.**" in prompt
+    assert "ToolResultSnapshot" not in prompt
+    assert "AttributionGraphSnapshot" not in prompt
+    assert "Post-hoc verification" not in prompt
 
 
 def test_skill_runtime_section_ignores_empty_recommendations() -> None:
@@ -188,7 +236,18 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert result.get("error") is not True
     assert result.get("summary") == "Learning fact citation skill"
     assert "protocol_markdown" in result
-    assert "[ref:" in result["protocol_markdown"]
+    assert "[value:<alias>]" in result["protocol_markdown"]
+    assert "[cite:<alias>[,<alias>...]]" in result["protocol_markdown"]
+    assert result.get("skill_id") == "fact-citation"
+    protocol = result["protocol_markdown"]
+    assert SkillRegistry.default().get("fact-citation").version == "4"
+    assert "**Exact values use value handles.**" in protocol
+    assert "**Qualitative claims use citation handles.**" in protocol
+    assert "**Never hand-write an unbound exact value.**" in protocol
+    assert "**Derived exact values use backend calculation results.**" in protocol
+    assert "ToolResultSnapshot" not in protocol
+    assert "AttributionGraphSnapshot" not in protocol
+    assert "Post-hoc verification" not in protocol
 
 
 @pytest.mark.asyncio
@@ -227,9 +286,9 @@ async def test_skill_tool_loads_travel_budget() -> None:
     assert (skill_root / "workflow.md").is_file()
     assert (skill_root / "output-contract.md").is_file()
     assert (skill_root / "validation-checklist.md").is_file()
-    assert "A travel financial plan is incomplete until" not in result[
-        "protocol_markdown"
-    ]
+    assert (
+        "A travel financial plan is incomplete until" not in result["protocol_markdown"]
+    )
     assert len(state.invoked_skills) == 1
     assert state.invoked_skills[0].get("skill_id") == "travel-budget"
     assert "allowed_tools" not in state.invoked_skills[0]

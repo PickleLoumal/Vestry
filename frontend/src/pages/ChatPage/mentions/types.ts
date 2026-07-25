@@ -7,10 +7,27 @@ export interface ChatMention {
   id: string
   label_snapshot: string
   account_type?: string | null
-  subtype?: string | null
   currency_code?: string | null
   card_network?: string | null
   card_last4?: string | null
+}
+
+export function chatMentionsEqual(left: ChatMention[], right: ChatMention[]): boolean {
+  if (left === right) return true
+  if (left.length !== right.length) return false
+  return left.every((mention, index) => {
+    const other = right[index]
+    return (
+      other !== undefined &&
+      mention.type === other.type &&
+      mention.id === other.id &&
+      mention.label_snapshot === other.label_snapshot &&
+      mention.account_type === other.account_type &&
+      mention.currency_code === other.currency_code &&
+      mention.card_network === other.card_network &&
+      mention.card_last4 === other.card_last4
+    )
+  })
 }
 
 export interface AccountPreviewTransaction {
@@ -37,7 +54,6 @@ export function mentionFromAccount(account: AccountResponse): ChatMention {
     id: account.id,
     label_snapshot: account.name,
     account_type: account.type,
-    subtype: account.subtype ?? null,
     currency_code: account.currency_code,
     card_network: account.card_network ?? null,
     card_last4: account.card_last4 ?? null,

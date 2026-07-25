@@ -2,6 +2,7 @@ import type { Argv } from "yargs";
 
 import { confirmOrFail, fail } from "../output";
 import { createApiFromArgv, handleError, output, requireValue } from "./runtime";
+import { dateKeyInTimezone, type UserTimezoneResponse } from "../timezone";
 
 const VALID_TYPES = new Set(["expense", "income", "transfer"]);
 
@@ -95,13 +96,16 @@ export function registerTransactionCommands(yargs: Argv): Argv {
           if (!source) {
             fail("Provide at least one of --source-account-id or --destination-account-id.");
           }
+          const profile = argv.date
+            ? null
+            : (await api.get("/auth/me")) as UserTimezoneResponse;
           const res = await api.post("/transactions", {
             query: { ledger_id: argv.ledgerId },
             body: {
               type,
               amount,
               description,
-              date: argv.date || new Date().toISOString().slice(0, 10),
+              date: argv.date || dateKeyInTimezone(new Date(), profile!.timezone),
               source_account_id: source,
               destination_account_id: destination,
               category_name: argv.categoryName,

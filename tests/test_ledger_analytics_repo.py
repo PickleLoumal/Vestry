@@ -132,6 +132,41 @@ def test_resolve_last_complete_months_excludes_current_month() -> None:
     assert end.day >= 28
 
 
+@pytest.mark.asyncio
+async def test_income_by_period_preserves_flow_query_context(monkeypatch) -> None:
+    repo = LedgerAnalyticsRepository()
+    expected = {
+        "period": "2026-04-01_to_2026-06-30",
+        "start_date": "2026-04-01",
+        "end_date": "2026-06-30",
+        "total_income": 30_000.0,
+        "sources": [{"name": "Salary", "amount": 30_000.0}],
+        "currency": "HKD",
+        "filters": {"group_by": "category"},
+        "comparison": {"prev_total": 28_000.0},
+        "transactions": [
+            {
+                "date": "2026-06-23",
+                "description": "Salary",
+                "category": "Salary",
+                "amount": 15_000.0,
+                "currency": "HKD",
+            }
+        ],
+    }
+    flow_query = AsyncMock(return_value=expected)
+    monkeypatch.setattr(repo, "_get_flow_by_period", flow_query)
+
+    result = await repo.get_income_by_period(
+        start_date="2026-04-01",
+        end_date="2026-06-30",
+        compare_to="prior_period",
+        include_transactions=True,
+    )
+
+    assert result == expected
+
+
 @pytest.mark.parametrize("day_offset", [-14, 0, 14])
 @pytest.mark.asyncio
 async def test_projection_fx_rate_date_policy(day_offset: int) -> None:
@@ -453,6 +488,8 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
         return_value=[
             {
                 "category_id": "social-root",
+                "root_category_id": "social-root",
+                "root_category_name": "社交",
                 "type": "expense",
                 "amount_base": 100.0,
                 "transaction_date": repo._today(),
@@ -463,6 +500,8 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
             },
             {
                 "category_id": "social-leaf",
+                "root_category_id": "social-root",
+                "root_category_name": "社交",
                 "type": "expense",
                 "amount_base": 250.0,
                 "transaction_date": repo._today(),
@@ -473,6 +512,8 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
             },
             {
                 "category_id": "food-leaf",
+                "root_category_id": "food-leaf",
+                "root_category_name": "餐饮",
                 "type": "expense",
                 "amount_base": 80.0,
                 "transaction_date": repo._today(),
@@ -512,9 +553,19 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
     assert result["start_date"] is not None
     assert result["end_date"] is not None
     assert result["categories"] == [
-        {"name": "社交", "amount": 350.0, "percentage": 100.0}
+        {
+            "category_id": "social-root",
+            "root_category_id": "social-root",
+            "name": "社交",
+            "path": "社交",
+            "currency": "HKD",
+            "category_view": "root",
+            "amount": 350.0,
+            "percentage": 100.0,
+        }
     ]
     assert result["filters"]["category_match"] == "root"
+    assert result["filters"]["category_view"] == "root"
 
 
 @pytest.mark.asyncio
@@ -805,12 +856,14 @@ async def test_flow_rows_counts_cross_currency_transfer_fee_but_not_principal(
             "transaction_date": None,
             "description": "USD to HKD",
             "category_id": str(fee_category_id),
+            "root_category_id": str(fee_category_id),
+            "root_category_name": "fx_fee",
             "category_name": "fx_fee",
             "category_path": "fx_fee",
             "category": "fx_fee",
             "category_icon_key": "Receipt",
             "type": "expense",
-            "amount_base": 23.4,
+            "amount_base": Decimal("23.4"),
             "exclude_from_budget": False,
             "exclude_from_ei": False,
         }

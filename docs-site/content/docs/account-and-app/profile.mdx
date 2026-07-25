@@ -1,0 +1,79 @@
+---
+title: Profile
+description: Manage your photo, identity, timezone, and reporting currency.
+---
+
+Open **Settings → Profile**.
+
+## Change your profile photo
+
+### Select the avatar
+
+Choose a JPEG, PNG, or WebP image.
+
+### Wait for upload
+
+Keep the page open until the new preview appears.
+
+### Save changes
+
+Confirm the avatar remains after saving or refreshing.
+
+If the upload fails, verify file type and try a smaller image. Do not paste a local filesystem path into the avatar URL field.
+
+## Update identity
+
+Edit:
+
+- **Display name** — the human-readable name shown in the product;
+- **Username** — your account identifier where used;
+- optional profile fields shown by the form.
+
+Select **Save changes** and wait for the success message.
+
+## Set your timezone
+
+Open the timezone map selector, choose your location or timezone, and save.
+
+Timezone affects:
+
+- the meaning of today;
+- transaction period boundaries;
+- custom date ranges;
+- onboarding and profile-local dates;
+- automation run times;
+- due-date presentation.
+
+Choose the timezone where you normally manage the ledger, not the timezone of a temporary trip.
+
+## Change reporting currency
+
+Reporting currency is the currency used for consolidated financial views and analysis.
+
+### Confirm the canonical ledger exists
+
+Reporting currency can be saved only when Vestry has an initialized canonical ledger.
+
+### Choose the currency
+
+Select the currency in which you want Overview and cross-account analysis presented.
+
+### Save financial preferences
+
+Wait for the update to complete.
+
+### Review consolidated views
+
+Open Overview and Accounts. Native account currencies stay unchanged; consolidated values now use the new reporting currency.
+
+Changing reporting currency does not rewrite historical transaction amounts. It changes how multi-currency values are presented and aggregated.
+
+## Troubleshooting
+
+| Problem | Check |
+| --- | --- |
+| Reporting currency cannot save | Initialize the ledger and reload profile |
+| Dates fall into wrong period | Verify timezone, then refresh the affected page |
+| Avatar reverts | Wait for upload to finish before saving |
+| Profile save is disabled | Change a field or wait for the current save |
+| Multi-currency total looks surprising | Inspect native balances and conversion context |

@@ -2,6 +2,11 @@
 
 Use this module as the product-specific design baseline for Vestry frontend work. Apply it after reading the real component, shared primitives, page data flow, and any supplied screenshots. Do not infer component ownership from a cropped screenshot alone.
 
+For Chat answer/draft rendering, Working timelines, tool activity, citations,
+Evidence L1/L2, hovercards, or verification motion, also read
+[chat-experience.md](chat-experience.md). Its later July 21-22, 2026 decisions
+override older incidental Chat styling in this file.
+
 The user's latest explicit instruction always wins. When a rule below conflicts with a newer request, implement the newer request and update this module if the decision is intended to persist.
 
 ## Contents
@@ -56,6 +61,10 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - **Headings:** `20px` / `font-medium`. Pill + fields `h-10` / pill text `14px` / `font-medium`. Back link `13px` / `font-normal`, same `gap-3` as field→pill.
 - **Pills / inputs:** Quiet ring `0_0_0_1px rgba(0,0,0,0.04)`. Pills add a tight lift `0_1px_2px rgba(0,0,0,0.04)` (no wide spread); fields stay ring-only. Press `scale(0.96)`. Password Continue is solid zinc-950.
 - Steps: **methods** (`Welcome to Vestry` + `Continue with email` only) → **email** → **password**. Step motion matches Linear login (WAAPI-probed on linear.app/login): `AnimatePresence mode="wait"`, **no blur / no y**. Exit `opacity 1→0` + `scale(1→0.98)`; enter `opacity 0→1` + `scale(0.98→1)`; both `200ms ease-in-out`. `useReducedMotion` drops scale and shortens to ~120ms. Do not add Google/SAML/passkey until product asks.
+- The root fatal-error screen reuses this same `#FBFBFC`, sans typography,
+  rounded duo-tone mark, `20px` medium heading, and compact pill-button
+  language. Do not add a serif error title, decorative radial backdrop, or a
+  separate uppercase `VESTRY` label beneath the logo.
 
 ### Settings pages
 
@@ -71,6 +80,20 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Apply `select-none` to settings chrome and labels while preserving text selection in inputs, textareas, code, and intentional content.
 - Consolidate save behavior in one page footer. Do not reveal inline Save buttons only after a field changes.
 - Match footer Save button height to the page's input height.
+- Settings footer actions use the shared `Button` variants and sizes. Primary
+  save/apply actions are `default`; secondary actions are `outline`; both use
+  `size="sm"` unless the surrounding form deliberately uses the standard
+  `h-8` control height. Do not recreate the button with page-local radius,
+  padding, font, or color classes.
+- Keep settings footers compact (`py-3` class of height). When a panel footer
+  is only an action row beneath an already bounded surface (for example CSV
+  upload), spacing owns the separation: remove a redundant separator and do
+  not leave a tall blank action band.
+- Compact settings rows use `h-8`, `rounded-[9px]`, `text-[13px]` controls and
+  restrained `px-4 py-3` row insets. Let text inputs and selectors size to
+  their content within a safe min/max width; do not force every right-side
+  control to one full-width column. Reporting currency remains an intrinsic,
+  compact `flag + ISO` trigger rather than expanding to match name fields.
 
 ### Data-management pages
 
@@ -79,11 +102,83 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Keep selection controls and row actions in dedicated outer gutters when they are not data columns.
 - Let the hover surface include those gutters so the row remains one continuous target.
 
+### Documentation site
+
+- The desktop documentation sidebar is user-resizable from its right edge.
+  Keep `248px` as the default, clamp the width to `216–360px`, and preserve the
+  chosen width in local storage.
+- Resize the Fumadocs shell through its shared sidebar-width CSS variable so
+  the sidebar and content grid move together. Do not set an isolated width on
+  `#nd-sidebar`.
+- The resize separator has a quiet 12px hit region with no permanent dividing
+  line. Reveal the 1px neutral guide only on hover, keyboard focus, or drag.
+- Support pointer drag, Left/Right arrows, Home/End, and double-click reset.
+  Keep the control hidden on mobile, where the existing drawer/header behavior
+  remains unchanged.
+- Keep the Hugeicons search glyph in the sidebar header's right slot. The real
+  40px button owns hover, focus, and the accessible label; the icon has no
+  additional border, fill, radius, or decorative outer container.
+- The Fumadocs search popup uses the Vestry light-dialog shell: `18px` outer
+  radius, no outer border, white background, and the shared soft dialog shadow.
+  Keep the search header, results, and footer inside that single surface.
+- Search results reuse the documentation sidebar's navigation language:
+  `13px` normal text, `10px` row radius, neutral zinc hover/active wash, and no
+  section dividers or hierarchy rails. Keep breadcrumbs as quiet `11px`
+  context, emphasize matched text with weight instead of an underline, and
+  render ESC as a borderless quiet button.
+
+### Shared workspace shell
+
+- Ledger workspace headers use one `45px` desktop chrome. Reuse the shared
+  workspace-header implementation and its `electron-drag-region`; do not tune
+  page headers independently.
+- Do not draw a separator under the workspace header. Header/content hierarchy
+  comes from height and spacing, not a permanent hairline.
+- Keep the title cluster on the compact shared left inset (`pl-3`). Header
+  actions remain non-draggable and use the ordinary Vestry button variants.
+- Header title icons reuse the same route icon as the corresponding sidebar
+  item. A page must not substitute an unrelated glyph or omit the icon when its
+  sidebar entry has one (including Budgeting and CSV imports).
+- Header create/settle actions use the same compact system outline-button
+  geometry as the matching in-body empty-state action unless the action is
+  intentionally primary. Do not maintain separate header-only dimensions for
+  New subscription, Settle installment, or New savings goal.
+- The New savings goal dialog uses the compact Add account form as its visual
+  baseline: the same quiet header/body/footer geometry, `h-8` controls,
+  `rounded-[9px]` field radius, and Vestry selection menus. Keep those tokens
+  shared; do not restore large funding-mode cards, native selects, or oversized
+  money fields on the goal form. Currency and amount are separate compact
+  fields: reuse the shared `CurrencyPicker` beside an ordinary amount input
+  instead of compressing the combined money-field treatment into this dialog.
+  Field labels and controls use the Add account `flex flex-col gap-2` rhythm.
+  Account fields use the standard mention/transaction account rows through
+  `AccountVestrySelectionOption`; do not restore a separate Command picker or
+  balance-bearing account rows in this form. Hovering an account row opens the
+  same right-hand L2 `AccountPreviewCard` used by Chat mentions; opening a menu
+  must not auto-preview its initially focused first row. Keep click selection on
+  L1.
+- Full-width ledger pages use the semantic `vestry-page-container` hook and the
+  same `p-4`, `gap-8`, `min-h-full`, and input-selection contract. Accounts,
+  Goals, Subscriptions, Installments, and Overview must not add an extra inner
+  page wrapper that changes the visible width or padding.
+- A page-specific grid/flex layout may extend the shared container class, but
+  it must not fork the outer width and inset contract.
+- Workspace preparation/loading uses the centered, pale rounded Vestry mark
+  from Login on the quiet app background. Keep accessible status text in
+  `aria-label`; do not render visible `Preparing your workspace…` copy or a
+  generic spinner.
+
 ### Overview page
 
 - One page-level `PeriodSelector` (same presets as Transactions) owns Income /
   Expenses KPIs, the spending panel, and the net-worth trend chart. Do not add a
   second 1M/3M/6M/1Y chart-range control on Overview.
+- Recent activity is a bounded, read-only summary in `VestryCard` that reuses
+  `TransactionActivityTable` and reporting-currency amounts. Its transaction
+  query uses the same resolved `startDate` / `endDate` as the page-level
+  `PeriodSelector`; do not leave it on an unscoped latest-N query. Keep Search
+  and Filter on the full Transactions workspace; the Overview summary exposes
+  only a quiet `View transactions` route.
 - The trend card offers a Net worth / Expenses / Income metric toggle in the card
   header (`headerEnd`). Metric switching changes the plotted series only — the
   date range still comes from the page `PeriodSelector`. Expense view inverts the
@@ -113,9 +208,16 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Trend chart empty (“No trend data” / “No points in this range”) uses
   `Chart03Icon` dual-tone (axes dark, polyline light gray) — not the filter-bar
   empty illustration. See [Empty states and icon dual-tone](#empty-states-and-icon-dual-tone).
+- Expenses and Income treat an all-zero visible series as a true trend empty
+  state. Date-range zero-fill may preserve axis continuity internally, but it
+  must not render a synthetic zero chart, percentile baseline, or stats table.
 - Upcoming payments sidebar calendar: do **not** draw a `border-t` under the
   MetricCard title / above the month header. Spacing alone separates the label
   from the calendar.
+- Upcoming payments keeps the shared `MetricCard` shell and header at full
+  opacity while loading. Render its loading body with the calendar and
+  payment-row placeholder geometry, and mute only that body; never replace it
+  with a single block skeleton or fade the card boundary, elevation, or title.
 
 ## Surfaces and Visual Hierarchy
 
@@ -127,6 +229,74 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Use pills for transient, removable filter state. Use cards only when content has its own persistent hierarchy.
 - Keep nested radii concentric when nested surfaces are genuinely required.
 - Do not let hover create an accidental second card around an icon.
+
+### Canonical surface primitives
+
+Use the named system component according to content ownership; do not copy its
+class list into a page-local lookalike.
+
+| Need | Canonical primitive | Contract |
+| --- | --- | --- |
+| Ordinary persistent content card | `VestryCard` | Owns Vestry's quiet white surface, radius, border/ring, and elevation. Memory and Dream surfaces render through it. |
+| Financial metric / KPI | `MetricCard` | Owns the metric header, value spacing, KPI variants, and loading shell. It is not a generic preview/menu card. |
+| Focused picker or composer | `VestryLightDialogContent` | Soft 30% overlay + 1px blur, no zoom/slide motion, `18px` radius, no header/footer separators. |
+| Multi-field labeled create/edit form | `WorkspaceFormDialog` | Owns scrollable form body and footer; use `appearance="account"` when matching Add account. |
+| Selection trigger | `VestrySelectionPill` | Owns label/meta/chevron/open wash. Use `compact` in Chat/inline composer contexts and `default` in settings/workspace chrome. |
+| Search field | `VestrySearchInput` | Owns the inset search icon, rounded field, focus treatment, and accessible label. |
+| Compact warning/info state | `VestryStatusPill` | Owns tone, icon spacing, radius, and text density; may stretch full width for a banner while its content stays pill geometry. |
+
+- `VestryLightDialogContent` headers follow the Timezone dialog baseline:
+  `px-5 pb-3 pt-5`, a `14px` medium title, optional `13px` description, then a
+  compact body (`px-5 pb-4 pt-1`) and `size="sm"` footer buttons (`px-5 py-3`).
+  Do not restore a large `18px` dialog title, `h-14`/`h-16` header, explicit
+  header hairline, or separate page-local close row on a focused picker.
+- Fields inside a light picker use the normal compact form geometry (`h-8`,
+  `rounded-[9px]`, `px-2.5`, `text-[13px]`). Large `h-11` date/text boxes are
+  reserved for intentionally prominent entry, not ordinary From/To controls.
+- Compact labeled workspace controls keep a safe `20px` text line box inside
+  the `32px` field. Do not use `leading-none` for labels, inputs, or selection
+  values when it can clip glyph ascenders or descenders.
+- Trend charts treat an all-zero visible series as empty for net worth, income,
+  and expenses. Synthetic zero-filled dates preserve a real series axis; they
+  must not suppress the standard recovery empty state by themselves.
+- Shared `Button` is the only system button renderer. Consumers choose
+  semantic variant and size; they must not duplicate default/outline styling
+  with local Tailwind. A pair such as Cancel / Apply uses outline + default.
+- Every dialog and modal sheet close control uses the shared `DialogClose` or
+  `SheetClose` primitive. Its X keeps a compact square hit target, but the
+  hover/focus background is always circular (`rounded-full`); do not ship a
+  page-local rounded-square X hover surface.
+- Keep `VestryCard`, `MetricCard`, and selection-menu preview bodies distinct.
+  A visually quiet card request does not authorize replacing a metric card or
+  putting `MetricCard` inside an account L2 preview.
+
+### KPI and metric-card variants
+
+- KPI tiles are `MetricCard` variants, not page-local card markup. Use
+  `layout="kpi"` for the fixed summary strip and `layout="compact-kpi"` when
+  content determines height.
+- The KPI variant owns label geometry, `p-3`, radius, shadow, and value spacing.
+  Do not add an empty child row, fixed minimum height, or bottom margin beneath
+  a one-line value; that creates the recurring blank gap below KPI values.
+- Goals, Accounts, Overview, Subscriptions, and Installments render their KPI
+  strips through the same variant. A new KPI surface should extend
+  `MetricCard`, not copy its class string.
+- Accounts and Overview summary rows also share the same KPI consumer rhythm:
+  `gap-3` between cards, a `28px` light `MoneyParts` headline, and a persistent
+  `min-h-4` footer row. Do not shrink Accounts decimals/currency with local
+  font-size overrides or omit the footer slot when comparison copy is absent.
+- Monetary KPI values use `MoneyParts`, including zero values and reporting
+  currency precision. Do not assemble amount + ISO text by hand on one page.
+- The same rule applies outside cards: workspace-spend toolbar Income/Expense,
+  account/detail balances, table amounts, comparison values, and zero states all
+  render through `MoneyParts`. A compact top bar is not an exception.
+- Preserve vertical breathing around the value inside a metric card. Do not use
+  negative margins or squeeze amount + currency against the card header/footer
+  merely to make the tile shorter; adjust the shared MetricCard layout instead.
+- Header primary actions that duplicate an empty-state CTA use the same
+  outline-button geometry as that CTA unless the action is intentionally the
+  page's sole primary action. Keep the requested semantic tone (white outline
+  or dark primary) through `Button` variants rather than ad-hoc colors.
 
 ## Typography and Copy
 
@@ -284,8 +454,8 @@ Two catalogs, one picker component:
 
 | Catalog | Models | Surfaces |
 | --- | --- | --- |
-| `CHAT_MODEL_PROVIDERS` | GLM 5.2, GLM 5.1 only | ChatInput, Automations |
-| `SETTINGS_MODEL_PROVIDERS` | GLM 5.2, GLM 5.1, **GLM 4.7 Flash**, **GLM 4.7 FlashX** | AI Models settings slots |
+| `CHAT_MODEL_PROVIDERS` | GLM 5.2, GLM 5.1, **DeepSeek V4 Flash**, **DeepSeek V4 Pro** | ChatInput, Automations |
+| `SETTINGS_MODEL_PROVIDERS` | Chat catalog plus **GLM 4.7 Flash**, **GLM 4.7 FlashX** | AI Models settings slots |
 
 - Chat turn model is owned by **ChatInput only**. AI Models settings must **not**
   expose a `Default chat model` / `chat_default` slot. Remove it from the
@@ -296,13 +466,17 @@ Two catalogs, one picker component:
   options; several slots still default to `glm-4.7-flash`.
 - Pass `providers={SETTINGS_MODEL_PROVIDERS}` on AI Models; leave the default
   (`CHAT_MODEL_PROVIDERS`) on Chat and Automations.
+- DeepSeek is Vestry-funded during beta, like GLM. Use only the platform
+  credential and stable provider billing account; do not expose or consult a
+  DeepSeek field on the user API keys page.
 
-### Effort ladder by model
+### Effective effort modes by model
 
 | Model | Effort UI |
 | --- | --- |
-| GLM 5.2 | Full ladder: None, Minimal, Low, Medium, High, XHigh, Max (wire ids like `glm-5.2-none`, `glm-5.2-max`) |
+| GLM 5.2 | Off / High / Max. Normalize compatibility aliases: Minimal→Off, Low/Medium→High, XHigh→Max. |
 | GLM 5.1 | Off / High only (thinking on/off; no `reasoning_effort` on the wire) |
+| DeepSeek V4 Flash / Pro | Off / High / Max. Thinking defaults are always made explicit in the canonical mode id. |
 | GLM 4.7 Flash / FlashX | **No Effort NavRow**. Mode id is the provider model string |
 
 - Switching Model clamps Effort to what the target supports (`coerceEffortForProvider`).
@@ -310,6 +484,9 @@ Two catalogs, one picker component:
   badge entirely — do not show a fake “Off” / “High” for 4.7.
 - Persist and display explicit effort-bearing mode ids for 5.2 (not a bare
   `glm-5.2` without a suffix) so usage tables and automations stay auditable.
+- Chat sends only `model_profile_id`. Automations persist only `options.mode`;
+  the backend profile catalog derives provider, model, thinking, and effort.
+  Do not duplicate raw routing fields in either client payload.
 
 ### Settings row trigger
 
@@ -372,9 +549,12 @@ shells, and any new VestrySelection consumer.
 **Required remediation when the option list must scroll** (canonical:
 CategoryPicker + transaction `AccountPicker`):
 
-1. Scrollport bleeds to the shell edges (`-mx-3`) then re-pads (`px-1`).
-2. List rows override to `mx-0 w-full` so the rounded hover wash sits inside the
-   scrollport and is not cut flush to the card edge.
+1. Choose one of the two accepted scrollport/row pairs; never mix them:
+   - dense/cascade pair: scrollport `-mx-3 px-1`, rows `mx-0 w-full`;
+   - standard Option-bleed pair (e.g. reporting currency): scrollport
+     `-mx-3 px-3`, rows keep the shared `-mx-2` / calculated width.
+2. Both pairs move the horizontal clipping edge outside the visible rounded
+   wash. A plain padded scrollport around default-bleed rows is forbidden.
 3. Cascade leaf options keep the default Option bleed (do not force `mx-0`
    there unless that panel also scrolls with the same clip).
 4. Prefer `overflow-visible` on the outer `VestrySelectionMenuContent` /
@@ -431,17 +611,18 @@ mode when import and usage drift.
   (issuer logo or wallet icon). In the composer / transcript, size to
   `h-6` + `text-[13px] font-normal` and wrap with `align-middle` (not
   `align-baseline` / nested `0.92em`) so the pill centers on the text line.
-- Account preview body is always `AccountPreviewCard` (menu body only — **never**
+- Account preview body is always the shared accounts-layer `AccountPreviewCard`
+  (menu body only — **never**
   `MetricCard`). `@` cascade wraps it in `VestrySelectionMenuCascade`; pill
   hover wraps the same body in `VestrySelectionMenuShell` (`w-[280px] pt-1
   pb-1`). Do not fork a second hover chrome. Header (account name · balance)
-  and recent rows use L1 account-Option geometry: `h-8`, `text-[13px]
+  and recent rows use compact L1 account-Option geometry: preview header `h-7`, rows `h-8`, `text-[13px]
   font-normal tracking-[-0.01em]` — no `font-medium` / title emphasis. Put a
   `VestrySelectionMenuSeparator` between the header and the transaction
-  block. Balance and txn amounts use Option trailing meta (`text-[11px]
+  block, locally tightened to `my-1`. Balance and txn amounts use Option trailing meta (`text-[11px]
   text-zinc-400`). Recent rows stay muted description · amount only. **No**
   “Recent transactions” title, **no** per-row date. Empty body is a centered
-  `TransactionIcon` (lighter/smaller) + copy.
+  `TransactionIcon` (lighter/smaller) + copy in a compact `min-h-14` body.
 
 ## Category Table Geometry
 
@@ -471,6 +652,26 @@ Reuse the same tree implementation shared with the finalized onboarding category
 - Keep menu actions at least 36-40px high and use Hugeicons.
 
 ## Toolbars, Filters, and Compact Controls
+
+### Shared period controls and filter pills
+
+- Overview, Transactions, and AI usage reuse `PeriodSelector`; do not clone the
+  date trigger, preset row, or clock/time-zone affordance.
+- Name period variants after their date-window contract (preset set, range
+  semantics, custom-range behavior), never after a page such as `overview` or
+  `transactions`.
+- Every time/clock icon in period chrome exposes the user's Profile time zone
+  on hover/focus. Tooltip copy includes both the region/city label and current
+  `UTC±HH:MM` offset; do not infer it from the browser when a saved user setting
+  exists.
+- Count-bearing, independent outline filters use `VestryFilterPill`: one round
+  outline pill per value, label plus count inside every pill. Selected state is
+  a quiet neutral fill. Do not place them in a segmented track unless the
+  interaction is genuinely mutually exclusive.
+- Remove redundant aggregate copy at the far right when each filter pill
+  already exposes its count.
+- Skills-domain filters use the same `VestryFilterPill` geometry; they are not a
+  settings-specific lookalike.
 
 ### Category toolbar
 
@@ -503,6 +704,19 @@ Use the accepted compact geometry:
 - Keep optional AI feature switches at the compact `32×18px` setting scale with a `14px` thumb; do not enlarge them to the default form-switch size.
 - Show reporting currency as `flag + ISO code`; omit duplicated currency symbols.
 - Reduce card padding so the row reads as a setting, not a marketing panel.
+- Settings action rows use intrinsic-width shared outline buttons. Do not force
+  `Send feedback`, `Reset ID`, and `Refresh` into page-local fixed widths merely
+  to make their labels equal.
+- Explanatory setting copy that would otherwise create a second line on every
+  compact row belongs in the title-adjacent info tooltip through
+  `SettingsRowTitle`. Keep only dynamic state that must stay visible (for
+  example queued counts or a validation error) below the title.
+- Native `<select>` and ad-hoc dropdown triggers are not Vestry selection
+  surfaces. Category type filters, Automation Create menus, model pickers, and
+  comparable compact choices use `VestrySelectionPill` plus
+  `VestrySelectionMenu`.
+- Workspace search fields reuse `VestrySearchInput`. Do not promote a page's
+  one-off rounded search `<input>` to a new parallel component.
 
 ## Focused Transaction Composer
 
@@ -743,11 +957,18 @@ shadcn `Command` / `cmdk` for these attribute menus.
 
 ### Direct icon placement
 
-- Icons and brand marks are direct children of the actionable row or pill.
-- Do not place routine type, date, account, or category icons inside an extra
-  pale rounded square, bordered tile, or decorative container.
-- A wrapper is justified only when it owns a real interaction or hit target;
-  layout convenience alone is not sufficient.
+- **All icons and brand marks** are direct children of their owning row, pill,
+  button, link, or surface. This is a global rule, not a picker-only rule; it
+  covers semantic, status, navigation, empty-state, decorative, and brand
+  icons.
+- Never add an intermediate `span`/`div` solely to give an icon a pale fill,
+  border, radius, fixed tile, alignment box, or other decorative chrome.
+- When the icon is actionable, the actual `button` or `a` owns its hit target,
+  hover, focus, and accessibility state, and the icon remains a direct child of
+  that control. Do not nest another icon container inside it.
+- A wrapper is allowed only when it owns necessary non-redundant behavior the
+  icon itself cannot provide. Layout convenience alone is insufficient, and
+  the wrapper must not create visible tile chrome by default.
 - Keep icon size independent from row height. A `40-44px` row normally contains
   a `14-16px` icon without displaying a matching icon container.
 - Use Hugeicons for ordinary UI symbols. Card-network marks are the explicit
@@ -757,6 +978,11 @@ shadcn `Command` / `cmdk` for these attribute menus.
 
 - Treat category IDs and leaf rows as the write contract. Parent categories
   organize navigation; only leaves are selectable transaction values.
+- Category filter navigation uses one explicit hierarchy rather than a flat
+  dump of leaf labels: L1 `Category` -> L2 `Expense` / `Income` -> L3 parent
+  category -> L4 leaf category. Keep each level in the shared right-hand
+  `VestrySelectionMenuCascade`; do not flatten Expense/Income, parents, and
+  leaves into one long panel.
 - The primary menu lists root leaves and parent groups. A parent with children
   shows one compact right arrow and opens a right-hand submenu rather than
   expanding a long indented tree inside the same popover.
@@ -789,9 +1015,9 @@ account row may remain an identity-and-balance record.
 
 | Element | Accepted presentation |
 | --- | --- |
-| Recognized card network | Real Visa, Mastercard, or UnionPay brand mark |
-| Brand mark in selection Option / pill | Equal square box (`object-contain`); muted mark in menus |
-| Brand mark in selected pill | Compact square with `object-contain` |
+| Recognized card network | Real Visa, Mastercard, American Express, UnionPay, or JCB brand mark |
+| Brand mark in selection Option / pill | Canonical normalized frame; common painted-height target, intrinsic ratio preserved; muted mark in menus |
+| Brand mark in selected pill | Same canonical normalized frame at the pill size's painted-height target |
 | Unknown / unbranded account | Raw generic account or wallet Hugeicon |
 | Selection menu identity | name + masked last four (via `AccountVestrySelectionOption`) |
 | Balance-led table right value | current balance rendered with `MoneyParts` |
@@ -811,6 +1037,120 @@ account row may remain an identity-and-balance record.
   Render that balance with `MoneyParts`.
 - The selected Account **pill** follows network mark, name, masked last
   four — compact, no balance.
+
+### Card-network logo optical normalization
+
+Card-network marks are a geometry system, not five unrelated image tags. The
+canonical path is `CardNetworkLogo` → `AccountNetworkMark` →
+`VestryAccountPill`. Storybook is the calibration and audit surface; it must
+render those real components rather than visually similar local replicas.
+
+#### Source assets and normalized frames
+
+- Keep each source asset transparent and crop its intrinsic canvas to real
+  artwork whenever the source can be corrected safely. Do not compensate for
+  accidental white/transparent canvas space with consumer padding.
+- Record **canvas bounds** and **painted bounds** separately. Normalize from the
+  non-transparent painted bounds, then preserve the source aspect ratio. Equal
+  optical height does not mean equal CSS width or a stretched square.
+- A requested logo height means painted-artwork height. The normalized frame
+  may be slightly taller or wider when transparent output-pixel safety bleed is
+  needed for antialiasing.
+- Do not place a path extremum exactly against an `overflow-hidden` crop edge.
+  When a curve clips at the top, bottom, left, or right, add a symmetric
+  transparent **output-pixel safety bleed** around the normalized frame. Do not
+  move the artwork to transfer the clipping to the opposite edge, and do not
+  silently shrink every network to hide one asset's bad bound.
+- Keep antialias safety bleed distinct from the translucent red Storybook
+  diagnostic bleed described below. The first belongs to renderer geometry;
+  the second is a temporary visualization and must never ship in product UI.
+- Do not reintroduce per-consumer `visa`, `mastercard`, `amex`, `unionpay`, or
+  `jcb` height/width patches once the canonical renderer owns painted bounds.
+  A new source asset is integrated by measuring its geometry once.
+
+#### One size system, derived from SM
+
+- Treat SM as the canonical account-pill metric set. Derive XS and Inline with
+  one explicit scale factor applied to font size, line height, shell padding,
+  internal gaps, logo painted height, optical offsets, and diagnostic blur.
+- Size variants do not own separate font weights, logo boxes, or container
+  grammars. They are proportional views of the same component.
+- Keep these layers independently tunable:
+  1. pill outer padding;
+  2. logo painted size and artwork position;
+  3. logo-to-label gap;
+  4. label-to-last-four gap;
+  5. trailing-action padding and hit target.
+- A request to reduce a network's left optical air changes the artwork's
+  horizontal optical offset, not the account label position or global pill
+  padding. A request to increase one network's logo-to-label gap changes that
+  gap only.
+- Keep all marks on one shared vertical centerline first. Apply a small global
+  baseline correction before introducing a network-specific vertical offset.
+  Brand-specific scale or horizontal corrections remain explicit named tokens,
+  never scattered descendant selectors across consumers.
+
+#### Apple-style blur audit in Storybook
+
+Use a temporary, switchable optical-audit mode to compare visual mass without
+being distracted by sharp brand details:
+
+1. Render the canonical pills in the real XS, SM, and Inline contexts, plus the
+   actual downstream consumers (transaction rows, selection menus, CSV,
+   Chat/Evidence). Do not use fixed-width preview cells that distort intrinsic
+   pill width.
+2. Apply Gaussian blur directly to the logo artwork and pill copy. Do not place
+   a blur mask over the pill. Keep checks, dismiss controls, and chevrons crisp
+   so interaction geometry remains inspectable.
+3. Scale the blur radius from the SM baseline with the same factor as the pill.
+   A fixed blur radius makes XS spill outside its safe region and invalidates
+   comparison across sizes.
+4. Temporarily allow the normalized logo frame to overflow while blurred so
+   the Gaussian halo is visible. Clipping the halo makes a centered mark look
+   top-, bottom-, or side-heavy. Product mode restores the renderer's real
+   clipping/safety behavior.
+5. Draw a low-opacity red inner pill, concentric with the visible outer pill,
+   as a diagnostic safe-area/bleed guide. It inherits the outer radius and is
+   inset from every edge. This red layer is a Storybook pseudo-element, not a
+   product background.
+6. Provide one `Blur + bleed` switch that disables logo blur, text blur, and
+   the red diagnostic layer together. Compare blurred and crisp states without
+   changing component dimensions or remounting a different implementation.
+
+Read the blurred silhouettes in this order:
+
+1. **Painted bounds:** remove source-canvas whitespace and curve clipping.
+2. **Common painted height:** establish the shared physical baseline.
+3. **Optical scale:** slightly enlarge or reduce a brand only when equal
+   physical height still produces unequal perceived mass.
+4. **Vertical centerline:** correct the whole logo set before adding an
+   exceptional brand offset.
+5. **Horizontal air:** tune artwork-to-shell and artwork-to-label relationships
+   separately; preserve the label's coordinate when moving one logo.
+6. **Copy rhythm:** tune label-to-last-four spacing after the mark and label are
+   stable.
+
+Blur is a diagnostic, not the final criterion. Always switch back to the crisp
+state and confirm that small counters, curves, letterforms, masked digits, and
+antialiasing remain intact. Stop when the relationship is correct; do not keep
+stacking brand exceptions to chase subpixel differences visible only at high
+zoom.
+
+#### Promotion and validation
+
+- Keep experimental scale/offset/gap values in one Storybook calibration token
+  table. After approval, promote stable geometry to `CardNetworkLogo` and
+  stable pill rhythm to `VestryAccountPill`; do not leave production consumers
+  dependent on Storybook classes.
+- Product UI never ships Gaussian blur, the red diagnostic inner pill, or an
+  audit toggle. Storybook may retain them behind a clearly named switch.
+- Targeted geometry tests should cover supported network resolution, intrinsic
+  ratio, normalized painted dimensions, and transparent safety bleed. A test
+  should detect artwork clipping without asserting fragile browser raster
+  pixels.
+- Browser/desktop visual validation still requires explicit user permission.
+  Without it, use source inspection, targeted component tests, TypeScript or
+  Biome where relevant, and state that final optical comparison was not run.
 
 ## Transaction Date Selection
 
@@ -864,7 +1204,7 @@ Keep visual highlight size separate from the calendar cell's click target.
 | Calendar cell / button | approximately `44px`, full click and focus target |
 | Number highlight | `28px` circle (`size-7`) centered inside the cell |
 | Unselected hover | neutral `zinc-100` on the 28px circle |
-| Today, unselected | neutral zinc fill plus subtle `zinc-300` inset ring |
+| Today, unselected | neutral zinc fill with no persistent outline; keyboard focus still uses the shared focus ring |
 | Selected date | solid `zinc-900` circle with white text |
 
 - Never paint the selected background across the full `44px` button; the
@@ -899,6 +1239,17 @@ toolbar chrome.
   the transaction editor. Reuse the shared Calendar primitive and dialog
   typography rather than introducing a native date input or a second calendar
   theme.
+- The range picker itself is a `VestryLightDialogContent` consumer. Match the
+  Timezone light-dialog header/body/footer rhythm: `14px` title, no header or
+  footer separators, standard outline Cancel + primary Apply buttons, and
+  compact `h-8 rounded-[9px]` From/To inputs. Its visible month captions use
+  the same `14px` / `font-medium` title treatment as the dialog title rather
+  than introducing a larger calendar heading. Keep the `44px` date hit target,
+  separate the From/To grid from the calendar with `mt-5`,
+  but use compact calendar rhythm (`gap-4` between caption and table, `mt-1`
+  between week rows) instead of shrinking the interactive day. Calendar width
+  may expand the light shell, but must not restore the old heavy dialog header
+  or oversized inputs.
 - The custom-range dialog owns two explicit `From` and `To` values. Save only a
   valid ordered pair; reject impossible dates and an end date before the start.
 - Applying a range commits both values atomically and marks the range button
@@ -945,7 +1296,7 @@ target, the endpoint circles, and one continuous connecting band.
 | --- | --- |
 | Cell / button | approximately `44px`; owns pointer and keyboard interaction |
 | Start/end highlight | `28px` solid `zinc-900` circle with white text |
-| Connecting band | approximately `30px` high, `zinc-900` at 10% opacity, vertically centered |
+| Connecting band | `32px` high, opaque `zinc-100`, vertically centered |
 | Unselected date text | plain text; no full-cell selected fill |
 
 - The band begins at the start circle's left edge and ends at the end circle's
@@ -953,6 +1304,14 @@ target, the endpoint circles, and one continuous connecting band.
 - Adjacent band segments overlap the calendar's internal cell seam by roughly
   `1px` on each side so the range reads as one continuous strip. Do not leave a
   white vertical crack between selected dates.
+- Keep the band color opaque. Semi-transparent segments darken where their
+  anti-seam overlap meets and create vertical gray stripes.
+- Normal date buttons fill the full distributed calendar cell width. Do not let
+  `react-day-picker`'s fixed button width constrain the custom range band and
+  recreate empty gutters between adjacent dates.
+- Clear `react-day-picker`'s transparent day-button border on the custom range
+  button. A transparent border still consumes interior geometry and produces a
+  visible seam even when adjacent band spans overlap.
 - At a visual week boundary, end the current row with a rounded cap and begin
   the next row with a matching rounded cap. A range may be continuous in time
   while still forming separate row segments in the calendar grid.
@@ -1044,6 +1403,12 @@ four independent layers. Do not shrink everything together.
 - When an account is selected, render the canonical `AccountCardPill` language:
   network logo, account name, and masked last four. Do not fall back to a plain
   account-name string when card identity is available.
+- The transaction footer Account selector keeps the formal `26px` shell. Derive
+  its account mark from both `VestryAccountPill` `size="inline"` icon-size and
+  painted-height tokens, applying one shared proportional scale to both values.
+  Keep the mark, name, and last four as direct flex children on the trigger's
+  shared vertical centerline; do not add a nested alignment wrapper or separate
+  width/height scaling constants.
 - Apply the same lightweight shell language to the top `Transactions`
   breadcrumb pill when requested. This does not imply changing the amount
   currency pill.
@@ -1430,6 +1795,15 @@ Credit-card polish is not a card-only theme.
   `AccountTransactionDetailSidebar` both compose that shell — do not fork a
   second property panel. Row click opens the sidebar; do not use a modal Dialog
   for review. Collapse via the toolbar sidebar control only.
+- Account detail and Overview activity share one semantic HTML table: column
+  headers and rows must live in the same `<table>` / `<thead>` / `<tbody>`, not
+  parallel CSS grids or ARIA table fragments. Keep each `th` sticky against the
+  owning vertical scrollport and use `text-xs` header labels. Do not insert an
+  intermediate overflow container that disables sticky positioning.
+- On Account detail, hover, active, and selection backgrounds retain the queue
+  gutter bleed (`32px` left, `24px` right). The bleed ends at the list pane when
+  the persistent detail sidebar opens; it must not be clipped to the table
+  columns or extend underneath the sidebar.
 - Use the polished credit-card activity table as the baseline for ordinary
   asset-account tables: the same header density, row height, divider weight,
   hover tone, numeric alignment, empty state, and action placement.
@@ -1439,6 +1813,13 @@ Credit-card polish is not a card-only theme.
 - Use `MoneyParts` for account balances, transaction amounts, statement totals,
   limits, and summary values. Do not hand-build a second currency/decimal
   treatment in Account detail.
+- Balance reconciliation opens with one New balance input prefilled from the
+  account's current balance at the currency's native precision. Render that
+  untouched original value in muted text, then use normal input text after the
+  user edits it; do not place a second Current balance number beside it.
+- In the reconciliation header breadcrumb, keep the Reconcile context pill and
+  render the current account as the trailing `VestryAccountPill`; the dialog
+  title remains accessible-only rather than a second visible breadcrumb label.
 - Keep amount columns right-aligned and tabular. Currency flags and ISO codes
   remain subordinate to the amount rather than becoming standalone columns
   without a financial value.
@@ -1472,6 +1853,19 @@ normal-weight `text-zinc-500` copy, optically centered in the content column
 (`flex-1` + `justify-center`, slight upward bias such as `pb-[18vh]` when the
 column is tall).
 
+First distinguish **true empty**, **filtered empty**, **loading**, and **error**.
+They are different product states and must not share one fallback paragraph:
+
+- True empty explains the first useful action and may render one compact CTA.
+- Filtered empty explains that the current filters have no matches; it never
+  offers a create/add CTA that changes the underlying dataset.
+- Loading preserves the real card/header geometry and replaces only data-owned
+  content with skeletons or muted placeholders. Do not fade an entire card or
+  show true-empty copy before loading settles.
+- Error uses `VestryStatusPill` with an alert icon; use a full-width warning
+  pill for page errors and a centered compact pill inside a card for local
+  errors. Do not leave bare red `API Error 500` text floating in a card.
+
 | Surface | Icon | Dual-tone |
 | --- | --- | --- |
 | Transactions filtered empty | `FilterMailIcon` via `EmptyFilterIllustration` | top + bottom bars `#D4D4D8`; middle `#3F3F46` |
@@ -1483,12 +1877,26 @@ column is tall).
 | Subscriptions filtered empty | `EmptyFilterIllustration` | same as transactions filtered |
 | Subscriptions calendar day empty | `Calendar03Icon` | single tone `text-zinc-500` |
 | Goals true empty | `Target02Icon` | single tone `text-zinc-500` |
+| Memory true empty | `BookOpen02Icon` | single tone `text-zinc-500` |
+| Memory filtered empty | `EmptyFilterIllustration` | same as transactions filtered |
 
-- Subscriptions **true empty** (zero rows) fills the pane below the KPI strip:
-  `main` uses `min-h-full`, empty uses `flex-1` + `justify-center` +
-  `pb-[18vh]`. Skip the billing calendar and roster filter chrome until the
-  first subscription exists — otherwise the empty block sits under a tall
-  empty calendar and cannot optically center.
+- Installments, Goals, and Subscriptions with zero domain rows render the true
+  empty state as the page's primary body. Skip KPI strips, filter pills,
+  calendars, rosters, and other data-only chrome until the first row exists;
+  leaving a dashboard of zeros above the CTA weakens the empty journey. Keep
+  the workspace header and its create action, then center the empty stack in
+  the remaining pane (`min-h-full`, `flex-1`, `justify-center`, light upward
+  bias such as `pb-[18vh]`).
+- Automations true empty keeps more vertical breathing room than a compact list
+  message and includes `Create automation`. Its filtered/search empty uses the
+  filter illustration and omits that CTA.
+- Accounts cash-flow-by-category true empty centers `TransactionIcon`, short
+  copy, and `Add transaction` inside the entire chart/content region below its
+  section label—not at the top edge. Overview trend true empty follows the same
+  add-transaction journey with `Chart03Icon`.
+- Memory true/filtered empty remains inside `VestryCard`, uses the icon table
+  above, and centers its content. True empty includes `New memory`; filtered
+  empty does not.
 
 - Hugeicons only tints paths that carry `opacity` as `secondaryColor`. Mark the
   secondary stroke(s) with `opacity: 1`, then set `primaryColor` /
@@ -1504,6 +1912,9 @@ column is tall).
   (`rounded-[8px]`, `text-[12px]`, `PlusSignIcon` at `14px`). Do not use
   `text-sm font-medium text-foreground` titles or the shared `Button`
   outline for these empties.
+- Compact picker/list empty copy is centered and vertically tight. Use the
+  equivalent of `text-center py-1.5` for a one-line result such as
+  `No accounts found.`; do not leave `py-3` above and below a single line.
 
 ## Beta Feedback and Diagnostics Settings
 
@@ -1515,8 +1926,8 @@ configuration screen.
 - Lead with one short benefit sentence such as `Help us improve Vestry by
   sharing anonymous usage and crash diagnostics.`
 - Write option descriptions in user language: what is shared, why it helps,
-  and what is excluded. Do not expose implementation labels such as `PostHog`,
-  `Sentry`, `allowlisted events`, `scrubbed stacks`, or `session recording` in
+  and what is excluded. Do not expose vendor names or implementation labels
+  such as `allowlisted events`, `scrubbed stacks`, or `session recording` in
   the default UI.
 - State meaningful exclusions directly: financial data, conversations, screen
   contents, and local files are not included.
@@ -1534,6 +1945,10 @@ configuration screen.
 
 - Use the same bounded settings-group language as Profile: one calm rounded
   container, consistent left label/description alignment, and right controls.
+- On this compact settings surface, explanatory option/action copy is supplied
+  by the info icon immediately beside the title (`SettingsRowTitle`) and shown
+  in its tooltip. Do not also render the same explanation as a persistent
+  paragraph below every title. Dynamic queue counts may remain visible.
 - Do not add redundant outer cards around a settings group.
 - Analytics and crash-report options may read as two clean rows without extra
   top and bottom separators when the container boundary already groups them.
@@ -1545,6 +1960,9 @@ configuration screen.
   the switches or give them a separate control column card.
 - Feedback submission, anonymous installation ID, and queued-feedback status
   should use the same setting-row grammar and compact right-side buttons.
+- Those right-side actions use intrinsic-width `Button variant="outline"
+  size="sm"`; do not keep separate local width/radius styles for Send feedback,
+  Reset ID, and Refresh.
 
 ## Vestry Intelligence Motion
 
@@ -1571,35 +1989,25 @@ When `TransactionActiveFilterChips` mounts or the last chip clears:
 
 - Label the row `Quick suggestions`; do not use `Details` or `Vestry
   Intelligence` for this transaction-composer surface.
-- Use the muted Vestry mark in a `14px` visual box beside the label.
-- The source SVG has a `348 x 417` viewBox while the mark occupies only about
-  65% of that canvas. Compensate optically in this small variant by scaling the
-  image near `1.42` and shifting it approximately `3%` left; do not enlarge the
-  row or add padding to solve intrinsic SVG whitespace.
+- Use `BulbChargingIcon` in a `16px` visual box beside the label, with a compact
+  `6px` gap between icon and text. At rest, keep the full bulb in the restrained
+  zinc-gray tone.
 - Keep `Quick suggestions` at `13px`, normal weight, and a restrained zinc
   tone.
 
 ### Active matching state
 
-- Do not rotate the Vestry logo. Generic `animate-spin` is not the accepted
-  intelligence language.
-- Reuse the ChatPage Vestry thinking animation: five mark fragments begin
-  slightly offset and translucent, then converge into the complete mark over
-  an approximately `1800ms` loop.
-- Preserve ChatPage's stagger, easing, subtle presence pulse, and reduced-motion
-  fallback. If the animation must appear on another surface, extract or reuse a
-  shared brand component rather than approximating it independently.
-- Because the animated SVG retains intrinsic canvas whitespace, a `20px`
-  animated SVG inside the `14px` visual slot produces optical parity with the
-  cropped static mark without changing row geometry.
+- Keep the bulb outline static. Pulse only the charging filament and the two
+  base strokes between the idle gray and a deeper zinc tone; do not pulse,
+  rotate, or redraw the outer bulb silhouette.
 - Shimmer `Quick suggestions` only while the matching request is actually in
   flight. Reuse the ChatPage `Shimmer` component and keep text width stable
   between idle and active states.
-- Stop both fragment motion and shimmer immediately when matching settles,
+- Stop both the bulb pulse and shimmer immediately when matching settles,
   becomes ineligible, or errors. Candidate pills may then appear beside the
   stable label.
-- Respect `prefers-reduced-motion`: show the assembled muted mark and stable
-  text rather than substituting another continuous animation.
+- Respect `prefers-reduced-motion`: show the static muted bulb and stable text
+  rather than substituting another continuous animation.
 
 ## Settings and Profile Decisions
 
@@ -1613,9 +2021,9 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Keep AI model selection on a separate `/settings/ai-models` page — never mix model pickers into the API-key page.
 - AI models page is catalog-driven: group by product surface, one row per
   **settings** ModelSlot, right-side control is `ChatModelEffortPicker` with
-  `SETTINGS_MODEL_PROVIDERS` (GLM 5.2 / 5.1 / 4.7 Flash / 4.7 FlashX — same
-  cascade as ChatInput, not shadcn `Select`), optional enable switch when the
-  slot supports it, single footer Save.
+  `SETTINGS_MODEL_PROVIDERS` (GLM 5.2 / 5.1 / 4.7 Flash / 4.7 FlashX plus
+  DeepSeek V4 Flash / Pro — same cascade as ChatInput, not shadcn `Select`),
+  optional enable switch when the slot supports it, single footer Save.
 - Do **not** show Default chat model / `chat_default` on AI Models. Chat turn
   model lives only in ChatInput. Backend may keep the enum as a legacy id that
   load/save ignore.
@@ -1628,9 +2036,96 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Use the same title, short description, and shell for Skills and Memory.
 - Keep internal Dream-profile consolidation skills out of the user-facing Skills list.
 - Keep settings backgrounds white and avoid unnecessary colored shells.
+- Successful Profile saves use the global Sonner toast. Do not insert
+  `Profile updated.` as an inline row that changes page geometry.
+
+### Profile field geometry
+
+- Personal-detail rows are compact (`px-4 py-3`) and their controls use the
+  shared `h-8`, `rounded-[9px]`, `text-[13px]` form language. Do not restore
+  the earlier tall rows or `h-10`/`h-11` fields.
+- Display name, username, and time zone are content-adaptive on desktop with a
+  safe minimum and `max-w-full`; do not hard-code one broad shared width. The
+  full row remains responsive on small screens.
+- Time zone displays offset + visible location on one safe-line-height row.
+  Reporting currency keeps its earlier compact intrinsic width and remains
+  `flag + ISO`; changing the outer row radius/spacing must not stretch its
+  selection trigger across the control column.
+- Remove ambient helper paragraphs under Time zone and Reporting currency when
+  the labels are self-explanatory. Keep only actionable availability or
+  validation errors.
+
+### Memory and Dream profile
+
+- Place the Dream profile preview immediately below the Memory page intro and
+  above memory-type filters. The whole `VestryCard` is the link to Dream detail;
+  do not add a separate `Open profile` label/action inside it.
+- The preview title comes from the Dream profile response. Do not hard-code a
+  second `Dream` title; preserve the compact `text-sm` title size even when the
+  returned title is longer.
+- Use `BookOpen02Icon` for Dream in the preview, Chat account menu, and other
+  Dream entry points. Memory workspace header icons must match the Memory
+  sidebar route icon under the shared workspace-header rule.
+- Cap the Dream preview height (`max-h-44` class of limit). When real markdown
+  exceeds the preview, crop the bottom with a white gradient so the card reads
+  as a preview rather than an arbitrary truncation.
+- Dream-unavailable and memory-load errors render as centered
+  `VestryStatusPill` content inside `VestryCard`, with deliberate vertical
+  breathing room. Do not leave warning copy naked or left-aligned in the card.
+- Put the compact refresh icon immediately left of `New memory`. The visual
+  glyph is smaller and lighter than the button hit target; it must not compete
+  with the primary action.
+
+### Reporting-currency selection
+
+- Reporting currency uses the shared `CurrencyPicker` +
+  `VestrySelectionMenuContent`; the old generic `Combobox` / `Command` surface
+  is not a second supported system.
+- The searchable currency menu is a single priority-ordered flat list. It
+  has no `Your currency`, `Popular currencies`, or `All currencies` titles and
+  no group separators.
+- Rows use the shared leading-icon Option variant: circular flag, ISO code,
+  muted currency name, and the standard trailing check column. Do not fork row
+  height, radius, or selected wash inside `CurrencyPicker`.
+- Search stays fixed above the scrolling options. Apply the accepted
+  `-mx-3 px-3` + default Option-bleed pair so left/right hover radii are never
+  clipped by `overflow-y-auto`.
+
+### Time-zone field and map dialog
+
+- The Profile time-zone field opens `TimezoneMapSelectDialog`, which keeps the
+  open-source `react-timezone-map-select` map implementation. Customize it at
+  the Vestry integration shell; do not fork or rewrite the library map.
+- The city selector is the searchable Vestry selection variant. Sort its
+  options A-Z by the visible `Country / City` label; the UTC offset does not
+  determine ordering.
+- In each option, `UTC±HH:MM` follows the city name inline. Do not push the
+  offset into `VestrySelectionMenuOption.value` as a far-right column. The
+  right edge belongs to the selected check.
+- The selected trigger keeps offset and city in one `flex items-center` line
+  with a safe text line-height (currently `leading-4`). Never use
+  `leading-none` inside a clipped/truncated label; it cuts glyph tops and
+  bottoms.
+- Keep the selector compact (`h-8`, approximately `320px` maximum width) and
+  make its popover match that width.
+- The map package ships `viewBox="0 0 800 320"` with intrinsic side air. In
+  Vestry, crop it at the integration layer by centering an approximately
+  `112%`-wide SVG (`-6%` left offset) inside `overflow-hidden`; soften both
+  crop edges with narrow, pointer-transparent white fades. Do not modify
+  `node_modules`.
+- Dialog hierarchy is intentionally quiet: `14px` medium title, compact
+  description-to-field spacing, no separator below the header, and no
+  separator above the footer.
+- Footer actions use system buttons at `size="sm"`: Cancel is white
+  `variant="outline"`; Use time zone remains dark primary. Neither needs an
+  icon.
 
 ### Automations model + memory chrome
 
+- Navigating from the Automations roster into a detail, or between detail IDs,
+  must keep the two-pane shell mounted. Seed the detail query from the matching
+  cached roster item and refresh in the background; do not replace the page
+  with a full-width `Loading automation…` state when target list data exists.
 - Automations create/detail reuse `ChatModelEffortPicker` with the **chat**
   catalog (GLM 5.1 / 5.2 only). Effort options cascade from the selected model;
   do not offer xAI / Gemini / 4.7 on this surface unless product expands Chat.
@@ -1682,6 +2177,21 @@ on the page.
 ## Shared-Component Rules
 
 - Extract a shared component when two product surfaces must stay visually identical, not merely similar.
+- Persistent content cards use `VestryCard`; metrics use `MetricCard`; focused
+  pickers/composers use `VestryLightDialogContent`; labeled multi-field forms
+  use `WorkspaceFormDialog`. Do not choose among them by screenshot radius
+  alone—the content hierarchy decides ownership.
+- Standard actions render through `Button`. Once a visual action is identified
+  as a system button, remove local height/radius/padding/color replicas from
+  every touched consumer (settings footers, CSV upload, Budgeting, dialog
+  Cancel/Apply pairs) and express intent through `variant` + `size`.
+- Selection triggers shared across AI Models, Automations, Categories, and
+  other compact dropdowns use `VestrySelectionPill`; Chat/inline composer
+  consumers request its `compact` size rather than forking a smaller capsule.
+  The component's chevron follows the global sharp-arrow exception.
+- Page/workspace search uses `VestrySearchInput`; transient warnings and compact
+  errors use `VestryStatusPill`. Full-width status banners and centered card
+  warnings are layout variants of the same pill, not separate error components.
 - When the user says to reuse a named surface, locate the real implementation
   before editing. Extract its structural primitives and state language; do not
   reproduce the screenshot with another library and approximately matching
@@ -1690,10 +2200,25 @@ on the page.
   separator, option-row geometry (text-only or leading `icon`), selected check
   column, hover, focus, and elevation. Consumers own only trigger context,
   option data (including icon nodes), and selection callbacks.
+- Searchable selects extend VestrySelection with the shared transparent search
+  header; do not preserve a parallel generic `Combobox` abstraction. A menu
+  only renders labels/separators when its information architecture genuinely
+  has named groups—searchability alone does not imply group titles.
 - `VestrySelectionMenuOption` accepts optional `icon` (leading) and `value`
   (trailing meta). Account menu rows go through **`AccountVestrySelectionOption`**
   (Chat `@` + transaction Account picker) — do not rebuild a custom Option +
   `AccountNetworkMark` layout in either consumer.
+- Committed account identity pills render through **`VestryAccountPill`**. The
+  component owns the network mark, name, masked last four, visible shell, and
+  compact size variants; Chat mentions use its `inline` size instead of local
+  height/font/hover overrides. `AccountCardPill` is a compatibility export for
+  existing consumers, not a second implementation.
+- Card-network assets render through **`CardNetworkLogo`**. It owns transparent
+  source geometry, painted bounds, intrinsic ratio, and antialias safety bleed;
+  consumers request a painted height and never add per-network width/height
+  patches. Use the Storybook blur/bleed audit in
+  [Card-network logo optical normalization](#card-network-logo-optical-normalization)
+  before promoting optical offsets into the shared renderer or pill metrics.
 - `VestrySelectionMenuContent` must set `p-0` then its own `px` / `pt` / `pb`.
   Consumers that omit a section label (Model · Effort, transaction Type /
   Account / Date, Chat `@`) tighten with matching `pt-1 pb-1`. Do not paper
@@ -1800,15 +2325,21 @@ invariant rather than as requests for accumulating pixel overrides.
 Before closing a Vestry frontend design task, check the relevant items:
 
 - [ ] The page uses the correct settings shell or full-width data shell.
+- [ ] Ledger workspace headers are `45px`, have no bottom separator, and reuse the shared left inset / drag-region contract.
+- [ ] Header title icons match their sidebar routes; header actions reuse system button geometry rather than page-local sizing.
+- [ ] Accounts, Goals, Subscriptions, Installments, and Overview use `vestry-page-container` without an extra width/padding wrapper.
 - [ ] Title, description, toolbar, header, and data columns share intended alignment.
 - [ ] No redundant outer card or card-inside-card hierarchy was introduced.
+- [ ] Surface ownership is explicit: `VestryCard` for soft content cards, `MetricCard` for metrics, `VestryLightDialogContent` for lightweight pickers, and `WorkspaceFormDialog` for dense create/edit forms.
+- [ ] Primary, secondary, and footer actions use the shared `Button` variants and sizes; no consumer recreates button height, radius, border, or disabled styling locally.
+- [ ] Selection triggers, search fields, and warning/info pills use `VestrySelectionPill`, `VestrySearchInput`, and `VestryStatusPill` instead of page-local lookalikes.
 - [ ] Neutral containers stay white/transparent; color communicates real state or category identity.
 - [ ] Unselected hover remains neutral gray; semantic color appears only for a committed selected state.
 - [ ] Hover surfaces correspond to the actual actionable region.
 - [ ] Moving across gutters does not create hover dead zones.
 - [ ] Focus remains keyboard-visible without a heavy black frame.
 - [ ] Small visible icons retain adequate hit areas.
-- [ ] Routine picker icons and card-network marks are not nested inside decorative icon tiles.
+- [ ] Every icon and brand mark is free of redundant outer containers; an actionable icon is a direct child of its real button/link, with no nested decorative tile.
 - [ ] Expand arrows, category markers, and ellipsis actions do not gain unwanted outer hover containers.
 - [ ] Adjacent selected rows merge without seams or repeated radii.
 - [ ] Partial parent selection renders a neutral minus and `aria-checked="mixed"`.
@@ -1816,6 +2347,8 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Tree rails are centered, compact, rounded, and end exactly at the last child.
 - [ ] Editable row controls do not change row height.
 - [ ] Search/select widths and custom arrow offsets match the accepted toolbar geometry.
+- [ ] Settings rows use compact `h-8` controls and intrinsic action widths; explanatory copy lives in the title-adjacent info tooltip unless it is dynamic state.
+- [ ] Profile display name, username, and time zone are content-adaptive and responsive; reporting currency remains an intrinsic compact picker rather than stretching across the row.
 - [ ] Active filters name the real category and can be cleared without losing unrelated URL state.
 - [ ] Manual transaction creation opens as a focused modal and does not restore a persistent page-level quick-add form.
 - [ ] Transaction create and edit render the same composer and dialog shell; edit only changes prefilled state, contextual copy, and mutation.
@@ -1830,8 +2363,20 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] The amount currency pill remains isolated from breadcrumb and metadata-pill tuning.
 - [ ] Compact metadata pills use a `26px` visible shell while preserving internal content size and an approximately `40px` hit region.
 - [ ] Selected accounts use the network-logo, account-name, and masked-last-four pill language.
+- [ ] Card-network marks render through `CardNetworkLogo` with transparent
+      assets, measured painted bounds, preserved intrinsic ratio, and no
+      per-consumer network size patches.
+- [ ] XS / SM / Inline account pills derive typography, padding, gaps, logo
+      painted height, and approved optical corrections from one SM metric set.
+- [ ] Logo optical review distinguishes transparent renderer safety bleed from
+      the red Storybook diagnostic bleed; neither Gaussian blur nor the red
+      layer ships in product UI.
+- [ ] Storybook optical audit blurs artwork/copy directly, scales blur by pill
+      size, exposes the complete halo without frame clipping, and provides a
+      crisp-state toggle before approval.
 - [ ] Transaction Account / Chat `@` menus use `AccountVestrySelectionOption` (mark · name · last4); no trailing `MoneyParts` on those menu rows. Balance-led tables may still put `MoneyParts` on the right.
 - [ ] Long transaction pickers retain wheel, trackpad, touch, and keyboard scrolling without moving the dialog behind them — and **never** clip Option `-mx-2` hover wash (scrollport `-mx-3` + `px-1`, rows `mx-0 w-full`).
+- [ ] Every scrolling Vestry selection uses one complete accepted pair: `-mx-3 px-1` + `mx-0 w-full`, or `-mx-3 px-3` + default Option bleed.
 - [ ] Category parents open right-hand submenus; only leaf IDs are written, and search results show full paths.
 - [ ] Transaction Type / Account / Tag / Date + `CategoryPicker` / Chat `@` use VestrySelection (not Command); category search is transparent + inset separator; Type / Account / Date / category root / Chat `@` have no section title.
 - [ ] Type options are icon + short label only (no description line). Tag UI uses `shortBusinessTagLabel` (Fixed / Daily / Unexpected).
@@ -1847,18 +2392,26 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Date ranges use endpoint-only solid circles plus one approximately `30px` light connector; native full-cell range backgrounds are disabled.
 - [ ] The range connector begins/ends at endpoint-circle edges, overlaps internal cell seams, and caps cleanly at week-row boundaries.
 - [ ] Journal date chrome is a range button (`Mon DD - Mon DD`) plus flat presets `3M`, `6M`, `30d`, `MTD`, `Last month`, `YTD` (pill active); custom opens the shared two-month Calendar.
+- [ ] Custom range uses the Timezone-style light dialog rhythm: dialog and month titles are `14px` / `font-medium`, there are no header/footer separators, date fields are compact `h-8`, and Cancel/Apply use shared outline/default buttons.
 - [ ] Active Tag/Category chips use Linear segments; operator text matches adjacent `font-medium` / `text-zinc-700`; last-chip exit uses height + blur, not a hard jump.
 - [ ] Filtered journal empty uses `FilterMailIcon` dual-tone at `20px`; period empty uses `TransactionIcon`; both sit optically mid-column (not flush under the KPI strip).
 - [ ] Overview trend empty uses `Chart03Icon` dual-tone; trend header uses skeletons instead of “No change in this range”.
+- [ ] True empty, filtered empty, loading, and error are rendered as distinct states: true empty may include the first-action CTA, filtered empty does not, loading preserves the real card/header shell, and errors use `VestryStatusPill` rather than bare text.
+- [ ] Zero-row Goals, Subscriptions, and Installments omit KPI/filter/calendar/data chrome; Accounts, Overview, Memory, and Automations center their applicable empty content and CTA inside the remaining content region.
 - [ ] Accounts KPI row is Net worth · Cash · Liabilities · Accounts (not Burn / Runway).
+- [ ] KPI strips use the shared `MetricCard` KPI variant, have no empty bottom gap, and render money through `MoneyParts`.
+- [ ] Money outside metric cards—top bars, account balances, table cells, comparisons, and zero values—also renders through `MoneyParts`.
 - [ ] Chat empty suggestions are `h-8` icon+title pills with `13px/16px` line-height (no `leading-none` clip); greeting ~`22/26px`.
 - [ ] Business-tag filtering uses the shared Chat selection-menu primitives rather than copied Select styling.
 - [ ] `VestrySelectionMenuContent` resets Popover padding with `p-0` before its own `px/pt/pb`; Model · Effort uses symmetric `pt-1 pb-1`.
 - [ ] Model · Effort is one connected `ChatModelEffortPicker` cascade; it does not auto-open a submenu or dismiss on option select.
-- [ ] Chat/Automations catalogs are GLM 5.1/5.2 only; AI Models settings also offer GLM 4.7 Flash/FlashX and never show Default chat model.
-- [ ] GLM 4.7 hides the Effort row; GLM 5.2 uses explicit mode ids (`glm-5.2-none` … `glm-5.2-max`).
+- [ ] Chat/Automations catalogs offer GLM 5.1/5.2 and DeepSeek V4 Flash/Pro; AI Models settings also offer GLM 4.7 Flash/FlashX and never show Default chat model.
+- [ ] GLM 4.7 hides the Effort row; GLM 5.2 uses canonical Off / High / Max ids (`glm-5.2-effort-none`, `glm-5.2-effort-high`, `glm-5.2-effort-max`).
+- [ ] DeepSeek V4 uses canonical Off / High / Max ids, suppresses unsupported `tool_choice` while thinking, and preserves tool-turn `reasoning_content` for continuation.
 - [ ] Settings header subtitles are full-width; Privacy copy does not name EU/Germany hosting.
 - [ ] AI usage PeriodSelector filters chart **and** request table; pager is Previous / Page X of Y / Next with Vestry selection for page size.
+- [ ] Period variants are named by time-window semantics; every period clock tooltip shows the saved region/city plus current UTC offset.
+- [ ] Independent count filters use `VestryFilterPill`; each pill owns its count and no redundant aggregate remains at the row edge.
 - [ ] Installment rows display `[progress ring] 5/6` outside the title parentheses and preserve malformed legacy descriptions safely.
 - [ ] Formal transaction pills reflect only committed draft state; unaccepted suggestions appear as separate dashed candidates beside `Quick suggestions`.
 - [ ] Clicking a suggestion accepts only the intended field, while touched fields are never overwritten by later matching results.
@@ -1866,6 +2419,12 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Submit lives on the transaction-details pill row (`ml-auto` pill); no separate footer, Cancel, separator, or persistent required-fields helper copy.
 - [ ] Prefill values use dashed white pills with confirm/dismiss; dismissed or missing values use the shared add-value dashed pill (`h-6`, no solid grey fill).
 - [ ] Currency pill empty state shows `CurrencyFlag` placeholder + `Add currency`.
+- [ ] Reporting-currency menu is one flat searchable VestrySelection list (no group titles/separators) with unclipped leading-icon rows.
+- [ ] Time-zone dialog uses the open-source map inside the Vestry shell, A-Z visible labels, inline UTC offsets, soft map-edge fades, no header/footer separators, and outline Cancel.
+- [ ] Dream preview is one navigable `VestryCard`: title comes from the profile response, `BookOpen02Icon` is reused at every Dream entry point, no separate “Open profile” label remains, overflow is capped/faded, and unavailable/error copy is a centered status pill.
+- [ ] Workspace preparation shows the centered pale Login-page Vestry mark with an accessible label and no visible loading sentence or spinner.
+- [ ] Profile success feedback uses Sonner toast rather than inline status copy.
+- [ ] Compact picker empty copy is centered with tight vertical padding.
 - [ ] CSV review reuses Categories selection/gutter language 1:1; queue columns stay Row → Confidence (bars) → Transaction → Account (`AccountCardPill`) → Amount → Status → Include.
 - [ ] CSV detail is a persistent right sidebar (toolbar collapse only; no floating overlay/in-panel close); Review is display-only; field pills own the fixes.
 - [ ] Transfer accounts share one Properties row with a sharp arrow; Category uses the curved tree; Related names the concrete match.

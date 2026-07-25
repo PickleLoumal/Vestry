@@ -1,16 +1,14 @@
-"""
-Unit tests for dependency providers after MCP -> LangGraph migration.
-"""
+"""Composition-root tests for the framework-free Vestry Loop runtime."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import ANY, patch
+from unittest.mock import ANY, AsyncMock, patch
 
 from vestry.config import Settings
 from vestry.orchestrator.tool_pool import (
     RequestScopedToolPool,
-    build_langgraph_tool_pool_request,
+    build_vestry_loop_tool_pool_request,
 )
 from vestry.presentation.dependencies import providers
 
@@ -21,13 +19,16 @@ def _clear_provider_caches() -> None:
     providers.get_goal_prompt_service.cache_clear()
     providers.get_guardian_agent.cache_clear()
     providers.get_knowledge_store.cache_clear()
-    providers.get_langgraph_retrieval_service.cache_clear()
+    providers.get_context_retrieval_service.cache_clear()
+    providers.get_memory_extractor.cache_clear()
     providers._get_tool_definition_registry.cache_clear()
     providers._get_tool_registry.cache_clear()
-    providers.get_graph_runtime_service.cache_clear()
-    providers.get_langgraph_chat_service.cache_clear()
+    providers.get_vestry_loop.cache_clear()
+    providers.get_turn_coordinator.cache_clear()
+    providers.get_chat_run_event_store.cache_clear()
+    providers.get_session_manager.cache_clear()
     providers.get_tool_permission_store.cache_clear()
-    providers.get_langgraph_provider_registry.cache_clear()
+    providers.get_provider_registry.cache_clear()
     providers.get_session_history_service.cache_clear()
     providers.get_session_read_state_service.cache_clear()
 
@@ -43,19 +44,30 @@ def test_get_guardian_agent_builds_stateless_deterministic_guardian():
         _clear_provider_caches()
 
 
-def test_ai_critic_is_disabled_by_default_for_chat_runtime():
-    assert Settings.model_fields["ai_critic_enabled"].default is False
+def test_attribution_evaluator_is_disabled_by_default_for_chat_runtime():
+    assert Settings.model_fields["attribution_evaluator_enabled"].default is False
 
 
-def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_nodes():
+def test_composition_root_exposes_no_legacy_graph_factories() -> None:
+    for name in (
+        "get_langgraph_provider_registry",
+        "get_langgraph_retrieval_service",
+        "get_graph_runtime_service",
+        "get_langgraph_chat_service",
+        "LangGraphChatServiceDep",
+    ):
+        assert not hasattr(providers, name)
+
+
+def test_get_vestry_loop_builds_runtime_from_production_services():
     _clear_provider_caches()
     try:
         retrieval_service = SimpleNamespace(name="retrieval-service")
         guardian_agent = SimpleNamespace(name="guardian-agent")
         tool_registry = SimpleNamespace(name="tool-registry")
-        tool_pool_request = SimpleNamespace(name="langgraph-tool-pool-request")
-        node_services = SimpleNamespace(name="production-node-services")
-        runtime_service = SimpleNamespace(name="graph-runtime-service")
+        tool_pool_request = SimpleNamespace(name="vestry-loop-tool-pool-request")
+        loop_services = SimpleNamespace(name="loop-services")
+        loop = SimpleNamespace(name="vestry-loop")
         provider_registry = SimpleNamespace(name="provider-registry")
         goal_prompt_service = SimpleNamespace(
             active_goal_summaries=lambda: (),
@@ -64,7 +76,7 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
         with (
             patch.object(
                 providers,
-                "get_langgraph_retrieval_service",
+                "get_context_retrieval_service",
                 return_value=retrieval_service,
             ),
             patch.object(
@@ -74,7 +86,7 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
             ),
             patch.object(
                 providers,
-                "build_langgraph_tool_pool_request",
+                "build_vestry_loop_tool_pool_request",
                 return_value=tool_pool_request,
             ),
             patch.object(
@@ -84,7 +96,7 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
             ) as mock_get_tool_registry,
             patch.object(
                 providers,
-                "get_langgraph_provider_registry",
+                "get_provider_registry",
                 return_value=provider_registry,
             ),
             patch.object(
@@ -93,18 +105,18 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
                 return_value=goal_prompt_service,
             ),
             patch(
-                "vestry.orchestrator.langgraph.nodes.build_production_node_services",
-                return_value=node_services,
-            ) as mock_build_nodes,
+                "vestry.runtime.loop.execution.build_loop_services",
+                return_value=loop_services,
+            ) as mock_build_services,
             patch(
-                "vestry.runtime.graph_service.GraphRuntimeService",
-                return_value=runtime_service,
-            ) as mock_runtime_cls,
+                "vestry.runtime.loop.engine.VestryLoop",
+                return_value=loop,
+            ) as mock_loop_cls,
         ):
-            service = providers.get_graph_runtime_service()
+            service = providers.get_vestry_loop()
 
-        assert service is runtime_service
-        build_kwargs = mock_build_nodes.call_args.kwargs
+        assert service is loop
+        build_kwargs = mock_build_services.call_args.kwargs
         assert build_kwargs["retrieval_service"] is retrieval_service
         assert build_kwargs["guardian_agent"] is guardian_agent
         assert build_kwargs["tool_registry"] is tool_registry
@@ -114,53 +126,156 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
             is goal_prompt_service.active_goal_summaries
         )
         mock_get_tool_registry.assert_called_once_with(request_ctx=tool_pool_request)
-        mock_runtime_cls.assert_called_once_with(
-            node_services=node_services,
+        mock_loop_cls.assert_called_once_with(
+            services=loop_services,
             provider_registry=provider_registry,
+            shadow_evaluation_runner=ANY,
         )
     finally:
         _clear_provider_caches()
 
 
-def test_get_langgraph_chat_service_wires_runtime_and_memory_services():
+def test_get_turn_coordinator_wires_loop_and_memory_services():
     _clear_provider_caches()
     try:
-        runtime_service = SimpleNamespace(name="graph-runtime")
+        loop = SimpleNamespace(name="vestry-loop")
         memory_service = SimpleNamespace(name="memory-service")
-        chat_service = SimpleNamespace(name="langgraph-chat-service")
+        coordinator = SimpleNamespace(name="turn-coordinator")
 
         with (
             patch.object(
                 providers,
-                "get_graph_runtime_service",
-                return_value=runtime_service,
+                "get_vestry_loop",
+                return_value=loop,
             ),
             patch.object(
                 providers,
                 "get_memory_service",
                 return_value=memory_service,
             ),
+            patch.object(
+                providers,
+                "get_memory_extractor",
+                return_value=None,
+            ),
             patch(
-                "vestry.runtime.chat_service.LangGraphChatService",
-                return_value=chat_service,
-            ) as mock_chat_service_cls,
+                "vestry.runtime.turn_coordinator.TurnCoordinator",
+                return_value=coordinator,
+            ) as mock_coordinator_cls,
         ):
-            service = providers.get_langgraph_chat_service()
+            service = providers.get_turn_coordinator()
 
-        assert service is chat_service
-        mock_chat_service_cls.assert_called_once_with(
-            runtime_service=runtime_service,
+        assert service is coordinator
+        mock_coordinator_cls.assert_called_once_with(
+            loop=loop,
             memory_service=memory_service,
             tool_permission_store=ANY,
             tool_result_store=ANY,
             tool_registry_factory=ANY,
-            provider_resolver=ANY,
             memory_extractor=ANY,
             onboarding_facade_factory=ANY,
             session_title_service=ANY,
         )
     finally:
         _clear_provider_caches()
+
+
+def test_get_session_manager_injects_the_turn_coordinator() -> None:
+    _clear_provider_caches()
+    try:
+        coordinator = SimpleNamespace(name="turn-coordinator")
+        event_store = SimpleNamespace(name="event-store")
+        proposal_service = SimpleNamespace(name="proposal-service")
+        session_manager = SimpleNamespace(name="session-manager")
+
+        with (
+            patch.object(
+                providers,
+                "get_turn_coordinator",
+                return_value=coordinator,
+            ),
+            patch.object(
+                providers,
+                "get_chat_run_event_store",
+                return_value=event_store,
+            ),
+            patch.object(
+                providers,
+                "get_proposal_service",
+                return_value=proposal_service,
+            ),
+            patch(
+                "vestry.runtime.session_actor.SessionManager",
+                return_value=session_manager,
+            ) as mock_manager_cls,
+        ):
+            service = providers.get_session_manager()
+
+        assert service is session_manager
+        mock_manager_cls.assert_called_once_with(
+            coordinator=coordinator,
+            event_store=event_store,
+            proposal_service=proposal_service,
+            grace_seconds=ANY,
+        )
+    finally:
+        _clear_provider_caches()
+
+
+async def test_app_prewarm_uses_the_runtime_provider_registry() -> None:
+    from vestry.presentation.app import _prewarm_provider_transports
+
+    registry = SimpleNamespace(prewarm_transports=AsyncMock(return_value={"xai": "ok"}))
+    with patch.object(providers, "get_provider_registry", return_value=registry):
+        await _prewarm_provider_transports()
+
+    registry.prewarm_transports.assert_awaited_once_with()
+
+
+async def test_runtime_shutdown_is_owned_by_the_vestry_loop() -> None:
+    loop = SimpleNamespace(close=AsyncMock())
+
+    with patch.object(providers, "get_vestry_loop", return_value=loop):
+        await providers.close_vestry_runtime()
+
+    loop.close.assert_awaited_once_with()
+
+
+async def test_app_shutdown_closes_the_vestry_runtime_owner() -> None:
+    from vestry.presentation import app as app_module
+
+    coordinator = SimpleNamespace()
+    close_runtime = AsyncMock()
+    close_ledger = AsyncMock()
+
+    with (
+        patch.object(
+            providers,
+            "get_turn_coordinator",
+            return_value=coordinator,
+        ),
+        patch.object(
+            providers,
+            "close_vestry_runtime",
+            close_runtime,
+        ),
+        patch.object(
+            providers,
+            "get_provider_registry",
+            side_effect=AssertionError("shutdown must not bypass VestryLoop.close"),
+        ),
+        patch.object(app_module, "close_ledger_engine", close_ledger),
+    ):
+        application = app_module.create_app()
+        shutdown = next(
+            handler
+            for handler in application.router.on_shutdown
+            if handler.__name__ == "shutdown_event"
+        )
+        await shutdown()
+
+    close_runtime.assert_awaited_once_with()
+    close_ledger.assert_awaited_once_with()
 
 
 def test_get_tool_registry_reuses_base_registry_across_request_contexts():
@@ -171,11 +286,11 @@ def test_get_tool_registry_reuses_base_registry_across_request_contexts():
         proposal_service = SimpleNamespace(name="proposal-service")
         base_registry = SimpleNamespace(name="base-tool-registry", tool_defs=())
 
-        first_request = build_langgraph_tool_pool_request(
+        first_request = build_vestry_loop_tool_pool_request(
             provider="xai",
             model="grok-test",
         )
-        second_request = build_langgraph_tool_pool_request(
+        second_request = build_vestry_loop_tool_pool_request(
             provider="gemini",
             model="gemini-test",
         )

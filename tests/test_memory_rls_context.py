@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -85,6 +86,36 @@ async def test_memory_connection_can_skip_runtime_schema_bootstrap(monkeypatch) 
 
 
 @pytest.mark.asyncio
+async def test_memory_connection_runs_schema_bootstrap_once_under_concurrency(
+    monkeypatch,
+) -> None:
+    conn = _FakeConnection()
+    service = MemoryService(
+        use_voyage_embeddings=False,
+        use_tiered_memory=False,
+    )
+    service._pool = _FakePool(conn)
+    bootstrap_calls = 0
+
+    async def create_table(_conn) -> None:
+        nonlocal bootstrap_calls
+        bootstrap_calls += 1
+        await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(service, "_create_table_if_needed", create_table)
+    set_ledger_owner_user_id(None)
+
+    async def acquire_connection() -> None:
+        async with service._connection():
+            pass
+
+    await asyncio.gather(*(acquire_connection() for _ in range(8)))
+
+    assert bootstrap_calls == 1
+    assert service._table_ensured is True
+
+
+@pytest.mark.asyncio
 async def test_tiered_memory_creates_session_owner_before_short_write() -> None:
     conn = _FakeConnection()
     service = MemoryService(use_voyage_embeddings=False, use_tiered_memory=True)
@@ -99,6 +130,7 @@ async def test_tiered_memory_creates_session_owner_before_short_write() -> None:
             session_id="session-1",
             query="hello",
             response_summary="world",
+            success=False,
             interaction_metadata={"user_id": "legacy-user"},
         )
     )

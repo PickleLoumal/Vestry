@@ -1,0 +1,157 @@
+---
+title: Exchange rates and valuation
+description: Understand dated rates, current valuation, future projections, conversion paths, and missing-rate behavior.
+---
+
+An exchange rate is meaningful only with its currency direction, effective time, and purpose. Vestry uses different rate timing for a historical event, a current position, and a future projection.
+
+## Three conversion contexts
+
+### Historical activity
+
+Posted income, expense, and other dated activity are converted using the transaction date.
+
+Vestry first uses an eligible stored rate no later than that date. For dated lookups, the stored snapshot must fall within the bounded historical window. If the required pair remains unavailable, Vestry requests historical market data for the requested date.
+
+A live current quote is not backdated and presented as though it were the historical settlement rate.
+
+### Current positions
+
+Current account reporting values and net worth are valued using the current ledger business date.
+
+Because the reporting value is a current valuation:
+
+- it can move while the native balance stays constant;
+- total assets and liabilities can change because of currency movement;
+- the movement is not automatically income, expense, or a posted gain;
+- the native account remains the first place to reconcile the position.
+
+### Future obligations
+
+The closing rate for a future subscription, installment, or other projected obligation does not yet exist. Vestry uses the latest available quote to express that projection in the reporting currency.
+
+Treat the result as an estimate. The eventual posted charge can differ when the occurrence settles.
+
+## Rate direction
+
+A rate must identify which currency is the input and which is the output.
+
+For example:
+
+```text
+HKD per USD
+```
+
+means the number of HKD units corresponding to one USD.
+
+For an actual transfer, Vestry expresses the executed rate as destination currency per source currency:
+
+```text
+amount received ÷ amount sent
+```
+
+Do not compare two displayed rates until their direction matches.
+
+## How Vestry resolves a pair
+
+Vestry can resolve:
+
+1. a direct currency pair;
+2. the inverse of an available pair;
+3. a path through the ledger reporting currency;
+4. another available intermediary when the required legs exist.
+
+The resulting rate is normalized to a stable internal precision before the money value is rounded according to the destination currency.
+
+The conversion path is a calculation mechanism. It does not imply that a bank executed the transaction through the same intermediary.
+
+## Money rounding
+
+Vestry distinguishes rate precision from money precision.
+
+An exchange rate can retain more decimal places so that repeated calculations remain stable. The resulting amount must then respect the supported minor-unit precision of its destination currency.
+
+Do not:
+
+- assume every currency uses two decimal places;
+- round the source amount before recording the actual event;
+- force a received amount to match a displayed indicative quote;
+- infer a fee from rounding alone.
+
+## Reference rates and actual settlement
+
+Use a reference rate to answer questions such as:
+
+- What would the source amount convert to at the applicable market rate?
+- How far was the actual settlement from that reference?
+- What reporting value should a dated flow contribute?
+
+Use actual settlement to answer:
+
+- How much left the source account?
+- How much reached the destination account?
+- What amount changed the card or bank balance?
+
+The reference is not allowed to overwrite the actual result.
+
+## Missing rates
+
+Vestry does not silently use a one-to-one conversion when a rate is missing.
+
+Possible outcomes include:
+
+- the original amount remains visible while a converted value is unavailable;
+- a subscription total shows a `+` because only part of the set was converted;
+- a subscription surface shows **FX pending** when none of the required conversions are available;
+- a scheduled posting remains unposted;
+- an analytical total is withheld;
+- Vestry Intelligence states that the currencies cannot be combined reliably.
+
+If a rate is missing:
+
+1. confirm both currency codes;
+2. confirm the intended date;
+3. distinguish a historical request from a current quote;
+4. check whether a direct, inverse, or intermediary path is available;
+5. retain the original money rather than treating the missing conversion as zero.
+
+## Understand consolidated figures
+
+Two totals can both be correct while answering different questions.
+
+| Figure | Typical timing |
+| --- | --- |
+| Historical monthly spending | Rate applicable to each transaction date |
+| Current account reporting value | Current business-date valuation |
+| Current net worth | Current business-date valuation of included positions |
+| Future subscription or installment projection | Latest available quote |
+| Actual cross-currency transfer | Implied by recorded sent and received amounts |
+| Budget target | Fixed comparison amount under the reporting scope in which the plan was created |
+
+Before comparing values, align:
+
+- ledger;
+- reporting currency;
+- native or converted status;
+- date or period;
+- current, historical, or projected meaning;
+- included accounts and exclusions.
+
+## What currency movement does not mean
+
+A change in reporting value does not automatically mean:
+
+- cash entered or left an account;
+- an FX trade was executed;
+- a gain or loss was realized;
+- the institution changed the native balance;
+- a transaction is missing.
+
+Inspect the native records and valuation context before changing the ledger.
+
+## Related pages
+
+- [Native and reporting currency](/docs/ledger/currency/native-and-reporting)
+- [Foreign purchases and transfers](/docs/ledger/currency/foreign-currency-activity)
+- [Balances and reconciliation](/docs/ledger/accounts/balances-and-reconciliation)
+- [Subscription charges and cost analysis](/docs/ledger/subscriptions/charges-and-cost-analysis)

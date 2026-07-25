@@ -1,0 +1,151 @@
+---
+title: Troubleshooting
+description: Diagnose common ledger, chat, approval, import, automation, AI, desktop, and backup problems from the owning layer.
+---
+
+## Start with the owning record
+
+Before retrying an action:
+
+1. refresh the page;
+2. identify the exact record and current status;
+3. check whether the previous action already succeeded;
+4. inspect the dedicated product page;
+5. retry only from current state.
+
+This prevents duplicate transactions, imports, proposals, and recurring postings.
+
+## A balance is wrong
+
+Check in order:
+
+1. account type and native currency;
+2. opening balance and as-of date;
+3. missing or duplicate transactions;
+4. transfer direction;
+5. card payments recorded as expenses;
+6. pending versus posted activity;
+7. reconciliation history.
+
+Reconcile only after correcting structural errors.
+
+## Overview totals are wrong
+
+- Net worth: inspect account balances and liability semantics.
+- Income/expense: inspect transfers, duplicates, dates, and exclusions.
+- Budget: inspect effective month, global plan, category/tag allocation, and transaction classification.
+- Trends: inspect opening balances, reconciliations, and currency.
+
+## A transaction is missing
+
+- clear category and tag filters;
+- expand the date range;
+- check profile timezone;
+- inspect the account detail;
+- verify import or proposal completion;
+- search by description or amount.
+
+## A proposal will not approve
+
+If the card reports a conflict or failure:
+
+1. wait for the latest version;
+2. review changed fields;
+3. retry only when the group remains actionable;
+4. if not actionable, prepare a new proposal;
+5. check the dedicated page before duplicating the request.
+
+Typing approval text does not apply the proposal.
+
+## Chat appears stuck
+
+- wait for an active tool or permission card;
+- answer any displayed question;
+- check whether a proposal requires a separate decision;
+- select Stop if the run is no longer useful;
+- refresh the session and inspect the last durable event;
+- test a short read-only request with the same model;
+- check provider key and AI model settings.
+
+Do not assume a backend task is still running solely because an animation is visible.
+
+## Sources are missing or weak
+
+- explicitly allow or request web research;
+- request dated primary sources;
+- narrow geography and time;
+- separate ledger facts from web facts;
+- use Vestry Intelligence to identify unsupported assumptions;
+- rerun with a clearer evidence requirement.
+
+## CSV import is blocked
+
+Use the status:
+
+- **Mapping** — fix date, sign, amount, currency, or header interpretation, then reanalyze.
+- **Accounts** — link, create, or correctly merge every source-account identity.
+- **Categories** — confirm the file-derived tree or select and edit a category preset.
+- **To review** — open the row's status checklist; a visible review flag alone is not the import gate.
+- **Needs user** after Intelligence Resolve — fix the row manually; the model did not find a safe allowed suggestion.
+- **Outdated** Intelligence Resolve result — refresh the row and run Resolve again if it still needs review.
+- **Needs input** — complete the remaining structural, recurring, or included-row checks.
+- **Failed** — read the error and determine whether analysis or posting failed before retrying.
+- **Posting to ledger** — refresh the same session; do not create a duplicate import.
+
+After a posting failure, compare committed and remaining counts. Successful rows can remain posted while rejected rows return to review. Preserve the source file and session until you understand which rows posted.
+
+Read [CSV imports](/docs/ledger/csv-imports) for the lifecycle and [Intelligence Resolve](/docs/ledger/csv-imports/intelligence-resolve) for suggestion states.
+
+## Auto-post created nothing
+
+For subscriptions or installments, check:
+
+- active versus paused/closed;
+- auto-post toggle;
+- next due date;
+- profile timezone;
+- charged/liability account;
+- last run result;
+- whether the item was already posted.
+
+## An automation failed
+
+Open its run and linked chat. Check instruction, schedule, tools, skills, access, model/provider, web source, and memory. Fix the owning configuration and test with Run now before resuming.
+
+## An AI feature cannot run
+
+1. confirm the feature is enabled when it has an enable switch;
+2. confirm the model and reasoning mode remain available on that surface;
+3. save the changed settings;
+4. try one small request using a mode shown in the current picker;
+5. inspect **AI usage** for a successful request;
+6. for xAI or Gemini features, confirm the matching user-managed key is saved.
+
+Do not add a Z.ai or Voyage key during the beta. Vestry supplies those credentials.
+
+See [AI settings](/docs/models-and-usage/ai-settings) for supporting features. Chat model selection belongs to the conversation composer, and Automation model selection belongs to that Automation.
+
+## Backup export or restore fails
+
+- verify desktop environment;
+- use a passphrase of at least 12 characters;
+- confirm export passphrases match;
+- use the exact restore passphrase;
+- keep the source backup unchanged;
+- do not proceed if snapshot verification fails;
+- report the error with diagnostics you have reviewed.
+
+## Get a useful support record
+
+When reporting a problem, include:
+
+- page and action;
+- exact visible error;
+- local date/time and timezone;
+- affected record ID or non-sensitive name;
+- run/call ID for a tool;
+- import or automation status;
+- expected versus observed result;
+- whether refresh changes the state.
+
+Do not include provider keys, backup passphrases, or sensitive full financial exports.

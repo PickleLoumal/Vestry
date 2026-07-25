@@ -1,26 +1,20 @@
 import heroBackgroundUrl from '@/assets/landing/hero-background.jpg'
 import heroBackgroundVideoUrl from '@/assets/landing/hero-background.mp4'
-import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
-import { ArrowUp } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { AttributedAnswer } from '@/shared/api/attribution'
 import { gsap } from 'gsap'
 import Lenis from 'lenis'
+import { ArrowUp } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import 'lenis/dist/lenis.css'
-import { StructuredDocumentRenderer } from '../widgets'
+import { AttributedAnswerRenderer } from '../widgets'
 import { ParticleRing } from './ParticleRing'
+import { DEMO_CHECKUP_ANSWER } from './feature-sections/demo-data/citation'
 import {
-  DEMO_CASH_FACTS,
-  DEMO_CASH_MARKDOWN,
+  DEMO_CASH_ANSWER,
   DEMO_CASH_QUESTION,
-  DEMO_CASH_VERIFICATIONS,
-  DEMO_CHECKUP_FACTS,
-  DEMO_CHECKUP_MARKDOWN,
-  DEMO_CHECKUP_VERIFICATIONS,
-  DEMO_TOKYO_FACTS,
-  DEMO_TOKYO_MARKDOWN,
+  DEMO_TOKYO_ANSWER,
   DEMO_TOKYO_QUESTION,
-  DEMO_TOKYO_VERIFICATIONS,
-} from './mockData'
+} from './feature-sections/demo-data/heroAnswers'
 import { ScrollReveal } from './motion'
 
 /** Set false to hide the hero answer triptych while iterating on layout. */
@@ -28,13 +22,8 @@ const SHOW_HERO_ANSWER_TRIPTYCH = false
 /** Set false to hide the particle ring while iterating on layout. */
 const SHOW_HERO_PARTICLE_RING = false
 
-/** Each answer's markdown, wrapped as a single text part for the chat renderer. */
-const CHECKUP_PARTS: AnalysisPart[] = [{ type: 'text', text: DEMO_CHECKUP_MARKDOWN }]
-const TOKYO_PARTS: AnalysisPart[] = [{ type: 'text', text: DEMO_TOKYO_MARKDOWN }]
-const CASH_PARTS: AnalysisPart[] = [{ type: 'text', text: DEMO_CASH_MARKDOWN }]
-
 /**
- * Local typographic scale-down for the answer. `StructuredDocumentRenderer` is
+ * Local typographic scale-down for the answer. `AttributedAnswerRenderer` is
  * the shared chat surface (15px / leading-7); on the landing hero we want it
  * denser, so these descendant overrides shrink the font and tighten the line
  * and block spacing without touching the production component.
@@ -451,9 +440,7 @@ function setupHeroScrollAnimation(root: HTMLElement, reduceMotion: boolean): () 
 
 interface AnswerCardProps {
   question: string
-  parts: AnalysisPart[]
-  facts: FactRow[]
-  verifiedClaims: VerifiedClaim[]
+  answer: AttributedAnswer
   /** Horizontal padding scale; the centre card is roomier than the flanks. */
   roomy?: boolean
   /** Question-bubble alignment. Chat default is right; flanks may pin left. */
@@ -465,14 +452,7 @@ interface AnswerCardProps {
  * bubble above the strategist's reply with inline, hoverable fact citations.
  * Used three times in the hero — once at centre, twice as shorter flanks.
  */
-function AnswerCard({
-  question,
-  parts,
-  facts,
-  verifiedClaims,
-  roomy = false,
-  questionAlign = 'right',
-}: AnswerCardProps) {
+function AnswerCard({ question, answer, roomy = false, questionAlign = 'right' }: AnswerCardProps) {
   return (
     <div
       className={`h-full overflow-hidden rounded-t-[24px] bg-white pt-7 ring-1 ring-zinc-900/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_30px_70px_-42px_rgba(0,0,0,0.3)] ${
@@ -486,12 +466,7 @@ function AnswerCard({
       </div>
 
       <div className={`mt-6 ${COMPACT_ANSWER_TYPOGRAPHY}`}>
-        <StructuredDocumentRenderer
-          parts={parts}
-          facts={facts}
-          verifiedClaims={verifiedClaims}
-          factHoverScale={0.9}
-        />
+        <AttributedAnswerRenderer answer={answer} />
       </div>
     </div>
   )
@@ -599,9 +574,7 @@ export function HeroSection() {
                   <div className="relative h-full [mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)]">
                     <AnswerCard
                       question={DEMO_TOKYO_QUESTION}
-                      parts={TOKYO_PARTS}
-                      facts={DEMO_TOKYO_FACTS}
-                      verifiedClaims={DEMO_TOKYO_VERIFICATIONS}
+                      answer={DEMO_TOKYO_ANSWER}
                       roomy
                       questionAlign="left"
                     />
@@ -618,13 +591,7 @@ export function HeroSection() {
                 <div className="relative h-full">
                   <div className="absolute inset-0 rounded-t-[24px] bg-white" />
                   <div className="relative h-full [mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)]">
-                    <AnswerCard
-                      question={DEMO_CASH_QUESTION}
-                      parts={CASH_PARTS}
-                      facts={DEMO_CASH_FACTS}
-                      verifiedClaims={DEMO_CASH_VERIFICATIONS}
-                      roomy
-                    />
+                    <AnswerCard question={DEMO_CASH_QUESTION} answer={DEMO_CASH_ANSWER} roomy />
                   </div>
                 </div>
               </ScrollReveal>
@@ -633,9 +600,7 @@ export function HeroSection() {
               <ScrollReveal y={32} delay={0.3} className="relative z-10 h-full">
                 <AnswerCard
                   question="Give me a full read on my finances — am I actually on track?"
-                  parts={CHECKUP_PARTS}
-                  facts={DEMO_CHECKUP_FACTS}
-                  verifiedClaims={DEMO_CHECKUP_VERIFICATIONS}
+                  answer={DEMO_CHECKUP_ANSWER}
                   roomy
                 />
               </ScrollReveal>

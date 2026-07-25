@@ -52,11 +52,22 @@ def test_tool_runtime_state_freezes_content_replacement_decisions() -> None:
 
 
 def test_tool_runtime_state_round_trips_serialized_refs_and_replacements() -> None:
-    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.orchestrator.tool_runtime_state import (
+        DiscoveredCapability,
+        ToolRuntimeState,
+    )
 
     reference = _sample_ref()
     state = ToolRuntimeState(
-        discovered_tool_names={"tool_search", "quant_deep_scan"},
+        discovered_capabilities={
+            "quant_deep_scan@1": DiscoveredCapability(
+                tool_ref="quant_deep_scan@1",
+                schema_digest="sha256:schema",
+                catalog_revision="sha256:catalog",
+                discovered_at_turn=2,
+                source="bm25",
+            )
+        },
         permission_overrides={"call-approve-1": "allow"},
     )
     state.record_reference(
@@ -78,7 +89,7 @@ def test_tool_runtime_state_round_trips_serialized_refs_and_replacements() -> No
     restored = ToolRuntimeState.from_dict(payload)
 
     assert restored.to_dict() == payload
-    assert restored.discovered_tool_names == {"tool_search", "quant_deep_scan"}
+    assert set(restored.discovered_capabilities) == {"quant_deep_scan@1"}
     assert restored.permission_overrides == {"call-approve-1": "allow"}
     assert restored.reference_for_id("tr_123") == reference
     assert restored.replacement_for_call("call-2") is not None

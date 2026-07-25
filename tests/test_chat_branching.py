@@ -8,40 +8,54 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from vestry.application.services.session_history import MemorySessionHistoryBackend
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
+from vestry.attribution.posthoc_verification import POSTHOC_ALGORITHM_VERSION
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
-from vestry.orchestrator.langgraph.types import (
-    GraphRunRequest,
-    GraphRunResult,
-    GraphRunStatus,
-    ProviderName,
-    thaw_json_value,
-)
-from vestry.runtime import (
-    AnswerPayload,
-    EvidencePayload,
-    RunCompletedEvent,
-    RunOutput,
-)
-from vestry.runtime.chat_service import LangGraphChatService
-from vestry.runtime.graph_service import GraphStreamUpdate
+from vestry.runtime import RunCompletedEvent, RunOutput
+from vestry.runtime.json_types import thaw_json_value
+from vestry.runtime.loop.engine import VestryLoop
+from vestry.runtime.loop.event_stream import RunEventEmitter
+from vestry.runtime.loop.models import TurnOutcome, TurnRequest, TurnStatus
+from vestry.runtime.providers.contracts import ProviderName
+from vestry.runtime.turn_coordinator import TurnCoordinator
+
+
+@pytest.fixture(autouse=True)
+def _isolate_runtime_identity_lookups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.turn_coordinator.load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="UTC"),
+    )
 
 
 def _interaction(
     interaction_id: str,
     *,
     query: str = "Question",
-    markdown: str = "Answer",
+    answer: str = "Answer",
     parent_interaction_id: str | None = None,
     branch_id: str | None = "branch-main",
     branch_origin_id: str | None = None,
 ) -> Interaction:
+    document, attribution = _attributed_answer(
+        answer,
+        run_id=interaction_id,
+        session_id="session-1",
+    )
     return Interaction(
         interaction_id=interaction_id,
         session_id="session-1",
         query=query,
-        response_summary=markdown,
-        markdown=markdown,
+        response_summary=answer,
+        document=document,
+        attribution=attribution,
         parent_interaction_id=parent_interaction_id,
         branch_id=branch_id,
         branch_origin_id=branch_origin_id,
@@ -49,35 +63,102 @@ def _interaction(
     )
 
 
+def _attributed_answer(
+    text: str,
+    *,
+    run_id: str,
+    session_id: str,
+) -> tuple[AnswerDocument, AttributionGraphSnapshot]:
+    document = AnswerDocument.create(
+        document_id=f"doc-{run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text=text,
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{run_id}",
+        run_id=run_id,
+        session_id=session_id,
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
+    return document, attribution
+
+
+def _run_output(
+    text: str,
+    *,
+    run_id: str,
+    session_id: str,
+) -> RunOutput:
+    document, attribution = _attributed_answer(
+        text,
+        run_id=run_id,
+        session_id=session_id,
+    )
+    return RunOutput(document=document, attribution=attribution)
+
+
 def _completed_result(
-    request: GraphRunRequest,
+    request: TurnRequest,
     answer: str = "Branched answer.",
-) -> GraphRunResult:
+) -> TurnOutcome:
     completed = RunCompletedEvent(
         run_id=request.run_id,
         sequence=0,
-        output=RunOutput(answer=AnswerPayload(text=answer), evidence=EvidencePayload()),
+        output=_run_output(
+            answer,
+            run_id=request.run_id,
+            session_id=request.session_id or request.run_id,
+        ),
     )
-    return GraphRunResult(
+    return TurnOutcome(
         request=request,
         provider=None,
-        status=GraphRunStatus.COMPLETED,
-        phase_history=(),
+        status=TurnStatus.COMPLETED,
         events=(completed,),
-        context={},
         output=completed.output,
-        error=None,
     )
 
 
-class _Runtime:
+class _Loop(VestryLoop):
     def __init__(self) -> None:
-        self.requests: list[GraphRunRequest] = []
+        self.requests: list[TurnRequest] = []
+        self._shadow_evaluation_runner = None
 
-    async def stream(self, request: GraphRunRequest):
+    async def execute(
+        self,
+        request: TurnRequest,
+        *,
+        emitter: RunEventEmitter,
+        emit_started: bool,
+    ) -> TurnOutcome:
+        assert emit_started is False
         self.requests.append(request)
-        result = _completed_result(request)
-        yield GraphStreamUpdate(events=result.events, result=result)
+        output = _run_output(
+            "Branched answer.",
+            run_id=request.run_id,
+            session_id=request.session_id or request.run_id,
+        )
+        emitter.emit(RunCompletedEvent, node="finalize", output=output)
+        return TurnOutcome(
+            request=request,
+            provider=None,
+            status=TurnStatus.COMPLETED,
+            events=emitter.events,
+            output=output,
+        )
 
 
 class _AsyncContext:
@@ -99,6 +180,11 @@ def _rag_row(
     branch_id: str,
     created_at: datetime,
 ) -> dict[str, Any]:
+    document, attribution = _attributed_answer(
+        f"Answer for {query}",
+        run_id=interaction_id,
+        session_id="session-1",
+    )
     return {
         "id": interaction_id,
         "session_id": "session-1",
@@ -109,8 +195,6 @@ def _rag_row(
         "response_summary": f"Answer for {query}",
         "tools_used": [],
         "output_schema": None,
-        "markdown": f"Answer for {query}",
-        "source_urls": [],
         "thinking_steps": None,
         "thinking_start_ms": None,
         "reasoning_text": None,
@@ -118,15 +202,8 @@ def _rag_row(
         "interaction_metadata": None,
         "approvals": None,
         "tool_permissions": None,
-        "references": None,
-        "formulas": None,
-        "parts": [],
-        "document": None,
-        "facts": None,
-        "verified_claims": None,
-        "formula_fact_ids": None,
-        "stream_version": None,
-        "markdown_compat": None,
+        "document": document.model_dump(mode="json"),
+        "attribution": attribution.model_dump(mode="json"),
         "success": True,
         "feedback_vote": None,
         "created_at": created_at,
@@ -177,6 +254,32 @@ async def test_session_history_backend_reads_active_branch_chain() -> None:
     assert [row["id"] for row in rows] == ["turn-1", "turn-2"]
     assert rows[1]["parent_interaction_id"] == "turn-1"
     assert rows[1]["branch_id"] == "branch-main"
+
+
+@pytest.mark.asyncio
+async def test_session_history_backend_batch_hydrates_posthoc_verifications() -> None:
+    turn = _interaction("turn-1")
+    verification = MagicMock()
+    verification.model_dump.return_value = {
+        "result": {"verification_id": "verification-1"},
+        "verified_at": "2026-07-22T00:00:00+00:00",
+    }
+    memory = MagicMock()
+    memory.get_active_session_history = AsyncMock(return_value=[turn])
+    memory.retrieve_session_history = AsyncMock(return_value=[])
+    memory.get_posthoc_verifications = AsyncMock(return_value={"turn-1": verification})
+
+    rows = await MemorySessionHistoryBackend(memory).get_session_history(
+        "session-1", user_id="user-1"
+    )
+
+    memory.get_posthoc_verifications.assert_awaited_once_with(
+        session_id="session-1",
+        interaction_ids=["turn-1"],
+        user_id="user-1",
+        algorithm_version=POSTHOC_ALGORITHM_VERSION,
+    )
+    assert rows[0]["posthoc_verification"] == verification.model_dump.return_value
 
 
 @pytest.mark.asyncio
@@ -231,7 +334,6 @@ async def test_active_history_recovers_branch_rows_when_chain_is_self_cyclic(
 
     memory = MemoryService(use_tiered_memory=False, use_voyage_embeddings=False)
     monkeypatch.setattr(memory, "_connection", lambda: _AsyncContext(Connection()))
-    monkeypatch.setattr(memory, "_maybe_backfill_parts", AsyncMock())
 
     rows = await memory.get_active_session_history(
         "session-1",
@@ -256,14 +358,14 @@ async def test_persist_interaction_stores_branch_metadata() -> None:
         side_effect=lambda interaction: stored.append(interaction)
     )
 
-    request = GraphRunRequest(
+    request = TurnRequest(
         run_id=run_id,
         query="Edited question",
         provider=ProviderName.XAI,
-        thread_id="session-1",
+        session_id="session-1",
     )
     result = _completed_result(request)
-    svc = LangGraphChatService(runtime_service=MagicMock(), memory_service=memory)
+    svc = TurnCoordinator(loop=MagicMock(), memory_service=memory)
 
     await svc._persist_interaction(
         request,
@@ -295,9 +397,9 @@ async def test_edit_stream_creates_branch_from_target_parent() -> None:
     memory.store_interaction = AsyncMock(
         side_effect=lambda interaction: stored.append(interaction)
     )
-    runtime = _Runtime()
+    loop = _Loop()
 
-    svc = LangGraphChatService(runtime_service=runtime, memory_service=memory)
+    svc = TurnCoordinator(loop=loop, memory_service=memory)
 
     async for _event in svc.stream_edit(
         session_id="session-1",
@@ -314,7 +416,7 @@ async def test_edit_stream_creates_branch_from_target_parent() -> None:
         interaction_id="turn-2",
         user_id="dev-token",
     )
-    assert runtime.requests[0].query == "Edited question"
+    assert loop.requests[0].query == "Edited question"
     assert len(stored) == 1
     assert stored[0].query == "Edited question"
     assert stored[0].parent_interaction_id == "turn-1"
@@ -368,6 +470,53 @@ async def test_conversation_store_infers_active_tip_for_normal_send(
 
 
 @pytest.mark.asyncio
+async def test_detached_history_repair_does_not_advance_active_tip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = _ConversationStoreConn()
+    svc = MemoryService(use_tiered_memory=False, use_voyage_embeddings=False)
+    monkeypatch.setattr(svc, "_connection", lambda: _AsyncContext(conn))
+
+    await svc._store_to_conversations(
+        _interaction(
+            "turn-recovered",
+            query="Recovered historical answer",
+            parent_interaction_id="turn-parent",
+            branch_id="branch-main",
+        ),
+        advance_active_tip=False,
+    )
+
+    assert len(conn.execute_calls) == 1
+    insert_args = conn.execute_calls[0][1]
+    assert insert_args[2] == "turn-parent"
+    assert insert_args[3] == "branch-main"
+
+
+@pytest.mark.asyncio
+async def test_completed_interaction_confirmation_repairs_from_events() -> None:
+    memory = MagicMock()
+    memory.get_interaction = AsyncMock(side_effect=KeyError("turn-missing"))
+    memory.recover_completed_interaction_from_events = AsyncMock(
+        return_value=_interaction("turn-missing", query="Recovered")
+    )
+    svc = TurnCoordinator(loop=MagicMock(), memory_service=memory)
+
+    confirmed = await svc.ensure_completed_interaction_persisted(
+        session_id="session-1",
+        interaction_id="turn-missing",
+        user_id="dev-token",
+    )
+
+    assert confirmed is True
+    memory.recover_completed_interaction_from_events.assert_awaited_once_with(
+        session_id="session-1",
+        interaction_id="turn-missing",
+        user_id="dev-token",
+    )
+
+
+@pytest.mark.asyncio
 async def test_conversation_store_does_not_self_parent_on_retry_upsert(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -417,23 +566,23 @@ async def test_regenerate_stream_reuses_query_and_branches_from_target_parent() 
     memory.store_interaction = AsyncMock(
         side_effect=lambda interaction: stored.append(interaction)
     )
-    runtime = _Runtime()
+    loop = _Loop()
     mention = {
         "type": "account",
         "id": "acc-pluse",
         "label_snapshot": "Pluse HKD",
         "account_type": "liability",
-        "subtype": "credit_card",
         "currency_code": "HKD",
         "card_network": "unionpay",
         "card_last4": "1785",
     }
 
-    svc = LangGraphChatService(runtime_service=runtime, memory_service=memory)
+    svc = TurnCoordinator(loop=loop, memory_service=memory)
 
     async for _event in svc.stream_regenerate(
         session_id="session-1",
         interaction_id="turn-2",
+        query="Original question",
         provider="xai",
         provider_model=None,
         actor="dev-token",
@@ -441,9 +590,9 @@ async def test_regenerate_stream_reuses_query_and_branches_from_target_parent() 
     ):
         pass
 
-    assert runtime.requests[0].query == "Original question"
-    assert thaw_json_value(runtime.requests[0].metadata["mentions"]) == [mention]
-    assert thaw_json_value(runtime.requests[0].metadata["mentioned_account_ids"]) == [
+    assert loop.requests[0].query == "Original question"
+    assert thaw_json_value(loop.requests[0].metadata["mentions"]) == [mention]
+    assert thaw_json_value(loop.requests[0].metadata["mentioned_account_ids"]) == [
         "acc-pluse"
     ]
     assert len(stored) == 1
@@ -452,3 +601,14 @@ async def test_regenerate_stream_reuses_query_and_branches_from_target_parent() 
     assert stored[0].branch_origin_id == "turn-2"
     assert stored[0].branch_id
     assert stored[0].branch_id != "branch-main"
+
+    with pytest.raises(ValueError, match="does not match branch target"):
+        async for _event in svc.stream_regenerate(
+            session_id="session-1",
+            interaction_id="turn-2",
+            query="tampered question",
+            provider="xai",
+            provider_model=None,
+            actor="dev-token",
+        ):
+            pass

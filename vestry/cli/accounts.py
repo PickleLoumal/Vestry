@@ -52,7 +52,9 @@ def _load_reconcile_targets(
 
 @app.command("list")
 def list_accounts(
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     account_type: str | None = typer.Option(
         None, "--type", help="Optional account type filter."
     ),
@@ -67,9 +69,13 @@ def list_accounts(
 @app.command("create")
 def create_account(
     name: str = typer.Option(..., "--name", help="Account name."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     account_type: str = typer.Option("asset", "--account-type", help="Account type."),
-    currency_code: str = typer.Option("HKD", "--currency-code", help="Currency code."),
+    currency_code: str = typer.Option(
+        ..., "--currency-code", help="Account currency code."
+    ),
     opening_balance: str = typer.Option(
         "0", "--opening-balance", help="Opening balance."
     ),
@@ -106,7 +112,9 @@ def create_account(
 @app.command("get")
 def get_account(
     account_id: str = typer.Argument(..., help="Account ID."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
 ) -> None:
     """Get one account by ID."""
     try:
@@ -123,13 +131,15 @@ def get_account(
 @app.command("update")
 def update_account(
     account_id: str = typer.Argument(..., help="Account ID."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     name: str | None = typer.Option(None, "--name", help="New account name."),
     currency_code: str | None = typer.Option(
         None, "--currency-code", help="New currency code."
     ),
-    account_role: str | None = typer.Option(
-        None, "--account-role", help="New account role."
+    account_type: str | None = typer.Option(
+        None, "--account-type", help="New primary account type."
     ),
     include_net_worth: bool | None = typer.Option(
         None,
@@ -142,7 +152,7 @@ def update_account(
     if (
         name is None
         and currency_code is None
-        and account_role is None
+        and account_type is None
         and include_net_worth is None
         and notes is None
     ):
@@ -154,7 +164,7 @@ def update_account(
                 account_id=account_id,
                 name=name,
                 currency_code=currency_code,
-                account_role=account_role,
+                account_type=account_type,
                 include_net_worth=include_net_worth,
                 notes=notes,
             )
@@ -209,7 +219,9 @@ def reconcile_opening(
 @app.command("delete")
 def delete_account(
     account_id: str = typer.Argument(..., help="Account ID."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     yes: bool = typer.Option(
         False, "--yes", help="Skip confirmation prompt for delete."
     ),

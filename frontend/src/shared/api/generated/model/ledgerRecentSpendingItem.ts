@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { LedgerRecentSpendingItemCardNetwork } from './ledgerRecentSpendingItemCardNetwork'
+import type { LedgerRecentSpendingItemCardLast4 } from './ledgerRecentSpendingItemCardLast4'
 import type { LedgerRecentSpendingItemSourceAccountId } from './ledgerRecentSpendingItemSourceAccountId'
 import type { LedgerRecentSpendingItemSourceAccount } from './ledgerRecentSpendingItemSourceAccount'
 import type { LedgerRecentSpendingItemDestinationAccountId } from './ledgerRecentSpendingItemDestinationAccountId'
@@ -13,6 +15,10 @@ import type { LedgerRecentSpendingItemCategoryId } from './ledgerRecentSpendingI
 import type { LedgerRecentSpendingItemCategory } from './ledgerRecentSpendingItemCategory'
 
 export interface LedgerRecentSpendingItem {
+  account_id: string
+  account_name: string
+  card_network: LedgerRecentSpendingItemCardNetwork
+  card_last4?: LedgerRecentSpendingItemCardLast4
   id: string
   amount: number
   currency: string

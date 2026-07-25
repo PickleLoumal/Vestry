@@ -3,21 +3,17 @@
 // Import OpenAPI-generated types
 import type { ChatResponse } from '@/shared/api'
 
+import type { AnswerDocument, AttributionGraphSnapshot } from '@/shared/api/attribution'
+import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 // Import streaming types for thinking chain + verification
 import type {
-  AnalysisPart,
   ArtifactPayload,
-  DataReference,
-  FactRow,
-  FormulaFactIds,
   LogChunk,
   NormalizedToolDisplay,
-  SourceRow,
   ToolExecutionGroup,
   ToolPermissionRequestEvent,
   ToolPermissionResolvedEvent,
   UsageSummary,
-  VerifiedClaim,
 } from '@/shared/api/streaming'
 import type { ChatMention } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
@@ -37,6 +33,20 @@ export type ThinkingTimelineEvent = LogChunk | ReasoningDeltaEvent
 
 /** Ordered, replayable user-visible items produced while a run is in progress. */
 export type RunTimelineItem =
+  | {
+      kind: 'work_activity'
+      itemId: string
+      activityKey:
+        | 'preparing'
+        | 'reviewing_context'
+        | 'matching_capabilities'
+        | 'assembling_context'
+        | 'preparing_verification'
+        | 'starting_analysis'
+      status: 'started' | 'completed'
+      durationMs?: number | null
+      metadata: Record<string, unknown>
+    }
   | {
       kind: 'work_update'
       itemId: string
@@ -58,6 +68,17 @@ export type RunTimelineItem =
       step: LogChunk
     }
   | {
+      /** Raw model reasoning window, collapsible, peer of tool rows. */
+      kind: 'thinking'
+      itemId: string
+      text: string
+      status: 'streaming' | 'completed' | 'truncated' | 'error' | 'cancelled'
+      /** Request-to-window-completion duration supplied by the server. */
+      durationMs?: number | null
+      finishReason?: string | null
+      reasoningTokens?: number
+    }
+  | {
       kind: 'tool'
       callId: string
       toolName: string
@@ -65,7 +86,7 @@ export type RunTimelineItem =
       outputIndex?: number | null
       providerTurn?: number | null
       step: LogChunk
-      /** Canonical display contract; absent only on pre-contract legacy rows. */
+      /** Canonical display contract when the tool owns a visible surface. */
       display?: NormalizedToolDisplay | null
       executionGroup?: ToolExecutionGroup
     }
@@ -88,7 +109,7 @@ export type RunTimelineItem =
       kind: 'verification'
       itemId: string
       verifier: string
-      status: 'passed' | 'flagged'
+      status: 'passed' | 'flagged' | 'failed'
       summary: string
       step: LogChunk
     }
@@ -131,15 +152,13 @@ export interface ChatMessage {
   mentions?: ChatMention[]
   timestamp: string
   interactionId?: string
-  /** Runtime contract version; only pre-v2 rows may use unanchored proposal fallback. */
-  streamVersion?: string | null
   ref?: string
   response?: ChatResponse
   isLoading?: boolean
   /** False until the analyze SSE HTTP stream closes; omit/undefined = already complete (history). */
   sseComplete?: boolean
   progress?: number // Progress percentage (0.0 - 1.0) for loading messages
-  /** Responses-native thinking timeline (plus legacy log chunks for history compatibility) */
+  /** Ordered runtime thinking timeline. */
   thinkingSteps?: ThinkingTimelineEvent[]
   /** Timestamp when work started (for the "Worked for Xs" display). */
   thinkingStartTime?: number
@@ -147,20 +166,16 @@ export interface ChatMessage {
   reasoningText?: string
   /** Commentary and tool activity in the exact order first observed on the runtime stream. */
   runTimeline?: RunTimelineItem[]
-  /** Source URLs from Scout web search */
-  sourceUrls?: string[]
-  /** LaTeX formulas from Quant engine (for transparent calculations) */
-  formulas?: Record<string, string>
-  /** Flat analysis parts from the simplified SSE/native result chunks */
-  parts?: AnalysisPart[] | null
-  /** Structured facts backing the narrative */
-  facts?: FactRow[]
-  /** Renderable artifacts referenced inline by structured answer parts */
+  /** Canonical final-answer document. This is the sole answer rendering contract. */
+  document?: AnswerDocument | null
+  /** Live-only answer text shown in the same region until the canonical document arrives. */
+  answerPreview?: string
+  /** Claim-to-evidence graph bound to {@link document}. */
+  attribution?: AttributionGraphSnapshot | null
+  /** Persisted verification hydrated with session history; null means none exists. */
+  postHocVerification?: PostHocVerificationRecord | null
+  /** Renderable artifacts referenced inline by the answer document. */
   artifacts?: ArtifactPayload[]
-  /** Deterministic Guardian verification results for this answer */
-  verifiedClaims?: VerifiedClaim[]
-  /** Structured external sources emitted by native tools */
-  sources?: SourceRow[]
   /** Grouped bookkeeping proposals (batch transaction table) */
   proposalGroups?: ProposalGroupView[]
   /** Permission cards for tool calls gated by runtime policy */
@@ -171,13 +186,7 @@ export interface ChatMessage {
   providerModel?: string | null
   /** End-to-end pipeline duration */
   durationMs?: number | null
-  /** Formula-to-fact linkage for evidence tracing */
-  formulaFactIds?: FormulaFactIds
-  /** Currently selected fact in the evidence panel */
-  selectedFactId?: string | null
   /** User feedback for RAG success-case learning. */
   feedback?: MessageFeedback | null
   feedbackPending?: boolean
-  /** Data source references for citation provenance tracking */
-  references?: DataReference[]
 }

@@ -2,7 +2,7 @@
 Gemini Responses-compatible client.
 
 Implements the same duck-type interface as XAIResponsesClient so that
-ResponsesAgentLoop can use either client transparently.
+ModelToolLoop can use either client transparently.
 
 Key differences from xAI:
 - Gemini API is stateless; multi-turn context is managed client-side.
@@ -40,6 +40,7 @@ from vestry.infrastructure.clients.responses_types import (
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import resolve_provider_api_key
+from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
 logger = get_logger(__name__)
 
@@ -317,6 +318,18 @@ class GeminiResponsesClient:
                 timeout=httpx.Timeout(self._timeout, connect=30),
             )
         return self._http
+
+    async def prewarm_transport(self) -> None:
+        """Open the reusable provider HTTP/TLS connection without a model call."""
+
+        if not self.enabled:
+            return
+        response = await self._get_http().head(
+            self._base_url,
+            headers={"x-goog-api-key": self._api_key() or ""},
+            timeout=httpx.Timeout(5.0, connect=5.0),
+        )
+        await response.aread()
 
     # ------------------------------------------------------------------
     # Format converters
@@ -745,6 +758,13 @@ class GeminiResponsesClient:
             content=json.dumps(body),
             headers=headers,
         ) as resp:
+            run_id = run_id_from_metadata(metadata)
+            if run_id is not None:
+                run_latency_registry.mark(
+                    run_id,
+                    "provider_headers",
+                    attributes={"provider": "gemini", "model": model},
+                )
             if resp.status_code != 200:
                 error_body = b""
                 async for chunk in resp.aiter_bytes():
@@ -755,7 +775,20 @@ class GeminiResponsesClient:
                 )
 
             buffer = ""
+            provider_byte_observed = False
             async for chunk in resp.aiter_text():
+                if chunk and not provider_byte_observed:
+                    provider_byte_observed = True
+                    if run_id is not None:
+                        run_latency_registry.mark(
+                            run_id,
+                            "first_provider_byte",
+                            attributes={
+                                "provider": "gemini",
+                                "model": model,
+                                "provider_byte_source": "raw_sse_chunk",
+                            },
+                        )
                 buffer += chunk
                 while "\n" in buffer:
                     line, buffer = buffer.split("\n", 1)

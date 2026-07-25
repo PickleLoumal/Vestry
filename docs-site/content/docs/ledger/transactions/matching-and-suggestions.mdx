@@ -1,0 +1,74 @@
+---
+title: Matching and Quick suggestions
+description: Understand how Vestry proposes transaction defaults and where matching does not prevent duplicates.
+---
+
+Quick suggestions help classify an expense or income from its description, amount, and your ledger history. They do not save or modify a transaction automatically.
+
+## When suggestions appear
+
+For a non-transfer transaction, enter a positive amount and at least a short meaningful description. Vestry can then suggest:
+
+- transaction title;
+- source account;
+- category;
+- ledger tag.
+
+Only medium- or high-confidence candidates are shown. When the available evidence is weak, Vestry leaves the field for you to choose.
+
+Transfers do not use Quick suggestions because direction and settlement amounts must be explicit.
+
+## How matching works
+
+Vestry first compares the draft with similar activity in your ledger. It considers:
+
+- normalized merchant and description text;
+- meaningful word overlap, including short Chinese text patterns;
+- exact or nearby amounts;
+- how recent the matching activity is;
+- prior account, category, and tag choices;
+- whether one candidate is clearly stronger than the alternatives.
+
+When history produces a clear answer, Vestry can use that result directly. For a less certain result, a constrained model can reorder the candidates.
+
+The model can choose only from the accounts, matching category leaves, and permitted ledger tags supplied by your current ledger. It cannot invent a category or account identifier. If the model is unavailable or returns an invalid choice, Vestry keeps the deterministic history-based result.
+
+Amount alone is weak evidence. A recurring amount should not override a conflicting merchant, account, or purpose.
+
+## Apply a suggestion
+
+Select a suggestion to apply it. Suggestions that arrive after you have already selected a field do not overwrite your choice.
+
+Before applying one, check:
+
+- whether the merchant represents the same purpose as before;
+- whether this event used the same account;
+- whether the category path is specific enough;
+- whether a business or project tag is appropriate this time;
+- whether the suggested title is clearer than your original description.
+
+Saving records the values currently shown in the form, not every suggestion Vestry considered.
+
+## Matching is not duplicate detection
+
+Quick suggestions answer “how should this draft be classified?” They do not answer “does this transaction already exist?”
+
+Vestry also uses separate protections in specific ingestion and retry paths:
+
+- retry idempotency prevents the same supported write request from being posted twice;
+- import and structured ingestion flows can compare external identifiers, exact fingerprints, or similar account, amount, date, currency, and description;
+- proposal approval reuses a stable item identity when the same approval is retried.
+
+The ordinary manual transaction form does not provide a universal duplicate warning. Before saving a transaction that may already exist, inspect the relevant account, date, amount, and description.
+
+## Improve future suggestions
+
+The strongest inputs are consistent, accurate ledger history:
+
+- keep merchant and counterparty names recognizable;
+- choose the most specific correct category;
+- use tags consistently;
+- correct a wrong record rather than creating a compensating duplicate;
+- preserve the actual account and date.
+
+Vestry learns candidates from prior use, but every suggestion remains reviewable and optional.

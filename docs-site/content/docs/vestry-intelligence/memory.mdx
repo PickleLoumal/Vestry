@@ -1,0 +1,196 @@
+---
+title: Memory
+description: Understand what Vestry remembers, how memories are created and recalled, and when permission is required.
+---
+
+Memory helps Vestry carry durable context from one conversation into the next.
+
+It stores information that remains useful beyond the current session: your preferences, constraints, recurring context, and working methods. This lets Vestry adapt without asking you to repeat the same background every time.
+
+Memory is not a copy of your ledger and it is not a source of current financial truth. Balances, transactions, market values, and other changing figures are fetched again from their source when Vestry needs them.
+
+## What Vestry remembers
+
+Curated Memory uses four types.
+
+| Type | What belongs here | Example |
+| --- | --- | --- |
+| **User profile** | Stable preferences, goals, constraints, financial literacy, and reporting conventions | You prefer HKD reporting and do not want recommendations that require selling a retirement account |
+| **Feedback** | How you want Vestry to explain, organize, or approach its work | Lead with the conclusion and only include caveats that materially change the decision |
+| **Financial state** | Slowly changing narrative context around accounts, obligations, income, or planned life events | An account is reserved for travel, or a property purchase is planned for a specific month |
+| **Playbook** | A repeatable method you and Vestry have agreed to use again | For affordability questions, compare the purchase with both cash flow and post-purchase runway |
+
+The type determines how a memory is used. User-profile and playbook memories act as persistent instructions. Feedback and financial-state memories are retrieved when they are relevant to the current request.
+
+## How a memory is written
+
+Vestry can create curated Memory in three ways:
+
+- you ask Vestry to remember something during a conversation;
+- Vestry identifies durable context after a completed turn;
+- you add a memory directly from the Memory workspace.
+
+These paths have different interaction and permission behavior.
+
+## Ask Vestry to remember something
+
+Use direct language when you want a statement to remain available in future conversations.
+
+For example:
+
+> Remember that I want recommendations shown in HKD, even when an account uses another currency.
+
+Vestry decides whether the statement is suitable for long-term Memory. It should preserve the durable rule rather than copying temporary values or the entire conversation.
+
+If Vestry calls the **Remember** capability, the run pauses before anything is saved. Because Remember changes stored state, Vestry displays a permission card containing the proposed memory.
+
+Review the proposed content, then choose:
+
+- **Allow** to save or replace the memory;
+- **Deny** to reject that specific write.
+
+Allowing a Memory write does not approve any ledger change. Denying it does not prevent Vestry from answering the question.
+
+The account identity is supplied by Vestry's runtime, not by the model. The AI cannot choose another user or redirect the write to another account.
+
+## Automatic memory after a conversation
+
+After a completed answer, a background memory pass can review the latest user message, the answer, and the active Memory catalog.
+
+It looks for information that is:
+
+- likely to remain true in a future session;
+- useful for changing future behavior or interpretation;
+- not already covered by an active memory;
+- safe to store as narrative context rather than live financial data.
+
+The background pass can create a new memory or replace an older one when the user's situation has changed. If nothing durable was learned, it performs no write.
+
+This pass runs after the user-facing answer and does not delay the conversation. It is best effort: a failure does not change the answer or leave the chat run active.
+
+Automatic extraction does not display a separate permission card for every proposed entry. Open the Memory workspace to inspect the active results. A direct **Remember** call and the background pass do not both write during the same successfully executed turn; when Remember runs, the background pass skips that turn.
+
+## Add a memory manually
+
+Open **Memory** from the product navigation, then select **New memory**.
+
+Choose the type, enter a short title, and write the durable context in the body. A useful body explains:
+
+- what Vestry should remember;
+- why it matters;
+- how it should affect future work.
+
+Keep one coherent rule or piece of context in each memory. Do not paste a chat transcript or combine several unrelated preferences.
+
+## Inspect active Memory
+
+The Memory workspace lists active curated memories for your account.
+
+Use the filters to view:
+
+- all memories;
+- User profile;
+- Feedback;
+- Financial state;
+- Playbook.
+
+Each card shows the current title, body, and when that version was created. Open a card to read its complete content. Select refresh when a newly created or automatically extracted memory has not appeared yet.
+
+The DREAM preview can also appear in this workspace, but DREAM remains a separate profile system. It is not another curated-memory type.
+
+The current product workspace does not expose the underlying version history, edit, or delete actions. When a fact changes, tell Vestry the corrected information so it can propose or create a replacement instead of adding a contradictory duplicate.
+
+## How Vestry recalls Memory
+
+Vestry does not place every stored memory into every prompt.
+
+Before a turn:
+
+- active User-profile and Playbook entries are loaded as durable user instructions;
+- other curated memories are matched to the current request by meaning;
+- relevant conversation history, session summaries, structured entities, and the current DREAM profile are retrieved through their own context paths;
+- the combined context is ranked and bounded before it reaches the model.
+
+This keeps relevant instructions available without overloading each turn with the complete memory store.
+
+When a memory is recalled, Vestry uses its full content, not only its title. The title helps selection; the body carries the durable fact, reason, and future application.
+
+## Memory and current financial facts
+
+Memory tells Vestry what to consider. Tools and Evidence establish what is currently true.
+
+Before using remembered financial context in a recommendation, Vestry should:
+
+- re-fetch amounts and balances;
+- confirm referenced accounts still exist;
+- verify recurring cash flows and obligations;
+- check whether a dated life event or plan has changed;
+- use current Evidence for exact values shown in the answer.
+
+If Memory conflicts with a current ledger or tool result, Vestry should trust the current source, identify the conflict, and treat the stored memory as stale context.
+
+It is acceptable to answer “What do you remember about me?” from Memory itself. It is not acceptable to use an old remembered balance as proof for a financial decision.
+
+## What Memory should not contain
+
+Do not use long-term Memory for:
+
+- current balances, portfolio values, P&L, or runway calculations;
+- individual transactions or one-off purchases;
+- temporary assumptions used only in the present conversation;
+- Evidence references, citations, or internal value markers;
+- the name of a tool that happened to run;
+- tax, legal, or regulatory conclusions presented as permanently settled;
+- information already represented by a current ledger record;
+- duplicate versions of an existing memory.
+
+When the user says “remember this” about a live number, Vestry should preserve the durable reason or threshold when appropriate, then retrieve the actual number again next time.
+
+## Memory, history, DREAM, and Automation memory
+
+Several Vestry systems provide continuity, but they are not interchangeable.
+
+| System | What it retains | How it is used |
+| --- | --- | --- |
+| **Curated Memory** | Durable facts, preferences, feedback, context, and agreed methods | Shapes future conversations across sessions |
+| **Chat history** | Messages, answers, tools, permissions, and the active conversation branch | Restores and continues a particular session |
+| **Session summaries and entities** | Compressed past interactions and structured concepts detected across work | Helps retrieve relevant earlier context |
+| **DREAM** | A revisioned financial profile built from broader signals and evaluation | Maintains a higher-level model of the user's financial life |
+| **Automation memory** | What a particular Automation attempted, validated, changed, or should continue next time | Carries execution state between runs of that Automation |
+
+Resetting Automation memory does not clear curated Memory, chat history, or DREAM.
+
+For financial profile, payment context, risk constraints, and goals, the current DREAM profile can take precedence over older User-profile memory. Curated Memory still remains useful for explicit preferences, feedback, and reusable working methods.
+
+## Correct outdated Memory
+
+Tell Vestry both what changed and what should replace the old understanding.
+
+For example:
+
+> I no longer use the Citi USD account only for travel. It is now my primary USD spending account. Remember this change.
+
+When Vestry can identify the related memory, it can propose a replacement. A replacement writes a new active version and marks the previous one as superseded instead of silently rewriting the old record.
+
+The active Memory list excludes superseded versions so Vestry does not load both the old and new instruction.
+
+## Write better memories
+
+A useful memory is:
+
+- durable enough to matter in another session;
+- specific enough to change future behavior;
+- scoped to one coherent fact or rule;
+- dated when the situation can age;
+- free of figures that should be retrieved live;
+- clear about why it matters and when it should be applied.
+
+Prefer:
+
+> For affordability questions, compare the purchase with monthly cash flow and post-purchase runway.
+
+Avoid:
+
+> Last month I had HKD 38,421.17 left after expenses.
+
+The first is a reusable working method. The second is a temporary result that Vestry should calculate again from current data.

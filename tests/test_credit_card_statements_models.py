@@ -31,6 +31,10 @@ def test_statement_model_defaults() -> None:
     assert statement.carry_forward_disabled is False
     assert statement.carry_forward_note is None
     assert statement.carry_forward_updated_at is None
+    assert statement.reminder_disposition == "active"
+    assert statement.reminder_suppression_reason is None
+    assert statement.reminder_disposition_updated_at is None
+    assert statement.reminder_suppressed_by_actor is None
 
 
 def test_statement_payment_model_links_statement_and_transaction() -> None:

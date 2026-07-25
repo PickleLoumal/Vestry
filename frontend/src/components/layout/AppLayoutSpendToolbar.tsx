@@ -1,15 +1,18 @@
-import { useQuantDeepscan, useTransactionSummary } from '@/components/transactions/api'
+import { MoneyParts } from '@/components/common/MoneyParts'
+import {
+  QUANT_OVERVIEW_CASH_FLOW_MONTHS,
+  useQuantDeepscan,
+  useTransactionSummary,
+} from '@/components/transactions/api'
 import { useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/quant/OverviewKpiRow'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
-import NumberFlow from '@number-flow/react'
 import { useMemo } from 'react'
 
-const MONEY_FORMAT = {
-  style: 'currency',
-  currencyDisplay: 'narrowSymbol',
+const MONEY_OPTIONS = {
   minimumFractionDigits: 0,
   maximumFractionDigits: 0,
 } as const
@@ -27,11 +30,12 @@ function MonthFlowMetric({
     <div className="flex min-w-0 shrink-0 items-center gap-2">
       <span className="shrink-0 text-[11px] leading-none text-muted-foreground">{label}</span>
       {amount != null && Number.isFinite(amount) ? (
-        <NumberFlow
-          value={amount}
-          locales="en-US"
-          format={{ ...MONEY_FORMAT, currency }}
-          className="shrink-0 tabular-nums text-foreground"
+        <MoneyParts
+          amount={amount}
+          currency={currency}
+          options={MONEY_OPTIONS}
+          animated
+          className="shrink-0 text-foreground"
         />
       ) : (
         <span className="shrink-0 text-[11px] text-muted-foreground">—</span>
@@ -41,12 +45,18 @@ function MonthFlowMetric({
 }
 
 export function AppLayoutSpendToolbar({ className }: { className?: string }) {
+  const { currency: reportingCurrency } = useReportingCurrency()
   const today = useLocalDateKey(useProfileTimezone())
   const month = today.slice(0, 7)
 
-  const quantQuery = useQuantDeepscan({ overviewAnchorDate: today })
+  const quantQuery = useQuantDeepscan({
+    cashFlowMonths: QUANT_OVERVIEW_CASH_FLOW_MONTHS,
+    overviewAnchorDate: today,
+    overviewRangeStart: `${month}-01`,
+  })
   const { data: report } = quantQuery
   const { data: budgetPlan } = useBudgetPlan(month, { asOfDate: today })
+  const availableBudgetPlan = budgetPlan?.availability === 'available' ? budgetPlan : null
   const todaySummaryQuery = useTransactionSummary({
     startDate: today,
     endDate: today,
@@ -54,12 +64,17 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
   const { data: todaySummary } = todaySummaryQuery
 
   const block = useMemo(
-    () => buildExpenseKpiBlock(report ?? null, budgetPlan ?? null),
-    [report, budgetPlan]
+    () =>
+      reportingCurrency
+        ? buildExpenseKpiBlock(report ?? null, availableBudgetPlan, reportingCurrency)
+        : null,
+    [availableBudgetPlan, report, reportingCurrency]
   )
 
-  const todayCurrency = budgetPlan?.currency ?? block.currency
-  const monthCurrency = report?.metrics?.net_worth?.reporting_currency ?? todayCurrency
+  if (!block || !reportingCurrency) return null
+
+  const todayCurrency = reportingCurrency
+  const monthCurrency = reportingCurrency
   const monthIncome = report?.metrics?.income_mtd_month?.current_mtd_income
   const monthExpense = report?.metrics?.expense_mtd_month?.current_mtd_expense
 
@@ -67,7 +82,7 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
     <div
       data-electron-no-drag
       className={cn(
-        'electron-no-drag flex h-8 shrink-0 items-center gap-3 rounded-[10px] border border-zinc-200/50 bg-white/80 px-4 backdrop-blur-md',
+        'electron-no-drag flex h-9 shrink-0 items-center gap-3 rounded-[10px] border border-zinc-200/50 bg-white/80 px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025),0_3px_8px_-5px_rgba(0,0,0,0.06)] backdrop-blur-md',
         className
       )}
     >

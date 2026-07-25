@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
-ProviderId = Literal["xai", "gemini", "glm"]
+ProviderId = Literal["xai", "gemini", "glm", "deepseek", "qwen"]
 
 
 class ModelSlot(StrEnum):
@@ -26,11 +26,12 @@ class ModelSlot(StrEnum):
     """
 
     CHAT_DEFAULT = "chat_default"  # legacy — not in SLOT_DEFINITIONS / settings UI
+    TURN_OPENING = "turn_opening"
     SKILL_DISCOVERY = "skill_discovery"
     TRANSACTION_PARSE = "transaction_parse"
     TRANSACTION_DEFAULTS = "transaction_defaults"
     SESSION_TITLE = "session_title"
-    AI_CRITIC = "ai_critic"
+    ATTRIBUTION_EVALUATOR = "attribution_evaluator"
     MEMORY_EXTRACTOR = "memory_extractor"
     CSV_IMPORT = "csv_import"
     ONBOARDING = "onboarding"
@@ -80,6 +81,9 @@ MODEL_OPTIONS: tuple[ModelOption, ...] = (
     ModelOption("glm", "glm-5.1", "GLM 5.1"),
     ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
+    ModelOption("deepseek", "deepseek-v4-flash", "DeepSeek V4 Flash"),
+    ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
+    ModelOption("qwen", "Qwen3.6-27B", "Qwen 3.6 27B"),
 )
 
 _OPTION_BY_KEY: dict[str, ModelOption] = {
@@ -99,12 +103,15 @@ def _keys_for(*options: ModelOption) -> frozenset[str]:
     return frozenset(option.key for option in options)
 
 
-# Settings UI: Chat composer models (5.2 / 5.1) plus fast GLM 4.7 variants.
+# Settings UI: Chat/Automation models plus fast GLM 4.7 variants.
 _SETTINGS_MODEL_KEYS = _keys_for(
     ModelOption("glm", "glm-5.2", "GLM 5.2"),
     ModelOption("glm", "glm-5.1", "GLM 5.1"),
     ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
+    ModelOption("deepseek", "deepseek-v4-flash", "DeepSeek V4 Flash"),
+    ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
+    ModelOption("qwen", "Qwen3.6-27B", "Qwen 3.6 27B"),
 )
 
 
@@ -113,6 +120,19 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
 
     return (
         # Chat turn model is owned by ChatInput — not a settings slot.
+        SlotDefinition(
+            slot=ModelSlot.TURN_OPENING,
+            group="Chat",
+            title="Opening turn policy",
+            description=(
+                "Classifies direct versus agentic opening text routing without "
+                "changing the selected chat model profile."
+            ),
+            default_provider="glm",
+            default_model="glm-4.7-flash",
+            allowed_keys=_SETTINGS_MODEL_KEYS,
+            user_configurable=False,
+        ),
         SlotDefinition(
             slot=ModelSlot.SKILL_DISCOVERY,
             group="Chat",
@@ -136,11 +156,11 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             allowed_keys=_SETTINGS_MODEL_KEYS,
         ),
         SlotDefinition(
-            slot=ModelSlot.AI_CRITIC,
+            slot=ModelSlot.ATTRIBUTION_EVALUATOR,
             group="Chat",
-            title="Answer verification",
+            title="Attribution evaluation",
             description=(
-                "Checks drafted answers for unsupported numbers before they appear."
+                "Evaluates finalized claim-to-evidence support asynchronously."
             ),
             default_provider="glm",
             default_model="glm-5.2",
@@ -256,14 +276,30 @@ def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
 
     out: dict[ModelSlot, tuple[ProviderId, str, bool]] = {}
     for definition in SLOT_DEFINITIONS:
-        if definition.slot is ModelSlot.SKILL_DISCOVERY:
+        if definition.slot is ModelSlot.TURN_OPENING:
             provider, model = _pick(
-                "glm",
+                settings.turn_opening_provider,
+                settings.turn_opening_model,
+                fallback_provider=definition.default_provider,
+                fallback_model=definition.default_model,
+            )
+            enabled = True
+        elif definition.slot is ModelSlot.SKILL_DISCOVERY:
+            provider, model = _pick(
+                settings.skill_discovery_provider,
                 getattr(settings, "skill_discovery_model", None),
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
             )
             enabled = bool(getattr(settings, "skill_discovery_enabled", False))
+        elif definition.slot is ModelSlot.SESSION_TITLE:
+            provider, model = _pick(
+                settings.session_title_provider,
+                settings.session_title_model,
+                fallback_provider=definition.default_provider,
+                fallback_model=definition.default_model,
+            )
+            enabled = True
         elif definition.slot is ModelSlot.TRANSACTION_PARSE:
             # Settings slots are GLM-only; env model ids are interpreted as
             # GLM models and fall back to the catalog default when invalid.
@@ -274,18 +310,18 @@ def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
                 fallback_model=definition.default_model,
             )
             enabled = True
-        elif definition.slot is ModelSlot.AI_CRITIC:
+        elif definition.slot is ModelSlot.ATTRIBUTION_EVALUATOR:
             provider, model = _pick(
                 "glm",
-                settings.ai_critic_model,
+                settings.attribution_evaluator_model,
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
             )
-            enabled = bool(settings.ai_critic_enabled)
+            enabled = bool(settings.attribution_evaluator_enabled)
         elif definition.slot is ModelSlot.MEMORY_EXTRACTOR:
             provider, model = _pick(
                 "glm",
-                settings.extract_memories_model or settings.ai_critic_model,
+                settings.extract_memories_model,
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
             )

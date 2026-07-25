@@ -1,4 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { DESKTOP_NAVIGATION_CHANNELS, type DesktopNavigationState } from './navigation'
+import type { MenuBarSnapshot } from './menu-bar-content'
+
+export type { DesktopNavigationState } from './navigation'
 
 /**
  * The only bridge between the renderer (the regular Vestry web app) and
@@ -17,13 +21,29 @@ export interface BackendStatus {
   lastError: string | null
 }
 
-export type SessionContextMenuAction =
-  | 'open'
-  | 'rename'
-  | 'pin'
-  | 'unpin'
-  | 'archive'
-  | 'delete'
+export type SessionContextMenuAction = 'open' | 'rename' | 'pin' | 'unpin' | 'archive' | 'delete'
+
+export interface DesktopPerformanceSnapshot {
+  sampledAt: number
+  processes: Array<{
+    pid: number
+    type: string
+    cpuPercent: number
+    workingSetSizeKb: number
+    peakWorkingSetSizeKb: number
+    privateBytesKb: number
+  }>
+}
+
+export interface DesktopBackupResult {
+  status: 'saved' | 'restored' | 'cancelled'
+  filename?: string
+}
+
+export interface DesktopMenuBarPreferences {
+  supported: boolean
+  enabled: boolean
+}
 
 const api = {
   getAppInfo: (): Promise<{
@@ -32,17 +52,48 @@ const api = {
     architecture: string
     packaged: boolean
     feedback: { enabled: boolean; maxQueuedItems: number; queueTtlDays: number }
-  }> =>
-    ipcRenderer.invoke('app:info'),
+    privacy: {
+      supabaseRegion: string
+      supabaseRetention: string
+      sentryRetention: string
+      privacyNoticeUrl: string | null
+      privacyRequestUrl: string | null
+    }
+  }> => ipcRenderer.invoke('app:info'),
 
-  getTelemetryPreferences: (): Promise<{ crashReports: boolean; consentGranted: boolean }> =>
-    ipcRenderer.invoke('telemetry:preferences:get'),
+  getPerformanceSnapshot: (): Promise<DesktopPerformanceSnapshot> =>
+    ipcRenderer.invoke('performance:snapshot'),
 
-  setTelemetryPreferences: (preferences: {
+  getTelemetryPreferences: (): Promise<{
+    productAnalytics: boolean
     crashReports: boolean
     consentGranted: boolean
-  }): Promise<void> =>
-    ipcRenderer.invoke('telemetry:preferences:set', preferences),
+  }> => ipcRenderer.invoke('telemetry:preferences:get'),
+
+  setTelemetryPreferences: (preferences: {
+    productAnalytics: boolean
+    crashReports: boolean
+    consentGranted: boolean
+  }): Promise<void> => ipcRenderer.invoke('telemetry:preferences:set', preferences),
+
+  getMenuBarPreferences: (): Promise<DesktopMenuBarPreferences> =>
+    ipcRenderer.invoke('menu-bar:preferences:get'),
+
+  setMenuBarPreferences: (preferences: {
+    enabled: boolean
+  }): Promise<DesktopMenuBarPreferences> =>
+    ipcRenderer.invoke('menu-bar:preferences:set', preferences),
+
+  updateMenuBarSnapshot: (snapshot: MenuBarSnapshot): Promise<void> =>
+    ipcRenderer.invoke('menu-bar:snapshot:update', snapshot),
+
+  onNavigate: (callback: (path: string) => void): (() => void) => {
+    const handler = (_event: unknown, navigationPath: unknown) => {
+      if (typeof navigationPath === 'string') callback(navigationPath)
+    }
+    ipcRenderer.on('navigation:open', handler)
+    return () => ipcRenderer.removeListener('navigation:open', handler)
+  },
 
   onReportProblem: (callback: () => void): (() => void) => {
     const handler = () => callback()
@@ -50,11 +101,28 @@ const api = {
     return () => ipcRenderer.removeListener('feedback:open', handler)
   },
 
-  getBackendStatus: (): Promise<BackendStatus | null> =>
-    ipcRenderer.invoke('backend:status'),
+  getBackendStatus: (): Promise<BackendStatus | null> => ipcRenderer.invoke('backend:status'),
 
-  restartBackend: (): Promise<BackendStatus | null> =>
-    ipcRenderer.invoke('backend:restart'),
+  restartBackend: (): Promise<BackendStatus | null> => ipcRenderer.invoke('backend:restart'),
+
+  exportDataBackup: (passphrase: string): Promise<DesktopBackupResult> =>
+    ipcRenderer.invoke('data-backup:export', passphrase),
+
+  restoreDataBackup: (passphrase: string): Promise<DesktopBackupResult> =>
+    ipcRenderer.invoke('data-backup:restore', passphrase),
+
+  getNavigationState: (): Promise<DesktopNavigationState> =>
+    ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.getState),
+
+  goBack: (): Promise<void> => ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.goBack),
+
+  goForward: (): Promise<void> => ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.goForward),
+
+  onNavigationStateChanged: (callback: (state: DesktopNavigationState) => void): (() => void) => {
+    const handler = (_event: unknown, state: DesktopNavigationState) => callback(state)
+    ipcRenderer.on(DESKTOP_NAVIGATION_CHANNELS.stateChanged, handler)
+    return () => ipcRenderer.removeListener(DESKTOP_NAVIGATION_CHANNELS.stateChanged, handler)
+  },
 
   onBackendEvent: (callback: (status: BackendStatus) => void): (() => void) => {
     const handler = (_event: unknown, status: BackendStatus) => callback(status)

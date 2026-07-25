@@ -2,11 +2,6 @@
   "supabaseUrl": "https://YOUR_PROJECT.supabase.co",
   "supabasePublishableKey": "sb_publishable_YOUR_KEY",
   "supabaseAnonKey": "sb_publishable_YOUR_KEY",
-  "posthog": {
-    "enabled": true,
-    "apiKey": "phc_YOUR_PROJECT_KEY",
-    "host": "https://eu.i.posthog.com"
-  },
   "sentry": {
     "enabled": true,
     "desktopDsn": "https://PUBLIC_KEY@oYOUR_ORG.ingest.de.sentry.io/DESKTOP_PROJECT",
@@ -18,11 +13,20 @@
     "maxQueuedItems": 20,
     "queueTtlDays": 7
   },
+  "privacy": {
+    "supabaseRegion": "United States (AWS us-west-2)",
+    "supabaseRetention": "Account lifetime plus the published deletion window",
+    "sentryRetention": "30 days",
+    "privacyNoticeUrl": "https://vestry-gamma.vercel.app/privacy",
+    "privacyRequestUrl": "https://vestry-gamma.vercel.app/privacy-request"
+  },
   "license": {
     "enforce": false,
     "graceDays": 14
   },
   "updates": {
-    "enabled": false
+    "enabled": true,
+    "channel": "beta",
+    "checkIntervalHours": 4
   }
 }

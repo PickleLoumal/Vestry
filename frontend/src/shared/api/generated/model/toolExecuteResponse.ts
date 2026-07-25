@@ -7,18 +7,24 @@
  */
 import type { ToolExecuteResponseStatus } from './toolExecuteResponseStatus'
 import type { ToolExecuteResponseDisplay } from './toolExecuteResponseDisplay'
-import type { ToolExecuteResponseFactsItem } from './toolExecuteResponseFactsItem'
+import type { MaterializedToolEvidence } from './materializedToolEvidence'
 
 /**
  * Read-only tool playground execution response.
  */
 export interface ToolExecuteResponse {
   tool_name: string
+  /** @minLength 1 */
+  run_id: string
+  /** @minLength 1 */
+  call_id: string
   status: ToolExecuteResponseStatus
   /** @minimum 0 */
   duration_ms: number
   summary: string
   output?: unknown
   display?: ToolExecuteResponseDisplay
-  facts?: ToolExecuteResponseFactsItem[]
+  evidence?: MaterializedToolEvidence[]
+  /** @minLength 1 */
+  attribution_token: string
 }

@@ -5,7 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AccountResponseSubtype } from './accountResponseSubtype'
 import type { AccountResponseCurrentBalanceReporting } from './accountResponseCurrentBalanceReporting'
 import type { AccountResponseReportingCurrency } from './accountResponseReportingCurrency'
 import type { AccountResponseOpeningBalanceAsOf } from './accountResponseOpeningBalanceAsOf'
@@ -25,10 +24,8 @@ export interface AccountResponse {
   id: string
   /** Account name */
   name: string
-  /** Account type (asset, liability, income, expense, etc.) */
+  /** Primary account type (asset, liability, or credit_card) */
   type: string
-  /** Optional semantic subtype for the account */
-  subtype?: AccountResponseSubtype
   /** Currency code */
   currency_code: string
   /** Current balance. For credit cards, this reflects the current exposure including remaining installment commitments. */

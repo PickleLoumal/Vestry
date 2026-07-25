@@ -1230,7 +1230,7 @@ async def test_xai_responses_client_omits_unsupported_metadata_argument(
 
 
 @pytest.mark.asyncio
-async def test_responses_loop_omits_instructions_on_followup_turns() -> None:
+async def test_model_tool_loop_omits_instructions_on_followup_turns() -> None:
     """xAI rejects instructions + previous_response_id together.
 
     On the first turn instructions must be present; on follow-up turns
@@ -1242,7 +1242,7 @@ async def test_responses_loop_omits_instructions_on_followup_turns() -> None:
         ResponseTextDelta,
         ResponseToolCall,
     )
-    from vestry.orchestrator.responses_loop import ResponsesAgentLoop
+    from vestry.runtime.loop.model_loop import ModelToolLoop
 
     create_calls: list[dict[str, object]] = []
     call_counter = 0
@@ -1282,7 +1282,7 @@ async def test_responses_loop_omits_instructions_on_followup_turns() -> None:
     async def _test_tool_handler(_args: dict) -> object:
         return {"summary": "ok"}
 
-    loop = ResponsesAgentLoop(
+    loop = ModelToolLoop(
         client=_FakeClient(),
         custom_tool_handlers={"test_tool": _test_tool_handler},
     )

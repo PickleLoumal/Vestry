@@ -1,10 +1,5 @@
-import type {
-  ArtifactPayload,
-  FactRow,
-  SourceRow,
-  UsageSummary,
-  VerifiedClaim,
-} from '@/shared/api/streaming'
+import type { ArtifactPayload, UsageSummary } from '@/shared/api/streaming'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { type ChatPageAction, chatPageActions } from '../chatPageReducer'
 import type { ProposalGroupView } from '../proposals/types'
@@ -41,29 +36,13 @@ const thinkingChunk: ThinkingTimelineEvent = {
   action: 'Querying ledger',
 }
 
-const sourceRow: SourceRow = {
-  url: 'https://example.com/runway',
-  title: 'Runway source',
-  source_type: 'web',
-}
-
-const factRow: FactRow = {
-  id: 'q_tool',
-  source: 'quant',
-  kind: 'metric',
-  label: 'Runway',
-  display_value: '8 months',
-  query_timestamp: '2026-05-26T00:00:00Z',
-  fact_scope: 'user_financial',
-}
-
 const artifact: ArtifactPayload = {
   artifact_id: 'artifact-1',
   kind: 'table',
   title: 'Budget table',
   mime_type: 'application/json',
   data: { rows: [] },
-  provenance_ids: ['prov-1'],
+  source_ids: [],
   metadata: {},
 }
 
@@ -87,35 +66,24 @@ const toolPermission: ToolPermissionState = {
 
 const usage: UsageSummary = {
   input_tokens: 10,
+  cached_input_tokens: 0,
   output_tokens: 20,
   reasoning_tokens: 128,
 }
 
-const verifiedClaim: VerifiedClaim = {
-  fact_id: 'q_tool',
-  label: 'Runway',
-  source: 'quant',
-  display_value: '8 months',
-  numeric_value: 8,
-  unit: 'months',
-  match_type: 'exact',
-  confidence: 1,
-  tooltip: 'Matched exactly.',
-}
+const attributed = attributedAnswerFixture('Runway is stable.')
 
 const assistantDoneEffect = (
   interactionId = 'run-projector-1'
 ): Extract<RuntimeEventProjectionEffect, { type: 'assistant_done' }> => ({
   type: 'assistant_done',
   interactionId,
-  parts: [{ type: 'text', text: 'Runway is stable.' }],
-  facts: [factRow],
-  sources: [sourceRow],
+  document: attributed.document,
+  attribution: attributed.attribution,
   artifacts: [artifact],
   proposalGroups: [proposalGroup],
   usage,
   durationMs: 90,
-  verifiedClaims: [verifiedClaim],
 })
 
 describe('refForInteraction', () => {
@@ -134,7 +102,10 @@ describe('refForInteraction', () => {
 describe('applyProjectionEffects (canonical, callback-style)', () => {
   it('dispatches appendThinkingChunks when no throttle sink is supplied', () => {
     const { actions, dispatch } = collector()
-    applyProjectionEffects([{ type: 'thinking_chunks', chunks: [thinkingChunk] }], baseCtx({ dispatch }))
+    applyProjectionEffects(
+      [{ type: 'thinking_chunks', chunks: [thinkingChunk] }],
+      baseCtx({ dispatch })
+    )
     expect(actions).toEqual([chatPageActions.appendThinkingChunks(LOADING_ID, [thinkingChunk])])
   })
 
@@ -152,43 +123,33 @@ describe('applyProjectionEffects (canonical, callback-style)', () => {
     expect(actions).toEqual([])
   })
 
-  it('dispatches one upsert per source / fact / artifact', () => {
+  it('dispatches one upsert per lifecycle artifact', () => {
     const { actions, dispatch } = collector()
-    const source2: SourceRow = { ...sourceRow, url: 'https://example.com/two' }
-    const fact2: FactRow = { ...factRow, id: 'q_final' }
     const artifact2: ArtifactPayload = { ...artifact, artifact_id: 'artifact-2' }
     applyProjectionEffects(
-      [
-        { type: 'sources', sources: [sourceRow, source2] },
-        { type: 'facts', facts: [factRow, fact2] },
-        { type: 'artifacts', artifacts: [artifact, artifact2] },
-      ],
+      [{ type: 'artifacts', artifacts: [artifact, artifact2] }],
       baseCtx({ dispatch })
     )
     expect(actions).toEqual([
-      chatPageActions.upsertSource(LOADING_ID, sourceRow),
-      chatPageActions.upsertSource(LOADING_ID, source2),
-      chatPageActions.upsertFact(LOADING_ID, factRow),
-      chatPageActions.upsertFact(LOADING_ID, fact2),
       chatPageActions.upsertArtifact(LOADING_ID, artifact),
       chatPageActions.upsertArtifact(LOADING_ID, artifact2),
     ])
   })
 
-  it('maps proposal_group / tool_permission / answer_delta to their upsert+append actions', () => {
+  it('maps proposal_group / tool_permission / answer_document to their typed actions', () => {
     const { actions, dispatch } = collector()
     applyProjectionEffects(
       [
         { type: 'proposal_group', group: proposalGroup },
         { type: 'tool_permission', permission: toolPermission },
-        { type: 'answer_delta', delta: 'Runway is stable.' },
+        { type: 'answer_document', ...attributed },
       ],
       baseCtx({ dispatch })
     )
     expect(actions).toEqual([
       chatPageActions.upsertProposalGroup(LOADING_ID, proposalGroup),
       chatPageActions.upsertToolPermission(LOADING_ID, toolPermission),
-      chatPageActions.appendTextPart(LOADING_ID, 'Runway is stable.'),
+      chatPageActions.setAttributedAnswer(LOADING_ID, attributed.document, attributed.attribution),
     ])
   })
 
@@ -215,16 +176,13 @@ describe('applyProjectionEffects (canonical, callback-style)', () => {
     expect(actions).toEqual([
       chatPageActions.commitAssistantDone({
         messageId: LOADING_ID,
-        parts: effect.parts,
-        facts: effect.facts,
-        sources: effect.sources,
+        document: effect.document,
+        attribution: effect.attribution,
         artifacts: effect.artifacts,
         proposalGroups: effect.proposalGroups,
         usage: effect.usage,
         durationMs: effect.durationMs,
-        verifiedClaims: effect.verifiedClaims,
-        formulas: {},
-        formulaFactIds: {},
+        providerModel: effect.providerModel,
         interactionId: 'run-projector-1',
         timestamp: TIMESTAMP,
         ref: 'REC-RUNP',
@@ -246,7 +204,10 @@ describe('applyProjectionEffects (canonical, callback-style)', () => {
       [assistantDoneEffect()],
       baseCtx({ dispatch, makeRef: () => 'REC-CUSTOM' })
     )
-    expect(actions[0]).toMatchObject({ type: 'commit_assistant_done', payload: { ref: 'REC-CUSTOM' } })
+    expect(actions[0]).toMatchObject({
+      type: 'commit_assistant_done',
+      payload: { ref: 'REC-CUSTOM' },
+    })
   })
 
   it('commits the error onto the loading row on run_failed by default', () => {
@@ -277,14 +238,14 @@ describe('applyProjectionEffects (canonical, callback-style)', () => {
       [
         { type: 'thinking_chunks', chunks: [thinkingChunk] },
         { type: 'reasoning_text', text: 'thinking' },
-        { type: 'answer_delta', delta: 'Hi' },
+        { type: 'answer_document', ...attributed },
       ],
       baseCtx({ dispatch })
     )
     expect(actions.map((action) => action.type)).toEqual([
       'append_thinking_chunks',
       'append_reasoning_text',
-      'append_text_part',
+      'set_attributed_answer',
     ])
   })
 })

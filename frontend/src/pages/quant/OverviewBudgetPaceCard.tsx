@@ -4,6 +4,7 @@ import {
 } from '@/components/budgeting/MonthlyPaceCard'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import { getCurrentBudgetMonthValue } from './overviewBudgetPeriod'
@@ -15,7 +16,8 @@ export function OverviewBudgetPaceCard({
   date?: Date
   className?: string
 }) {
-  const month = getCurrentBudgetMonthValue(date)
+  const timezone = useProfileTimezone()
+  const month = getCurrentBudgetMonthValue(timezone, date)
   const { data: plan, isLoading } = useBudgetPlan(month)
 
   if (isLoading && !plan) {
@@ -23,7 +25,8 @@ export function OverviewBudgetPaceCard({
       <MetricCard
         as="section"
         label="Monthly pace"
-        className={cn('w-full', className)}
+        labelClassName="vestry-type-small"
+        className={cn('quant-overview-monthly-pace w-full', className)}
         headerClassName="px-4"
         contentClassName="px-4 pb-4 pt-2"
       >
@@ -37,9 +40,15 @@ export function OverviewBudgetPaceCard({
     )
   }
 
-  if (!plan) {
-    return <MonthlyPaceCompactEmptyCard className={className} />
+  if (!plan || plan.availability !== 'available') {
+    return <MonthlyPaceCompactEmptyCard className={cn('quant-overview-monthly-pace', className)} />
   }
 
-  return <MonthlyPaceCompactCard plan={plan} className={className} />
+  return (
+    <MonthlyPaceCompactCard
+      plan={plan}
+      showForecastMeta={false}
+      className={cn('quant-overview-monthly-pace', className)}
+    />
+  )
 }

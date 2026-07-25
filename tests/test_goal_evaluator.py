@@ -16,7 +16,7 @@ def test_goal_evaluator_resolves_quant_metric_paths_and_scores_on_track() -> Non
         },
         "guardrails": [
             {
-                "metric_id": "savings_rate",
+                "metric_id": "savings_rate_percent",
                 "operator": "gte",
                 "target_value": 20,
                 "unit": "percent",
@@ -27,7 +27,7 @@ def test_goal_evaluator_resolves_quant_metric_paths_and_scores_on_track() -> Non
     quant_report = {
         "metrics": {
             "survival_runway": {"months": 5.4},
-            "savings_rate": 22.5,
+            "savings_rate_percent": 22.5,
         },
         "meta": {"transactions_analyzed": 48},
     }
@@ -40,7 +40,7 @@ def test_goal_evaluator_resolves_quant_metric_paths_and_scores_on_track() -> Non
     assert result.primary_metric_value["current_value"] == 5.4
     assert result.primary_metric_value["passed"] is True
     assert result.primary_metric_value["progress_ratio"] == pytest.approx(1.08)
-    assert result.guardrail_values[0]["metric_id"] == "savings_rate"
+    assert result.guardrail_values[0]["metric_id"] == "savings_rate_percent"
     assert result.guardrail_values[0]["passed"] is True
     assert result.blockers == []
     assert result.quant_meta == {"transactions_analyzed": 48}
@@ -57,7 +57,7 @@ def test_goal_evaluator_marks_goal_at_risk_when_guardrail_fails() -> None:
         },
         "guardrails": [
             {
-                "metric_id": "metrics.savings_rate",
+                "metric_id": "metrics.savings_rate_percent",
                 "operator": "gte",
                 "target_value": 20,
                 "unit": "percent",
@@ -68,7 +68,7 @@ def test_goal_evaluator_marks_goal_at_risk_when_guardrail_fails() -> None:
     quant_report = {
         "metrics": {
             "survival_runway": {"months": 5.1},
-            "savings_rate": 14.0,
+            "savings_rate_percent": 14.0,
         },
         "meta": {},
     }
@@ -81,13 +81,41 @@ def test_goal_evaluator_marks_goal_at_risk_when_guardrail_fails() -> None:
     assert result.guardrail_values[0]["passed"] is False
     assert result.blockers == [
         {
-            "metric_id": "metrics.savings_rate",
+            "metric_id": "metrics.savings_rate_percent",
             "reason": "threshold_not_met",
             "current_value": 14.0,
             "target_value": 20.0,
             "operator": "gte",
         }
     ]
+
+
+def test_goal_evaluator_treats_non_depleting_runway_as_meeting_gte_target() -> None:
+    goal = {
+        "id": "goal-runway",
+        "primary_metric": {
+            "metric_id": "survival_runway.months",
+            "operator": "gte",
+            "target_value": 12,
+            "unit": "months",
+        },
+        "guardrails": [],
+    }
+    report = {
+        "metrics": {
+            "survival_runway": {
+                "months": None,
+                "state": "not_depleting",
+                "horizon_months": None,
+            }
+        }
+    }
+
+    result = GoalEvaluator().evaluate(goal, report)
+
+    assert result.status == "on_track"
+    assert result.primary_metric_value["current_state"] == "not_depleting"
+    assert result.primary_metric_value["passed"] is True
 
 
 def test_goal_evaluator_resolves_short_metric_aliases_to_deepscan_paths() -> None:
@@ -114,7 +142,10 @@ def test_goal_evaluator_resolves_short_metric_aliases_to_deepscan_paths() -> Non
             "avg_monthly_expense": 30270.0,
             "net_worth": {
                 "financial_structure": {
-                    "liquidity_coverage_months": 2.53,
+                    "liquidity_coverage": {
+                        "state": "available",
+                        "months": 2.53,
+                    },
                 }
             },
         },

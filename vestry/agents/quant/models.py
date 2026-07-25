@@ -10,14 +10,16 @@ Architecture Note:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 from vestry.agents.quant.engines.models import (
     HistoricalDrawdownAnalysis,
+    RunwayState,
     SpendingRiskAssessment,
 )
+from vestry.domain.financial_metrics import MetricAvailability
 from vestry.domain.health import DataHealthReport
 
 
@@ -27,22 +29,36 @@ class BurnRate(BaseModel):
     mean: float = Field(..., description="Average monthly burn rate")
     median: float = Field(..., description="Median monthly burn rate")
     std: float = Field(..., description="Standard deviation")
-    mad: float = Field(default=0.0, description="Median Absolute Deviation - robust outlier metric")
-    volatility: str = Field(default="Unknown", description="Volatility level: Low, High, Unknown")
+    mad: float = Field(
+        default=0.0, description="Median Absolute Deviation - robust outlier metric"
+    )
+    volatility: str = Field(
+        default="Unknown", description="Volatility level: Low, High, Unknown"
+    )
 
 
 class SurvivalRunway(BaseModel):
     """Income-stable net-burn runway calculation."""
 
-    months: float = Field(
+    months: float | None = Field(
         ...,
         description=(
             "Months until liquid assets deplete assuming income continues at the "
-            "recent average. Uses 9999.0 when average net flow is non-negative."
+            "recent average. Null when the typed state is non-finite."
         ),
     )
+    state: RunwayState = Field(
+        default=RunwayState.FINITE,
+        description="Typed reason the runway is finite, non-depleting, or unavailable",
+    )
+    horizon_months: int | None = Field(
+        default=None,
+        description="Proven lower bound when state is beyond_horizon",
+    )
     status: str = Field(..., description="Status: Safe, Warning, Critical")
-    recommendation: str = Field(default="", description="Actionable recommendation based on status")
+    recommendation: str = Field(
+        default="", description="Actionable recommendation based on status"
+    )
 
 
 class CashFlowItem(BaseModel):
@@ -52,6 +68,10 @@ class CashFlowItem(BaseModel):
     income: float = Field(..., description="Total income for the period")
     expense: float = Field(..., description="Total expenses for the period")
     net: float = Field(..., description="Net cash flow (income - expense)")
+    is_partial: bool = Field(
+        default=False,
+        description="True when the calendar month is incomplete at the analysis as-of date",
+    )
 
 
 class ExpenseOverviewDayCategory(BaseModel):
@@ -223,28 +243,21 @@ class SimulationResult(BaseModel):
 
     expense_original: float
     expense_currency: str
-    reporting_currency: str = "HKD"
+    reporting_currency: str
     fx_rate_used: float
-    expense_reporting_amount: float | None = None
-    expense_buffered_reporting_amount: float | None = None
-    expense_base_hkd: float | None = Field(
-        default=None,
-        description="Deprecated HKD-specific alias for expense_reporting_amount",
-    )
-    expense_buffered_hkd: float | None = Field(
-        default=None,
-        description="Deprecated HKD-specific alias for expense_buffered_reporting_amount",
-    )
+    expense_reporting_amount: float
+    expense_buffered_reporting_amount: float
     safety_margin_pct: float
     liquid_assets_pre: float
     liquid_assets_post: float
-    # Backward-compatible field names; exposed facts label these as emergency coverage.
-    runway_pre_months: float | str  # Can be "Inf"
-    runway_post_months: float | str
-    emergency_coverage_pre_months: float | None = None
-    emergency_coverage_post_months: float | None = None
-    net_burn_runway_pre_months: float | str | None = None
-    net_burn_runway_post_months: float | str | None = None
+    emergency_coverage_pre_months: float | None
+    emergency_coverage_post_months: float | None
+    emergency_coverage_pre_state: RunwayState
+    emergency_coverage_post_state: RunwayState
+    net_burn_runway_pre_months: float | None = None
+    net_burn_runway_post_months: float | None = None
+    net_burn_runway_pre_state: RunwayState
+    net_burn_runway_post_state: RunwayState
     recovery_months_to_restore_spend: float | None = None
     status: str  # Safe, Warning, Critical, Bankrupt
 
@@ -255,10 +268,21 @@ class AssetBreakdownItem(BaseModel):
     allocation: float
 
 
+class LiquidityCoverageMetric(BaseModel):
+    """Availability-aware zero-income expense coverage."""
+
+    state: MetricAvailability
+    months: float | None
+    liquid_assets: float
+    average_monthly_expense: float | None
+    reason: str | None = None
+
+
 class FinancialStructure(BaseModel):
     """Financial structure analysis from ledger-derived metrics."""
+
     operational_net_worth: float
-    liquidity_coverage_months: float
+    liquidity_coverage: LiquidityCoverageMetric
     debt_quality_score: float  # 0-100, higher = more mortgage vs credit card debt
     mortgage_debt: float
     other_debt: float
@@ -270,7 +294,7 @@ class NetWorth(BaseModel):
     total_assets: float
     total_liabilities: float
     net_worth: float
-    reporting_currency: str = "HKD"
+    reporting_currency: str
     mom_change: float | None = None  # Month-over-month change percentage
     assets_breakdown: list[AssetBreakdownItem]
     financial_structure: FinancialStructure | None = None
@@ -323,20 +347,44 @@ class MonteCarloResult(BaseModel):
         return result
 
 
-class Anomaly(BaseModel):
-    # Expense spikes
-    period: str | None = None
-    expense: float | None = None
-    zscore: float | None = None
-    # Duplicates
-    date: str | None = None
-    description: str | None = None
-    amount: float | None = None
+class ExpenseSpike(BaseModel):
+    period: str
+    expense: float
+    zscore: float
+
+
+class DuplicateReviewGroup(BaseModel):
+    group_id: str
+    canonical_transaction_id: str
+    member_transaction_ids: list[str]
+    strongest_match_kind: Literal[
+        "exact_external_id", "exact_fingerprint", "fuzzy"
+    ]
+    confidence_tier: Literal["high", "review_only"]
+    confidence: float = Field(ge=0.0, le=1.0)
+    disposition: Literal["manual_review", "suppressed_recurring_pattern"]
+    representative_date: str
+    representative_description: str
+    representative_amount: float
+    currency: str
+    evidence_codes: list[str]
 
 
 class AnomalyReport(BaseModel):
-    monthly_expense_spikes: list[Anomaly]
-    duplicate_transactions: list[Anomaly]
+    monthly_expense_spikes: list[ExpenseSpike]
+    duplicate_review_groups: list[DuplicateReviewGroup]
+
+
+class CategorySummary(BaseModel):
+    """One explicitly scoped category aggregation row."""
+
+    category_id: str | None = None
+    root_category_id: str | None = None
+    name: str
+    path: str
+    amount: float
+    currency: str
+    category_view: Literal["root", "leaf", "full_path"]
 
 
 class MonthlySnapshot(BaseModel):
@@ -488,7 +536,9 @@ class ResilienceFloor(BaseModel):
         ...,
         description="Minimum credit-card and installment service due in the next 30 days",
     )
-    horizon_days: int = Field(default=30, description="Forward-looking obligation window")
+    horizon_days: int = Field(
+        default=30, description="Forward-looking obligation window"
+    )
     as_of: str = Field(..., description="ISO date used as the floor calculation anchor")
     method: str = Field(..., description="Human-readable calculation method")
 
@@ -500,8 +550,8 @@ class QuantMetrics(BaseModel):
     survival_runway: SurvivalRunway
     cash_flow: list[CashFlowItem]
     shock_case: ShockCase
-    top_expenses: list[tuple[str, str]]
-    income_summary: list[tuple[str, str]]
+    top_expenses: list[CategorySummary]
+    income_summary: list[CategorySummary]
 
     # New typed fields
     net_worth: NetWorth | None = None
@@ -516,10 +566,17 @@ class QuantMetrics(BaseModel):
     avg_monthly_expense: float | None = None
     avg_monthly_net_flow: float | None = None
     resilience_floor: ResilienceFloor | None = None
-    
+
     # Derived metrics (calculated in Quant, not in frontend)
-    savings_rate: float | None = None  # (avg_net_flow / avg_income) * 100, or None if no income
-    
+    savings_rate_ratio: float | None = Field(
+        default=None,
+        description="Savings divided by income as a ratio (0.2 means 20%)",
+    )
+    savings_rate_percent: float | None = Field(
+        default=None,
+        description="Savings divided by income in percentage points (20.0 means 20%)",
+    )
+
     # Historical data for trend visualization
     monthly_snapshots: list[MonthlySnapshot] | None = None
 
@@ -561,7 +618,7 @@ class SpendingSimulationReport(BaseModel):
     """
     Report for discrete spending simulation.
     Used by ChatAnalysisService.
-    
+
     v2.0: Now includes comprehensive risk_assessment from CashFlowEngine.
     """
 

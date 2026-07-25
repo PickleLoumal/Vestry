@@ -1,6 +1,7 @@
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import type { CategoryRecord } from '@/features/categories/types'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
@@ -40,6 +41,19 @@ vi.mock('./useTransactionBusinessTags', async (importOriginal) => {
 
 vi.mock('sonner', () => ({
   toast: toastMocks,
+}))
+
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({
+    currency: 'HKD',
+    ledger: null,
+    isLoading: false,
+    isError: false,
+  }),
 }))
 
 vi.mock('@/components/ai-elements/shimmer', () => ({
@@ -230,18 +244,26 @@ const EDIT_TRANSFER_TRANSACTION: TransactionResponse = {
 function renderForm(props: Partial<ComponentProps<typeof AccountTransactionCreateForm>> = {}) {
   const onCancel = vi.fn()
   const onCreated = vi.fn()
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
   render(
-    <Dialog open>
-      <DialogContent className="flex h-[min(480px,calc(100vh-2rem))] flex-col gap-0 overflow-hidden p-0">
-        <AccountTransactionCreateForm
-          categories={CATEGORIES}
-          fxRates={[{ symbol: 'HKD=X', label: 'USD/HKD', price: 7.8 }]}
-          onCancel={onCancel}
-          onCreated={onCreated}
-          {...props}
-        />
-      </DialogContent>
-    </Dialog>
+    <QueryClientProvider client={queryClient}>
+      <Dialog open>
+        <DialogContent className="flex h-[min(480px,calc(100vh-2rem))] flex-col gap-0 overflow-hidden p-0">
+          <AccountTransactionCreateForm
+            categories={CATEGORIES}
+            fxRates={[{ symbol: 'HKD=X', label: 'USD/HKD', price: 7.8 }]}
+            onCancel={onCancel}
+            onCreated={onCreated}
+            {...props}
+          />
+        </DialogContent>
+      </Dialog>
+    </QueryClientProvider>
   )
   return { onCancel, onCreated }
 }
@@ -351,18 +373,12 @@ describe('AccountTransactionCreateForm', () => {
       'from-zinc-50/80',
       'to-white'
     )
-    expect(descriptionEditor).not.toHaveClass(
-      'h-16',
-      'shrink-0',
-      'min-h-24',
-      'border-zinc-200'
-    )
+    expect(descriptionEditor).not.toHaveClass('h-16', 'shrink-0', 'min-h-24', 'border-zinc-200')
     expect(descriptionEditor.parentElement).toHaveClass('flex-1', 'flex-col')
     expect(screen.getByText('Quick suggestions')).toHaveClass('text-[13px]')
     expect(screen.getByTestId('vestry-intelligence-logo')).toHaveAttribute('data-matching', 'false')
-    expect(screen.getByTestId('vestry-intelligence-logo').querySelector('img')).toHaveClass(
-      'scale-[1.42]',
-      '-translate-x-[3%]'
+    expect(screen.getByTestId('vestry-intelligence-logo').querySelector('svg')).toHaveClass(
+      'text-zinc-400'
     )
     expect(screen.queryByText('Vestry Intelligence')).not.toBeInTheDocument()
     expect(screen.queryByText('Details')).not.toBeInTheDocument()
@@ -509,7 +525,7 @@ describe('AccountTransactionCreateForm', () => {
       expect(workParent).toHaveAttribute('aria-expanded', 'true')
     })
     const submenu = screen.getByLabelText('Choose Work subcategory')
-    await user.click(within(submenu).getByRole('button', { name: 'Work / Coffee' }))
+    fireEvent.click(within(submenu).getByRole('button', { name: 'Work / Coffee' }))
 
     expect(screen.getByRole('button', { name: 'Category: Work / Coffee' })).toBeInTheDocument()
   })
@@ -586,7 +602,7 @@ describe('AccountTransactionCreateForm', () => {
     expect(selectedDayButton).not.toHaveClass('bg-zinc-900')
     expect(selectedDayHighlight).toHaveClass('size-7', 'bg-zinc-900', 'text-white')
     expect(todayButton).toHaveAttribute('data-today', 'true')
-    expect(todayHighlight).toHaveClass('size-7', 'bg-zinc-100', 'ring-zinc-300')
+    expect(todayHighlight).toHaveClass('size-7', 'bg-zinc-100', 'font-medium', 'text-zinc-900')
     await user.click(screen.getByRole('button', { name: 'Save date' }))
 
     const customLabel = new Intl.DateTimeFormat('en-US', {
@@ -660,7 +676,8 @@ describe('AccountTransactionCreateForm', () => {
 
     const accountList = screen.getByTestId('account-picker-list')
     expect(accountList).toHaveClass(
-      'max-h-72',
+      'min-h-0',
+      'flex-1',
       'overflow-y-auto',
       'touch-pan-y',
       'overscroll-contain'
@@ -677,7 +694,7 @@ describe('AccountTransactionCreateForm', () => {
     renderForm()
 
     await user.click(screen.getByRole('combobox', { name: 'Currency' }))
-    await user.click(await screen.findByRole('option', { name: 'USD' }))
+    await user.click(await screen.findByRole('button', { name: 'USD' }))
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '100')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Foreign expense')
     await choosePickerOption(/^Account:/, 'HSBC Checking')
@@ -711,9 +728,10 @@ describe('AccountTransactionCreateForm', () => {
           'data-matching',
           'true'
         )
+        expect(screen.getByTestId('quick-suggestions-bulb-pulse')).toBeInTheDocument()
         expect(
-          screen.getByTestId('vestry-intelligence-logo').querySelector('.vestry-thinking-mark')
-        ).not.toBeNull()
+          screen.getByTestId('quick-suggestions-bulb-pulse').querySelectorAll('path')
+        ).toHaveLength(4)
         expect(screen.getByTestId('vestry-intelligence-logo')).not.toHaveClass('animate-spin')
         expect(screen.getByText('Quick suggestions')).toHaveClass('bg-clip-text', 'text-[13px]')
       },
@@ -743,10 +761,7 @@ describe('AccountTransactionCreateForm', () => {
     renderForm()
 
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '48')
-    await user.type(
-      screen.getByRole('textbox', { name: 'Description' }),
-      'today morning coffee 48'
-    )
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'today morning coffee 48')
 
     const pill = await screen.findByTestId('transaction-title-suggestion', {}, { timeout: 1_500 })
     expect(pill).toHaveTextContent('Morning coffee')
@@ -848,9 +863,7 @@ describe('AccountTransactionCreateForm', () => {
     await user.click(
       screen.getByRole('button', { name: 'Use suggested category: Dining / Coffee' })
     )
-    await user.click(
-      screen.getByRole('button', { name: 'Use suggested ledger tag: Daily' })
-    )
+    await user.click(screen.getByRole('button', { name: 'Use suggested ledger tag: Daily' }))
 
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
     await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))

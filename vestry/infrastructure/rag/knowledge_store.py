@@ -159,10 +159,13 @@ class KnowledgeStore:
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        import asyncio
-
         documents = [self._format_embedding_text(entry) for entry in entries]
-        embeddings = await asyncio.to_thread(self._embedder, documents)
+        embeddings = (
+            await self._embedder.embed(
+                documents,
+                input_type="document",
+            )
+        ).embeddings
 
         async with self._connection() as conn:
             async with conn.transaction():
@@ -220,9 +223,12 @@ class KnowledgeStore:
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        import asyncio
-
-        query_embedding = (await asyncio.to_thread(self._embedder, [query]))[0]
+        query_embedding = (
+            await self._embedder.embed(
+                [query],
+                input_type="query",
+            )
+        ).embeddings[0]
         emb_str = f"[{','.join(str(x) for x in query_embedding)}]"
 
         where_clauses: list[str] = []

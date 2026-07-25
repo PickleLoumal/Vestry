@@ -17,9 +17,16 @@ frontend/.env.*
 
 # Local docs, agent configs, vector/data artifacts (not versioned)
 docs/
+# Keep the canonical Vestry Loop architecture contract versionable while the
+# rest of the local docs workspace remains ignored.
+!docs/
+docs/*
+!docs/architecture/
+docs/architecture/*
+!docs/architecture/vestry-loop.md
 .agent/
 .agents/
-# Keep the repo-owned Vestry workflow skill and its design module versionable.
+# Keep explicitly listed repo-owned Vestry skills versionable.
 !.agents/
 .agents/*
 !.agents/skills/
@@ -28,6 +35,26 @@ docs/
 .agents/skills/vestry-workflow/*
 !.agents/skills/vestry-workflow/SKILL.md
 !.agents/skills/vestry-workflow/frontend-design.md
+!.agents/skills/vestry-workflow/chat-experience.md
+!.agents/skills/vestry-workflow/chat-runtime.md
+!.agents/skills/vestry-workflow/citation-provenance.md
+!.agents/skills/vestry-workflow/engineering-method.md
+!.agents/skills/vestry-workflow/financial-tools.md
+!.agents/skills/vestry-workflow/performance-resilience.md
+!.agents/skills/vestry-workflow/provider-adapters.md
+!.agents/skills/vestry-workflow/session-precedence.md
+!.agents/skills/credit-card-statement-lifecycle/
+.agents/skills/credit-card-statement-lifecycle/*
+!.agents/skills/credit-card-statement-lifecycle/SKILL.md
+!.agents/skills/credit-card-statement-lifecycle/agents/
+.agents/skills/credit-card-statement-lifecycle/agents/*
+!.agents/skills/credit-card-statement-lifecycle/agents/openai.yaml
+!.agents/skills/credit-card-statement-lifecycle/domain-model.md
+!.agents/skills/credit-card-statement-lifecycle/workflow.md
+!.agents/skills/credit-card-statement-lifecycle/code-map.md
+!.agents/skills/credit-card-statement-lifecycle/validation-checklist.md
+!.agents/skills/credit-card-statement-lifecycle/output-contract.md
+!.agents/skills/credit-card-statement-lifecycle/evidence.md
 .claude/
 data/
 .venv/
