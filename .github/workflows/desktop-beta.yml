@@ -415,14 +415,23 @@ jobs:
 
       - name: Launch installed application
         shell: bash
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           installed_app="${RUNNER_TEMP}/Applications/Vestry.app"
           app_log="${RUNNER_TEMP}/vestry-installed-app.log"
+          backend_log="${HOME}/Library/Logs/Vestry/vestry-backend.log"
           "$installed_app/Contents/MacOS/Vestry" >"$app_log" 2>&1 &
           app_pid=$!
           cleanup() {
             kill "$app_pid" 2>/dev/null || true
+            for _ in {1..10}; do
+              kill -0 "$app_pid" 2>/dev/null || break
+              sleep 1
+            done
+            # A blocked Electron main process (native modal, pre-ready crash)
+            # never honors SIGTERM; force-kill so cleanup cannot hang the job.
+            kill -9 "$app_pid" 2>/dev/null || true
             wait "$app_pid" 2>/dev/null || true
           }
           trap cleanup EXIT
@@ -433,7 +442,10 @@ jobs:
             fi
             sleep 1
           done
-          tail -n 200 "$app_log" >&2
+          echo "--- electron stdout/stderr ---" >&2
+          tail -n 200 "$app_log" >&2 || true
+          echo "--- sidecar backend log ---" >&2
+          tail -n 200 "$backend_log" >&2 || echo "(no backend log written)" >&2
           exit 1
 
       - name: Publish GitHub release and updater feed
