@@ -51,11 +51,14 @@ def test_main_sourcemaps_are_uploaded_after_the_final_build_before_packaging() -
     assert "npm run dist" not in command
 
 
-def test_all_desktop_packaging_uses_the_file_limit_boundary() -> None:
+def test_all_desktop_packaging_uses_bounded_file_inspection() -> None:
     package = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))
     wrapper = (ROOT / "desktop/scripts/run-electron-builder.sh").read_text(
         encoding="utf-8"
     )
+    preload = (
+        ROOT / "desktop/scripts/limit-binary-file-inspections.cjs"
+    ).read_text(encoding="utf-8")
 
     assert package["scripts"]["electron-builder"] == (
         "bash scripts/run-electron-builder.sh"
@@ -64,7 +67,14 @@ def test_all_desktop_packaging_uses_the_file_limit_boundary() -> None:
         assert "npm run electron-builder" in package["scripts"][script]
     assert 'REQUESTED_LIMIT="${VESTRY_ELECTRON_BUILDER_NOFILE_LIMIT:-65536}"' in wrapper
     assert 'ulimit -Sn "$TARGET_LIMIT"' in wrapper
-    assert 'exec "$BUILDER" --config electron-builder.yml "$@"' in wrapper
+    assert 'PRELOAD="$SCRIPT_DIR/limit-binary-file-inspections.cjs"' in wrapper
+    assert (
+        'exec node --require "$PRELOAD" "$BUILDER" --config electron-builder.yml "$@"'
+        in wrapper
+    )
+    assert "binaryFile.isBinaryFile = (...args) =>" in preload
+    assert "require.resolve('@electron/osx-sign'" in preload
+    assert "paths: [path.dirname(osxSignEntry)]" in preload
 
 
 def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> None:
