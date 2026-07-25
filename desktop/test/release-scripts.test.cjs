@@ -10,42 +10,58 @@ async function loadScript(name) {
   return import(pathToFileURL(path.join(__dirname, '..', 'scripts', name)).href)
 }
 
-test('binary inspection limiter enforces one global concurrency boundary', async () => {
+test('macOS signing discovers only Mach-O code with bounded inspection', async () => {
   const {
-    createConcurrencyLimiter,
-    requireConcurrency,
-  } = require('../scripts/binary-inspection-limiter.cjs')
-  const limit = createConcurrencyLimiter(3)
+    discoverSignTargets,
+    isMachOMagic,
+    mapWithConcurrency,
+    requireInspectionConcurrency,
+  } = require('../scripts/sign-macos.cjs')
   let activeTasks = 0
   let maximumActiveTasks = 0
 
-  const results = await Promise.all(
-    Array.from({ length: 24 }, (_, index) =>
-      limit(async () => {
-        activeTasks += 1
-        maximumActiveTasks = Math.max(maximumActiveTasks, activeTasks)
-        await new Promise((resolve) => setTimeout(resolve, 2))
-        activeTasks -= 1
-        return index
-      })
-    )
+  await mapWithConcurrency(
+    Array.from({ length: 24 }, (_, index) => index),
+    3,
+    async () => {
+      activeTasks += 1
+      maximumActiveTasks = Math.max(maximumActiveTasks, activeTasks)
+      await new Promise((resolve) => setTimeout(resolve, 2))
+      activeTasks -= 1
+    }
   )
 
   assert.equal(maximumActiveTasks, 3)
-  assert.deepEqual(results, Array.from({ length: 24 }, (_, index) => index))
-  assert.equal(requireConcurrency(undefined), 64)
-  assert.equal(requireConcurrency('16'), 16)
-  assert.throws(() => requireConcurrency('0'), /between 1 and 256/)
-  assert.throws(() => requireConcurrency('257'), /between 1 and 256/)
+  assert.equal(requireInspectionConcurrency(undefined), 64)
+  assert.equal(requireInspectionConcurrency('16'), 16)
+  assert.throws(() => requireInspectionConcurrency('0'), /between 1 and 256/)
+  assert.throws(() => requireInspectionConcurrency('257'), /between 1 and 256/)
 
-  const serialLimit = createConcurrencyLimiter(1)
-  await assert.rejects(
-    serialLimit(async () => {
-      throw new Error('inspection failed')
-    }),
-    /inspection failed/
+  assert.equal(isMachOMagic(Buffer.from('cffaedfe', 'hex')), true)
+  assert.equal(isMachOMagic(Buffer.from('cafebabe', 'hex')), true)
+  assert.equal(isMachOMagic(Buffer.from('00000000', 'hex')), false)
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-sign-scan-'))
+  const framework = path.join(directory, 'Runtime.framework')
+  fs.mkdirSync(framework)
+  const executable = path.join(directory, 'python3')
+  const library = path.join(framework, 'Runtime')
+  const bytecode = path.join(directory, 'module.pyc')
+  const text = path.join(directory, 'module.py')
+  fs.writeFileSync(executable, Buffer.from('cffaedfe00000000', 'hex'))
+  fs.writeFileSync(library, Buffer.from('cafebabe00000000', 'hex'))
+  fs.writeFileSync(bytecode, Buffer.from('a70d0d0a00000000', 'hex'))
+  fs.writeFileSync(text, 'print("not native code")\n')
+
+  const scan = await discoverSignTargets(directory, { concurrency: 2 })
+
+  assert.equal(scan.fileCount, 4)
+  assert.equal(scan.machOCount, 2)
+  assert.equal(scan.bundleCount, 1)
+  assert.deepEqual(
+    new Set(scan.targets),
+    new Set([executable, library, framework])
   )
-  assert.equal(await serialLimit(async () => 'recovered'), 'recovered')
 })
 
 test('release version synchronization updates every derived version', async () => {
