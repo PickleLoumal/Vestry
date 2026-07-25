@@ -35,6 +35,8 @@ Note:
     Prompt management (previously here) has moved to `vestry.prompts`.
 """
 
+from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
+from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.infrastructure.clients.market import MarketDataClient
@@ -52,6 +54,8 @@ __all__ = [
     "AgentProgress",
     "AgentResult",
     "AsyncLLMClient",
+    "DeepSeekResponsesClient",
+    "QwenResponsesClient",
     "GLMResponsesClient",
     "MarketDataClient",
     # x.ai Agent Tools

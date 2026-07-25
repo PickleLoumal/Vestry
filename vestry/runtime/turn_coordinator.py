@@ -217,6 +217,10 @@ def _normalize_provider(provider: str | None) -> ProviderName:
         return ProviderName.GEMINI
     if provider == ProviderName.GLM.value:
         return ProviderName.GLM
+    if provider == ProviderName.DEEPSEEK.value:
+        return ProviderName.DEEPSEEK
+    if provider == ProviderName.QWEN.value:
+        return ProviderName.QWEN
     return ProviderName.GLM
 
 
@@ -1696,9 +1700,10 @@ class TurnCoordinator:
             )
             post_terminal_jobs: list[_PostTerminalJobPlan] = []
             if final_result.status is TurnStatus.COMPLETED and interaction_persisted:
-                if (
-                    _admission_route_from_events(stream_events) is TurnRoute.AGENTIC
-                    and not is_onboarding_route(resumed_context.current_route)
+                if _admission_route_from_events(
+                    stream_events
+                ) is TurnRoute.AGENTIC and not is_onboarding_route(
+                    resumed_context.current_route
                 ):
                     memory_plan = self._memory_extraction_job_plan(
                         run_id=request.run_id,

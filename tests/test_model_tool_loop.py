@@ -119,6 +119,163 @@ async def test_retryable_midstream_disconnect_retracts_preview_and_resumes() -> 
 
 
 @pytest.mark.asyncio
+async def test_provider_error_can_bound_retry_attempts_below_global_policy() -> None:
+    from vestry.runtime.loop.model_loop import ModelToolLoop, ProviderRetryPolicy
+
+    class BoundedProtocolError(RuntimeError):
+        retryable = True
+        max_attempts = 2
+
+    class InvalidProtocolClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def create(self, **_kwargs: object) -> AsyncGenerator[object, None]:
+            self.calls += 1
+
+            async def stream() -> AsyncGenerator[object, None]:
+                raise BoundedProtocolError("ambiguous provider output")
+                yield  # pragma: no cover
+
+            return stream()
+
+    client = InvalidProtocolClient()
+    with pytest.raises(BoundedProtocolError):
+        _ = [
+            event
+            async for event in ModelToolLoop(
+                client=client,
+                provider_retry_policy=ProviderRetryPolicy(
+                    max_attempts=4,
+                    base_delay_seconds=0,
+                    max_delay_seconds=0,
+                ),
+            ).run(
+                model="deepseek-v4-pro",
+                input=[{"role": "user", "content": "lookup"}],
+                metadata={"provider": "deepseek"},
+            )
+        ]
+
+    assert client.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_insufficient_system_resource_retries_before_answer_publication() -> (
+    None
+):
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        ProviderRetryPolicy,
+        RuntimeAnswerDraftRetract,
+        RuntimeTextDelta,
+    )
+
+    class ResourceLimitedClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def create(self, **_kwargs: object) -> AsyncGenerator[object, None]:
+            self.calls += 1
+            attempt = self.calls
+
+            async def stream() -> AsyncGenerator[object, None]:
+                if attempt == 1:
+                    yield ResponseTextDelta(text="partial")
+                    yield ResponseCompleted(
+                        response_id="resp-resource-limited",
+                        usage={"input_tokens": 3, "output_tokens": 1},
+                        sources=[],
+                        usage_reported=True,
+                        finish_reason="insufficient_system_resource",
+                    )
+                    return
+                yield ResponseTextDelta(text="answer")
+                yield ResponseCompleted(
+                    response_id="resp-recovered",
+                    usage={"input_tokens": 3, "output_tokens": 2},
+                    sources=[],
+                    usage_reported=True,
+                    finish_reason="stop",
+                )
+
+            return stream()
+
+    client = ResourceLimitedClient()
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            provider_retry_policy=ProviderRetryPolicy(
+                max_attempts=2,
+                base_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+        ).run(
+            model="deepseek-v4-pro",
+            input=[{"role": "user", "content": "hello"}],
+            metadata={"provider": "deepseek"},
+        )
+    ]
+
+    assert client.calls == 2
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
+        "partial",
+        "answer",
+    ]
+    assert [
+        event.chars for event in events if isinstance(event, RuntimeAnswerDraftRetract)
+    ] == [len("partial")]
+
+
+@pytest.mark.asyncio
+async def test_content_filter_fails_closed_without_retry() -> None:
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        ProviderRetryPolicy,
+        RuntimeAnswerDraftRetract,
+    )
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseTextDelta(text="blocked preview"),
+                ResponseCompleted(
+                    response_id="resp-filtered",
+                    usage={"input_tokens": 3, "output_tokens": 1},
+                    sources=[],
+                    usage_reported=True,
+                    finish_reason="content_filter",
+                ),
+            ]
+        ]
+    )
+    emitted: list[object] = []
+
+    with pytest.raises(RuntimeError, match="content_filter"):
+        async for event in ModelToolLoop(
+            client=client,
+            provider_retry_policy=ProviderRetryPolicy(
+                max_attempts=3,
+                base_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+        ).run(
+            model="deepseek-v4-pro",
+            input=[{"role": "user", "content": "hello"}],
+            metadata={"provider": "deepseek"},
+        ):
+            emitted.append(event)
+
+    assert len(client.create_calls) == 1
+    assert [
+        event.chars
+        for event in emitted
+        if isinstance(event, RuntimeAnswerDraftRetract)
+    ] == [len("blocked preview")]
+
+
+@pytest.mark.asyncio
 async def test_retry_and_checkpoint_resume_next_frontier_without_repeating_tool() -> (
     None
 ):
@@ -1391,8 +1548,15 @@ async def test_direct_opening_keeps_tools_and_selected_profile() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    (("glm", "glm-5.2"), ("deepseek", "deepseek-v4-pro")),
+)
 @pytest.mark.asyncio
-async def test_glm_unlabeled_text_flushes_as_commentary_before_tool_call() -> None:
+async def test_chat_completions_unlabeled_text_flushes_as_commentary_before_tool_call(
+    provider: str,
+    model: str,
+) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeAnswerDraftRetract,
@@ -1430,16 +1594,15 @@ async def test_glm_unlabeled_text_flushes_as_commentary_before_tool_call() -> No
             client=client,
             custom_tool_handlers={"read_data": _read},
         ).run(
-            model="glm-5.2",
+            model=model,
             input=[{"role": "user", "content": "analyze"}],
             tools=[_tool_schema("read_data")],
-            metadata={"provider": "glm"},
+            metadata={"provider": provider},
         )
     ]
 
-    # Unlabeled GLM text is shown optimistically from its first delta. Once the
-    # tool call proves it was commentary, the exact preview span is retracted
-    # before the complete commentary item and tool execution are emitted.
+    # Unlabeled Chat Completions text is shown optimistically from its first
+    # delta. A later tool call reclassifies the exact preview as commentary.
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "Checking your ",
         "recent spending.",

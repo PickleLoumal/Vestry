@@ -86,8 +86,17 @@ def test_turn_request_validates_and_canonicalizes_admission_data() -> None:
     assert isinstance(request.metadata["filters"], Mapping)
     assert request.metadata["filters"]["accounts"] == ("cash",)
 
+    deepseek_request = TurnRequest(
+        run_id="run",
+        query="Check",
+        provider="DEEPSEEK",
+        provider_model=" deepseek-v4-pro ",
+    )
+    assert deepseek_request.provider is ProviderName.DEEPSEEK
+    assert deepseek_request.provider_model == "deepseek-v4-pro"
+
     with pytest.raises(ValueError, match="Unsupported provider"):
-        TurnRequest(run_id="run", query="Check", provider="deepseek")
+        TurnRequest(run_id="run", query="Check", provider="unsupported")
     with pytest.raises(ValueError, match="query must not be blank"):
         TurnRequest(run_id="run", query="  ", provider=ProviderName.GLM)
     with pytest.raises(TypeError, match="valid JSON value"):

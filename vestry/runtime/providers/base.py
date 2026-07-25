@@ -21,20 +21,30 @@ class ProviderDefaults:
     xai_model: str = field(default_factory=lambda: settings.xai_reasoning_model)
     gemini_model: str = field(default_factory=lambda: settings.gemini_model)
     glm_model: str = field(default_factory=lambda: settings.glm_model)
+    deepseek_model: str = field(default_factory=lambda: settings.deepseek_model)
+    qwen_model: str = field(default_factory=lambda: settings.qwen_model)
 
     def __post_init__(self) -> None:
         normalized_xai_model = normalize_optional_model(self.xai_model)
         normalized_gemini_model = normalize_optional_model(self.gemini_model)
         normalized_glm_model = normalize_optional_model(self.glm_model)
+        normalized_deepseek_model = normalize_optional_model(self.deepseek_model)
+        normalized_qwen_model = normalize_optional_model(self.qwen_model)
         if normalized_xai_model is None:
             raise ValueError("ProviderDefaults.xai_model must not be blank")
         if normalized_gemini_model is None:
             raise ValueError("ProviderDefaults.gemini_model must not be blank")
         if normalized_glm_model is None:
             raise ValueError("ProviderDefaults.glm_model must not be blank")
+        if normalized_deepseek_model is None:
+            raise ValueError("ProviderDefaults.deepseek_model must not be blank")
+        if normalized_qwen_model is None:
+            raise ValueError("ProviderDefaults.qwen_model must not be blank")
         object.__setattr__(self, "xai_model", normalized_xai_model)
         object.__setattr__(self, "gemini_model", normalized_gemini_model)
         object.__setattr__(self, "glm_model", normalized_glm_model)
+        object.__setattr__(self, "deepseek_model", normalized_deepseek_model)
+        object.__setattr__(self, "qwen_model", normalized_qwen_model)
 
 
 class BaseProviderAdapter:
@@ -96,11 +106,15 @@ class ProviderRegistry:
         xai_factory: Callable[[], ProviderClientProtocol] | None = None,
         gemini_factory: Callable[[], ProviderClientProtocol] | None = None,
         glm_factory: Callable[[], ProviderClientProtocol] | None = None,
+        deepseek_factory: Callable[[], ProviderClientProtocol] | None = None,
+        qwen_factory: Callable[[], ProviderClientProtocol] | None = None,
     ) -> None:
         self._defaults = defaults or ProviderDefaults()
         self._xai_factory = xai_factory
         self._gemini_factory = gemini_factory
         self._glm_factory = glm_factory
+        self._deepseek_factory = deepseek_factory
+        self._qwen_factory = qwen_factory
         self._adapters: dict[ProviderName, BaseProviderAdapter] = {}
 
     def resolve(
@@ -188,6 +202,24 @@ class ProviderRegistry:
             return GLMProviderAdapter(
                 client=client,
                 default_model=self._defaults.glm_model,
+            )
+        if provider is ProviderName.DEEPSEEK:
+            from .deepseek import DeepSeekProviderAdapter
+
+            client = (
+                self._deepseek_factory() if self._deepseek_factory is not None else None
+            )
+            return DeepSeekProviderAdapter(
+                client=client,
+                default_model=self._defaults.deepseek_model,
+            )
+        if provider is ProviderName.QWEN:
+            from .qwen import QwenProviderAdapter
+
+            client = self._qwen_factory() if self._qwen_factory is not None else None
+            return QwenProviderAdapter(
+                client=client,
+                default_model=self._defaults.qwen_model,
             )
 
         from .xai import XAIProviderAdapter

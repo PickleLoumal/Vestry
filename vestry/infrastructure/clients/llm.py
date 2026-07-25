@@ -19,7 +19,9 @@ from typing import Any, Literal
 
 from vestry.config import settings
 from vestry.infrastructure.ai_usage import record_ai_usage
+from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
 from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
+from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseTextDelta,
@@ -76,11 +78,13 @@ def _get_xai_client():
 class AsyncLLMClient:
     def __init__(
         self,
-        provider: Literal["xai", "gemini", "glm"] | None = None,
+        provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = None,
         timeout: int = 120,
+        provider_options: dict[str, Any] | None = None,
     ):
         self.timeout = timeout
         self._provider = provider or settings.llm_provider
+        self._provider_options = dict(provider_options or {})
 
         if self._provider == "xai":
             self._model = settings.xai_model
@@ -97,6 +101,18 @@ class AsyncLLMClient:
                 base_url=settings.glm_base_url,
                 timeout=timeout,
             )
+        elif self._provider == "deepseek":
+            self._model = settings.deepseek_model
+            self._responses = DeepSeekResponsesClient(
+                base_url=settings.deepseek_base_url,
+                timeout=timeout,
+            )
+        elif self._provider == "qwen":
+            self._model = settings.qwen_model
+            self._responses = QwenResponsesClient(
+                base_url=settings.qwen_base_url,
+                timeout=timeout,
+            )
         else:
             raise ValueError(f"Unknown provider: {self._provider}")
 
@@ -104,6 +120,10 @@ class AsyncLLMClient:
             self._base_url = settings.gemini_openai_compatible_base()
         elif self._provider == "glm":
             self._base_url = settings.glm_base_url
+        elif self._provider == "deepseek":
+            self._base_url = settings.deepseek_base_url
+        elif self._provider == "qwen":
+            self._base_url = settings.qwen_base_url
         else:
             self._base_url = _PROVIDER_BASE_URLS[self._provider]
 
@@ -130,7 +150,7 @@ class AsyncLLMClient:
             return bool(self._api_key())
         if self._provider == "gemini":
             return bool(self._api_key())
-        if self._provider == "glm":
+        if self._provider in {"glm", "deepseek", "qwen"}:
             return bool(self._api_key())
         return False
 
@@ -143,7 +163,11 @@ class AsyncLLMClient:
             "xai": settings.xai_api_key or settings.grok_api_key,
             "gemini": settings.gemini_api_key,
             "glm": settings.glm_api_key,
+            "deepseek": settings.deepseek_api_key,
+            "qwen": settings.qwen_api_key,
         }
+        if self._provider in {"glm", "deepseek"}:
+            return fallbacks[self._provider]
         return resolve_provider_api_key(
             self._provider, deployment_fallback=fallbacks[self._provider]
         )
@@ -152,7 +176,8 @@ class AsyncLLMClient:
         if not self.enabled:
             provider_name = self._provider.upper()
             raise RuntimeError(
-                f"LLM endpoint not configured. Set {provider_name}_API_KEY in config/.env.local"
+                "LLM endpoint not configured. "
+                f"Set {provider_name}_API_KEY in config/.env.local"
             )
 
     def _create_openai_client(self):
@@ -227,11 +252,7 @@ class AsyncLLMClient:
             "parameters": function_def.get("parameters"),
             "strict": function_def.get("strict"),
         }
-        return {
-            key: value
-            for key, value in normalized.items()
-            if value is not None
-        }
+        return {key: value for key, value in normalized.items() if value is not None}
 
     async def chat_stream(
         self,
@@ -244,7 +265,7 @@ class AsyncLLMClient:
 
         effective_model = model or self._model
 
-        if self._provider in {"xai", "glm"}:
+        if self._provider in {"xai", "glm", "deepseek", "qwen"}:
             try:
                 stream = await self._responses.create(
                     model=effective_model,
@@ -252,6 +273,12 @@ class AsyncLLMClient:
                     max_output_tokens=max_tokens,
                     temperature=temperature,
                     stream=True,
+                    extra_body=(
+                        {"provider_options": self._provider_options}
+                        if self._provider in {"glm", "deepseek", "qwen"}
+                        and self._provider_options
+                        else None
+                    ),
                 )
                 token_count = 0
                 async for item in stream:
@@ -301,11 +328,11 @@ class AsyncLLMClient:
                 mode="chat_completions",
                 token_count=token_count,
             )
-        except ImportError:
+        except ImportError as exc:
             raise RuntimeError(
                 "openai library not available. "
                 "Install the `openai` package to enable compatibility clients."
-            )
+            ) from exc
         except Exception as e:
             logger.exception(
                 "llm_chat_stream_error",
@@ -327,12 +354,9 @@ class AsyncLLMClient:
 
         effective_model = model or self._model
 
-        if self._provider in {"xai", "glm"}:
+        if self._provider in {"xai", "glm", "deepseek", "qwen"}:
             try:
-                response_tools = [
-                    self._normalize_response_tool(tool)
-                    for tool in tools
-                ]
+                response_tools = [self._normalize_response_tool(tool) for tool in tools]
                 stream = await self._responses.create(
                     model=effective_model,
                     input=messages,
@@ -340,6 +364,12 @@ class AsyncLLMClient:
                     max_output_tokens=max_tokens,
                     temperature=temperature,
                     stream=True,
+                    extra_body=(
+                        {"provider_options": self._provider_options}
+                        if self._provider in {"glm", "deepseek", "qwen"}
+                        and self._provider_options
+                        else None
+                    ),
                 )
 
                 text_delta_count = 0
@@ -435,11 +465,11 @@ class AsyncLLMClient:
                 text_delta_count=text_delta_count,
                 tool_delta_count=tool_delta_count,
             )
-        except ImportError:
+        except ImportError as exc:
             raise RuntimeError(
                 "openai library not available. "
                 "Install the `openai` package to enable compatibility clients."
-            )
+            ) from exc
         except Exception as e:
             logger.exception(
                 "llm_chat_stream_with_tools_error",
@@ -463,7 +493,7 @@ class AsyncLLMClient:
 
         effective_model = model or self._model
 
-        if self._provider in {"xai", "glm"}:
+        if self._provider in {"xai", "glm", "deepseek", "qwen"}:
             try:
                 tools = (
                     [{"type": "web_search"}]
@@ -479,9 +509,17 @@ class AsyncLLMClient:
                     "text": self._response_text_config(json_mode),
                     "stream": False,
                 }
-                if self._provider == "glm" and provider_options is not None:
+                effective_provider_options = (
+                    provider_options
+                    if provider_options is not None
+                    else self._provider_options
+                )
+                if (
+                    self._provider in {"glm", "deepseek", "qwen"}
+                    and effective_provider_options
+                ):
                     response_kwargs["extra_body"] = {
-                        "provider_options": provider_options
+                        "provider_options": effective_provider_options
                     }
                 response = await self._responses.create(
                     **response_kwargs,
@@ -538,11 +576,7 @@ class AsyncLLMClient:
             messages=messages,  # type: ignore[arg-type]
             max_tokens=max_tokens,
             temperature=temperature,
-            **(
-                {"response_format": {"type": "json_object"}}
-                if json_mode
-                else {}
-            ),
+            **({"response_format": {"type": "json_object"}} if json_mode else {}),
         )
 
         final_content = response.choices[0].message.content or ""
@@ -611,7 +645,7 @@ class AsyncLLMClient:
         final_content = ""
         all_tool_calls = []
 
-        for response, chunk in chat.stream():
+        for response, chunk in chat.stream():  # noqa: B007 - final response used below
             if hasattr(chunk, "tool_calls") and chunk.tool_calls:
                 for tc in chunk.tool_calls:
                     all_tool_calls.append(

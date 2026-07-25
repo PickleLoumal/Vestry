@@ -1504,6 +1504,14 @@ class AgentTurnExecutor:
             loop_kwargs["extra_body"] = {
                 "provider_options": dict(turn_context.provider_options)
             }
+            if (
+                context.provider.name is ProviderName.QWEN
+                and turn_context.provider_options.get("thinking") is True
+            ):
+                loop_kwargs["max_output_tokens"] = max(
+                    self._max_output_tokens,
+                    get_settings().qwen_thinking_max_output_tokens,
+                )
             reasoning_effort = turn_context.provider_options.get("reasoning_effort")
             if context.provider.name is ProviderName.XAI and reasoning_effort in {
                 "low",

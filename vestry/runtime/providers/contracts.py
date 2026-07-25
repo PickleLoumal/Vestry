@@ -18,6 +18,8 @@ class ProviderName(StrEnum):
     XAI = "xai"
     GEMINI = "gemini"
     GLM = "glm"
+    DEEPSEEK = "deepseek"
+    QWEN = "qwen"
 
 
 class ProviderClientProtocol(Protocol):

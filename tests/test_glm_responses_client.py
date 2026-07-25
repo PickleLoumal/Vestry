@@ -333,7 +333,15 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
                 "type": "function_call_output",
                 "call_id": "call_1",
                 "output": '{"result":"ok"}',
-            }
+            },
+            {
+                "role": "user",
+                "content": (
+                    "<evidence-authoring-closure>\n"
+                    "- e_amount = HKD 148.00\n"
+                    "</evidence-authoring-closure>"
+                ),
+            },
         ],
         previous_response_id=completed.response_id,
         continuation_state=checkpoint,
@@ -359,7 +367,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
         event.text for event in followup_events if isinstance(event, ResponseTextDelta)
     ] == ["done"]
 
-    assert requests[1]["messages"][-2] == {
+    assert requests[1]["messages"][-3] == {
         "role": "assistant",
         "content": "answer",
         "reasoning_content": raw_reasoning,
@@ -371,10 +379,18 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
             }
         ],
     }
-    assert requests[1]["messages"][-1] == {
+    assert requests[1]["messages"][-2] == {
         "role": "tool",
         "tool_call_id": "call_1",
         "content": '{"result":"ok"}',
+    }
+    assert requests[1]["messages"][-1] == {
+        "role": "user",
+        "content": (
+            "<evidence-authoring-closure>\n"
+            "- e_amount = HKD 148.00\n"
+            "</evidence-authoring-closure>"
+        ),
     }
     assert requests[1]["thinking"] == {"type": "disabled"}
 

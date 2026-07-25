@@ -91,10 +91,13 @@ class Settings(BaseSettings):
         ),
     )
 
-    llm_provider: Literal["xai", "gemini", "glm"] = Field(
+    llm_provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] = Field(
         default="glm",
         validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),
-        description="LLM provider: xAI/Grok, Google Gemini, or GLM/ZhipuAI.",
+        description=(
+            "LLM provider: xAI/Grok, Google Gemini, GLM/ZhipuAI, DeepSeek, "
+            "or Qwen."
+        ),
     )
 
     # =====================================================
@@ -161,17 +164,100 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("deepseek_base_url", "DEEPSEEK_BASE_URL"),
         description="DeepSeek API base URL (OpenAI-compatible)",
     )
+    deepseek_provider_account_id: str = Field(
+        default="deepseek-platform-default",
+        validation_alias=AliasChoices(
+            "deepseek_provider_account_id",
+            "DEEPSEEK_PROVIDER_ACCOUNT_ID",
+        ),
+        description=(
+            "Stable provider billing-account identity for Vestry-funded DeepSeek."
+        ),
+    )
+    deepseek_provider_billing_timezone: str = Field(
+        default="UTC",
+        validation_alias=AliasChoices(
+            "deepseek_provider_billing_timezone",
+            "DEEPSEEK_PROVIDER_BILLING_TIMEZONE",
+        ),
+        description="IANA billing timezone used by the DeepSeek provider account.",
+    )
+    deepseek_max_tools: int = Field(
+        default=128,
+        ge=1,
+        le=128,
+        validation_alias=AliasChoices(
+            "deepseek_max_tools",
+            "DEEPSEEK_MAX_TOOLS",
+        ),
+        description="Maximum function declarations sent to DeepSeek.",
+    )
+    deepseek_tool_schema_max_bytes: int = Field(
+        default=196_608,
+        ge=1_024,
+        validation_alias=AliasChoices(
+            "deepseek_tool_schema_max_bytes",
+            "DEEPSEEK_TOOL_SCHEMA_MAX_BYTES",
+        ),
+        description="UTF-8 byte budget for DeepSeek function declarations.",
+    )
     deepseek_model: str = Field(
-        default="deepseek-chat",
+        default="deepseek-v4-flash",
         validation_alias=AliasChoices("deepseek_model", "DEEPSEEK_MODEL"),
-        description="DeepSeek chat model (function calling); used when tools are enabled",
+        description="Default DeepSeek V4 model",
     )
     deepseek_reasoning_model: str = Field(
-        default="deepseek-reasoner",
+        default="deepseek-v4-pro",
         validation_alias=AliasChoices(
             "deepseek_reasoning_model", "DEEPSEEK_REASONING_MODEL"
         ),
-        description="DeepSeek reasoning model (CoT); coerced to chat model when tools are required",
+        description="DeepSeek V4 Pro model (thinking and tool calling supported)",
+    )
+
+    # =====================================================
+    # Qwen (private OpenAI-compatible Chat Completions deployment)
+    # =====================================================
+
+    qwen_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("qwen_api_key", "QWEN_API_KEY"),
+        description="Qwen private deployment API key.",
+    )
+    qwen_base_url: str = Field(
+        default="https://36.134.172.6:5443/v1",
+        validation_alias=AliasChoices("qwen_base_url", "QWEN_BASE_URL"),
+        description="Qwen OpenAI-compatible API base URL.",
+    )
+    qwen_model: str = Field(
+        default="Qwen3.6-27B",
+        validation_alias=AliasChoices("qwen_model", "QWEN_MODEL"),
+        description="Default Qwen3.6 model id exposed by the private deployment.",
+    )
+    qwen_verify_ssl: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("qwen_verify_ssl", "QWEN_VERIFY_SSL"),
+        description=(
+            "Verify the Qwen endpoint's TLS certificate. Keep enabled in "
+            "production; disable only as an explicit temporary diagnostic."
+        ),
+    )
+    qwen_tls_ca_bundle: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "qwen_tls_ca_bundle",
+            "QWEN_TLS_CA_BUNDLE",
+        ),
+        description="Optional private CA bundle used to verify the Qwen endpoint.",
+    )
+    qwen_thinking_max_output_tokens: int = Field(
+        default=81920,
+        ge=4096,
+        le=81920,
+        validation_alias=AliasChoices(
+            "qwen_thinking_max_output_tokens",
+            "QWEN_THINKING_MAX_OUTPUT_TOKENS",
+        ),
+        description="Output budget for Qwen Chat turns with thinking enabled.",
     )
 
     # =====================================================
@@ -368,7 +454,7 @@ class Settings(BaseSettings):
             "1 + 2) only."
         ),
     )
-    turn_opening_provider: Literal["gemini", "glm"] = Field(
+    turn_opening_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
         default="glm",
         validation_alias=AliasChoices(
             "turn_opening_provider",
@@ -384,7 +470,7 @@ class Settings(BaseSettings):
         ),
         description="Model for the admission-route classifier.",
     )
-    skill_discovery_provider: Literal["gemini", "glm"] = Field(
+    skill_discovery_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
         default="glm",
         validation_alias=AliasChoices(
             "skill_discovery_provider",
@@ -400,7 +486,7 @@ class Settings(BaseSettings):
             "provider (cheap, fast, JSON-friendly)."
         ),
     )
-    session_title_provider: Literal["gemini", "glm"] = Field(
+    session_title_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
         default="glm",
         validation_alias=AliasChoices(
             "session_title_provider",
@@ -1252,6 +1338,10 @@ class Settings(BaseSettings):
             return bool(self.gemini_api_key)
         if self.llm_provider == "glm":
             return bool(self.glm_api_key)
+        if self.llm_provider == "deepseek":
+            return bool(self.deepseek_api_key)
+        if self.llm_provider == "qwen":
+            return bool(self.qwen_api_key)
         return False
 
     @property

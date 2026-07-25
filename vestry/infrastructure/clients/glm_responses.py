@@ -489,26 +489,6 @@ class GLMResponsesClient:
         return declarations or None
 
     @staticmethod
-    def _tool_outputs_to_openai(outputs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        messages: list[dict[str, Any]] = []
-        for item in outputs:
-            call_id = item.get("call_id")
-            if not isinstance(call_id, str) or not call_id:
-                continue
-            raw = item.get("output", "")
-            content = (
-                raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
-            )
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": call_id,
-                    "content": content,
-                }
-            )
-        return messages
-
-    @staticmethod
     def _response_format(text: dict[str, Any] | None) -> dict[str, Any] | None:
         if not isinstance(text, dict):
             return None
@@ -563,7 +543,7 @@ class GLMResponsesClient:
         if continuation_state is not None:
             state = _GLMConversationState.from_continuation_state(continuation_state)
             if isinstance(input_payload, list):
-                state.messages.extend(self._tool_outputs_to_openai(input_payload))
+                state.messages.extend(self._messages_to_openai(input_payload))
             return state
         if previous_response_id and previous_response_id in self._conversations:
             # Borrow the prior state for this attempt; consume it only after a
@@ -571,7 +551,7 @@ class GLMResponsesClient:
             # must leave the exact preserved-thinking chain retryable.
             state = copy.deepcopy(self._conversations[previous_response_id])
             if isinstance(input_payload, list):
-                state.messages.extend(self._tool_outputs_to_openai(input_payload))
+                state.messages.extend(self._messages_to_openai(input_payload))
             return state
         if previous_response_id is not None:
             raise RuntimeError(

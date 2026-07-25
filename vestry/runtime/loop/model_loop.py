@@ -131,13 +131,17 @@ class ProviderRetryPolicy:
             )
         )
         return bool(
-            explicit is True
-            or status in retryable_statuses
-            or retryable_transport
+            explicit is True or status in retryable_statuses or retryable_transport
         )
 
     def delay_seconds(self, attempt: int, exc: BaseException) -> float | None:
-        if attempt >= self.max_attempts or not self.is_retryable(exc):
+        error_max_attempts = getattr(exc, "max_attempts", self.max_attempts)
+        effective_max_attempts = (
+            min(self.max_attempts, error_max_attempts)
+            if isinstance(error_max_attempts, int) and error_max_attempts > 0
+            else self.max_attempts
+        )
+        if attempt >= effective_max_attempts or not self.is_retryable(exc):
             return None
         retry_after = getattr(exc, "retry_after_seconds", None)
         if isinstance(retry_after, int | float) and retry_after >= 0:
@@ -745,11 +749,16 @@ _GLM_REASONING_EFFORT_ALIASES = {
     "medium": "high",
     "xhigh": "max",
 }
+_UNLABELED_CHAT_COMPLETIONS_PROVIDERS = frozenset({"glm", "deepseek", "qwen"})
 _ERROR_FINISH_REASONS = frozenset(
-    {"sensitive", "network_error", "model_context_window_exceeded"}
+    {
+        "content_filter",
+        "insufficient_system_resource",
+        "sensitive",
+        "network_error",
+        "model_context_window_exceeded",
+    }
 )
-
-
 def _reasoning_window_efforts(
     *,
     provider: str | None,
@@ -758,7 +767,7 @@ def _reasoning_window_efforts(
 ) -> tuple[str | None, str | None] | None:
     """Return the selected/effective effort when this turn enables thinking."""
 
-    if provider == "glm":
+    if provider in _UNLABELED_CHAT_COMPLETIONS_PROVIDERS:
         raw_options = (extra_body or {}).get("provider_options")
         options = raw_options if isinstance(raw_options, Mapping) else {}
         if options.get("thinking") is not True:
@@ -766,8 +775,8 @@ def _reasoning_window_efforts(
         raw_effort = options.get("reasoning_effort")
         requested = raw_effort.strip().lower() if isinstance(raw_effort, str) else None
         effective = _GLM_REASONING_EFFORT_ALIASES.get(requested, requested)
-        # GLM-5.2 documents max as the default when the field is omitted.
-        effective = effective or "max"
+        # GLM-5.2 defaults to max; DeepSeek V4 and Qwen default to high.
+        effective = effective or ("max" if provider == "glm" else "high")
         return None if effective == "none" else (requested, effective)
 
     raw_effort = (reasoning or {}).get("effort")
@@ -787,6 +796,15 @@ def _reasoning_finish_status(
     if finish_reason in _ERROR_FINISH_REASONS:
         return "error"
     return "completed"
+
+
+class ProviderGenerationError(RuntimeError):
+    """A provider returned a terminal generation failure rather than an answer."""
+
+    def __init__(self, finish_reason: str) -> None:
+        self.finish_reason = finish_reason
+        self.retryable = finish_reason == "insufficient_system_resource"
+        super().__init__(f"Provider generation failed: {finish_reason}")
 
 
 def _runtime_event_from_scheduler(event: SchedulerEvent) -> RuntimeEvent:
@@ -1590,9 +1608,7 @@ class ModelToolLoop:
                         previous_response_id=None,
                         continuation_state=None,
                         next_input=next_input,
-                        loop_state=_loop_state_payload(
-                            next_turn_index=next_turn_index
-                        ),
+                        loop_state=_loop_state_payload(next_turn_index=next_turn_index),
                         response_items=tuple(compacted.response_items),
                         provider_prompt_tokens=None,
                         compacted=True,
@@ -1654,9 +1670,12 @@ class ModelToolLoop:
                         },
                     )
 
-            uses_glm_deferred_text_routing = bool(
-                request_provider == "glm"
-                and active_model.lower().startswith("glm-5.2")
+            uses_unlabeled_chat_completions_routing = bool(
+                request_provider in _UNLABELED_CHAT_COMPLETIONS_PROVIDERS
+                and (
+                    request_provider in {"deepseek", "qwen"}
+                    or active_model.lower().startswith("glm-5.2")
+                )
             )
             direct_opening = bool(
                 opening_route == "direct"
@@ -1666,7 +1685,7 @@ class ModelToolLoop:
             stream_text_as_answer_candidate = bool(
                 force_final_synthesis
                 or not resolved_tools
-                or not uses_glm_deferred_text_routing
+                or not uses_unlabeled_chat_completions_routing
                 or direct_opening
             )
             if force_final_synthesis or not resolved_tools:
@@ -1859,6 +1878,16 @@ class ModelToolLoop:
                                             },
                                         )
                                 await event_queue.put(("provider", provider_item))
+                            if (
+                                completed_receipt is not None
+                                and _reasoning_finish_status(
+                                    completed_receipt.finish_reason
+                                )
+                                == "error"
+                            ):
+                                raise ProviderGenerationError(
+                                    completed_receipt.finish_reason or "unknown"
+                                )
                             if attempt_id is not None:
                                 run_usage_registry.finish_provider_attempt(
                                     attempt_run_id_for_turn or "",
@@ -2000,12 +2029,8 @@ class ModelToolLoop:
 
             async for queue_kind, queue_payload in _interleaved_turn_items():
                 if queue_kind == "provider_retry":
-                    streamed_candidate_chars = (
-                        ambiguous_streamed_chars
-                        + sum(
-                            len("".join(chunks))
-                            for chunks in final_chunks_by_item.values()
-                        )
+                    streamed_candidate_chars = ambiguous_streamed_chars + sum(
+                        len("".join(chunks)) for chunks in final_chunks_by_item.values()
                     )
                     if streamed_candidate_chars:
                         yield RuntimeAnswerDraftRetract(chars=streamed_candidate_chars)
@@ -2047,6 +2072,12 @@ class ModelToolLoop:
                         )
                     continue
                 if queue_kind == "provider_failed":
+                    streamed_candidate_chars = ambiguous_streamed_chars + sum(
+                        len("".join(chunks))
+                        for chunks in final_chunks_by_item.values()
+                    )
+                    if streamed_candidate_chars:
+                        yield RuntimeAnswerDraftRetract(chars=streamed_candidate_chars)
                     if reasoning_window_started:
                         cancelled = isinstance(queue_payload, asyncio.CancelledError)
                         yield RuntimeReasoningWindowCompleted(
@@ -2210,7 +2241,10 @@ class ModelToolLoop:
 
                 if isinstance(item, ResponseTextDelta):
                     response_text_chunks.append(item.text)
-                    if item.text and request_provider == "glm":
+                    if (
+                        item.text
+                        and request_provider in _UNLABELED_CHAT_COMPLETIONS_PROVIDERS
+                    ):
                         if stream_text_as_answer_candidate:
                             ambiguous_streamed_chars += len(item.text)
                             yield RuntimeTextDelta(text=item.text)
@@ -2299,7 +2333,8 @@ class ModelToolLoop:
                         # twice. Every other case closes the commentary item.
                         if not (
                             stream_text_as_answer_candidate
-                            and request_provider == "glm"
+                            and request_provider
+                            in _UNLABELED_CHAT_COMPLETIONS_PROVIDERS
                         ):
                             yield RuntimeAssistantMessage(
                                 item_id=commentary_item_id,
@@ -2454,7 +2489,8 @@ class ModelToolLoop:
                         commentary_text,
                     )
                     if not (
-                        stream_text_as_answer_candidate and request_provider == "glm"
+                        stream_text_as_answer_candidate
+                        and request_provider in _UNLABELED_CHAT_COMPLETIONS_PROVIDERS
                     ):
                         yield RuntimeAssistantMessage(
                             item_id=commentary_item_id,
@@ -2464,7 +2500,10 @@ class ModelToolLoop:
                         )
             else:
                 turn_text = "".join(response_text_chunks)
-                if stream_text_as_answer_candidate and request_provider != "glm":
+                if (
+                    stream_text_as_answer_candidate
+                    and request_provider not in _UNLABELED_CHAT_COMPLETIONS_PROVIDERS
+                ):
                     for text in response_text_chunks:
                         yield RuntimeTextDelta(text=text)
                 if not stream_text_as_answer_candidate and turn_text.strip():
@@ -3022,13 +3061,14 @@ class ModelToolLoop:
                 continue
 
             if pending_tool_outputs:
+                pending_frontier = [dict(item) for item in pending_tool_outputs]
                 next_turn_index = turn_index + 1
                 (
                     current_input,
                     current_previous_response_id,
                     current_continuation_state,
                 ) = await _commit_frontier(
-                    next_input=[dict(item) for item in pending_tool_outputs],
+                    next_input=pending_frontier,
                     completed=last_completed,
                     next_turn_index=next_turn_index,
                 )

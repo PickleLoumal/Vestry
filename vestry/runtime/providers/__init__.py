@@ -6,12 +6,15 @@ from .contracts import (
     ResolvedProvider,
     normalize_optional_model,
 )
+from .deepseek import DeepSeekProviderAdapter
 from .gemini import GeminiProviderAdapter
 from .glm import GLMProviderAdapter
+from .qwen import QwenProviderAdapter
 from .xai import XAIProviderAdapter
 
 __all__ = [
     "BaseProviderAdapter",
+    "DeepSeekProviderAdapter",
     "GLMProviderAdapter",
     "GeminiProviderAdapter",
     "ProviderCapabilities",
@@ -19,6 +22,7 @@ __all__ = [
     "ProviderDefaults",
     "ProviderName",
     "ProviderRegistry",
+    "QwenProviderAdapter",
     "ResolvedProvider",
     "XAIProviderAdapter",
     "normalize_optional_model",
