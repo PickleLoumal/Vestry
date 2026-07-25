@@ -1,13 +1,23 @@
 ---
 title: Dream
-description: Maintain the durable financial profile Vestry Intelligence can use across conversations and automations.
+description: Maintain DREAM, Vestry's durable, revisioned, Evidence-backed, adaptive memory for long-term financial context.
 ---
 
-Dream is a versioned, long-form profile of the financial context that remains useful across individual conversations. It can describe goals, constraints, recurring obligations, risk preferences, and other durable information that helps Vestry Intelligence interpret the work in front of it.
+**DREAM** stands for **Durable, Revisioned, Evidence-backed, Adaptive Memory**. It is Vestry's evolving long-term financial profile: a versioned record of the durable circumstances, preferences, and constraints that should inform future work.
+
+The product interface uses the natural label **Dream**. In this guide, Dream and DREAM refer to the same profile.
 
 Open **Settings → Memory → Dream** to read or edit the current profile.
 
-Dream is context, not a financial system of record. Accounts, balances, transactions, budgets, goals, subscriptions, and installments remain in the ledger. When a current number matters, Vestry should read the corresponding ledger record rather than rely on an older sentence in Dream.
+Dream is not a diary, a conversation transcript, or a second ledger. Accounts, balances, transactions, budgets, goals, subscriptions, and installments remain in the ledger. Dream retains only longer-lived context that materially changes how Vestry should interpret a situation or frame its guidance. When a current number matters, Vestry should read the corresponding ledger record rather than rely on an older sentence in Dream.
+
+## What DREAM means
+
+- **Durable** — the profile remains available across relevant conversations and automations instead of ending with one Chat session.
+- **Revisioned** — updates create traceable versions, so you can inspect what was added or removed.
+- **Evidence-backed** — automated updates must be supported by the authoritative financial snapshot captured for that revision.
+- **Adaptive** — controlled maintenance can revise or remove stale context as your circumstances change.
+- **Memory** — the profile helps Vestry retain long-term context, but it does not replace current ledger facts or general Memory.
 
 ## How Vestry Intelligence uses Dream
 
@@ -47,16 +57,16 @@ Dream and Automations have different responsibilities:
 | --- | --- | --- |
 | Dream | Stores the current versioned financial profile | Available across relevant Vestry Intelligence work |
 | Dream profile consolidation automation | Periodically evaluates whether the profile should change | One configured recurring task |
-| Automation execution memory | Retains operational context between runs of one automation | That automation only |
+| Automation memory | Retains operational context between runs of one automation | That automation only |
 | Ledger | Stores current structured financial records | The active ledger |
 
 An automation is the execution mechanism that can maintain Dream. Dream is the durable document produced and later consumed by Vestry Intelligence.
 
 A normal automation may read Dream when it is relevant to the task. It cannot update Dream merely because it can see the profile. Updating Dream requires the dedicated Dream profile skill, the Dream snapshot and commit capabilities, and reviewed write access.
 
-Automation execution memory is not part of Dream. Resetting an automation's memory does not reset or delete Dream. Editing Dream does not change an automation's instructions, schedule, access, or execution memory.
+Automation memory is not part of Dream. Resetting an automation's memory does not reset or delete Dream. Editing Dream does not change an automation's instructions, schedule, access, or Automation memory.
 
-Execution memory may preserve operational notes from earlier runs, but the Dream maintenance workflow must read a new authoritative snapshot. A number remembered by the automation cannot substitute for a current snapshot value or support a new Dream edit.
+Automation memory may preserve operational notes from earlier runs, but the Dream maintenance workflow must read a new authoritative snapshot. A number remembered by the automation cannot substitute for a current snapshot value or support a new Dream edit.
 
 Pausing or deleting the maintenance automation stops future consolidation runs but leaves the current Dream profile and its revisions intact.
 
@@ -103,7 +113,7 @@ Open the linked run chat and confirm:
 
 After an update, return to **Settings → Memory → Dream** and open **Profile changes** to review the new revision.
 
-See [Create an automation](/docs/automations/create) for schedule, capabilities, and access configuration. See [Manage automations](/docs/automations/manage) for run history, pausing, and execution memory.
+See [Create an automation](/docs/automations/create) for schedule, capabilities, and access configuration. See [Runs and memory](/docs/automations/runs-and-memory) for execution history and continuity, and [Manage and troubleshoot](/docs/automations/manage-and-troubleshoot) for lifecycle controls.
 
 ## What a consolidation run reads
 
@@ -120,7 +130,7 @@ The current implementation can include:
 
 Each section is marked available or unavailable. A failure in one source does not turn the whole snapshot into invented data. The run may use the sections that are available, but it must not reconstruct omitted content or treat a missing value as zero.
 
-The snapshot does not indiscriminately copy your full chat history into Dream. Conversation history and automation execution memory remain separate context sources.
+The snapshot does not indiscriminately copy your full chat history into Dream. Conversation history and Automation memory remain separate context sources.
 
 ## How a profile update is validated
 

@@ -1,4 +1,10 @@
 {
   "title": "Automations",
-  "pages": ["overview", "create", "manage"]
+  "pages": [
+    "index",
+    "create",
+    "triggers-and-schedules",
+    "runs-and-memory",
+    "manage-and-troubleshoot"
+  ]
 }

@@ -19,7 +19,6 @@ Vestry Intelligence is useful when the work requires more than opening one recor
 - model a savings goal, recovery plan, purchase, or travel budget;
 - inspect subscriptions, installment obligations, and recurring patterns;
 - prepare transactions, transfers, budgets, goals, subscriptions, or installments;
-- analyze and map a transaction CSV before import;
 - research a current external question using web sources;
 - turn a repeatable request into an automation configuration.
 
@@ -50,7 +49,7 @@ Start a new session when you move to a different financial question, want a clea
 
 ### Memory and Dream
 
-[Memory](/docs/vestry-intelligence/memory) stores curated context such as stable preferences, feedback, constraints, and reusable playbooks. [Dream](/docs/vestry-intelligence/dream) is a longer personal profile for goals, circumstances, and communication guidance.
+[Memory](/docs/vestry-intelligence/memory) stores curated context such as stable preferences, feedback, constraints, and reusable playbooks. [Dream](/docs/vestry-intelligence/dream)—formally **DREAM**, or Durable, Revisioned, Evidence-backed, Adaptive Memory—is the longer-term profile for goals, circumstances, constraints, and communication guidance.
 
 Both can make an answer more relevant, but neither silently replaces current ledger data. A remembered balance is context about an earlier statement; a current tool result is evidence of the financial state used in the answer.
 
@@ -65,6 +64,20 @@ Web search adds current external information when the capability is available an
 The dedicated chat is the main place to work with Vestry Intelligence.
 
 Select **New** in the sidebar to start a conversation. Write the request in the composer, mention a specific account when identity matters, attach a CSV when the task is an import, and select the model and reasoning effort appropriate for the job.
+
+### Choose a model and reasoning effort
+
+The model and effort picker in the composer applies to the next Chat turn. It does not change the supporting AI features configured in Settings or the model saved with an Automation.
+
+Use:
+
+- **Off** for direct retrieval, categorization, and short explanations;
+- **High** for comparisons, planning, and most multi-step financial analysis;
+- **Max** for difficult work that must reconcile ambiguity, several sources, or a long chain of dependent reasoning.
+
+Higher effort can take longer and create more token activity. It does not grant additional ledger access, bypass tool permissions, or make unsupported facts reliable. Not every model provides every effort level; use the choices shown in the composer.
+
+The visible picker is the current model catalog. Vestry can update that catalog over time, so this guide does not maintain a separate list of model versions.
 
 During a run, Vestry can:
 
@@ -111,6 +124,25 @@ Proposal tools do not add a separate permission card before preparing the propos
 
 After approval, confirm the result on the owning product page. If a proposal reports a conflict or is no longer actionable, review the latest state before trying again. See [Troubleshooting](/docs/reference/troubleshooting#a-proposal-will-not-approve) for recovery steps.
 
+### Read proposal state
+
+A proposal group contains one or more items. Each item represents one financial change, and editing an item replaces its earlier revision instead of silently changing the version you already reviewed.
+
+| Group state | Meaning |
+| --- | --- |
+| Pending | At least one item still requires a decision |
+| Partially approved | At least one item was approved and at least one other item was rejected |
+| Approved | Every applicable item completed the approval path |
+| Rejected | The group was declined without applying its pending changes |
+| Expired | The review window ended before a valid decision completed |
+| Failed | Vestry could not complete the proposed operation |
+
+An individual item can also be pending, approved, rejected, failed, or superseded. **Superseded** means a newer edited revision replaced the earlier one; approve the current revision rather than relying on an older view.
+
+Proposal state and session state are separate. A Chat session can be read while one of its proposals still needs approval, and a proposal can become non-actionable after the surrounding answer has already been read.
+
+If Vestry reports a version conflict, the proposal changed after the version on screen was loaded. Refresh the group and review the current items before deciding again. Do not repeatedly submit an approval against the stale version.
+
 ## Evidence
 
 Vestry Intelligence keeps sources connected to the exact claims and values that use them.
@@ -137,18 +169,18 @@ See [Skills](/docs/vestry-intelligence/skills) for catalog filters, previews, in
 
 When a request is stable and repeatable, move it from an ad hoc conversation into an automation.
 
-Automations can run on a schedule or on demand with:
+Automations can run on a schedule, respond to a supported ledger transaction event, or start on demand with:
 
 - explicit instructions and output expectations;
-- a repeat schedule and local run time;
+- a recurring, one-time, event, or combined trigger;
 - optional web-search access;
 - enabled capabilities and skills;
 - reviewed access grants;
-- execution memory and run history.
+- Automation memory and run history.
 
 Good candidates include a weekly financial review, recurring risk watch, subscription review, or scheduled research task. Develop the request in chat first so you know which period, sources, calculations, and output are actually useful. Then carry the proven structure into the automation and test it with **Run now**.
 
-Scheduled execution does not bypass proposal approval for controlled financial changes. See [Automations](/docs/automations/overview) for configuration and run behavior.
+Triggered execution does not bypass proposal approval for controlled financial changes. See [Automations](/docs/automations) for configuration and run behavior.
 
 ## Analysis versus changes
 

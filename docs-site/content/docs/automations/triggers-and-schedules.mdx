@@ -1,0 +1,160 @@
+---
+title: Triggers and schedules
+description: Choose when an Automation runs, from recurring and one-time schedules to supported ledger transaction events.
+---
+
+A trigger defines when Vestry should create a Run. It is separate from the instructions that define what the Run should do.
+
+An Automation can use:
+
+- a recurring schedule;
+- a one-time schedule;
+- a supported ledger transaction event;
+- a validated combination of schedule and event conditions;
+- **Run now**, which creates a manual Run without changing the saved trigger.
+
+## Recurring schedules
+
+Manual setup accepts a five-field cron expression:
+
+```text
+minute hour day-of-month month day-of-week
+```
+
+For example:
+
+```text
+0 9 * * 1-5
+```
+
+This runs at 09:00 from Monday through Friday in your Vestry profile timezone.
+
+Use the presets on the Automation detail page for common daily and weekly schedules. A custom expression remains visible as a custom schedule when it does not match a preset.
+
+When both day-of-month and day-of-week are restricted, Vestry follows standard cron behavior: the occurrence can match either field.
+
+## One-time schedules
+
+Choose **One time** and select a future local date and time.
+
+After a successful scheduled Run, the Automation becomes **Completed** and has no next run. A completed one-time Automation cannot be run again.
+
+If its occurrence ultimately fails, Vestry pauses it with a one-time failure state so the failed job does not remain misleadingly active.
+
+Create a new one-time Automation when you need to repeat the job later.
+
+## Profile timezone
+
+Your profile timezone is the single source for Automation schedules.
+
+The Automation form displays it but does not create a second timezone preference. If you change your profile timezone, Vestry recalculates active schedules and their next-run projections using the new setting.
+
+Review the next run after changing timezone, especially for daily and weekday schedules.
+
+## Transaction-event triggers
+
+Vestry can respond to supported ledger transaction events:
+
+- transaction created;
+- transaction updated;
+- transaction deleted.
+
+The manual form currently focuses on recurring and one-time schedules. Ask Vestry Intelligence to create or update an event-triggered Automation, then review the generated trigger preview and confirmation before applying it.
+
+Event conditions can inspect supported transaction context such as:
+
+- account;
+- amount and reporting amount;
+- category;
+- currency;
+- description;
+- tags;
+- transaction type.
+
+Conditions can compare values for equality, difference, order, membership, or contained text.
+
+## Conditions over a time window
+
+An event trigger can evaluate more than one event.
+
+Supported aggregate conditions include:
+
+- the number of matching events in a window;
+- the sum of matching reporting amounts in a window.
+
+For example, an Automation can respond when at least three Dining transactions are created within one hour and their reporting total exceeds a defined amount.
+
+Vestry evaluates amount aggregation in reporting currency so values can be compared consistently.
+
+## Combined triggers
+
+Trigger conditions can use **AND** or **OR** logic.
+
+An AND combination involving schedule and event conditions requires a time window. This prevents an old transaction from satisfying a schedule indefinitely.
+
+Examples include:
+
+- run every morning only when a matching transaction occurred during the preceding hour;
+- run when either a material transaction is created or a daily review time arrives;
+- wait until several related transactions satisfy an aggregate threshold.
+
+Use Vestry Intelligence to prepare combined triggers. Review its human-readable preview before confirming the Automation.
+
+## Event coalescing
+
+Related events can arrive close together. Vestry uses a coalescing window to combine matching events into one queued Run instead of starting overlapping work for every event.
+
+The Run records:
+
+- how many trigger occurrences were combined;
+- the contributing event identities;
+- the Evidence extracted from the events.
+
+Coalescing reduces duplicate work without discarding the facts that caused the Run.
+
+## Trigger Evidence
+
+An event-triggered Run receives a frozen Evidence snapshot of the facts that satisfied the trigger.
+
+This lets the resulting Chat identify:
+
+- which transaction event caused the Run;
+- which value or condition matched;
+- which records contributed to an aggregate threshold;
+- what reporting amount and currency were used.
+
+The trigger is therefore part of the Run's auditable context, not merely a notification.
+
+## What happens after downtime
+
+Scheduled execution requires the Vestry service to be running.
+
+When Vestry returns after missing several occurrences, it creates one catch-up Run for the overdue Automation and advances the schedule from the current time. It does not create a burst containing every missed interval.
+
+Event history is bounded and event triggers only consider events eligible for the current Automation definition. Events observed while an Automation is paused do not become new matches after it resumes.
+
+## Pause, resume, and manual runs
+
+Pausing an Automation:
+
+- stops new scheduled and event-triggered Runs;
+- clears its next-run projection;
+- prevents events during the pause from satisfying it after resume;
+- preserves its definition, memory, and history.
+
+Pausing does not turn **Run now** off. A manual Run can still be queued while the Automation is paused.
+
+Resuming:
+
+- resets the consecutive-failure counter;
+- establishes a new event cursor;
+- calculates the next schedule from the current time;
+- does not replay all work missed during the pause.
+
+## Editing a trigger
+
+Changing a trigger creates a new definition version and recalculates the next run.
+
+Queued work using an obsolete definition is cancelled so an old instruction, capability, or grant snapshot cannot run after the edit. An Attempt already in progress continues with the snapshot it received when it started.
+
+After editing a trigger, use **Run now** to test the updated definition and verify the displayed next run.

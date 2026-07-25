@@ -1,4 +1,4 @@
 {
-  "title": "Models and usage",
-  "pages": ["ai-models", "provider-keys", "ai-usage"]
+  "title": "AI settings and usage",
+  "pages": ["ai-settings", "provider-keys", "ai-usage"]
 }

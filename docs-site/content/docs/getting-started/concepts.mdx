@@ -116,6 +116,8 @@ An account stores amounts in its native currency. Reporting currency converts an
 
 For a cross-currency transfer, the amount sent and the amount received are separate facts. Vestry uses both sides and any explicit fee to describe the settlement accurately.
 
+See [Currency](/docs/ledger/currency) for the complete distinction between native money, settlement facts, historical conversion, current valuation, and future projection.
+
 ### Category views and filters
 
 Filtering and grouping answer different questions.
@@ -160,8 +162,8 @@ Vestry uses several forms of context with different lifecycles:
 
 - **conversation context** carries the active discussion;
 - **Memory** stores curated facts and preferences;
-- **Dream** maintains an editable, consolidated long-term profile;
-- **automation execution memory** preserves continuity for one recurring job;
+- **DREAM**—Durable, Revisioned, Evidence-backed, Adaptive Memory—maintains an editable, consolidated long-term profile;
+- **Automation memory** preserves continuity for one recurring job;
 - files and permitted web sources provide task-specific information.
 
 These context layers can guide interpretation, but they do not override current ledger state. A remembered estimate is context; the current account record is the financial fact used for a ledger calculation.
@@ -185,15 +187,17 @@ Verification improves traceability and detects unsupported claims. It does not m
 An automation is a saved, repeatable form of Vestry Intelligence work. It combines:
 
 - an instruction;
-- a trigger or schedule;
+- a schedule, supported ledger-event trigger, or both;
 - enabled capabilities and skills;
 - an access boundary;
-- automation-specific execution memory;
+- Automation memory;
 - run history and outcomes.
 
-An automation run uses the same underlying financial records and Evidence principles as an interactive conversation. Its execution memory belongs to that automation and does not become general Memory or Dream automatically.
+The Automation is the standing definition. A Run is one scheduled, event-triggered, or manual occurrence. An Attempt is one execution of that Run in an independent Chat session; a retried Run can therefore contain more than one Attempt.
 
-Schedules determine when work should run. They do not widen its access, approve a proposal, or convert a projected result into a posted transaction.
+An Automation Run uses the same underlying financial records and Evidence principles as an interactive conversation. Its Automation memory belongs to that Automation and does not become general Memory or Dream automatically.
+
+Triggers determine when work should run. They do not widen its access, approve a proposal, or convert a projected result into a posted transaction.
 
 ## Changing financial state
 

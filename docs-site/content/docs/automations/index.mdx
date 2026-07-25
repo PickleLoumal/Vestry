@@ -1,0 +1,120 @@
+---
+title: Automations
+description: Use Vestry to repeat financial work on a schedule, respond to ledger events, and preserve a reviewable history of every run.
+---
+
+Automations give Vestry standing instructions for work that should happen again without starting from a blank request each time.
+
+An automation can run:
+
+- on a recurring schedule;
+- once at a future time;
+- when a supported ledger transaction event matches its conditions;
+- immediately when you select **Run now**.
+
+Use an automation when the job is repeatable, its inputs and boundaries can be stated clearly, and every result should remain available for review.
+
+## Good uses for automations
+
+Automations are well suited to:
+
+- a weekday financial briefing;
+- a weekly review of income, spending, cash flow, and budget pace;
+- monitoring new or changed transactions for a defined condition;
+- reviewing subscriptions or installments on a cadence;
+- watching for material financial changes;
+- repeating research that needs a consistent output;
+- maintaining an ongoing financial routine with memory from earlier runs.
+
+Use Vestry Intelligence directly when the question is exploratory, the scope is still changing, or you want to work interactively before deciding whether the task should repeat.
+
+## Start with a successful task
+
+The most reliable way to create an automation is to solve the task once with Vestry Intelligence first.
+
+Use the conversation to determine:
+
+- what outcome is actually useful;
+- which ledger context is required;
+- whether current web information is necessary;
+- which capabilities and skills improve the result;
+- what the output should contain;
+- what Vestry must never change.
+
+When the result is stable, ask Vestry Intelligence to turn it into an automation or recreate the same contract through **Manual setup**.
+
+## What an automation contains
+
+Every automation has:
+
+- a name;
+- durable instructions;
+- a validated trigger;
+- a model and reasoning configuration;
+- an optional web-search setting;
+- enabled capabilities;
+- optional skills;
+- a reviewed access snapshot;
+- its own Automation memory;
+- a history of runs and their linked Chat sessions.
+
+Skills shape how Vestry approaches the job. Capabilities determine which tools are available. Access review confirms what those capabilities may invoke. These are related controls, but they are not interchangeable.
+
+## How an automation runs
+
+When a trigger matches, Vestry creates a **Run** from the current automation definition.
+
+The Run freezes the instructions, model configuration, capabilities, grants, definition version, and any trigger evidence used at that moment. Later edits apply to future runs; they do not rewrite an attempt that has already started.
+
+Vestry then creates an **Attempt** and an independent Chat session for the work. A Run can contain more than one Attempt when Vestry retries a transient failure.
+
+The final Chat lets you inspect:
+
+- the instructions used for that attempt;
+- progress and tool activity;
+- sources and Evidence;
+- permission or proposal interactions;
+- the final answer;
+- any error that prevented completion.
+
+## Runs remain reviewable
+
+Completed, failed, and approval-blocked runs appear in run history. New findings are marked unread until you open their linked Chat.
+
+If you review an approval request and the run later produces a terminal result, the result becomes unread again so it is not hidden by the earlier review.
+
+## Memory connects separate runs
+
+Each Attempt uses a separate Chat, while **Automation memory** carries concise, durable context between runs.
+
+A successful Attempt must stage a memory update before it completes. Vestry appends the update only when that Attempt finishes successfully. Failed attempts can record their failure for a later retry, while an Attempt waiting for approval does not write an unfinished result into memory.
+
+Reset memory when the job has changed or an obsolete assumption keeps influencing later runs. Resetting memory does not delete run or Chat history.
+
+## Automations remain controlled
+
+Creating an automation does not give it unlimited access.
+
+- The run receives only its enabled capabilities and confirmed access snapshot.
+- Global policy and tool-level validation still apply.
+- Skills never grant access by themselves.
+- A missing permission can pause the Automation for review.
+- Financial proposal tools still prepare changes for explicit proposal review.
+- A schedule or event trigger never approves a financial change automatically.
+
+## Automation states
+
+| State | Meaning |
+| --- | --- |
+| Active | Scheduled and event triggers may create runs |
+| Paused | New scheduled and event-triggered work is stopped; **Run now** remains available |
+| Completed | A one-time automation finished successfully and cannot run again |
+
+Runs have their own states, including queued, running, needs approval, succeeded, failed, and cancelled. The Automation state describes the standing definition; the Run state describes one occurrence.
+
+## Continue
+
+- [Create an automation](/docs/automations/create)
+- [Understand triggers and schedules](/docs/automations/triggers-and-schedules)
+- [Review runs and memory](/docs/automations/runs-and-memory)
+- [Manage and troubleshoot automations](/docs/automations/manage-and-troubleshoot)
