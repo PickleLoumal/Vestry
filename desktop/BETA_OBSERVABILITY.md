@@ -94,11 +94,12 @@ release, and Linear completion. Configure these GitHub Actions secrets before
 running it:
 
 ```text
-DESKTOP_APP_CONFIG_JSON
 SENTRY_AUTH_TOKEN
 SENTRY_ORG
 SENTRY_RENDERER_PROJECT
 SENTRY_DESKTOP_PROJECT
+SENTRY_DESKTOP_DSN
+SENTRY_SIDECAR_DSN
 VITE_SUPABASE_URL
 VITE_SUPABASE_PUBLISHABLE_KEY
 VITE_SENTRY_DSN
@@ -118,10 +119,11 @@ write`. It must not grant access to the private source repository. The source
 repository's automatic `GITHUB_TOKEN` cannot publish into a different
 repository.
 
-The secret preflight rejects missing renderer settings, non-HTTPS endpoints,
-Sentry DSNs outside the DE ingestion region, mismatched desktop/renderer
-Supabase settings, feedback queues above 20 items or seven days, and non-ARM64
-runners.
+The workflow constructs the public desktop app configuration from the
+independent Supabase and Sentry values. Do not store or hand-edit an aggregate
+JSON secret. The config builder rejects missing values, control characters,
+non-HTTPS endpoints, Sentry DSNs outside the DE ingestion region or a shared
+ingestion host, invalid release channels, and non-ARM64 runners.
 
 The packaged updater must read releases without a repository credential.
 Publish the DMG, ZIP, and update manifest from a public release repository or
