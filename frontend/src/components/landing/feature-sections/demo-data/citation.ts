@@ -324,12 +324,6 @@ export const SPOTLIGHT_ANSWER_TYPOGRAPHY = [
   '[&_button]:!text-zinc-200',
 ].join(' ')
 
-export const SPOTLIGHT_STATIC_CARDS = [
-  { evidenceId: 'liquid', className: 'left-[-210px] top-[48px] scale-100' },
-  { evidenceId: 'invested', className: 'right-[-178px] top-[156px] scale-100' },
-  { evidenceId: 'fitness_3m', className: 'left-[96px] top-[486px] scale-100' },
-] as const
-
 export const LEDGER_ADVANTAGE_POINTS = [
   {
     title: 'Complete context',

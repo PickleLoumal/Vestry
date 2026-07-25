@@ -319,6 +319,14 @@ const answer = {
 }
 
 describe('AttributedAnswerRenderer', () => {
+  it('can initially open the production evidence inspector for an embedded demo', () => {
+    render(<AttributedAnswerRenderer answer={answer} initialOpenEvidenceId="ev_run-1_cash" />)
+
+    expect(screen.getByRole('dialog', { name: 'Evidence for Available cash' })).toHaveTextContent(
+      'HKD 40,000'
+    )
+  })
+
   it('renders the typed tree and opens the exact evidence inspector without a markdown pass', () => {
     render(<AttributedAnswerRenderer answer={answer} />)
 

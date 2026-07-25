@@ -78,6 +78,7 @@ type RenderContext = {
   renderArtifactRef?: (artifact: ArtifactPayload) => ReactNode
   renderProposalRef?: (groupId: string) => ReactNode
   onEvidenceSelect?: (evidenceId: string) => void
+  initialOpenEvidenceId?: string
 }
 
 export interface AttributedAnswerRendererProps {
@@ -88,6 +89,8 @@ export interface AttributedAnswerRendererProps {
   onEvidenceSelect?: (evidenceId: string) => void
   postHocVerification?: PostHocVerificationResult | null
   postHocVerificationPending?: boolean
+  /** Opens the matching production evidence popover on first render, for embedded demos. */
+  initialOpenEvidenceId?: string
   className?: string
 }
 
@@ -1536,6 +1539,7 @@ const EvidencePopover = ({
   label,
   title,
   triggerClassName,
+  allowInitialOpen = true,
 }: {
   children: ReactNode
   evidence: EvidenceItem[]
@@ -1544,8 +1548,14 @@ const EvidencePopover = ({
   label: string
   title: string
   triggerClassName?: string
+  allowInitialOpen?: boolean
 }) => (
-  <Popover>
+  <Popover
+    defaultOpen={
+      allowInitialOpen &&
+      evidence.some((item) => item.evidence_id === context.initialOpenEvidenceId)
+    }
+  >
     <PopoverTrigger asChild>
       <button
         type="button"
@@ -1674,6 +1684,7 @@ const renderInline = (inline: InlineNode, context: RenderContext): ReactNode => 
       sentence={sentenceSpan.quote}
       label={`Inspect ${evidence.length} ${evidence.length === 1 ? 'evidence item' : 'evidence items'}`}
       title="Evidence for this sentence"
+      allowInitialOpen={false}
     >
       <sup className="ml-1 mr-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-zinc-100 p-0 text-[10px] font-medium leading-none tabular-nums text-zinc-500 transition-[background-color,color] duration-150 ease-out hover:bg-zinc-900 hover:text-white">
         {evidence.length === 1 ? '1' : evidence.length}
@@ -1910,6 +1921,7 @@ export const AttributedAnswerRenderer = ({
   onEvidenceSelect,
   postHocVerification,
   postHocVerificationPending = false,
+  initialOpenEvidenceId,
   className,
 }: AttributedAnswerRendererProps) => {
   const parsed = useMemo<AttributedAnswer>(() => parseAttributedAnswer(answer), [answer])
@@ -1947,6 +1959,7 @@ export const AttributedAnswerRenderer = ({
       renderArtifactRef,
       renderProposalRef,
       onEvidenceSelect,
+      initialOpenEvidenceId,
     }),
     [
       artifacts,
@@ -1954,6 +1967,7 @@ export const AttributedAnswerRenderer = ({
       parsed.attribution,
       postHocVerification,
       postHocVerificationPending,
+      initialOpenEvidenceId,
       renderArtifactRef,
       renderProposalRef,
       verifyingEvidenceIds,

@@ -1,6 +1,5 @@
 import citationBackgroundUrl from '@/assets/landing/citation-background.png'
 import { AttributedAnswerRenderer } from '@/components/widgets'
-import { cn } from '@/lib/utils'
 import { motion, useScroll, useTransform } from 'framer-motion'
 import { useLayoutEffect, useRef } from 'react'
 
@@ -9,58 +8,8 @@ import {
   DEMO_CHECKUP_ANSWER,
   LEDGER_ADVANTAGE_POINTS,
   SPOTLIGHT_ANSWER_TYPOGRAPHY,
-  SPOTLIGHT_STATIC_CARDS,
 } from '../demo-data/citation'
 import { setupCitationAdvantageTransitionAnimation } from './animation'
-
-const sourceLabels = {
-  quant: 'Quant',
-  calc: 'Calculation',
-  scout: 'Scout',
-  ledger: 'Ledger',
-  web: 'Web',
-  user: 'User input',
-} as const
-
-function SpotlightStaticHoverCards() {
-  return (
-    <div className="pointer-events-none absolute inset-0 z-20 hidden lg:block" aria-hidden>
-      {SPOTLIGHT_STATIC_CARDS.map((card) => {
-        const evidence = DEMO_CHECKUP_ANSWER.attribution.evidence.find(
-          (item) => item.evidence_id === card.evidenceId
-        )
-        if (!evidence) return null
-
-        return (
-          <div
-            key={card.evidenceId}
-            className={cn('absolute w-[252px] origin-top-left', card.className)}
-          >
-            <div className="overflow-hidden rounded-xl border border-white/15 bg-zinc-950/75 text-zinc-100 shadow-[0_22px_60px_-24px_rgba(0,0,0,0.65)] backdrop-blur-xl">
-              <div className="border-b border-white/10 px-4 py-3">
-                <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-500">
-                  Attributed evidence
-                </p>
-                <p className="mt-1 text-[12px] font-medium leading-4 text-zinc-200">
-                  {evidence.label}
-                </p>
-                <p className="mt-1 text-[16px] font-semibold tabular-nums text-white">
-                  {evidence.display_value}
-                </p>
-              </div>
-              <dl className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-2 gap-y-1 px-4 py-3 text-[10px] leading-4">
-                <dt className="text-zinc-500">Source</dt>
-                <dd className="text-zinc-300">{sourceLabels[evidence.source]}</dd>
-                <dt className="text-zinc-500">Tool</dt>
-                <dd className="truncate font-mono text-zinc-400">{evidence.tool_name}</dd>
-              </dl>
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
 
 export function CitationSpotlightSection() {
   const revealRef = useRef<HTMLElement>(null)
@@ -122,10 +71,12 @@ export function CitationSpotlightSection() {
               }}
             >
               <div className={SPOTLIGHT_ANSWER_TYPOGRAPHY}>
-                <AttributedAnswerRenderer answer={DEMO_CHECKUP_ANSWER} />
+                <AttributedAnswerRenderer
+                  answer={DEMO_CHECKUP_ANSWER}
+                  initialOpenEvidenceId="liquid"
+                />
               </div>
             </div>
-            <SpotlightStaticHoverCards />
           </div>
         </ScrollReveal>
 
