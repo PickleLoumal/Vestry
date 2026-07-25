@@ -29,7 +29,7 @@ from vestry.attribution.source_locator import (
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.validation import validate_attribution
 
-POSTHOC_ALGORITHM_VERSION = "snapshot-source-v9"
+POSTHOC_ALGORITHM_VERSION = "snapshot-source-v11"
 
 VerificationStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
 CheckStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
@@ -298,6 +298,86 @@ def _raw_fields_check(
         "RAW_FIELDS_CAPTURED",
         "passed",
         "The generation-time raw-field projection is deterministic JSON.",
+    )
+
+
+def _count_source_check(
+    item: EvidenceItem,
+    *,
+    snapshot: ToolResultSnapshot | None,
+) -> PostHocVerificationCheck:
+    locator = str(item.metadata.get("count_source_locator") or "").strip()
+    if not locator:
+        return _check(
+            "COUNT_SOURCE_NOT_APPLICABLE",
+            "not_applicable",
+            "This evidence does not declare a count source frontier.",
+        )
+    if snapshot is None:
+        return _check(
+            "COUNT_SOURCE_SNAPSHOT_MISSING",
+            "unverifiable",
+            "The count source frontier has no generation-time tool snapshot.",
+        )
+    try:
+        raw_values, _source_record = resolve_source_locator(
+            snapshot.canonical_payload,
+            locator,
+        )
+    except (IndexError, KeyError, TypeError):
+        return _check(
+            "COUNT_SOURCE_UNRESOLVED",
+            "failed",
+            "The count source frontier cannot be resolved from the tool snapshot.",
+        )
+    if not isinstance(raw_values, list | tuple):
+        return _check(
+            "COUNT_SOURCE_INVALID",
+            "failed",
+            "The count source frontier is not an ordered record-key collection.",
+        )
+    expected_revision = str(item.metadata.get("source_revision") or "").strip()
+    if expected_revision:
+        frontier = snapshot.canonical_payload.get("match_frontier")
+        frontier_revision = (
+            str(frontier.get("source_revision") or "").strip()
+            if isinstance(frontier, Mapping)
+            else ""
+        )
+        result_revision = str(
+            snapshot.canonical_payload.get("source_revision") or ""
+        ).strip()
+        if (
+            not result_revision
+            or expected_revision != result_revision
+            or frontier_revision != result_revision
+        ):
+            return _check(
+                "COUNT_SOURCE_REVISION_MISMATCH",
+                "failed",
+                (
+                    "The count evidence, result, and complete frontier do not share "
+                    "one source revision."
+                ),
+            )
+    normalized_keys = [str(value).strip() for value in raw_values]
+    if any(not value for value in normalized_keys) or len(set(normalized_keys)) != len(
+        normalized_keys
+    ):
+        return _check(
+            "COUNT_SOURCE_DUPLICATE_KEYS",
+            "failed",
+            "The count source frontier contains empty or duplicate record keys.",
+        )
+    expected = item.quantity.decimal_value if item.quantity is not None else None
+    recomputed = Decimal(len(normalized_keys))
+    matches = expected == recomputed
+    return _check(
+        "COUNT_SOURCE_RECOMPUTED" if matches else "COUNT_SOURCE_MISMATCH",
+        "passed" if matches else "failed",
+        "The cited count was recomputed from the complete record-key frontier."
+        if matches
+        else "The cited count differs from the complete record-key frontier.",
     )
 
 
@@ -840,6 +920,7 @@ def verify_answer_snapshot(
         checks.extend(
             (
                 _raw_fields_check(item, source_record=source_record),
+                _count_source_check(item, snapshot=source_snapshot),
                 _period_check(item, source_record=source_record),
                 _scope_check(
                     item,

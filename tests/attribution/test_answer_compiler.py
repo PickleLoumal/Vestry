@@ -108,6 +108,76 @@ def test_repeated_exact_quantity_reuses_the_established_value_binding() -> None:
     )
 
 
+def test_bare_quantity_binding_reuses_context_but_rejects_conflicting_scope() -> None:
+    run = AttributionRun.open(run_id="run-scoped-binding", session_id="session-a")
+    social, dining = run.ingest_tool_result(
+        call_id="call-budget",
+        tool_name="budget_execution_analysis",
+        drafts=tuple(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label=f"{scope} spending",
+                display_value="HKD 100.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    entity_scope=scope,
+                    temporal_scope="2026-07",
+                ),
+                source_revision="budget-v1",
+                locator=f"categories.{scope}",
+            )
+            for scope in ("社交", "餐饮")
+        ),
+    )
+    run.ingest_tool_result(
+        call_id="call-budget-unique",
+        tool_name="budget_execution_analysis",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="社交 remaining budget",
+                display_value="HKD 200.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("200.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    entity_scope="社交",
+                    temporal_scope="2026-07",
+                ),
+                source_revision="budget-v1",
+                locator="categories.社交.remaining",
+            ),
+        ),
+    )
+    raw_markdown = (
+        "2026-07 社交: HKD 100.00\n"
+        "未标注: HKD 100.00\n"
+        "餐饮: HKD 200.00"
+    )
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=raw_markdown,
+        evidence=run.freeze(),
+    )
+
+    assert compiled.document.plain_text == raw_markdown
+    assert {item.evidence_id for item in compiled.attribution.evidence} == {
+        social.evidence_id
+    }
+    assert dining.evidence_id not in {
+        item.evidence_id for item in compiled.attribution.evidence
+    }
+    assert [issue.code for issue in compiled.attribution.issues] == [
+        "BARE_QUANTITY"
+    ]
+
+
 def test_repeated_rounded_currency_copy_renders_canonical_value_binding() -> None:
     run = AttributionRun.open(run_id="run-rounded", session_id="session-a")
     handle = run.ingest_tool_result(
@@ -182,7 +252,11 @@ def test_ambiguous_repeated_amount_remains_unbound() -> None:
     )
 
     assert len(
-        [issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"]
+        [
+            issue
+            for issue in compiled.attribution.issues
+            if issue.code == "BARE_QUANTITY"
+        ]
     ) == 1
 
 

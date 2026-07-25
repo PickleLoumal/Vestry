@@ -54,10 +54,16 @@ def artifact_anchor(artifact_id: str) -> str:
     return f"[artifact:{_validated_reference_id(artifact_id, kind='artifact')}]"
 
 
+def value_anchor(alias: str) -> str:
+    """Author the canonical inline anchor for one evidence value."""
+    return f"[value:{_validated_reference_id(alias, kind='value')}]"
+
+
 __all__ = [
     "BLOCK_ANCHOR_RENDER_CONTRACT",
     "BLOCK_ANCHOR_SEPARATOR",
     "MARKER_RE",
     "artifact_anchor",
     "proposal_anchor",
+    "value_anchor",
 ]

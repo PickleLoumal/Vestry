@@ -6,7 +6,11 @@ import pytest
 
 from vestry.agents.guardian import GuardianAgent
 from vestry.attribution import AnswerAttributor, AttributionRun
-from vestry.attribution.contracts import AttributionIssue, EvidenceDraft
+from vestry.attribution.contracts import (
+    AttributionIssue,
+    CanonicalQuantity,
+    EvidenceDraft,
+)
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.execution import (
     AnswerVerifier,
@@ -205,3 +209,78 @@ async def test_answer_verifier_delivers_a_flagged_answer_without_emitting() -> N
     assert result.answer.attribution.issues[0].severity == "warning"
     assert result.answer.attribution.assessments[0].status == "unsupported"
     assert context.emitter.events == ()
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_binds_unique_qwen_style_budget_values() -> None:
+    context = _context("run-qwen-budget-values")
+    attribution_run = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    )
+    attribution_run.ingest_tool_result(
+        call_id="call-budget-analysis",
+        tool_name="budget_execution_analysis",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="July budget",
+                display_value="HKD 20,000.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("20000.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    temporal_scope="2026-07",
+                ),
+                source_revision="budget-v1",
+                locator="month.budget",
+            ),
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="July spending",
+                display_value="HKD 21,634.26",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("21634.26"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    temporal_scope="2026-07",
+                ),
+                source_revision="budget-v1",
+                locator="month.spent",
+            ),
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="July budget utilization",
+                display_value="108.17%",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("108.17"),
+                    dimension="percentage",
+                    canonical_unit="percent",
+                    temporal_scope="2026-07",
+                ),
+                source_revision="budget-v1",
+                locator="month.utilization",
+            ),
+        ),
+    )
+    agent = AgentOutcome(
+        draft_markdown=(
+            "本月预算 HKD 20,000.00, 已花 HKD 21,634.26, "
+            "整体使用率 108.17%。"
+        ),
+        draft_visibility="user",
+        attribution_snapshot=attribution_run.freeze(),
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert result.record.status == "passed"
+    assert result.answer.document.plain_text == agent.draft_markdown
+    assert result.record.checked_mention_count == 3
+    assert len(result.answer.attribution.evidence) == 3
+    assert not result.answer.attribution.issues

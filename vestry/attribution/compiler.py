@@ -14,6 +14,7 @@ from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
 from vestry.attribution.anchors import MARKER_RE as _MARKER_RE
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     DETERMINISTIC_FORMULA_TOOL_NAME,
     AnswerBlock,
@@ -89,6 +90,19 @@ _CALENDAR_LABEL_RE = re.compile(
     r"^\s*(?:(?:19|20)\d{2}\s*[年/-]\s*)?"
     r"(?:1[0-2]|0?[1-9])\s*(?:月|月份)?\s*$"
 )
+_FENCED_CODE_RE = re.compile(
+    r"(?ms)^ {0,3}(?:`{3,}|~{3,})[^\n]*\n.*?^ {0,3}(?:`{3,}|~{3,})[ \t]*$"
+)
+_INLINE_CODE_RE = re.compile(r"(?s)(?P<fence>`+).*?(?P=fence)")
+_MARKDOWN_LINK_DESTINATION_RE = re.compile(r"\]\((?:\\.|[^)\n])+\)")
+_MARKUP_OR_URL_RE = re.compile(r"<[^>\n]+>|https?://[^\s<]+")
+_SCOPE_METADATA_KEYS = (
+    "account_name",
+    "budget_scope_name",
+    "category",
+    "category_name",
+    "entity_name",
+)
 
 
 class AttributionContractError(ValueError):
@@ -122,6 +136,13 @@ class _RawInline:
     title: str | None = None
     evidence_ids: tuple[str, ...] = ()
     alias: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _QuantityBindingCandidate:
+    handle: EvidenceHandle
+    entity_tokens: tuple[str, ...]
+    context_tokens: tuple[str, ...]
 
 
 @dataclass(slots=True)
@@ -179,6 +200,10 @@ class AnswerAttributor:
     ) -> AttributedAnswer:
         if not raw_markdown.strip():
             raise AttributionContractError("Answer markdown must not be blank")
+        raw_markdown = _bind_unique_snapshot_quantities(
+            raw_markdown,
+            snapshot=evidence,
+        )
         compiler = _MarkdownAttributionCompiler(evidence)
         blocks = compiler.compile_blocks(raw_markdown)
         compiler.detect_bare_quantities(blocks)
@@ -216,6 +241,164 @@ class AnswerAttributor:
         )
         _validate_document_mentions(document, graph)
         return AttributedAnswer(document=document, attribution=graph)
+
+
+def _bind_unique_snapshot_quantities(
+    raw_markdown: str,
+    *,
+    snapshot: AttributionRunSnapshot,
+) -> str:
+    """Repair provider authoring against the existing evidence snapshot.
+
+    Only canonical quantity identity, explicit unit, and exact scope may create
+    a value marker. Ambiguous values remain ordinary text and flow through the
+    existing claim-assessment confidence policy.
+    """
+
+    candidates_by_key = _quantity_binding_candidates(snapshot)
+    protected = _quantity_binding_protected_spans(raw_markdown)
+    replacements: list[tuple[int, int, str]] = []
+    for visible in parse_visible_quantities(raw_markdown):
+        if any(
+            visible.start < protected_end and visible.end > protected_start
+            for protected_start, protected_end in protected
+        ):
+            continue
+        unit = normalize_visible_unit(visible.unit)
+        if unit is None:
+            continue
+        candidates = candidates_by_key.get((visible.decimal_value, unit), ())
+        if not candidates:
+            continue
+        line_start = raw_markdown.rfind("\n", 0, visible.start) + 1
+        line_end = raw_markdown.find("\n", visible.end)
+        line = (
+            raw_markdown[line_start:]
+            if line_end == -1
+            else raw_markdown[line_start:line_end]
+        )
+        candidate = _resolve_quantity_binding_candidate(candidates, line=line)
+        if candidate is not None:
+            replacements.append(
+                (
+                    visible.start,
+                    visible.end,
+                    value_anchor(candidate.handle.alias),
+                )
+            )
+
+    repaired = raw_markdown
+    for start, end, replacement in reversed(replacements):
+        repaired = f"{repaired[:start]}{replacement}{repaired[end:]}"
+    return repaired
+
+
+def _quantity_binding_candidates(
+    snapshot: AttributionRunSnapshot,
+) -> dict[tuple[Decimal, str], tuple[_QuantityBindingCandidate, ...]]:
+    handle_by_id = {handle.evidence_id: handle for handle in snapshot.handles}
+    grouped: defaultdict[
+        tuple[Decimal, str], list[_QuantityBindingCandidate]
+    ] = defaultdict(list)
+    for item in snapshot.evidence:
+        quantity = item.quantity
+        handle = handle_by_id.get(item.evidence_id)
+        if quantity is None or handle is None:
+            continue
+        parsed_display = parse_visible_quantities(item.display_value)
+        if len(parsed_display) != 1:
+            continue
+        visible = parsed_display[0]
+        expected_unit = normalize_visible_unit(
+            quantity.currency or quantity.canonical_unit
+        )
+        if (
+            visible.decimal_value != quantity.decimal_value
+            or normalize_visible_unit(visible.unit) != expected_unit
+            or expected_unit is None
+        ):
+            continue
+        grouped[(quantity.decimal_value, expected_unit)].append(
+            _QuantityBindingCandidate(
+                handle=handle,
+                entity_tokens=_quantity_binding_scope_tokens(
+                    item,
+                    include_entity=True,
+                ),
+                context_tokens=_quantity_binding_scope_tokens(
+                    item,
+                    include_entity=False,
+                ),
+            )
+        )
+    return {key: tuple(value) for key, value in grouped.items()}
+
+
+def _quantity_binding_scope_tokens(
+    item: EvidenceItem,
+    *,
+    include_entity: bool,
+) -> tuple[str, ...]:
+    quantity = item.quantity
+    if quantity is None:
+        return ()
+    if include_entity:
+        raw_values = [
+            quantity.entity_scope,
+            *(item.metadata.get(key) for key in _SCOPE_METADATA_KEYS),
+        ]
+    else:
+        raw_values = [quantity.temporal_scope, quantity.scenario_id]
+    return tuple(
+        value.strip().casefold()
+        for value in raw_values
+        if isinstance(value, str) and len(value.strip()) >= 2
+    )
+
+
+def _resolve_quantity_binding_candidate(
+    candidates: tuple[_QuantityBindingCandidate, ...],
+    *,
+    line: str,
+) -> _QuantityBindingCandidate | None:
+    normalized_line = line.casefold()
+    if len(candidates) == 1:
+        candidate = candidates[0]
+        if candidate.entity_tokens and not any(
+            token in normalized_line for token in candidate.entity_tokens
+        ):
+            return None
+        return candidate
+    scored = tuple(
+        (
+            (
+                sum(token in normalized_line for token in candidate.entity_tokens),
+                sum(token in normalized_line for token in candidate.context_tokens),
+            ),
+            candidate,
+        )
+        for candidate in candidates
+    )
+    best_score = max(score for score, _candidate in scored)
+    if best_score == (0, 0):
+        return None
+    best = tuple(
+        candidate for score, candidate in scored if score == best_score
+    )
+    return best[0] if len(best) == 1 else None
+
+
+def _quantity_binding_protected_spans(
+    text: str,
+) -> tuple[tuple[int, int], ...]:
+    spans = [
+        *(match.span() for match in _MARKER_RE.finditer(text)),
+        *(match.span() for match in _FENCED_CODE_RE.finditer(text)),
+        *(match.span() for match in _INLINE_CODE_RE.finditer(text)),
+        *(match.span() for match in _MARKDOWN_LINK_DESTINATION_RE.finditer(text)),
+        *(match.span() for match in _MARKUP_OR_URL_RE.finditer(text)),
+    ]
+    return tuple(sorted(spans))
 
 
 class _MarkdownAttributionCompiler:
@@ -612,7 +795,13 @@ class _MarkdownAttributionCompiler:
         output: list[_RawInline] = []
         cursor = 0
         for quantity in parse_visible_quantities(text):
-            evidence_id = self._repeated_quantity_evidence_id(quantity)
+            line_start = text.rfind("\n", 0, quantity.start) + 1
+            line_end = text.find("\n", quantity.end)
+            line = text[line_start:] if line_end == -1 else text[line_start:line_end]
+            evidence_id = self._repeated_quantity_evidence_id(
+                quantity,
+                line=line,
+            )
             if evidence_id is None:
                 continue
             if quantity.start > cursor:
@@ -638,6 +827,8 @@ class _MarkdownAttributionCompiler:
     def _repeated_quantity_evidence_id(
         self,
         visible: ParsedVisibleQuantity,
+        *,
+        line: str,
     ) -> str | None:
         visible_unit = normalize_visible_unit(visible.unit)
         exact: list[str] = []
@@ -646,6 +837,8 @@ class _MarkdownAttributionCompiler:
             item = self.state.evidence_by_id[evidence_id]
             quantity = item.quantity
             if quantity is None:
+                continue
+            if self._line_conflicts_with_evidence_scope(item, line=line):
                 continue
             expected_unit = normalize_visible_unit(
                 quantity.currency or quantity.canonical_unit
@@ -688,6 +881,31 @@ class _MarkdownAttributionCompiler:
         if not exact and len(rounded) == 1:
             return rounded[0]
         return None
+
+    def _line_conflicts_with_evidence_scope(
+        self,
+        item: EvidenceItem,
+        *,
+        line: str,
+    ) -> bool:
+        """Reject reuse only when the later text names another known scope."""
+
+        item_tokens = _quantity_binding_scope_tokens(item, include_entity=True)
+        if not item_tokens:
+            return False
+        normalized_line = line.casefold()
+        mentioned_tokens = {
+            token
+            for evidence in self.state.snapshot.evidence
+            for token in _quantity_binding_scope_tokens(
+                evidence,
+                include_entity=True,
+            )
+            if token in normalized_line
+        }
+        return bool(mentioned_tokens) and not any(
+            token in mentioned_tokens for token in item_tokens
+        )
 
     def _resolve_alias(self, alias: str) -> EvidenceItem:
         item = self.state.evidence_by_alias.get(alias)
