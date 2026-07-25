@@ -119,6 +119,16 @@ The model needs the decision-relevant subset, not a blind dump of every fact.
 - Project core metrics, anomalies, top contributors, and specifically requested
   details to the model.
 - Expand category/account/tag detail on demand.
+- Keep aggregation and transaction-detail responsibilities distinct: Quant
+  ranks and summarizes; the canonical Ledger transaction query searches,
+  filters, sorts, and cursor-paginates source rows.
+- Keep reference namespaces distinct: `e_` aliases cite facts, `tr_` references
+  hydrate persisted tool results, and opaque cursors continue the same source
+  query with unchanged filters. Never introduce a second fetch path to paper
+  over an unclear continuation contract.
+- Do not advertise transaction samples or account activity in an aggregate or
+  snapshot tool when its model projection cannot expose those rows with
+  source-bound aliases.
 - Include a number-free summary and availability state.
 - Do not send 100+ category/tag evidence rows merely because evidence
   attachment was restored.

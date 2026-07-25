@@ -41,11 +41,14 @@ from vestry.orchestrator.tools.evidence import (
     _tool_display_name,
 )
 from vestry.orchestrator.tools.model_projection import (
+    project_account_snapshot_for_model,
     project_accounts_read_for_model,
     project_budget_diagnostics_for_model,
     project_budget_execution_for_model,
     project_budget_plan_for_model,
     project_card_statement_for_model,
+    project_goals_for_model,
+    project_quant_accounts_for_model,
     project_subscriptions_for_model,
     project_transactions_query_for_model,
     project_upcoming_payments_for_model,
@@ -700,11 +703,6 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "default": "amount",
                     "description": "amount (descending) or name (alphabetical).",
                 },
-                "include_transactions": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": "If true, include up to 100 sampled line items in the response.",
-                },
                 "top_n": {
                     "type": "integer",
                     "minimum": 0,
@@ -790,11 +788,6 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "default": "amount",
                     "description": "amount (descending) or name (alphabetical).",
-                },
-                "include_transactions": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": "Include up to 100 sampled income transactions.",
                 },
                 "top_n": {
                     "type": "integer",
@@ -943,8 +936,10 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_get_accounts",
         description=(
-            "Structural chart of accounts: account names, types, and hierarchy markers from "
-            "the ledger—no balances or transaction totals (use quant_get_balance / flow tools for money)."
+            "Legacy read for canonical expense category names from the ledger. It does "
+            "not return financial accounts, balances, hierarchy metadata, or transaction "
+            "totals. Use ledger_accounts_read for the chart of accounts and "
+            "quant_get_balance for balance-sheet totals."
         ),
         parameters={
             "type": "object",
@@ -1944,11 +1939,12 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         elif name.startswith("quant_"):
             output_schema = quant_tool_output_schema(name)
             validate_output = _quant_output_validator(name)
-            model_projector = (
-                project_budget_diagnostics_for_model
-                if name == "quant_get_budget_diagnostics"
-                else None
-            )
+            model_projector = {
+                "quant_get_budget_diagnostics": project_budget_diagnostics_for_model,
+                "quant_get_accounts": project_quant_accounts_for_model,
+                "quant_account_snapshot": project_account_snapshot_for_model,
+                "quant_get_goals": project_goals_for_model,
+            }.get(name)
         else:
             output_schema = None
             validate_output = None

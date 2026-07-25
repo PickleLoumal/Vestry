@@ -39,7 +39,7 @@ _SUMMARY_TEXT: dict[str, str] = {
     ),
     "quant_simulate_spending": "Spending affordability simulation completed.",
     "quant_analyze_drawdown": "Historical drawdown analysis completed.",
-    "quant_get_accounts": "The ledger account structure was retrieved.",
+    "quant_get_accounts": "Expense category names were retrieved from the ledger.",
     "quant_account_snapshot": "The selected account snapshot was retrieved.",
     "quant_get_goals": "Financial goals and their current progress were retrieved.",
     "quant_eval_formula": "Requested financial formulas were evaluated.",
