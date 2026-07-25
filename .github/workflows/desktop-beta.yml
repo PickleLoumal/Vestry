@@ -229,8 +229,10 @@ jobs:
           npm test --prefix desktop
           npm run typecheck:desktop-release --prefix frontend
           npm run test:desktop-release --prefix frontend
-          npm audit --audit-level=high --registry=https://registry.npmjs.org --prefix desktop
+          npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org --prefix desktop
           npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org --prefix frontend
+          npm audit --audit-level=critical --registry=https://registry.npmjs.org --prefix desktop
+          npm audit --audit-level=critical --registry=https://registry.npmjs.org --prefix frontend
 
       - name: Prepare public runtime configuration
         shell: bash

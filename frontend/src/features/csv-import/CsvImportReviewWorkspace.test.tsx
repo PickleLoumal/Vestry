@@ -10,7 +10,7 @@ import {
   within,
 } from '@testing-library/react'
 import { type ReactElement, useState } from 'react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CsvImportReviewWorkspace } from './CsvImportReviewWorkspace'
 import {

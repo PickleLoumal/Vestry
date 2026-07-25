@@ -11,7 +11,7 @@ import { VestryLightDialogContent } from '@/components/ui/VestryLightDialog'
 import { Dialog } from '@/components/ui/dialog'
 import { useCategories } from '@/features/categories/hooks'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useOutletContext, useSearchParams } from 'react-router-dom'
+import { useOutletContext, useSearchParams } from 'react-router'
 
 import {
   AccountTransactionCreateForm,

@@ -2,7 +2,7 @@ import type { MonthlySnapshot } from '@/shared/api/generated/model'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   OverviewSpendingPanel,

@@ -13,7 +13,7 @@ import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY, scopedChatStorageKey } from '../chatStreamUtils'
 

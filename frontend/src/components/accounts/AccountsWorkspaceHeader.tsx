@@ -19,7 +19,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ChevronRightIcon } from '@radix-ui/react-icons'
 import type { ComponentProps, ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 import { cn } from '@/lib/utils'
 

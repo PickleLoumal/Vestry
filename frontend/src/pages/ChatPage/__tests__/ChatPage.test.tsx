@@ -34,7 +34,7 @@ const routerMocks = vi.hoisted(() => ({
   chatSessionApi: { current: null as ChatSessionApi | null },
 }))
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router', () => ({
   useLocation: () => ({ pathname: '/chat', search: '' }),
   useNavigate: () => vi.fn(),
   useOutletContext: () => ({

@@ -18,7 +18,7 @@ import {
   RepeatIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import type { Automation, AutomationSchedule, AutomationTriggerNode } from './types'
 
 type AutomationCardProps = {

@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Pencil, Trash2 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import {
   FREQUENCY_SHORT,

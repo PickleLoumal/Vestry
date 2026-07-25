@@ -5,7 +5,7 @@ import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn, formatCurrency } from '@/lib/utils'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { getCurrentBudgetMonthValue } from './overviewBudgetPeriod'
 
 const SEGMENTS_PER_ROW = 72

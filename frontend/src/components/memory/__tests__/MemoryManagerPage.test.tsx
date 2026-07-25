@@ -2,7 +2,7 @@ import { UserAuthProvider } from '@/contexts/UserAuthContext'
 import { MemoryManagerPage } from '@/pages/MemoryManagerPage'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 import { jsonResponse, makeFetchRouter, renderWithClient } from './testUtils'
 

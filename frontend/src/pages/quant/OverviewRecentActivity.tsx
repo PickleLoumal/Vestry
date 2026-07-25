@@ -8,7 +8,7 @@ import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/acc
 import { Alert02Icon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 const RECENT_ACTIVITY_LIMIT = 12
 

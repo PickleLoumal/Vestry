@@ -24,7 +24,11 @@ public release repository with `Contents: Read and write`.
 3. CI must pass desktop type checks/tests, desktop renderer contract checks,
    dependency audits, Python package checks, release-contract tests, signing,
    notarization, update-manifest checksum validation, and packaged-sidecar
-   startup, authenticated session exchange, and a basic ledger read.
+   startup, authenticated session exchange, and a basic ledger read. Runtime
+   dependencies fail the release at `high`; the complete tree, including
+   pinned CI-only packaging tools, fails at `critical`. Build-tool advisories
+   must not be force-fixed through an unsupported downgrade or cross-major
+   override.
 4. CI publishes the DMG, ZIP, and `beta-mac.yml` together as a GitHub
    prerelease in the public `PickleLoumal/Vestry-Releases` repository. Do not
    upload or edit one of these files independently.

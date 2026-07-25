@@ -1,7 +1,7 @@
 import type { AccountResponse } from '@/shared/api'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AccountsRoster } from '@/components/accounts/AccountsRoster'

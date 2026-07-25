@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 
 type Step = 'methods' | 'email' | 'password'
 

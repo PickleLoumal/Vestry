@@ -4,7 +4,7 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { onboardingApi } from './api'
 import type { OnboardingState } from './types'
 

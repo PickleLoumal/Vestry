@@ -12,7 +12,7 @@ import {
 import type { AccountResponse } from '@/shared/api'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 const ACCOUNT_TYPE_CONFIG = [
   { value: 'asset', label: 'Assets' },
