@@ -759,6 +759,14 @@ _ERROR_FINISH_REASONS = frozenset(
         "model_context_window_exceeded",
     }
 )
+
+
+def _normalize_commentary_text(text: str) -> str:
+    """Remove provider-owned boundary whitespace while preserving paragraphs."""
+
+    return text.strip()
+
+
 def _reasoning_window_efforts(
     *,
     provider: str | None,
@@ -2320,8 +2328,10 @@ class ModelToolLoop:
                         # answer draft. It re-enters below as commentary.
                         yield RuntimeAnswerDraftRetract(chars=ambiguous_streamed_chars)
                         ambiguous_streamed_chars = 0
-                    commentary_text = "".join(response_text_chunks)
-                    if commentary_text.strip():
+                    commentary_text = _normalize_commentary_text(
+                        "".join(response_text_chunks)
+                    )
+                    if commentary_text:
                         response_text_chunks.clear()
                         ordered_rollout.note_commentary(
                             provider_turn=turn_index,
@@ -2469,8 +2479,10 @@ class ModelToolLoop:
                 _ = chunks
 
             if buffered_tool_calls:
-                commentary_text = "".join(response_text_chunks)
-                if commentary_text.strip():
+                commentary_text = _normalize_commentary_text(
+                    "".join(response_text_chunks)
+                )
+                if commentary_text:
                     ordered_rollout.note_commentary(
                         provider_turn=turn_index,
                         text=commentary_text,
