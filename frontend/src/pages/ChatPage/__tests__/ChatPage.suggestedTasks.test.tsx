@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router', () => ({
   useOutletContext: () => ({
     chatHistoryOpen: false,
     setChatHistoryOpen: vi.fn(),

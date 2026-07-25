@@ -2,7 +2,7 @@ import { UserAuthProvider } from '@/contexts/UserAuthContext'
 import { DreamMemoryPage } from '@/pages/DreamMemoryPage'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jsonResponse, makeFetchRouter, renderWithClient } from './testUtils'
 

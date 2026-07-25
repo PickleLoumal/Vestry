@@ -9,7 +9,7 @@ const dataMocks = vi.hoisted(() => ({
   useBudgetPlan: vi.fn(),
 }))
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router', () => ({
   useOutletContext: () => ({
     chatHistoryOpen: false,
     setChatHistoryOpen: vi.fn(),

@@ -3,7 +3,7 @@ import { ChatInput } from '@/pages/ChatPage/ChatInput'
 import type { ChatMention } from '@/pages/ChatPage/mentions/types'
 import { useChatPageController } from '@/pages/ChatPage/useChatPageController'
 import { useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 
 export function FloatingChatInputDock({ className }: { className?: string }) {
   const navigate = useNavigate()

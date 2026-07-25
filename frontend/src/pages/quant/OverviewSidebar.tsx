@@ -19,7 +19,7 @@ import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { format, parseISO } from 'date-fns'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { useOutletContext } from 'react-router'
 
 export { buildSubscriptionDueDateMap as buildDueDateMap }
 export { resolveSubscriptionAmountDisplay } from '@/components/subscriptions'

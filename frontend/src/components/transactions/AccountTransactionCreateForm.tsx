@@ -64,7 +64,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import type { ButtonHTMLAttributes, ComponentProps, FormEvent, ReactNode } from 'react'
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 import {

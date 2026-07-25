@@ -8,7 +8,7 @@ import type { AccountResponse } from '@/shared/api'
 import { PlusIcon } from '@radix-ui/react-icons'
 import { Eye, EyeOff } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 function maskDigits(name: string): string {
   const digits = name.replace(/\D/g, '')

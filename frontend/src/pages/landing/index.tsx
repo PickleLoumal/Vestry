@@ -1,7 +1,7 @@
 import './landing.css'
 import { ToolPermissionCardLookupDataProvider } from '@/components/tool-permission/ToolPermissionCard'
 import { useEffect } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { CtaSection } from '../../components/landing/CtaSection'
 import { FaqSection } from '../../components/landing/FaqSection'
 import {

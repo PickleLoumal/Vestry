@@ -31,7 +31,7 @@ import { useListCategoriesCategoriesGet } from '@/shared/api'
 import type { CategoryResponse, SubscriptionResponse } from '@/shared/api/generated/model'
 import { CircleSlash, Loader2, Pencil, Trash2, TrendingUp, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 

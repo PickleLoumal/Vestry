@@ -5,7 +5,7 @@ import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import type { ChatMention } from './types'
 
 /** Same width as `@` cascade preview panel. */

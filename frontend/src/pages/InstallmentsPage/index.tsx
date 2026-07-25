@@ -43,7 +43,7 @@ import { CreditCardIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Loader2, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { useOutletContext } from 'react-router'
 
 type FilterMode = 'all' | 'active' | 'due-soon' | 'completed'
 

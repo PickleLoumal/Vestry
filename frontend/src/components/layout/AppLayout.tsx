@@ -52,7 +52,7 @@ import type {
   PointerEvent,
 } from 'react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import '@/components/ui/GlobalNav.css'
 import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar'
 import { DesktopNavigationControls } from '@/components/layout/DesktopNavigationControls'

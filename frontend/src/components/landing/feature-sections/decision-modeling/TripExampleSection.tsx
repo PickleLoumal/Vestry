@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 import { AttributedAnswerRenderer } from '@/components/widgets'
 import { DecisionModelingCarousel } from '../../DecisionModelingCarousel'

@@ -38,7 +38,7 @@ import type { MonthlySnapshot } from '@/shared/api/generated/model/monthlySnapsh
 import type { ResilienceFloor } from '@/shared/api/generated/model/resilienceFloor'
 import NumberFlow, { type Format } from '@number-flow/react'
 import { type ReactNode, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 
 const TOP_CATEGORY_COUNT = 5
 

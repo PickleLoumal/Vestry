@@ -1,7 +1,7 @@
 import educationReadingImageUrl from '@/assets/research/education-reading.png'
 import { LandingNav } from '@/components/landing/LandingNav'
 import { ArrowRight } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 const ARTICLES = [
   {

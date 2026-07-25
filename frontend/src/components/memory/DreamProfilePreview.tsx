@@ -5,7 +5,7 @@ import type { DreamProfileResponse } from '@/hooks/useCuratedMemory'
 import { Alert02Icon, BookOpen02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import ReactMarkdown from 'react-markdown'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import remarkGfm from 'remark-gfm'
 
 interface DreamProfilePreviewProps {

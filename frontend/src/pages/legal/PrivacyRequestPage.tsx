@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { LegalPageShell, LegalSection } from './LegalPageShell'
 
 export function PrivacyRequestPage() {

@@ -3,7 +3,7 @@ import { EducationMethodology } from '@/components/landing/EducationMethodology'
 import { LandingNav } from '@/components/landing/LandingNav'
 import { cn } from '@/lib/utils'
 import { useLayoutEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 
 type ResearchLanguage = 'en' | 'cn'
 

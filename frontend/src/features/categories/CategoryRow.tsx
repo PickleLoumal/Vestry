@@ -17,7 +17,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { CategorySelectionCheckbox } from './CategorySelectionCheckbox'
 import {
   CATEGORY_COLORS,

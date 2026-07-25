@@ -5,7 +5,7 @@ import type { BudgetPlanPace, BudgetPlanResponse } from '@/shared/api/budgetPlan
 import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 /** Prefill for `/chat?new=1&prefill=` when the user starts budget setup from Overview. */
 export const SET_MONTHLY_BUDGET_CHAT_PREFILL =

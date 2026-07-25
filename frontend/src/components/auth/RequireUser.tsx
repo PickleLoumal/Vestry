@@ -1,5 +1,5 @@
 import { useUserAuth } from '@/contexts/UserAuthContext'
-import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import { Navigate, Outlet, useLocation } from 'react-router'
 import { UserAuthLoadingShell } from './UserAuthLoadingShell'
 
 export function RequireUser() {

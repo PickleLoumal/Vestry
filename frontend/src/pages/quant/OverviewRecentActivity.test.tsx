@@ -1,7 +1,7 @@
 import { useTransactionsList } from '@/components/transactions/api'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { OverviewRecentActivity } from './OverviewRecentActivity'
 

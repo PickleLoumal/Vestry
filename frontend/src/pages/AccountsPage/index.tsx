@@ -61,7 +61,7 @@ import { Database01Icon, PlusSignIcon, WalletCardsIcon } from '@hugeicons/core-f
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 
 import { normalizeOpeningBalanceForAccountType } from './accountSemantics'
 
