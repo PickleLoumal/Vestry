@@ -283,7 +283,7 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
 
           <div className="globalnav-brand-container">
             <Link to="/" className="globalnav-brand" aria-label="Vestry home">
-              <VestryLogo className="globalnav-brand-logo" />
+              <VestryLogo className="globalnav-brand-logo" shape="rounded" />
             </Link>
           </div>
 
