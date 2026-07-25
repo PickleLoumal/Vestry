@@ -1,12 +1,13 @@
 # Vestry Desktop release runbook
 
-The root `VERSION` file is the single application version source. Before
-tagging, run `node desktop/scripts/sync-release-version.mjs X.Y.Z`, review and
+The root `VERSION` file is the single application version source. Before a
+release, run `node desktop/scripts/sync-release-version.mjs X.Y.Z`, review and
 commit the resulting `VERSION`, Python metadata, desktop package, and lockfile
-changes. Create the immutable Git tag `vX.Y.Z` from that commit. Release CI
-checks—rather than rewrites—every version source and the packaged
-`CFBundleShortVersionString`, and refuses to publish mismatched artifacts.
-Never move or reuse a release tag.
+changes. Do not create the Git tag manually. Release CI checks—rather than
+rewrites—every version source and the packaged `CFBundleShortVersionString`.
+Only after the signed DMG passes the clean-runner runtime checks does CI create
+the immutable private-source tag `vX.Y.Z`. A failed build therefore does not
+consume a version. Never move or reuse a tag that CI has created.
 
 The private `PickleLoumal/Vestry` repository remains the source of truth for
 code, commits, pull requests, Linear issue attribution, and immutable source
@@ -23,10 +24,13 @@ makes quoting and control-character corruption a release-time failure mode.
 
 ## Beta release
 
-1. Run the `Linear Release` workflow. Its first job creates or validates the
-   immutable private-source SemVer tag.
-2. The same workflow publishes the signed desktop build against that tag with
-   channel `beta`. For the first rollout, set the staged percentage to 10.
+1. Run the `Linear Release` workflow with channel `beta`. For the first
+   rollout, set the staged percentage to 10. Its first job validates the
+   unified SemVer and refuses a tag already owned by another commit.
+2. The packaging job assembles the runtime and performs a real embedded
+   PostgreSQL startup plus `vector` extension probe before signing. It then
+   signs, notarizes, verifies, and uploads the DMG, ZIP, and updater manifest as
+   one private workflow artifact.
 3. CI must pass desktop type checks/tests, desktop renderer contract checks,
    dependency audits, Python package checks, release-contract tests, signing,
    notarization, update-manifest checksum validation, and packaged-sidecar
@@ -35,12 +39,19 @@ makes quoting and control-character corruption a release-time failure mode.
    pinned CI-only packaging tools, fails at `critical`. Build-tool advisories
    must not be force-fixed through an unsupported downgrade or cross-major
    override.
-4. CI publishes the DMG, ZIP, and `beta-mac.yml` together as a GitHub
+4. A separate verification job downloads that exact workflow artifact, mounts
+   the DMG, validates Gatekeeper/notarization, starts the packaged sidecar,
+   authenticates, reads a ledger, and launches the Electron app. If this job
+   fails, use **Re-run failed jobs**: the successful signed packaging job and
+   its artifact are reused, so signing and notarization do not run again.
+5. After those checks pass, CI publishes the DMG, ZIP, and `beta-mac.yml`
+   together as a GitHub
    prerelease in the public `PickleLoumal/Vestry-Releases` repository. Do not
    upload or edit one of these files independently.
-5. Only after the public release succeeds does CI create or update the
+6. Only after the public release succeeds does CI create the immutable private
+   source tag, then create or update the
    completed Linear release and attach the public download link.
-6. Observe startup, migration backup, update download, crash-free sessions,
+7. Observe startup, migration backup, update download, crash-free sessions,
    and support reports for at least 24 hours before increasing the rollout to
    50%, then 100%.
 
@@ -67,9 +78,9 @@ Before widening a beta rollout:
 Stable builds use the same repository with updater channel `latest`, GitHub
 release type `release`, and desktop app configuration channel `stable`.
 Promote a tested commit by running the Linear release workflow with channel
-`stable`; it creates the new SemVer tag, waits for the signed public release,
-and only then completes the Linear release. Do not relabel a beta artifact as
-stable.
+`stable`; after clean-runner verification it creates the new SemVer tag, waits
+for the signed public release, and only then completes the Linear release. Do
+not relabel a beta artifact as stable.
 
 ## Rollback and hotfix
 

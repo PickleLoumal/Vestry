@@ -18,7 +18,7 @@ on:
         type: number
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: linear-release-${{ github.ref }}
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   prepare-release:
-    name: Prepare immutable release
+    name: Validate release version
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release_version.outputs.version }}
@@ -34,12 +34,12 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
 
@@ -57,33 +57,19 @@ jobs:
           node desktop/scripts/sync-release-version.mjs --check "$version"
 
           tag="v${version}"
-          tag_created=true
           if git rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null; then
             tagged_commit="$(git rev-list -n 1 "$tag")"
             if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
               echo "$tag already points to $tagged_commit; bump VERSION before releasing $GITHUB_SHA" >&2
               exit 1
             fi
-            tag_created=false
           fi
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "tag_created=$tag_created" >> "$GITHUB_OUTPUT"
-
-      - name: Tag the validated release version
-        if: steps.release_version.outputs.tag_created == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag="${{ steps.release_version.outputs.tag }}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "$tag" "$GITHUB_SHA"
-          git push origin "$tag"
 
   package-macos:
-    name: Publish signed macOS ${{ inputs.channel || 'beta' }}
+    name: Package signed macOS ${{ inputs.channel || 'beta' }}
     needs: prepare-release
     runs-on: macos-15
     timeout-minutes: 90
@@ -94,7 +80,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
 
@@ -120,12 +106,8 @@ jobs:
             echo "${RELEASE_REPOSITORY} must remain public so packaged apps can update without a repository credential." >&2
             exit 1
           }
-          default_branch="$(gh api "repos/${RELEASE_REPOSITORY}" --jq '.default_branch')"
-          test -n "$default_branch"
-          echo "RELEASE_DEFAULT_BRANCH=$default_branch" >> "$GITHUB_ENV"
-
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
@@ -144,14 +126,10 @@ jobs:
             exit 1
           fi
           tagged_commit="$(git rev-list -n 1 "$RELEASE_TAG" 2>/dev/null || true)"
-          test -n "$tagged_commit" || {
-            echo "Release tag $RELEASE_TAG was not found in the private source repository." >&2
-            exit 1
-          }
-          test "$tagged_commit" = "$GITHUB_SHA" || {
+          if [[ -n "$tagged_commit" && "$tagged_commit" != "$GITHUB_SHA" ]]; then
             echo "Release tag $RELEASE_TAG points to $tagged_commit, not workflow commit $GITHUB_SHA." >&2
             exit 1
-          }
+          fi
           version="${RELEASE_TAG#v}"
           node desktop/scripts/sync-release-version.mjs --check "$version"
           [[ "$RELEASE_CHANNEL" == "beta" || "$RELEASE_CHANNEL" == "stable" ]] || {
@@ -186,8 +164,6 @@ jobs:
           SUPABASE_URL_VALUE: ${{ secrets.VITE_SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY_VALUE: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           RENDERER_DSN: ${{ secrets.VITE_SENTRY_DSN }}
-          SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
-          SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
           RELEASES_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -201,7 +177,7 @@ jobs:
             "$SENTRY_DESKTOP_DSN_VALUE" "$SENTRY_SIDECAR_DSN_VALUE" \
             "$CERTIFICATE_PASSWORD" "$APPLE_KEY" "$APPLE_KEY_ID" "$APPLE_ISSUER" \
             "$SUPABASE_URL_VALUE" "$SUPABASE_PUBLISHABLE_KEY_VALUE" \
-            "$RENDERER_DSN" "$SMOKE_EMAIL" "$SMOKE_PASSWORD" "$RELEASES_TOKEN"; do
+            "$RENDERER_DSN" "$RELEASES_TOKEN"; do
             test -n "$value" || { echo "A required desktop release secret is missing" >&2; exit 1; }
           done
 
@@ -271,6 +247,7 @@ jobs:
 
       - name: Validate bundled Python runtime and desktop contracts
         run: |
+          bash desktop/scripts/verify-runtime-resources.sh
           desktop/resources/python/bin/python3 -m pip check
           desktop/resources/python/bin/python3 -m pytest -q \
             tests/test_ai_usage.py \
@@ -345,6 +322,84 @@ jobs:
           test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
           test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
 
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: vestry-macos-${{ env.RELEASE_CHANNEL }}-${{ github.sha }}
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.yml
+          if-no-files-found: error
+          retention-days: 14
+
+  verify-macos:
+    name: Verify signed macOS ${{ inputs.channel || 'beta' }}
+    needs:
+      - prepare-release
+      - package-macos
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
+      RELEASE_REPOSITORY: PickleLoumal/Vestry-Releases
+      RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+
+    steps:
+      - name: Check out release commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - name: Download signed release artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: vestry-macos-${{ env.RELEASE_CHANNEL }}-${{ github.sha }}
+          path: desktop/release
+
+      - name: Validate smoke-test secrets
+        shell: bash
+        env:
+          SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
+          SMOKE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SMOKE_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          for value in "$SMOKE_EMAIL" "$SMOKE_PASSWORD" "$SMOKE_SUPABASE_URL" "$SMOKE_SUPABASE_KEY"; do
+            test -n "$value" || {
+              echo "A required desktop smoke-test secret is missing" >&2
+              exit 1
+            }
+          done
+
+      - name: Install signed DMG for verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          mount_point="${RUNNER_TEMP}/vestry-dmg"
+          install_root="${RUNNER_TEMP}/Applications"
+          mkdir -p "$mount_point" "$install_root"
+          hdiutil attach "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg" \
+            -nobrowse -readonly -mountpoint "$mount_point"
+          trap 'hdiutil detach "$mount_point" -force >/dev/null 2>&1 || true' EXIT
+          ditto "$mount_point/Vestry.app" "$install_root/Vestry.app"
+
+      - name: Verify downloaded signed application
+        shell: bash
+        run: |
+          set -euo pipefail
+          installed_app="${RUNNER_TEMP}/Applications/Vestry.app"
+          codesign --verify --deep --strict "$installed_app"
+          xcrun stapler validate "$installed_app"
+          spctl --assess --type execute --verbose=2 "$installed_app"
+          packaged_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+            "$installed_app/Contents/Info.plist")"
+          test "$packaged_version" = "$RELEASE_VERSION"
+
       - name: Smoke-test packaged local runtime
         shell: bash
         env:
@@ -354,7 +409,7 @@ jobs:
           SMOKE_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           set -euo pipefail
-          app_root="desktop/release/mac-arm64/Vestry.app/Contents"
+          app_root="${RUNNER_TEMP}/Applications/Vestry.app/Contents"
           smoke_home="${RUNNER_TEMP}/vestry-desktop-smoke"
           smoke_log="${RUNNER_TEMP}/vestry-desktop-smoke.log"
           smoke_port=38642
@@ -412,28 +467,19 @@ jobs:
             -b "vestry_desktop_startup=release-smoke-token" \
             "http://127.0.0.1:${smoke_port}/ledgers" >/dev/null
 
-      - name: Install and launch signed DMG on the clean runner
+      - name: Launch installed application
         shell: bash
         run: |
           set -euo pipefail
-          mount_point="${RUNNER_TEMP}/vestry-dmg"
-          install_root="${RUNNER_TEMP}/Applications"
+          installed_app="${RUNNER_TEMP}/Applications/Vestry.app"
           app_log="${RUNNER_TEMP}/vestry-installed-app.log"
-          mkdir -p "$mount_point" "$install_root"
-          hdiutil attach "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg" \
-            -nobrowse -readonly -mountpoint "$mount_point"
+          "$installed_app/Contents/MacOS/Vestry" >"$app_log" 2>&1 &
+          app_pid=$!
           cleanup() {
-            if [[ -n "${app_pid:-}" ]]; then
-              kill "$app_pid" 2>/dev/null || true
-              wait "$app_pid" 2>/dev/null || true
-            fi
-            hdiutil detach "$mount_point" -force >/dev/null 2>&1 || true
+            kill "$app_pid" 2>/dev/null || true
+            wait "$app_pid" 2>/dev/null || true
           }
           trap cleanup EXIT
-          ditto "$mount_point/Vestry.app" "$install_root/Vestry.app"
-          spctl --assess --type execute --verbose=2 "$install_root/Vestry.app"
-          "$install_root/Vestry.app/Contents/MacOS/Vestry" >"$app_log" 2>&1 &
-          app_pid=$!
           for _ in {1..45}; do
             kill -0 "$app_pid"
             if [[ -f "${HOME}/Library/Application Support/Vestry/pgdata/PG_VERSION" ]]; then
@@ -444,17 +490,6 @@ jobs:
           tail -n 200 "$app_log" >&2
           exit 1
 
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: vestry-macos-${{ env.RELEASE_CHANNEL }}-${{ github.sha }}
-          path: |
-            desktop/release/*.dmg
-            desktop/release/*.zip
-            desktop/release/*.yml
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Publish GitHub release and updater feed
         shell: bash
         env:
@@ -462,6 +497,8 @@ jobs:
         run: |
           set -euo pipefail
           tag="$RELEASE_TAG"
+          RELEASE_DEFAULT_BRANCH="$(gh api "repos/${RELEASE_REPOSITORY}" --jq '.default_branch')"
+          test -n "$RELEASE_DEFAULT_BRANCH"
           manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
           assets=(
             "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
@@ -496,21 +533,39 @@ jobs:
             gh release create "$tag" "${assets[@]}" "${release_args[@]}"
           fi
 
+      - name: Finalize immutable source tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          tagged_commit="$(git rev-list -n 1 "$tag" 2>/dev/null || true)"
+          if [[ -n "$tagged_commit" ]]; then
+            test "$tagged_commit" = "$GITHUB_SHA" || {
+              echo "$tag already points to $tagged_commit, not verified commit $GITHUB_SHA" >&2
+              exit 1
+            }
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "$tag"
+
   linear-release:
     name: Complete Linear release
     needs:
       - prepare-release
-      - package-macos
+      - verify-macos
     runs-on: ubuntu-latest
 
     steps:
       - name: Check out release commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
 
       - name: Sync completed release to Linear
-        uses: linear/linear-release-action@v0
+        uses: linear/linear-release-action@3858a5d7892435dc63302ac76b0cdb587435caa9 # v0
         with:
           access_key: ${{ secrets.LINEAR_ACCESS_KEY }}
           name: Release ${{ needs.prepare-release.outputs.version }}

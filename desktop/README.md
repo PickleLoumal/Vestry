@@ -100,15 +100,16 @@ dev database escape hatch).
 ## Packaging
 
 ```bash
-npm run prepare:resources   # assembles resources/{backend,python,frontend,pg}
+npm run prepare:resources   # assembles resources/{backend,python,frontend,pg,.dylibs}
 npm run dist                # electron-builder → release/Vestry-<ver>-<arch>.dmg
 ```
 
-`prepare-resources.sh` downloads python-build-standalone (relocatable
-CPython), installs `requirements.txt` + the extra runtime deps into it,
-extracts PostgreSQL + pgvector from the `pgembed` wheel, rebuilds the
-frontend in `local_app` mode, and rsyncs the backend source. Everything
-ships in `Resources/` outside the asar so binaries stay executable.
+`prepare-resources.sh` downloads a checksum-verified
+python-build-standalone runtime (relocatable CPython), installs
+`requirements.txt`, extracts PostgreSQL + pgvector and the loader-relative
+`.dylibs` from the pinned `pgembed` wheel, rebuilds the frontend in
+`local_app` mode, and rsyncs the backend source. Everything ships in
+`Resources/` outside the asar so binaries stay executable.
 
 Release builds are signed with Developer ID, hardened-runtime enabled, and
 notarized. The `Desktop Beta` workflow fails closed when its signing,

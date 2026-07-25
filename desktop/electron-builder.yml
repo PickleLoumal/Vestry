@@ -1,7 +1,7 @@
 # electron-builder configuration for the Vestry macOS desktop app.
 #
 # Prerequisite: run `npm run prepare:resources` first — it assembles
-# resources/{backend,python,frontend,pg} which are shipped OUTSIDE the
+# resources/{backend,python,frontend,pg,.dylibs} which are shipped OUTSIDE the
 # asar so the Python sidecar and PostgreSQL binaries stay executable.
 #
 # Release CI supplies CSC_LINK / CSC_KEY_PASSWORD plus App Store Connect API
@@ -31,6 +31,8 @@ extraResources:
     to: frontend
   - from: resources/pg
     to: pg
+  - from: resources/.dylibs
+    to: .dylibs
   - from: config/app-config.json
     to: app-config.json
 

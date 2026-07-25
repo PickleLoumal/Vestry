@@ -1,6 +1,7 @@
 """Static contract for signed desktop packaging and private source maps."""
 
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,9 +107,48 @@ def test_python_standalone_uses_upstream_macos_architecture_names() -> None:
         encoding="utf-8"
     )
 
-    assert 'arm64) PBS_ARCH="aarch64"' in prepare
-    assert 'x86_64) PBS_ARCH="x86_64"' in prepare
+    assert 'arm64)\n    PBS_ARCH="aarch64"' in prepare
+    assert 'x86_64)\n    PBS_ARCH="x86_64"' in prepare
     assert 'PBS_TRIPLE="${PBS_ARCH}-apple-darwin"' in prepare
+    assert 'PBS_TAG="20260718"' in prepare
+    assert 'PBS_PYTHON="3.12.13"' in prepare
+    assert "shasum -a 256 --check" in prepare
+    assert "curl --proto '=https' --tlsv1.2" in prepare
+
+
+def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
+        encoding="utf-8"
+    )
+    builder = (ROOT / "desktop/electron-builder.yml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
+        encoding="utf-8"
+    )
+    runtime_verifier = (
+        ROOT / "desktop/scripts/verify-runtime-resources.sh"
+    ).read_text(encoding="utf-8")
+
+    assert "pgembed==0.2.0" in requirements
+    assert 'PG_DYLIB_ROOT="$PG_PACKAGE_ROOT/.dylibs"' in prepare
+    assert 'rsync -a "$PG_DYLIB_ROOT/" "$RESOURCES/.dylibs/"' in prepare
+    assert '"$RESOURCES/pg/bin/initdb" --version' in prepare
+    assert "from: resources/.dylibs\n    to: .dylibs" in builder
+    for tool in (
+        "initdb",
+        "postgres",
+        "pg_isready",
+        "psql",
+        "createdb",
+        "pg_dump",
+        "pg_restore",
+    ):
+        assert tool in runtime_verifier
+    assert "postgres.ensure_running()" in runtime_verifier
+    assert '"vector"' in runtime_verifier
+    assert workflow.index("verify-runtime-resources.sh") < workflow.index(
+        "Upload Electron source maps, sign, notarize, and package"
+    )
 
 
 def test_desktop_main_validates_ipc_senders_and_denies_permissions() -> None:
@@ -157,6 +197,9 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     secret_preflight = workflow.split("- name: Validate release secrets", 1)[1].split(
         "- name: Install JavaScript dependencies", 1
     )[0]
+    smoke_preflight = workflow.split("- name: Validate smoke-test secrets", 1)[
+        1
+    ].split("- name: Install signed DMG for verification", 1)[0]
 
     assert "npm run build --prefix desktop" in workflow
     assert "npm run sentry:sourcemaps --prefix desktop" in workflow
@@ -187,7 +230,11 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert '"$app_resources/python"' in workflow
     assert '"$app_resources/pg"' in workflow
     assert "-name '*.map'" in workflow
-    assert "contents: write" in workflow
+    assert "permissions:\n  contents: read" in workflow
+    verify_job = workflow.split("  verify-macos:", 1)[1].split(
+        "  linear-release:", 1
+    )[0]
+    assert "permissions:\n      contents: write" in verify_job
     assert "sync-release-version.mjs" in workflow
     assert "npm run typecheck --prefix desktop" in workflow
     assert "npm run test:desktop-release --prefix frontend" in workflow
@@ -211,9 +258,12 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     ) in workflow
     assert "prepare-update-manifest.mjs" in workflow
     assert "Smoke-test packaged local runtime" in workflow
-    assert "Install and launch signed DMG on the clean runner" in workflow
-    assert "DESKTOP_SMOKE_EMAIL" in secret_preflight
-    assert "DESKTOP_SMOKE_PASSWORD" in secret_preflight
+    assert "Install signed DMG for verification" in workflow
+    assert "Launch installed application" in workflow
+    assert "DESKTOP_SMOKE_EMAIL" not in secret_preflight
+    assert "DESKTOP_SMOKE_PASSWORD" not in secret_preflight
+    assert "DESKTOP_SMOKE_EMAIL" in smoke_preflight
+    assert "DESKTOP_SMOKE_PASSWORD" in smoke_preflight
     assert '"http://127.0.0.1:${smoke_port}/ledgers"' in workflow
     assert "gh release create" in workflow
     assert "echo latest || echo beta" in workflow
@@ -233,10 +283,31 @@ def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
     assert "workflow_call" not in workflow
     assert "needs: prepare-release" in workflow
     assert "RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}" in workflow
-    assert "uses: linear/linear-release-action@v0" in workflow
+    assert (
+        "uses: linear/linear-release-action@3858a5d7892435dc63302ac76b0cdb587435caa9"
+        in workflow
+    )
     assert "package-macos" in workflow
+    assert "verify-macos" in workflow
+    assert workflow.index("Smoke-test packaged local runtime") < workflow.index(
+        "Publish GitHub release and updater feed"
+    )
+    assert workflow.index("Publish GitHub release and updater feed") < workflow.index(
+        "Finalize immutable source tag"
+    )
     assert "Complete Linear release" in workflow
     assert "release_level" not in workflow
+
+
+def test_release_actions_are_pinned_to_immutable_commits() -> None:
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
+        encoding="utf-8"
+    )
+    action_refs = re.findall(r"^\s+uses:\s+([^#\s]+)", workflow, flags=re.MULTILINE)
+
+    assert action_refs
+    for action_ref in action_refs:
+        assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", action_ref), action_ref
 
 
 def test_release_feed_is_real_and_uses_an_explicit_beta_channel() -> None:
@@ -245,7 +316,7 @@ def test_release_feed_is_real_and_uses_an_explicit_beta_channel() -> None:
     assert "VESTRY_GITHUB_OWNER" not in builder
     assert "VESTRY_GITHUB_REPO" not in builder
     assert "owner: PickleLoumal" in builder
-    assert "repo: Vestry" in builder
+    assert "repo: Vestry-Releases" in builder
     assert "channel: beta" in builder
     assert "releaseType: prerelease" in builder
 
