@@ -264,7 +264,17 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "DESKTOP_SMOKE_PASSWORD" not in secret_preflight
     assert "DESKTOP_SMOKE_EMAIL" in smoke_preflight
     assert "DESKTOP_SMOKE_PASSWORD" in smoke_preflight
-    assert '"http://127.0.0.1:${smoke_port}/ledgers"' in workflow
+    # The smoke sequence lives in a shared script so CI and local runs stay
+    # identical; the workflow must invoke it against the installed .app and
+    # the script must keep the auth-exchange and ledger read steps.
+    assert "bash desktop/scripts/smoke-packaged.sh" in workflow
+    assert '--app "${RUNNER_TEMP}/Applications/Vestry.app"' in workflow
+    smoke_script = (ROOT / "desktop/scripts/smoke-packaged.sh").read_text(
+        encoding="utf-8"
+    )
+    assert 'SUPABASE_URL="$SMOKE_SUPABASE_URL"' in smoke_script
+    assert '-X POST "http://127.0.0.1:${smoke_port}/auth/session"' in smoke_script
+    assert '"http://127.0.0.1:${smoke_port}/ledgers"' in smoke_script
     assert "gh release create" in workflow
     assert "echo latest || echo beta" in workflow
     assert 'manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]]' in workflow
