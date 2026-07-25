@@ -1,0 +1,12 @@
+{
+  "title": "Currency",
+  "defaultOpen": true,
+  "collapsible": true,
+  "pages": [
+    "index",
+    "native-and-reporting",
+    "foreign-currency-activity",
+    "exchange-rates-and-valuation",
+    "vestry-intelligence"
+  ]
+}

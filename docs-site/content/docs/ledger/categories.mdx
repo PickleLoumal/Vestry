@@ -1,102 +1,297 @@
 ---
 title: Categories
-description: Build and maintain the hierarchical income and expense classification used across the ledger.
+description: Organize transactions, budgets, and recurring obligations with a consistent income and expense taxonomy.
 ---
 
-Open **Settings → Categories**. Categories are hierarchical: a parent group contains child labels used to classify transactions and recurring records.
+Categories describe the economic purpose of money entering or leaving your ledger. They organize transactions, support budget and spending analysis, and give recurring financial records a stable classification.
 
-## Understand category identity
+Open **Core Ledger → Categories** to view and maintain the category tree.
 
-A category path such as **Food → Groceries** is more precise than the leaf name alone. Vestry allows the same leaf name under different parents, but not duplicate leaf names under the same parent.
+## Overview
 
-For example, both paths can be meaningful:
+Each category belongs to either **Expense** or **Income**.
 
-- **Personal → Software**
-- **Business → Software**
+- Expense categories describe where money went, such as Housing, Groceries, or Insurance.
+- Income categories describe where money came from, such as Salary, Business revenue, or Investment income.
+- Transfers move value between accounts and do not use an income or expense category.
 
-The category's identity and path—not only its visible name—determine classification.
+A transaction has one primary category. Use [tags](#categories-and-tags) when you need an additional dimension that can cut across several categories.
 
-## Find a category
+## Groups, labels, and paths
 
-Use search and type filters to narrow the tree. Expand parent groups to inspect child labels. Clear filters before reordering if the full hierarchy is not visible.
+Vestry supports one level of category nesting.
+
+A **group** is a root category that contains child labels. A **label** is the category selected for a transaction or recurring record.
+
+For example:
+
+- **Food**
+  - **Groceries**
+  - **Dining out**
+
+The complete identity of the second label is **Food / Dining out**.
+
+The path matters because the same label name can exist under different groups:
+
+- **Personal / Software**
+- **Business / Software**
+
+Vestry stores a stable category ID with each record. Renaming a category changes its displayed path but does not detach the records already assigned to it.
+
+A root category without children behaves as a selectable category. After a root contains child labels, the transaction picker uses the children and treats the root as navigation and reporting structure.
 
 ## Create a group
 
-### Choose the category type
+Select **New group** from the Categories toolbar.
 
-Work in the income or expense tree where the group belongs.
+Enter a name, choose **Expense** or **Income**, optionally add a description and color, then save.
 
-### Select the create action
+Use groups for durable financial areas such as:
 
-Choose to create a **group** rather than a label.
+- Housing;
+- Food;
+- Transport;
+- Work and taxes;
+- Income sources.
 
-### Enter a distinct name
-
-Use a durable concept such as Housing, Food, Compensation, or Business operations.
-
-### Save and add labels
-
-A group organizes labels; transactions should use the appropriate selectable leaf.
+A group and every label inside it must use the same income or expense type.
 
 ## Create a label
 
-Choose a parent group, create a label, and enter a name that describes a transaction purpose. Confirm it appears under the intended parent before using it in transactions, budgets, subscriptions, or installments.
+Select **New label**, then choose the group that should contain it.
 
-## Rename a category
+Enter:
 
-Use inline editing or the row action, change the name, and save. Renaming keeps the category identity and dependent records associated with it.
+- a distinct label name;
+- an optional description;
+- a color.
 
-Before renaming, consider whether the new name still accurately describes historical activity. Create a new category instead when the meaning itself has changed.
+The group determines the full path and income or expense type. Vestry does not allow two labels with the same name under the same parent, but the same leaf name can appear under different groups.
+
+Descriptions are searchable in the Categories workspace. Use them to record the intended boundary of a label when the name alone could be ambiguous.
+
+For example, a description for **Business / Software** might clarify that it includes software purchased for paid work but excludes personal media subscriptions.
+
+Category descriptions currently guide human maintenance and search. Transaction suggestions rely on category identity, path, and ledger history rather than treating a description as an automatic classification rule.
+
+## Apply a category
+
+When adding or editing an expense or income transaction, open the category picker and select the appropriate label.
+
+The picker:
+
+- separates income and expense choices according to the transaction type;
+- shows groups and their child labels;
+- displays the full path when needed to distinguish similar names;
+- supports searching the available labels;
+- allows a transaction to remain uncategorized.
+
+Changing a transaction from Expense to Income clears an incompatible category. Transfers do not retain a category.
+
+For subscriptions and installments, select an expense leaf that describes the recurring obligation. These records require a valid expense category from the active ledger.
+
+## Category suggestions
+
+When you enter a transaction description, Vestry can suggest a category from your existing ledger.
+
+The suggestion process uses recent similar transactions as evidence. It compares the normalized description, matched terms, amount proximity, recency, and relevant transaction context. If the recent sample is too small, Vestry can inspect a broader portion of transaction history.
+
+When historical evidence already points clearly to one category, Vestry uses that result directly. Otherwise, a model can rank the valid choices supplied by the ledger.
+
+The model cannot create an arbitrary category or invent an ID. A suggested category must:
+
+- exist in the active ledger;
+- match the transaction's income or expense type;
+- come from the canonical list provided for the request.
+
+Vestry only surfaces an actionable suggestion when there is enough support and the category field has not already been changed manually. Review the suggestion before saving; your selection remains authoritative.
+
+## Categories in Vestry Intelligence
+
+When Vestry Intelligence prepares a transaction, it can use a category ID, a complete path, or an unambiguous name.
+
+Resolution follows a conservative order:
+
+1. use a valid category ID when one is already known;
+2. match an exact complete path such as **Business / Software**;
+3. match a leaf name only when that name identifies one category within the transaction type.
+
+If **Software** exists under several groups, Vestry should use the complete path or ask which one you mean. It should not silently select the first matching label.
+
+Vestry normally proposes the most specific supported label. If a proposal uses a broad root category, refine the category in the proposal before approval when a more precise child label is available.
+
+A category suggestion is not permission to change the ledger. Review the category alongside the amount, account, type, date, and description before approving the financial proposal.
+
+## Find and inspect categories
+
+Use the search field to match category names or descriptions. Use the type filter to show:
+
+- all categories;
+- Expense categories;
+- Income categories.
+
+Expand a group to inspect its labels.
+
+The Categories table also shows:
+
+- transaction count;
+- when the category was last applied to a transaction;
+- when the category was created.
+
+Open the row menu and select **View transactions** to inspect records assigned to that category. When viewing or analyzing a group, Vestry can include its child categories in the result.
+
+## Rename and describe categories
+
+Edit the name or description directly in the category row. Select a row and press **E** to focus its name.
+
+Renaming preserves the category's stable identity and existing financial relationships. The updated path appears in transaction views and reports after the change.
+
+Rename when the wording has improved but the economic meaning is unchanged. Create a new category when the new name would represent a materially different kind of activity.
+
+Changing a description does not reclassify existing transactions.
+
+## Change category colors
+
+Select the category marker to choose a color.
+
+Color is a visual aid used to distinguish groups and labels. It does not change category identity, matching rules, transaction totals, or budget calculations.
 
 ## Reorder categories
 
-Use the available reorder controls to change presentation order within the valid tree. Reordering changes navigation and display, not financial totals.
+Drag categories to change their display order.
+
+You can:
+
+- reorder siblings within the same group;
+- move a label into another compatible root group;
+- return a label to the root level.
+
+Clear search and type filters before performing a structural reorder so the complete destination and sibling order are visible.
+
+Categories cannot be nested beyond one parent level. A group that still contains labels cannot itself be moved under another group.
+
+Reordering within the same parent only changes presentation. Moving a label to another group changes its full path.
 
 ## Move categories in bulk
 
-### Select the rows
+Select category rows to open the bulk action bar, then choose **Change group**.
 
-Use category selection checkboxes. Confirm the selection includes only compatible items.
+All selected categories must be compatible with the destination:
 
-### Choose Move
+- the destination must be a root category;
+- the destination must use the same income or expense type;
+- a category cannot be moved into itself;
+- a group must have its children moved first.
 
-Select the destination parent.
+Review the resulting paths after the operation.
 
-### Check for name conflicts
+If a selected category already has financial history or active dependencies, Vestry can block a move that would change its classification structure.
 
-The destination cannot contain a child label with the same name.
+## Filter and analyze by category
 
-### Confirm and inspect paths
+Category filters use stable IDs rather than visible names.
 
-Verify each moved label now appears under the correct group. Its path has changed, so filters and reporting will display the new hierarchy.
+Filtering by a label returns records assigned to that exact category. Filtering by a group can include the complete subtree, so a Food filter can include both **Food / Groceries** and **Food / Dining out**.
+
+The same hierarchy supports:
+
+- transaction lists and summaries;
+- spending breakdowns;
+- category-based analytics;
+- budget comparisons;
+- financial analysis performed by Vestry Intelligence.
+
+Renaming a category therefore does not lose historical continuity. Moving it changes the displayed path but does not create a new financial record.
+
+## Categories across financial records
+
+Categories are shared ledger identities, not labels stored independently by each feature.
+
+They can be referenced by:
+
+- transactions;
+- journal entries and postings;
+- budgets;
+- subscriptions;
+- installments.
+
+Expense categories are budgetable by default. Income categories are not used as expense budget scopes.
+
+Subscriptions and installments require an expense leaf. Budget and analytical views can use a broader category scope when a parent-level rollup is appropriate.
+
+Changing a category can therefore affect how several parts of Vestry display and group existing records, even though it does not change their amounts.
 
 ## Delete categories
 
-Deletion can be blocked when a category is referenced by:
+Delete a category from its row menu, or select several categories and choose **Delete selected**.
 
-- transactions or ledger history;
+Deletion is permanent and Vestry does not currently provide category archive or merge actions.
+
+Vestry blocks deletion when a category is still required by:
+
+- child categories not included in the deletion;
+- transactions;
+- journal entries or postings;
 - budgets;
 - subscriptions;
-- installments;
-- journal records;
-- child categories not included in the operation.
+- installments.
 
-When blocked, do not try to bypass the dependency:
+When deletion is blocked:
 
 1. read the dependency message;
-2. decide whether historical records should keep the category;
-3. reclassify editable dependent records when appropriate;
-4. move child labels before deleting a group;
-5. retry only after the category is no longer required.
+2. inspect the category's transactions and related financial records;
+3. reclassify records that should use another category;
+4. move or include remaining child labels;
+5. retry only when the category no longer carries required history.
 
-Bulk delete follows the same rules. Selecting a group does not automatically make dependent history disposable.
+Bulk deletion is atomic. If any category in the selected set is invalid or still required, Vestry rejects the operation instead of partially deleting the selection.
 
-## Category maintenance practices
+## Categories and tags
 
-- Prefer a stable two-level hierarchy over frequent renaming.
-- Use categories for economic purpose and tags for a second analytical dimension.
+Use a category for the transaction's primary economic purpose. Use a tag for a secondary analytical dimension.
+
+For example:
+
+- category: **Food / Dining out**
+- tag: **Business**
+
+This keeps the financial taxonomy stable while allowing the same business or personal dimension to span transport, software, dining, and other categories.
+
+Do not create parallel categories solely to reproduce a dimension already represented by a tag.
+
+## Maintain a useful category system
+
+- Prefer stable groups with specific child labels.
 - Keep income and expense concepts separate.
-- Do not create a new spelling variant when the intended category already exists.
-- Review uncategorized or low-confidence imports before posting them.
+- Use complete paths when duplicate leaf names exist.
+- Give ambiguous labels a concise description.
+- Reuse an existing category instead of creating spelling variants.
+- Use categories for economic purpose and tags for cross-cutting context.
+- Review uncategorized transactions rather than creating speculative labels.
+- Avoid frequent structural moves after a category has accumulated financial history.
 
-Historical dependencies are intentional. A blocked deletion protects the meaning of earlier reports and recurring rules. Renaming, moving, or retiring a category is often safer than removing its identity.
+A useful category tree is detailed enough to support decisions but stable enough to preserve comparisons over time.
+
+## Common problems
+
+### A label does not appear in the transaction picker
+
+Confirm that its type matches the transaction. Expense transactions cannot use income categories, and income transactions cannot use expense categories.
+
+If the category is a populated group, select one of its child labels. Transfers do not use categories.
+
+### A category name is ambiguous
+
+Use its complete path. **Business / Software** and **Personal / Software** are separate category identities.
+
+### A category cannot be moved
+
+The destination may have the wrong type, the move may create a third level, the selected group may still contain children, or the category may already have protected financial dependencies.
+
+### A category cannot be deleted
+
+Inspect its child labels and dependent transactions, budgets, subscriptions, installments, journal entries, and postings. Reclassify editable records rather than attempting to bypass dependency protection.
+
+### A suggestion is not shown
+
+Vestry may not have enough relevant history, the description may be too broad, or you may already have selected a category manually. Choose the correct label directly; a suggestion is optional and never required to save the transaction.

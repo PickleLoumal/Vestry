@@ -1,0 +1,121 @@
+---
+title: Currency
+description: Understand how Vestry records native money, preserves settlement facts, and converts values for consolidated reporting.
+---
+
+Currency in Vestry is part of the ledger model. It determines how an account stores money, how a transaction settles, and how values from different accounts become comparable in financial views.
+
+The most important distinction is between a recorded amount and a converted value. Vestry preserves the amount that belongs to the financial event, then converts it only where a consolidated view or analysis requires a common currency.
+
+## The currency model
+
+Vestry uses three related layers.
+
+| Layer | What it represents | Example |
+| --- | --- | --- |
+| Native money | The amount stored by an account in the currency maintained by the institution | A USD account holds `1,000 USD` |
+| Original and settled money | The two sides of a foreign-currency purchase or transfer | A card purchase is billed as `100 USD` and settles as `780 HKD` |
+| Reporting value | A converted value used to compare and consolidate records | The USD account contributes an HKD value to net worth |
+
+These layers are not interchangeable.
+
+A reporting value does not replace the native balance. A market reference rate does not replace the amount that actually settled. Changing a reporting view does not rewrite the original transaction.
+
+## Native money is the ledger fact
+
+Every account has one native currency. Its opening balance and postings use that currency.
+
+For example, if a bank maintains an account in USD:
+
+- the opening balance is recorded in USD;
+- deposits and withdrawals affecting that account settle in USD;
+- the current native balance is calculated in USD;
+- Vestry may separately show what the position contributes in the reporting currency.
+
+Choose the currency maintained by the bank, card issuer, broker, lender, or other institution. Do not choose a different currency merely to make an Overview total look simpler.
+
+Read [Native and reporting currency](/docs/ledger/currency/native-and-reporting) for account setup and consolidated reporting.
+
+## Foreign-currency activity has two facts
+
+When an event begins in one currency and settles in another, Vestry can preserve:
+
+- the original amount and currency;
+- the settled amount and currency;
+- the executed exchange rate implied by those amounts;
+- an applicable market reference rate;
+- any separately recorded FX fee;
+- the difference between actual and reference settlement when available.
+
+For a cross-currency transfer, the destination amount is not an estimate. Enter the amount that actually arrived in the destination account.
+
+Read [Foreign purchases and transfers](/docs/ledger/currency/foreign-currency-activity) for the complete recording workflow.
+
+## Reporting currency makes values comparable
+
+Your ledger has one reporting currency. Vestry uses it where multiple currencies must be presented together, including:
+
+- account overview values;
+- assets, liabilities, and net worth;
+- income, expense, and cash-flow summaries;
+- budget execution;
+- financial diagnostics and projections;
+- selected Vestry Intelligence analyses.
+
+The conversion date depends on what the value means:
+
+- posted income and expense use the activity date;
+- a current account position uses the current business date;
+- a future obligation uses the latest available quote because its future closing rate does not yet exist.
+
+This means a current reporting value can move when exchange rates move even when the native account balance has not changed.
+
+Read [Exchange rates and valuation](/docs/ledger/currency/exchange-rates-and-valuation) before comparing a historical flow with a current position.
+
+## Amount precision follows the currency
+
+Vestry validates amounts using the supported precision of the selected currency. Not every currency uses two decimal places.
+
+For example:
+
+- JPY is recorded without fractional minor units;
+- HKD and USD normally use two;
+- KWD supports three.
+
+If an amount is rejected, check the selected currency and remove unsupported decimal places. Do not round one side of a cross-currency transfer merely to force it to equal the other side.
+
+## When rates are unavailable
+
+Vestry does not treat a missing exchange rate as `1`.
+
+Depending on the surface, a missing rate can result in:
+
+- a partial consolidated total;
+- an **FX pending** state;
+- a request for additional settlement information;
+- a transaction or scheduled posting remaining incomplete;
+- an analysis explaining that the currencies could not be combined.
+
+The original amount and currency remain meaningful even when a converted value is unavailable.
+
+## Where currency appears
+
+| Surface | Primary currency behavior |
+| --- | --- |
+| Accounts | Stores the native balance and can show a reporting value |
+| Transactions | Preserves the recorded amount and foreign-currency settlement |
+| Credit-card payments | Keeps the funding amount and the amount applied to the card |
+| Goals | Keeps the source debit and Goal credit when currencies differ |
+| Subscriptions | Preserves the billing currency and settles generated charges into the account currency |
+| Installments | Keeps the contractual currency and settlement amount |
+| Budgeting | Compares eligible spending in the ledger reporting currency |
+| Vestry Intelligence | Separates ledger facts, calculated conversions, and external market rates |
+
+The feature that owns a financial record remains the place to change it. Currency does not bypass a Goal, statement, subscription, installment, or proposal workflow.
+
+## Continue
+
+- [Native and reporting currency](/docs/ledger/currency/native-and-reporting)
+- [Foreign purchases and transfers](/docs/ledger/currency/foreign-currency-activity)
+- [Exchange rates and valuation](/docs/ledger/currency/exchange-rates-and-valuation)
+- [Currency with Vestry Intelligence](/docs/ledger/currency/vestry-intelligence)

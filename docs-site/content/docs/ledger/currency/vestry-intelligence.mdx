@@ -1,0 +1,173 @@
+---
+title: Currency with Vestry Intelligence
+description: Ask currency-aware financial questions while keeping ledger facts, calculations, market rates, and proposed changes separate.
+---
+
+Vestry Intelligence can interpret multi-currency ledger records, retrieve exchange-rate context, calculate comparable values, and prepare controlled financial changes for approval.
+
+The quality of the answer depends on keeping four kinds of information separate:
+
+- native ledger facts;
+- actual settlement facts;
+- calculated reporting values;
+- external market rates.
+
+## Ask a currency-aware question
+
+State:
+
+- the accounts or records involved;
+- whether you need native or reporting values;
+- the date or period;
+- whether the result should be historical, current, or projected;
+- which currency should be used for comparison;
+- whether Vestry may only analyze or may prepare a change.
+
+For example:
+
+> Compare my USD and HKD cash positions in the ledger reporting currency. Show each native balance, the valuation date, and the consolidated total. Do not change anything.
+
+Or:
+
+> Review this USD-to-HKD transfer. I sent 2,000 USD and 15,540 HKD arrived. Compare the implied settlement rate with the applicable reference rate and identify any separately recorded fee. Do not edit the transaction.
+
+## What Vestry Intelligence can inspect
+
+Depending on the available tools and records, Vestry Intelligence can inspect:
+
+- account native currencies and balances;
+- reporting-currency values;
+- transaction dates and original amounts;
+- actual settled amounts;
+- transfer direction;
+- recurring billing and account currencies;
+- budget and analytical reporting scope;
+- current market FX cross-rates;
+- calculations produced by financial analysis tools.
+
+It can also explain why two figures differ when they use different dates, currencies, scopes, or valuation meanings.
+
+## Ledger facts and market rates
+
+A ledger fact describes a stored financial record:
+
+- an account holds a native balance;
+- a transfer sent one amount and received another;
+- a subscription bills in a particular currency;
+- a transaction posted on a specific date.
+
+A market rate is external context. It can support conversion or comparison, but it does not prove what a bank actually settled.
+
+When a question depends on both, Vestry Intelligence should preserve separate Evidence for:
+
+- the ledger amount;
+- its currency and date;
+- the external rate;
+- the conversion or comparison result.
+
+## Calculated currency values
+
+An exact converted value should remain connected to:
+
+- its source amount;
+- source and destination currencies;
+- the applicable rate;
+- effective date or valuation context;
+- precision and rounding;
+- the formula used when Vestry derives a new result.
+
+For a straightforward tool-produced reporting value, Evidence can bind directly to the field returned by that tool. For a new calculation assembled from existing Evidence, Vestry uses the deterministic formula path so the result and inputs can be verified together.
+
+Read [Evidence](/docs/vestry-intelligence/evidence) for value inspection and post-hoc verification.
+
+## Current, historical, and projected answers
+
+Ask Vestry Intelligence to label the context explicitly.
+
+### Historical
+
+Use for posted income, expense, transfers, or a past reporting period. The applicable date comes from the financial event.
+
+### Current
+
+Use for an account position, net worth, or today's currency exposure. The result is a current valuation and can move with rates.
+
+### Projected
+
+Use for future subscriptions, installments, Goals, travel, or scenarios. The conversion is an assumption based on the latest available context, not a guaranteed future settlement.
+
+Do not combine these into one unexplained total.
+
+## Analyze currency exposure
+
+Useful questions include:
+
+- Which native currencies make up my current assets and liabilities?
+- How much of my net worth depends on one foreign currency?
+- Which subscriptions bill in a currency different from their payment account?
+- How much did provider spread or fees change a recorded transfer?
+- Which projected commitments are sensitive to current FX rates?
+- Which totals are incomplete because a rate is unavailable?
+
+Vestry Intelligence can calculate or summarize these relationships, but a market-rate comparison is not a prediction of future currency performance.
+
+## Prepare a foreign-currency change
+
+For a transaction or transfer proposal, provide exact settlement facts.
+
+Vestry Intelligence should not:
+
+- invent an actual received amount;
+- replace a missing settlement with a market estimate;
+- change an account's native currency to make a proposal easier;
+- combine an FX fee with a transfer without showing it;
+- post a managed Goal, statement, subscription, or installment movement through the wrong workflow.
+
+If required information is missing, it should ask before preparing the proposal.
+
+After preparation:
+
+1. inspect source and destination accounts;
+2. check both amounts and currencies;
+3. confirm the date;
+4. review any fee;
+5. distinguish actual and reference rates;
+6. approve only when the proposal matches the settlement record.
+
+Tool permission and proposal approval remain separate controls.
+
+## Inspect Currency Evidence
+
+For a material currency answer, inspect:
+
+- amount and currency;
+- native or reporting status;
+- period or effective date;
+- account or transaction identity;
+- source type;
+- formula inputs for a derived conversion;
+- whether the result is historical, current, or projected.
+
+Market FX Evidence currently identifies the currency pair and numeric rate used by the tool. The exact provider and effective timestamp may not be exposed for every FX result, so do not interpret every displayed market rate as a complete dealer quote or execution record.
+
+Post-hoc verification checks the proof saved for the answer. It does not fetch today's rate and use it to judge an older answer.
+
+## Boundaries
+
+Vestry Intelligence does not guarantee:
+
+- that an indicative rate will be available for every pair and date;
+- that a future settlement will match a projection;
+- that a bank used Vestry's reference conversion path;
+- that currency movement represents a realized gain or loss;
+- that changing reporting currency safely migrates every saved plan;
+- that external market data is authoritative for a material transaction.
+
+For an executed transaction, prefer the institution's settlement record. For a consolidated analysis, verify the reporting scope and date.
+
+## Related pages
+
+- [Currency](/docs/ledger/currency)
+- [Exchange rates and valuation](/docs/ledger/currency/exchange-rates-and-valuation)
+- [Vestry Intelligence](/docs/vestry-intelligence/overview)
+- [Evidence](/docs/vestry-intelligence/evidence)

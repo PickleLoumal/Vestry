@@ -1,0 +1,155 @@
+---
+title: Foreign purchases and transfers
+description: Record original and settled money, preserve actual transfer outcomes, and distinguish executed rates from market references.
+---
+
+Foreign-currency activity begins in one currency and affects an account maintained in another. Vestry preserves both sides so that the ledger reflects what happened rather than only a converted approximation.
+
+## Foreign purchases
+
+A foreign purchase can have:
+
+- an original purchase amount and currency;
+- a settled amount in the account's native currency;
+- an executed exchange rate;
+- a reference exchange rate for the transaction date;
+- an FX difference;
+- a separately identifiable fee.
+
+For example, a card maintained in HKD may receive a purchase originally priced in USD. The merchant amount answers what was purchased. The HKD settlement answers what changed the card balance.
+
+The account posting uses the settlement currency because that is the currency of the account. Vestry retains the original money as additional transaction context.
+
+When entering or reviewing the activity, use the institution's posted settlement where available. A current market quote is not a substitute for the amount the card issuer actually charged.
+
+## Same-currency transfers
+
+When both accounts use the same currency:
+
+- enter the amount sent;
+- the amount received must equal the amount sent;
+- source and destination accounts must be different;
+- record a fee separately when the workflow provides a fee field.
+
+Do not reduce the received amount to hide a same-currency fee. That would make the transfer itself appear unbalanced.
+
+## Cross-currency transfers
+
+For a transfer between accounts with different currencies, record:
+
+- the source account;
+- the amount removed from it;
+- the destination account;
+- the actual amount credited to it;
+- any explicit fee charged to the source side;
+- the settlement date.
+
+The source amount must use the source account's currency. The received amount must use the destination account's currency.
+
+Vestry derives the executed destination-per-source rate:
+
+```text
+executed rate = amount received ÷ amount sent
+```
+
+The rate is descriptive. The two account amounts remain the authoritative settlement facts.
+
+If the actual received amount is unknown, wait for the destination record before saving a definitive transfer. Vestry does not silently replace it with an estimated market amount.
+
+## Executed and reference rates
+
+An executed rate describes the actual settlement implied by the recorded amounts.
+
+A reference rate describes the applicable market conversion Vestry could obtain for comparison.
+
+They can differ because of:
+
+- provider spread;
+- timing;
+- service or network charges;
+- rounding;
+- the rate chosen by the financial institution;
+- an intermediary conversion path.
+
+When a reference rate is available, Vestry can calculate the difference between expected and actual settlement in the settlement currency. That difference is analytical context; it does not replace the transaction or create a separate cash movement by itself.
+
+## Record fees separately
+
+An FX fee is an additional economic expense when the financial institution charges it separately.
+
+Confirm:
+
+- fee amount;
+- fee currency;
+- which account paid it;
+- whether the fee is already included in the provider's settled amount;
+- whether it should affect expense and budget reporting.
+
+Do not enter the same fee both inside the settlement amount and as a separate charge.
+
+## Verify after saving
+
+For a foreign purchase, confirm:
+
+- the original merchant amount is preserved;
+- the account changed by the settled amount;
+- the account currency is correct;
+- the date matches the posted activity;
+- any separate fee appears once.
+
+For a cross-currency transfer, confirm:
+
+- the source account decreased by the sent amount and any separate fee;
+- the destination account increased by the actual received amount;
+- the transfer did not inflate income or expense;
+- both amounts use the correct currency precision;
+- the direction is correct.
+
+The transaction detail currently emphasizes the original and settled amounts. Some stored rate and source fields may not be displayed as a separate FX detail panel.
+
+## Managed transfers
+
+Use the workflow that owns the financial relationship:
+
+| Movement | Use |
+| --- | --- |
+| Ordinary movement between tracked accounts | Transactions |
+| Credit-card repayment | Credit-card statement or account workflow |
+| Savings Goal contribution or release | Goal workflow |
+| Subscription-generated charge | Subscription workflow |
+| Installment payment | Installment workflow |
+
+These workflows preserve the identity and lifecycle of the related record. Recording an unrelated ordinary transfer can leave the account balances correct while breaking statement, Goal, subscription, or installment progress.
+
+## Prepare with Vestry Intelligence
+
+Vestry Intelligence can prepare foreign-currency activity for review. Include:
+
+- the source and destination;
+- the date;
+- each amount and currency;
+- whether an amount is actual or estimated;
+- any separate fee;
+- the intended category for a foreign purchase.
+
+For a cross-currency transfer, Vestry Intelligence should ask for the actual destination amount when it is missing.
+
+Review the proposal before approval. Tool permission allows Vestry Intelligence to prepare the controlled action; proposal approval is the separate step that changes the ledger.
+
+## Common problems
+
+| Problem | Check |
+| --- | --- |
+| Destination balance is wrong | Enter the actual credited amount in the destination currency |
+| Transfer appears as income or expense | Confirm the transaction type is Transfer and both accounts are selected |
+| Amount is rejected | Use the supported decimal precision for that currency |
+| FX difference looks unexpected | Compare the actual settlement with a dated reference and check fees or spread |
+| Fee appears twice | Determine whether it was included in settlement or recorded separately |
+| Managed record did not advance | Use the feature-specific payment or funding workflow |
+
+## Related pages
+
+- [Transactions](/docs/ledger/transactions)
+- [Credit-card statements](/docs/ledger/accounts/credit-card-statements)
+- [Goal funding and archive](/docs/ledger/goals/funding-and-archive)
+- [Subscription billing and auto-post](/docs/ledger/subscriptions/billing-and-auto-post)

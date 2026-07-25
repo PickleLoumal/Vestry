@@ -82,13 +82,19 @@ Do not assume a backend task is still running solely because an animation is vis
 
 Use the status:
 
-- **Needs input** — answer mapping questions.
-- **Confirm column mapping** — fix date/sign/amount interpretation.
-- **Confirm accounts/categories** — resolve unmatched destinations.
-- **Failed** — read the error before retrying.
-- **Posting to ledger** — do not start another import.
+- **Mapping** — fix date, sign, amount, currency, or header interpretation, then reanalyze.
+- **Accounts** — link, create, or correctly merge every source-account identity.
+- **Categories** — confirm the file-derived tree or select and edit a category preset.
+- **To review** — open the row's status checklist; a visible review flag alone is not the import gate.
+- **Needs user** after Intelligence Resolve — fix the row manually; the model did not find a safe allowed suggestion.
+- **Outdated** Intelligence Resolve result — refresh the row and run Resolve again if it still needs review.
+- **Needs input** — complete the remaining structural, recurring, or included-row checks.
+- **Failed** — read the error and determine whether analysis or posting failed before retrying.
+- **Posting to ledger** — refresh the same session; do not create a duplicate import.
 
-After a failure, preserve the source file and session until you understand whether any rows posted.
+After a posting failure, compare committed and remaining counts. Successful rows can remain posted while rejected rows return to review. Preserve the source file and session until you understand which rows posted.
+
+Read [CSV imports](/docs/ledger/csv-imports) for the lifecycle and [Intelligence Resolve](/docs/ledger/csv-imports/intelligence-resolve) for suggestion states.
 
 ## Auto-post created nothing
 
@@ -106,14 +112,18 @@ For subscriptions or installments, check:
 
 Open its run and linked chat. Check instruction, schedule, tools, skills, access, model/provider, web source, and memory. Fix the owning configuration and test with Run now before resuming.
 
-## An AI model cannot run
+## An AI feature cannot run
 
-1. confirm the matching provider key is saved;
-2. confirm the slot is enabled;
-3. save model preferences;
-4. test a compatible model;
-5. check provider quota/billing/status;
-6. inspect AI usage for recorded failure context.
+1. confirm the feature is enabled when it has an enable switch;
+2. confirm the model and reasoning mode remain available on that surface;
+3. save the changed settings;
+4. try one small request using a mode shown in the current picker;
+5. inspect **AI usage** for a successful request;
+6. for xAI or Gemini features, confirm the matching user-managed key is saved.
+
+Do not add a Z.ai or Voyage key during the beta. Vestry supplies those credentials.
+
+See [AI settings](/docs/models-and-usage/ai-settings) for supporting features. Chat model selection belongs to the conversation composer, and Automation model selection belongs to that Automation.
 
 ## Backup export or restore fails
 
