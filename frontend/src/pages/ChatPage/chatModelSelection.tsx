@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 
+import deepseekIconUrl from '@/assets/icons/deepseek.svg'
+import qwenIconUrl from '@/assets/icons/qwen.svg'
 import zaiIconUrl from '@/assets/icons/zai.svg'
 
 const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
@@ -13,9 +15,12 @@ const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
   />
 )
 
+export const GLM_REASONING_EFFORTS = ['off', 'high', 'max'] as const
+export type ChatReasoningEffort = (typeof GLM_REASONING_EFFORTS)[number]
+
 export type ModelSelection = {
   id: string
-  provider: 'xai' | 'gemini' | 'glm'
+  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen'
   providerModel: string
   label: string
 }
@@ -27,15 +32,26 @@ export type ChatModelProvider = {
   label: string
   icon: (size?: number) => ReactNode
   providerModel: string
-  /**
-   * Z.AI docs: ``reasoning_effort`` is only supported by GLM-5.2 and above.
-   * GLM-5.1 supports ``thinking`` on/off only.
-   */
   supportsReasoningEffort: boolean
+  /** Canonical runtime profile id for each product-visible effort. */
+  effortModeIds: Partial<Record<ChatReasoningEffort, string>>
 }
 
-// Chat surfaces are GLM-only (5.2 + 5.1). Non-GLM providers remain valid on
-// the backend for internal roles but are not user-selectable here.
+const glm52ModeIds: ChatModelProvider['effortModeIds'] = {
+  off: 'glm-5.2-effort-none',
+  high: 'glm-5.2-effort-high',
+  max: 'glm-5.2-effort-max',
+}
+
+const deepseekModeIds = (
+  model: 'deepseek-v4-flash' | 'deepseek-v4-pro'
+): ChatModelProvider['effortModeIds'] => ({
+  off: `${model}-effort-none`,
+  high: `${model}-effort-high`,
+  max: `${model}-effort-max`,
+})
+
+/** Models available to Chat and Automations. */
 export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
   {
     key: 'glm-5.2',
@@ -44,6 +60,7 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
     providerModel: 'glm-5.2',
     supportsReasoningEffort: true,
+    effortModeIds: glm52ModeIds,
   },
   {
     key: 'glm-5.1',
@@ -52,10 +69,41 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
     providerModel: 'glm-5.1',
     supportsReasoningEffort: false,
+    effortModeIds: { off: 'glm-5.1', high: 'glm-5.1-thinking' },
+  },
+  {
+    key: 'deepseek-v4-flash',
+    provider: 'deepseek',
+    label: 'DeepSeek V4 Flash',
+    icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
+    providerModel: 'deepseek-v4-flash',
+    supportsReasoningEffort: true,
+    effortModeIds: deepseekModeIds('deepseek-v4-flash'),
+  },
+  {
+    key: 'deepseek-v4-pro',
+    provider: 'deepseek',
+    label: 'DeepSeek V4 Pro',
+    icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
+    providerModel: 'deepseek-v4-pro',
+    supportsReasoningEffort: true,
+    effortModeIds: deepseekModeIds('deepseek-v4-pro'),
+  },
+  {
+    key: 'qwen3.6-27b',
+    provider: 'qwen',
+    label: 'Qwen 3.6 27B',
+    icon: (s) => <BrandIcon src={qwenIconUrl} size={s} />,
+    providerModel: 'Qwen3.6-27B',
+    supportsReasoningEffort: false,
+    effortModeIds: {
+      off: 'qwen3.6-27b',
+      high: 'qwen3.6-27b-thinking',
+    },
   },
 ]
 
-/** Settings / side-task models: chat profiles + fast GLM 4.7 variants. */
+/** Settings / side-task models: Chat profiles plus fast GLM 4.7 variants. */
 export const SETTINGS_MODEL_PROVIDERS: ChatModelProvider[] = [
   ...CHAT_MODEL_PROVIDERS,
   {
@@ -65,6 +113,7 @@ export const SETTINGS_MODEL_PROVIDERS: ChatModelProvider[] = [
     icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
     providerModel: 'glm-4.7-flash',
     supportsReasoningEffort: false,
+    effortModeIds: {},
   },
   {
     key: 'glm-4.7-flashx',
@@ -73,105 +122,78 @@ export const SETTINGS_MODEL_PROVIDERS: ChatModelProvider[] = [
     icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
     providerModel: 'glm-4.7-flashx',
     supportsReasoningEffort: false,
+    effortModeIds: {},
   },
 ]
 
-/** Default chat model when nothing (valid) is stored. */
 export const DEFAULT_CHAT_MODEL_ID = 'glm-5.2-effort-high'
 
-/** GLM-5.2's three effective product modes. Compatibility aliases collapse here. */
-export const GLM_REASONING_EFFORTS = ['off', 'high', 'max'] as const
-
-export type ChatReasoningEffort = (typeof GLM_REASONING_EFFORTS)[number]
-const GLM_52_EFFORT_PREFIX = 'glm-5.2-effort-'
-const GLM_51_OFF_ID = 'glm-5.1'
-const GLM_51_THINKING_ID = 'glm-5.1-thinking'
-
-/** Legacy/API compatibility aliases → effective 5.2 product modes. */
 const LEGACY_TO_CANONICAL: Record<string, string> = {
-  glm: `${GLM_52_EFFORT_PREFIX}none`,
-  'glm-thinking': `${GLM_52_EFFORT_PREFIX}high`,
-  'glm-thinking-max': `${GLM_52_EFFORT_PREFIX}max`,
-  'glm-effort-none': `${GLM_52_EFFORT_PREFIX}none`,
-  'glm-effort-minimal': `${GLM_52_EFFORT_PREFIX}none`,
-  'glm-effort-low': `${GLM_52_EFFORT_PREFIX}high`,
-  'glm-effort-medium': `${GLM_52_EFFORT_PREFIX}high`,
-  'glm-effort-high': `${GLM_52_EFFORT_PREFIX}high`,
-  'glm-effort-xhigh': `${GLM_52_EFFORT_PREFIX}max`,
-  'glm-effort-max': `${GLM_52_EFFORT_PREFIX}max`,
-  [`${GLM_52_EFFORT_PREFIX}minimal`]: `${GLM_52_EFFORT_PREFIX}none`,
-  [`${GLM_52_EFFORT_PREFIX}low`]: `${GLM_52_EFFORT_PREFIX}high`,
-  [`${GLM_52_EFFORT_PREFIX}medium`]: `${GLM_52_EFFORT_PREFIX}high`,
-  [`${GLM_52_EFFORT_PREFIX}xhigh`]: `${GLM_52_EFFORT_PREFIX}max`,
+  glm: 'glm-5.2-effort-none',
+  'glm-thinking': 'glm-5.2-effort-high',
+  'glm-thinking-max': 'glm-5.2-effort-max',
+  'glm-effort-none': 'glm-5.2-effort-none',
+  'glm-effort-minimal': 'glm-5.2-effort-none',
+  'glm-effort-low': 'glm-5.2-effort-high',
+  'glm-effort-medium': 'glm-5.2-effort-high',
+  'glm-effort-high': 'glm-5.2-effort-high',
+  'glm-effort-xhigh': 'glm-5.2-effort-max',
+  'glm-effort-max': 'glm-5.2-effort-max',
+  'glm-5.2-effort-minimal': 'glm-5.2-effort-none',
+  'glm-5.2-effort-low': 'glm-5.2-effort-high',
+  'glm-5.2-effort-medium': 'glm-5.2-effort-high',
+  'glm-5.2-effort-xhigh': 'glm-5.2-effort-max',
 }
 
 function canonicalizeModelId(id: string): string {
   return LEGACY_TO_CANONICAL[id] ?? id
 }
 
-function glm52EffortModeId(effort: ChatReasoningEffort): string {
-  return `${GLM_52_EFFORT_PREFIX}${effort === 'off' ? 'none' : effort}`
-}
-
-function parseGlm52Effort(id: string): ChatReasoningEffort | null {
-  const canonical = canonicalizeModelId(id)
-  if (!canonical.startsWith(GLM_52_EFFORT_PREFIX)) return null
-  const effort = canonical.slice(GLM_52_EFFORT_PREFIX.length)
-  if (effort === 'none') return 'off'
-  if (effort === 'high' || effort === 'max') return effort
-  return null
-}
-
 function providerByKey(
   key: string,
   catalog: ChatModelProvider[] = SETTINGS_MODEL_PROVIDERS
 ): ChatModelProvider {
-  return catalog.find((p) => p.key === key) ?? catalog[0] ?? CHAT_MODEL_PROVIDERS[0]
+  return catalog.find((provider) => provider.key === key) ?? catalog[0] ?? CHAT_MODEL_PROVIDERS[0]
+}
+
+function providerAndEffortForMode(
+  id: string,
+  catalog: ChatModelProvider[] = SETTINGS_MODEL_PROVIDERS
+): { provider: ChatModelProvider; effort: ChatReasoningEffort | null } | null {
+  const canonical = canonicalizeModelId(id)
+  for (const provider of catalog) {
+    for (const effort of GLM_REASONING_EFFORTS) {
+      if (provider.effortModeIds[effort] === canonical) {
+        return { provider, effort }
+      }
+    }
+    if (
+      Object.keys(provider.effortModeIds).length === 0 &&
+      (provider.providerModel === canonical || provider.key === canonical)
+    ) {
+      return { provider, effort: null }
+    }
+  }
+  return null
+}
+
+function selectionFor(provider: ChatModelProvider, id: string): ModelSelection {
+  return {
+    id,
+    provider: provider.provider,
+    providerModel: provider.providerModel,
+    label: provider.label,
+  }
 }
 
 function resolveModel(id: string): ModelSelection {
   const canonical = canonicalizeModelId(id)
-
-  const effort52 = parseGlm52Effort(canonical)
-  if (effort52 !== null) {
-    const glm = providerByKey('glm-5.2')
-    return {
-      id: glm52EffortModeId(effort52),
-      provider: 'glm',
-      providerModel: glm.providerModel,
-      label: glm.label,
-    }
+  const resolved = providerAndEffortForMode(canonical)
+  if (resolved) {
+    return selectionFor(resolved.provider, canonical)
   }
-
-  if (canonical === GLM_51_OFF_ID || canonical === GLM_51_THINKING_ID) {
-    const glm = providerByKey('glm-5.1')
-    return {
-      id: canonical,
-      provider: 'glm',
-      providerModel: glm.providerModel,
-      label: glm.label,
-    }
-  }
-
-  const flash = SETTINGS_MODEL_PROVIDERS.find(
-    (provider) => provider.providerModel === canonical || provider.key === canonical
-  )
-  if (flash && (flash.key === 'glm-4.7-flash' || flash.key === 'glm-4.7-flashx')) {
-    return {
-      id: flash.providerModel,
-      provider: 'glm',
-      providerModel: flash.providerModel,
-      label: flash.label,
-    }
-  }
-
   const fallback = providerByKey('glm-5.2')
-  return {
-    id: DEFAULT_CHAT_MODEL_ID,
-    provider: 'glm',
-    providerModel: fallback.providerModel,
-    label: fallback.label,
-  }
+  return selectionFor(fallback, DEFAULT_CHAT_MODEL_ID)
 }
 
 export function getModelById(id: string): ModelSelection {
@@ -184,50 +206,35 @@ export function providerForChatModel(
 ): ChatModelProvider {
   const selection = resolveModel(id)
   return (
-    catalog.find((p) => p.providerModel === selection.providerModel) ??
+    catalog.find((provider) => provider.providerModel === selection.providerModel) ??
     catalog[0] ??
     CHAT_MODEL_PROVIDERS[0]
   )
 }
 
 export function chatModelIsThinking(id: string): boolean {
-  const canonical = canonicalizeModelId(id)
-  const effort52 = parseGlm52Effort(canonical)
-  if (effort52 !== null) return effort52 !== 'off'
-  return canonical === GLM_51_THINKING_ID
+  const resolved = providerAndEffortForMode(id)
+  return resolved?.effort === 'high' || resolved?.effort === 'max'
 }
 
 export function chatModelReasoningEffort(id: string): ChatReasoningEffort {
-  const canonical = canonicalizeModelId(id)
-  const effort52 = parseGlm52Effort(canonical)
-  if (effort52 !== null) return effort52
-  if (canonical === GLM_51_THINKING_ID) return 'high'
-  if (canonical === GLM_51_OFF_ID) return 'off'
-  return 'off'
+  return providerAndEffortForMode(id)?.effort ?? 'off'
 }
 
 export function effortOptionsForProvider(provider: ChatModelProvider): ChatReasoningEffort[] {
-  if (provider.supportsReasoningEffort) return [...GLM_REASONING_EFFORTS]
-  // Fast 4.7 variants have no thinking / effort control in the product UI.
-  if (provider.key === 'glm-4.7-flash' || provider.key === 'glm-4.7-flashx') return []
-  return ['off', 'high']
+  return GLM_REASONING_EFFORTS.filter((effort) => provider.effortModeIds[effort] !== undefined)
 }
 
 export function chatModelIdForEffort(
   provider: ChatModelProvider,
   effort: ChatReasoningEffort
 ): string {
-  if (provider.key === 'glm-5.2') {
-    return glm52EffortModeId(effort)
-  }
-  if (provider.key === 'glm-5.1') {
-    return effort === 'off' ? GLM_51_OFF_ID : GLM_51_THINKING_ID
-  }
-  // GLM 4.7 Flash / FlashX: no effort ladder — mode id is the provider model.
-  if (provider.key === 'glm-4.7-flash' || provider.key === 'glm-4.7-flashx') {
-    return provider.providerModel
-  }
-  return DEFAULT_CHAT_MODEL_ID
+  return (
+    provider.effortModeIds[effort] ??
+    provider.effortModeIds.high ??
+    provider.effortModeIds.off ??
+    provider.providerModel
+  )
 }
 
 export function chatReasoningEffortLabel(effort: ChatReasoningEffort): string {
@@ -238,8 +245,6 @@ export function chatReasoningEffortLabel(effort: ChatReasoningEffort): string {
       return 'High'
     case 'max':
       return 'Max'
-    default:
-      return 'Off'
   }
 }
 
@@ -248,37 +253,24 @@ export function coerceEffortForProvider(
   provider: ChatModelProvider,
   effort: ChatReasoningEffort
 ): ChatReasoningEffort {
-  if (provider.supportsReasoningEffort) {
-    return effort
-  }
-  // GLM-5.1: thinking on/off only.
-  if (effort === 'off') return 'off'
-  return 'high'
+  if (provider.effortModeIds[effort]) return effort
+  if (effort !== 'off' && provider.effortModeIds.high) return 'high'
+  if (provider.effortModeIds.off) return 'off'
+  return 'off'
 }
 
 export function chatModelModeIdsForProvider(provider: ChatModelProvider): string[] {
-  if (provider.key === 'glm-5.2') {
-    return GLM_REASONING_EFFORTS.map((effort) => glm52EffortModeId(effort))
-  }
-  if (provider.key === 'glm-5.1') {
-    return [GLM_51_OFF_ID, GLM_51_THINKING_ID]
-  }
-  if (provider.key === 'glm-4.7-flash' || provider.key === 'glm-4.7-flashx') {
-    return [provider.providerModel]
-  }
-  return []
+  const ids = GLM_REASONING_EFFORTS.flatMap((effort) => {
+    const id = provider.effortModeIds[effort]
+    return id ? [id] : []
+  })
+  return ids.length > 0 ? ids : [provider.providerModel]
 }
 
 export function isAllowedChatModelId(id: string): boolean {
-  const canonical = canonicalizeModelId(id)
-  if (parseGlm52Effort(canonical) !== null) return true
-  if (canonical === GLM_51_OFF_ID || canonical === GLM_51_THINKING_ID) return true
-  return false
+  return providerAndEffortForMode(id, CHAT_MODEL_PROVIDERS) !== null
 }
 
-/** Settings slots may also bind GLM 4.7 Flash / FlashX. */
 export function isAllowedSettingsModelId(id: string): boolean {
-  if (isAllowedChatModelId(id)) return true
-  const canonical = canonicalizeModelId(id)
-  return canonical === 'glm-4.7-flash' || canonical === 'glm-4.7-flashx'
+  return providerAndEffortForMode(id, SETTINGS_MODEL_PROVIDERS) !== null
 }

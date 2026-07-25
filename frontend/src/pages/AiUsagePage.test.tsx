@@ -28,6 +28,7 @@ import {
   formatShadowCredits,
   formatUsageCost,
   formatUsageModelLabel,
+  formatUsageTableValue,
   resolveUsageRecentTotal,
   usageShowingRange,
 } from './AiUsagePage'
@@ -47,6 +48,7 @@ const usageResponse = {
     shadow_cost_usd_ticks: 2_088_000,
     glm_credit_microcredits: 83_520,
     voyage_credit_microcredits: 0,
+    deepseek_credit_microcredits: 0,
   },
   daily: [
     {
@@ -61,6 +63,7 @@ const usageResponse = {
       shadow_cost_usd_ticks: 2_088_000,
       glm_credit_microcredits: 83_520,
       voyage_credit_microcredits: 0,
+      deepseek_credit_microcredits: 0,
     },
   ],
   recent: [
@@ -239,6 +242,7 @@ describe('AiUsagePage', () => {
           shadow_cost_usd_ticks: 0,
           glm_credit_microcredits: 0,
           voyage_credit_microcredits: 0,
+          deepseek_credit_microcredits: 0,
         },
         {
           date: '2026-07-18',
@@ -252,6 +256,7 @@ describe('AiUsagePage', () => {
           shadow_cost_usd_ticks: 0,
           glm_credit_microcredits: 0,
           voyage_credit_microcredits: 0,
+          deepseek_credit_microcredits: 0,
         },
       ],
       '2026-07-16',
@@ -270,6 +275,12 @@ describe('AiUsagePage', () => {
     expect(formatShadowCredits(83_520)).toBe('0.084')
     expect(formatShadowCredits(48)).toBe('<0.001')
     expect(formatShadowCredits(null)).toBe('—')
+  })
+
+  it('shows unavailable request charges as free in the usage table', () => {
+    expect(formatUsageTableValue('—')).toBe('Free')
+    expect(formatUsageTableValue('0.084')).toBe('0.084')
+    expect(formatUsageTableValue('~$0.0002')).toBe('~$0.0002')
   })
 
   it('formats model labels with effort suffixes', () => {

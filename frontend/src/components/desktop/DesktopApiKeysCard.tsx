@@ -6,7 +6,7 @@ import { type FormEvent, useCallback, useEffect, useState } from 'react'
 
 /**
  * Write-only BYOK management for providers that remain user-funded.
- * Vestry-funded GLM and Voyage credentials are intentionally not exposed.
+ * Vestry-funded GLM, DeepSeek, and Voyage credentials are intentionally not exposed.
  */
 
 const KEY_FIELDS = [
@@ -17,6 +17,10 @@ const KEY_FIELDS = [
   {
     name: 'gemini',
     label: 'Google Gemini API key',
+  },
+  {
+    name: 'qwen',
+    label: 'Qwen API key',
   },
 ] as const
 

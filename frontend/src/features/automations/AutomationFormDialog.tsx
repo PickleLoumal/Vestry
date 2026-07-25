@@ -136,8 +136,7 @@ function zonedLocalDateTimeToIso(value: string, timezone: string) {
 function selectedModelMode(automation: Automation | null) {
   const configured = automation?.execution_config.options.mode
   if (typeof configured === 'string' && MODEL_IDS.has(configured)) return configured
-  // Legacy alias ids (glm / glm-thinking / …) and retired non-GLM ids all
-  // resolve through getModelById onto the GLM ladder.
+  // Legacy aliases resolve through the canonical connected model catalog.
   if (typeof configured === 'string') {
     const resolved = getModelById(configured)
     if (MODEL_IDS.has(resolved.id)) return resolved.id

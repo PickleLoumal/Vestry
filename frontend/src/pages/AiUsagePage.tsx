@@ -30,6 +30,7 @@ type TokenTotals = {
   shadow_cost_usd_ticks: number
   glm_credit_microcredits: number
   voyage_credit_microcredits: number
+  deepseek_credit_microcredits: number
 }
 
 type UsageDailyPoint = TokenTotals & { date: string }
@@ -104,6 +105,7 @@ const EMPTY_TOTALS: TokenTotals = {
   shadow_cost_usd_ticks: 0,
   glm_credit_microcredits: 0,
   voyage_credit_microcredits: 0,
+  deepseek_credit_microcredits: 0,
 }
 
 function compactNumber(value: number): string {
@@ -144,6 +146,10 @@ export function formatShadowCredits(microcredits: number | null): string {
   return credits.toFixed(1)
 }
 
+export function formatUsageTableValue(value: string): string {
+  return value === '—' ? 'Free' : value
+}
+
 function formatShadowCost(costUsdTicks: number): string {
   return formatUsageCost(costUsdTicks, 'actual')
 }
@@ -157,7 +163,7 @@ function usageTypeLabel(request: UsageRecentRow): string {
 }
 
 function usageCostTitle(request: UsageRecentRow): string {
-  if (request.cost_usd_ticks == null) return 'Pricing unavailable for this model'
+  if (request.cost_usd_ticks == null) return 'No usage cost charged'
   if (request.cost_source === 'actual') return 'Exact provider-reported cost'
   return 'Estimated from published on-demand token rates'
 }
@@ -539,7 +545,7 @@ export function AiUsagePage() {
                 <Stat
                   label="Provider cost"
                   value={formatShadowCost(totals.shadow_cost_usd_ticks)}
-                  note={`${formatShadowCredits(totals.glm_credit_microcredits)} GLM · ${formatShadowCredits(totals.voyage_credit_microcredits)} Voyage`}
+                  note={`${formatShadowCredits(totals.glm_credit_microcredits)} GLM · ${formatShadowCredits(totals.voyage_credit_microcredits)} Voyage · ${formatShadowCredits(totals.deepseek_credit_microcredits)} DeepSeek`}
                 />
               </section>
 
@@ -622,17 +628,21 @@ export function AiUsagePage() {
                                   className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
                                   title={
                                     request.credit_receipt_id
-                                      ? `Shadow Credit receipt ${request.credit_receipt_id}`
-                                      : 'No Credit receipt'
+                                      ? `Vestry-funded Credit receipt ${request.credit_receipt_id}`
+                                      : 'No Credits charged'
                                   }
                                 >
-                                  {formatShadowCredits(request.credit_microcredits)}
+                                  {formatUsageTableValue(
+                                    formatShadowCredits(request.credit_microcredits)
+                                  )}
                                 </td>
                                 <td
                                   className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
                                   title={usageCostTitle(request)}
                                 >
-                                  {formatUsageCost(request.cost_usd_ticks, request.cost_source)}
+                                  {formatUsageTableValue(
+                                    formatUsageCost(request.cost_usd_ticks, request.cost_source)
+                                  )}
                                 </td>
                               </tr>
                             )

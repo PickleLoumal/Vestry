@@ -15,7 +15,6 @@ import {
   CHAT_MODEL_PROVIDERS,
   type ChatModelProvider,
   chatModelIdForEffort,
-  chatModelIsThinking,
   chatModelReasoningEffort,
   chatReasoningEffortLabel,
   coerceEffortForProvider,
@@ -28,7 +27,7 @@ type ChatModelEffortPickerProps = {
   onModelChange: (model: string) => void
   /** Match ChatInput: open upward when the composer is docked at the bottom. */
   dropUp?: boolean
-  /** Model catalog (defaults to ChatInput’s GLM 5.2 / 5.1 list). */
+  /** Model catalog (defaults to ChatInput’s GLM / DeepSeek list). */
   providers?: ChatModelProvider[]
   className?: string
   /** Accessible name for the trigger when using the default pill. */
@@ -39,7 +38,7 @@ type ChatModelEffortPickerProps = {
 
 /**
  * Connected Model → Effort cascade menu (same UX as ChatInput).
- * GLM-5.2 exposes its effective Off / High / Max modes; GLM-5.1 is Off / High.
+ * Providers expose their supported Off / High / Max modes from one catalog.
  */
 export function ChatModelEffortPicker({
   model,
@@ -55,11 +54,10 @@ export function ChatModelEffortPicker({
   const [cascade, setCascade] = useState<'model' | 'effort' | null>(null)
 
   const currentProvider = providerForChatModel(model, providers)
-  const thinking = chatModelIsThinking(model)
   const effort = chatModelReasoningEffort(model)
   const effortOptions = effortOptionsForProvider(currentProvider)
   const showEffortRow = effortOptions.length > 0
-  const showEffortBadge = showEffortRow && (currentProvider.provider === 'glm' || thinking)
+  const showEffortBadge = showEffortRow
   const effortLabel = showEffortRow ? chatReasoningEffortLabel(effort) : ''
 
   const handleOpenChange = (next: boolean) => {

@@ -17,7 +17,7 @@ import { toast } from 'sonner'
 
 type ModelSlotApi = {
   slot: string
-  provider: 'xai' | 'gemini' | 'glm'
+  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen'
   model: string
   enabled: boolean
   has_enable_flag: boolean
@@ -35,7 +35,7 @@ type ModelPreferencesResponse = {
 
 type DraftSlot = {
   slot: string
-  provider: 'xai' | 'gemini' | 'glm'
+  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen'
   model: string
   modeId: string
   enabled: boolean
@@ -51,19 +51,28 @@ const QUERY_KEY = ['agents', 'model-preferences'] as const
 function modeIdForSlot(slot: Pick<ModelSlotApi, 'provider' | 'model' | 'mode'>): string {
   if (typeof slot.mode === 'string' && slot.mode.trim()) {
     const resolved = getModelById(slot.mode.trim())
-    if (resolved.providerModel === slot.model || slot.provider === 'glm') {
+    if (resolved.provider === slot.provider && resolved.providerModel === slot.model) {
       return resolved.id
     }
   }
   if (slot.provider === 'glm' && slot.model === 'glm-5.1') return 'glm-5.1'
   if (slot.provider === 'glm' && slot.model === 'glm-5.2') return DEFAULT_CHAT_MODEL_ID
   if (
+    slot.provider === 'deepseek' &&
+    (slot.model === 'deepseek-v4-flash' || slot.model === 'deepseek-v4-pro')
+  ) {
+    return `${slot.model}-effort-high`
+  }
+  if (slot.provider === 'qwen' && slot.model === 'Qwen3.6-27B') {
+    return 'qwen3.6-27b-thinking'
+  }
+  if (
     slot.provider === 'glm' &&
     (slot.model === 'glm-4.7-flash' || slot.model === 'glm-4.7-flashx')
   ) {
     return slot.model
   }
-  // Legacy non-GLM bindings coerce onto the chat GLM ladder.
+  // Legacy bindings outside the connected picker catalog use the default.
   return DEFAULT_CHAT_MODEL_ID
 }
 
