@@ -324,8 +324,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if find desktop/release -type f -name '*.map' -print -quit | grep -q .; then
-            echo "Source maps must not ship in release artifacts" >&2
+          app_resources="desktop/release/mac-arm64/Vestry.app/Contents/Resources"
+          source_map_report="${RUNNER_TEMP}/vestry-packaged-source-maps.txt"
+          : > "$source_map_report"
+          desktop/node_modules/.bin/asar list "$app_resources/app.asar" \
+            | grep -E '\.map$' >> "$source_map_report" || true
+          find "$app_resources" \
+            \( -path "$app_resources/python" -o -path "$app_resources/pg" \) -prune -o \
+            -type f -name '*.map' -print >> "$source_map_report"
+          if [[ -s "$source_map_report" ]]; then
+            echo "JavaScript source maps must not ship in release artifacts:" >&2
+            cat "$source_map_report" >&2
             exit 1
           fi
           codesign --verify --deep --strict "desktop/release/mac-arm64/Vestry.app"

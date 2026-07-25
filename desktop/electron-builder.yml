@@ -17,7 +17,7 @@ directories:
 
 files:
   - dist/**
-  - "!dist/**/*.map"
+  - "!**/*.map"
   - package.json
 
 extraResources:

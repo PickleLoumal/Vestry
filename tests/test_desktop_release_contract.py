@@ -85,7 +85,7 @@ def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> 
         encoding="utf-8"
     )
 
-    assert '"!dist/**/*.map"' in builder
+    assert '"!**/*.map"' in builder
     assert "--exclude '*.map'" in prepare
     assert "identity: null" not in builder
     assert "notarize: true" in builder
@@ -183,7 +183,9 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert ".ingest.de.sentry.io" in config_builder
     assert "Sentry DSNs must share one DE ingestion host" in config_builder
     assert "must not contain control characters" in config_builder
-    assert "find desktop/release" in workflow
+    assert 'asar list "$app_resources/app.asar"' in workflow
+    assert '"$app_resources/python"' in workflow
+    assert '"$app_resources/pg"' in workflow
     assert "-name '*.map'" in workflow
     assert "contents: write" in workflow
     assert "sync-release-version.mjs" in workflow
