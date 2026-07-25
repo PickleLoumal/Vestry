@@ -6,6 +6,7 @@
   --fd-layout-width: 100vw;
   --fd-sidebar-width: 248px;
   --fd-toc-width: 250px;
+  --vestry-docs-sidebar-width: 248px;
   --color-fd-background: hsl(0, 0%, 100%);
   --color-fd-foreground: hsl(220, 5%, 11%);
   --color-fd-muted: hsl(220, 8%, 96%);
@@ -30,6 +31,11 @@ html {
   background: #fff;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+::highlight(vestry-search-hit) {
+  background: rgba(247, 211, 92, 0.48);
+  color: inherit;
 }
 
 html > body[data-scroll-locked] {
@@ -57,8 +63,8 @@ body {
 
 .vestry-nav-logo {
   display: block;
-  width: 40px;
-  height: 48px;
+  width: 32px;
+  height: 40px;
   flex: none;
   margin-left: -4px;
   object-fit: contain;
@@ -190,6 +196,259 @@ body {
   display: block;
   width: 100%;
   height: auto;
+}
+
+.vestry-welcome-page {
+  max-width: 1080px;
+}
+
+.vestry-welcome-page .vestry-docs-body {
+  margin-top: 44px;
+}
+
+.vestry-welcome-page .vestry-docs-body > p:first-child {
+  max-width: 800px;
+}
+
+.vestry-docs-body .vestry-beta-invite-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: -8px;
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: #1b1c1e;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  text-decoration: none;
+  transition:
+    background-color 180ms ease,
+    transform 180ms ease;
+}
+
+.vestry-docs-body .vestry-beta-invite-link:hover {
+  background: #343539;
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.vestry-beta-invite-link > span:last-child {
+  color: #bfc0c4;
+  transition: transform 180ms ease;
+}
+
+.vestry-beta-invite-link:hover > span:last-child {
+  transform: translate(1px, -1px);
+}
+
+.vestry-welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.vestry-docs-body .vestry-welcome-card {
+  display: flex;
+  min-height: 184px;
+  flex-direction: column;
+  border: 1px solid #e5e5e7;
+  border-radius: 14px;
+  padding: 22px;
+  background: #fff;
+  color: #1b1c1e;
+  text-decoration: none;
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease;
+}
+
+.vestry-docs-body .vestry-welcome-card:hover {
+  border-color: #d1d2d5;
+  box-shadow: 0 14px 28px rgba(27, 28, 30, 0.07);
+  color: #1b1c1e;
+  transform: translateY(-2px);
+}
+
+.vestry-welcome-card-eyebrow {
+  color: #999a9f;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: inherit;
+}
+
+.vestry-welcome-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+  color: #1b1c1e;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.006em;
+  line-height: 1.5;
+}
+
+.vestry-welcome-card-title > span {
+  color: #b0b1b5;
+  font-size: 15px;
+  transition:
+    color 180ms ease,
+    transform 180ms ease;
+}
+
+.vestry-welcome-card:hover .vestry-welcome-card-title > span {
+  color: #494a4e;
+  transform: translate(2px, -2px);
+}
+
+.vestry-welcome-card-body {
+  margin-top: 12px;
+  color: #6b6c71;
+  font-size: inherit;
+  font-weight: 400;
+  letter-spacing: inherit;
+  line-height: inherit;
+}
+
+.vestry-welcome-page .vestry-docs-body > * + h2 {
+  margin-top: 72px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vestry-docs-body .vestry-beta-invite-link,
+  .vestry-beta-invite-link > span:last-child,
+  .vestry-docs-body .vestry-welcome-card,
+  .vestry-welcome-card-title > span {
+    transition-duration: 0.01ms;
+  }
+}
+
+.vestry-beta-page {
+  display: grid;
+  min-height: 100dvh;
+  background: #f7f7f6;
+  color: #1b1c1e;
+}
+
+.vestry-beta-layout {
+  display: grid;
+  width: min(1120px, 100%);
+  min-height: 100dvh;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 680px);
+  align-items: center;
+  justify-content: center;
+  gap: clamp(36px, 4vw, 64px);
+  margin: 0 auto;
+  padding: 48px 32px;
+}
+
+.vestry-beta-message {
+  max-width: 360px;
+}
+
+.vestry-beta-message h1 {
+  margin: 0;
+  color: #1b1c1e;
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.022em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.vestry-beta-copy {
+  max-width: 340px;
+  margin: 24px 0 0;
+  color: #606166;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: -0.011em;
+  line-height: 1.6;
+}
+
+.vestry-beta-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  border-radius: 999px;
+  padding: 7px 11px 7px 13px;
+  background: #1b1c1e;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  text-decoration: none;
+  transition:
+    background-color 180ms ease,
+    transform 180ms ease;
+}
+
+.vestry-beta-back:hover {
+  background: #35363a;
+  transform: translateY(-1px);
+}
+
+.vestry-beta-back > span {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.vestry-beta-visual {
+  width: 100%;
+  margin: 0;
+}
+
+.vestry-beta-visual img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.vestry-beta-back:focus-visible,
+.vestry-docs-body .vestry-beta-invite-link:focus-visible {
+  outline: 2px solid #3867d6;
+  outline-offset: 4px;
+}
+
+@media (max-width: 980px) {
+  .vestry-beta-layout {
+    grid-template-columns: 1fr;
+    align-content: center;
+    gap: 40px;
+    padding-block: 56px;
+  }
+
+  .vestry-beta-message {
+    max-width: 520px;
+  }
+
+  .vestry-beta-copy {
+    max-width: 440px;
+  }
+
+  .vestry-beta-visual {
+    max-width: 680px;
+  }
+}
+
+@media (max-width: 640px) {
+  .vestry-beta-layout {
+    gap: 42px;
+    padding-top: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vestry-beta-back {
+    transition-duration: 0.01ms;
+  }
 }
 
 .vestry-docs-body {
@@ -359,6 +618,11 @@ body {
   font: inherit;
 }
 
+.vestry-plain-quote {
+  padding-inline-start: 16px;
+  font-style: italic;
+}
+
 .vestry-plain-note > * + *,
 .vestry-plain-quote > * + * {
   margin-top: 16px;
@@ -373,6 +637,11 @@ body {
   color: #292a2d;
   font-size: 13px;
   line-height: 1.6;
+}
+
+.vestry-code-block .line {
+  /* biome-ignore lint/complexity/noImportantStyles: Shiki's dual-theme rule otherwise applies its dark token color on the light docs surface. */
+  color: #292a2d !important;
 }
 
 .vestry-search-trigger,
@@ -425,6 +694,92 @@ body {
   outline-offset: 2px;
 }
 
+#fd-search-dialog-content {
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgba(15, 23, 42, 0.2);
+}
+
+#fd-search-dialog-content > * {
+  border: 0;
+}
+
+#fd-search-dialog-content > :has(input[data-fd-search-dialog-input]) {
+  min-height: 52px;
+  gap: 10px;
+  padding: 6px 10px 6px 14px;
+}
+
+#fd-search-dialog-content input[data-fd-search-dialog-input] {
+  color: #18181b;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+#fd-search-dialog-content > :has(input[data-fd-search-dialog-input]) > button {
+  min-height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: #8a8b90;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+#fd-search-dialog-content
+  > :has(input[data-fd-search-dialog-input])
+  > button:hover {
+  background: rgba(228, 228, 231, 0.35);
+  color: #52525b;
+}
+
+#fd-search-dialog-content > [data-empty] > div {
+  gap: 0;
+  padding: 6px 8px 8px;
+}
+
+#fd-search-dialog-content button[aria-selected] {
+  min-height: 32px;
+  border-radius: 10px;
+  padding: 5px 8px;
+  color: #52525b;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+#fd-search-dialog-content button[aria-selected="true"] {
+  background: rgba(228, 228, 231, 0.5);
+  color: #18181b;
+}
+
+:where(#fd-search-dialog-content) button[aria-selected] > div:first-child {
+  color: #a1a1aa;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+:where(#fd-search-dialog-content) button[aria-selected] > div:last-child {
+  padding-left: 0;
+  color: inherit;
+  font-weight: 400;
+}
+
+:where(#fd-search-dialog-content) button[aria-selected] > div[role="none"],
+:where(#fd-search-dialog-content) button[aria-selected] > svg {
+  display: none;
+}
+
+:where(#fd-search-dialog-content) button[aria-selected] .underline {
+  color: #18181b;
+  font-weight: 500;
+  text-decoration: none;
+}
+
 .vestry-mobile-header {
   position: sticky;
   z-index: 30;
@@ -444,6 +799,24 @@ body {
   align-items: center;
 }
 
+.vestry-mobile-brand .vestry-nav-logo {
+  margin-left: 0;
+}
+
+#nd-sidebar-mobile button[aria-label="Close Sidebar"] > svg {
+  display: none;
+}
+
+#nd-sidebar-mobile button[aria-label="Close Sidebar"]::before {
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  content: "";
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M11 3H13C16.7712 3 18.6569 3 19.8284 4.17157C21 5.34315 21 7.22876 21 11V13C21 16.7712 21 18.6569 19.8284 19.8284C18.6569 21 16.7712 21 13 21H11C7.22876 21 5.34315 21 4.17157 19.8284C3 18.6569 3 16.7712 3 13V11C3 7.22876 3 5.34315 4.17157 4.17157C5.34315 3 7.22876 3 11 3Z' stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.6'/%3E%3Cpath d='M16 8V16' stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
 .vestry-mobile-header-spacer {
   flex: 1;
 }
@@ -457,6 +830,20 @@ body {
   font-weight: 400;
   letter-spacing: 0;
   line-height: 20px;
+}
+
+@media (max-width: 640px) {
+  .vestry-welcome-page .vestry-docs-body {
+    margin-top: 36px;
+  }
+
+  .vestry-welcome-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vestry-docs-body .vestry-welcome-card {
+    min-height: 160px;
+  }
 }
 
 .vestry-home {
@@ -573,6 +960,50 @@ body {
   user-select: none;
 }
 
+.vestry-sidebar-resizer {
+  position: fixed;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--vestry-docs-sidebar-width) - 6px);
+  display: none;
+  width: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.vestry-sidebar-resizer::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: #d4d4d8;
+  content: "";
+  opacity: 0;
+  transform: translateX(-50%);
+  transition-property: opacity, background-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+
+.vestry-sidebar-resizer:hover::after,
+.vestry-sidebar-resizer:focus-visible::after,
+.vestry-sidebar-resizer[data-dragging="true"]::after {
+  opacity: 1;
+}
+
+.vestry-sidebar-resizer[data-dragging="true"]::after {
+  background: #a1a1aa;
+}
+
+.vestry-sidebar-resizer:focus-visible {
+  outline: none;
+}
+
 #nd-sidebar::-webkit-scrollbar,
 #nd-sidebar *::-webkit-scrollbar {
   display: none;
@@ -601,7 +1032,7 @@ body {
   top: 100%;
   right: 0;
   left: 0;
-  height: 14px;
+  height: 8px;
   background: linear-gradient(
     to bottom,
     #fff 0%,
@@ -630,6 +1061,15 @@ body {
 #nd-sidebar [data-id$="-scrollbar"] {
   /* biome-ignore lint/complexity/noImportantStyles: Base UI toggles opacity through runtime utility classes. */
   display: none !important;
+}
+
+:is(#nd-sidebar, #nd-sidebar-mobile)
+  a:not(.vestry-sidebar-page):is(
+    [href="/docs"],
+    [href="/learn"]
+  )[data-active="true"] {
+  background: transparent;
+  color: #18181b;
 }
 
 .vestry-sidebar-section {
@@ -855,8 +1295,12 @@ body {
 
 @media (min-width: 768px) {
   #nd-docs-layout {
-    --fd-sidebar-width: 248px;
+    --fd-sidebar-width: var(--vestry-docs-sidebar-width);
     --fd-header-height: 0px;
+  }
+
+  .vestry-sidebar-resizer {
+    display: block;
   }
 
   .vestry-mobile-header {
@@ -914,5 +1358,141 @@ body {
 
   .vestry-home-actions {
     justify-content: flex-start;
+  }
+}
+
+.vestry-learn-chapter {
+  scroll-margin-top: 24px;
+}
+
+.vestry-learn-body > .vestry-learn-chapter {
+  margin-top: 56px;
+}
+
+.vestry-learn-chapter + .vestry-learn-chapter {
+  margin-top: 56px;
+}
+
+.vestry-learn-chapter > h2 + p {
+  margin-top: 12px;
+}
+
+.vestry-docs-body .vestry-learn-lessons {
+  margin: 24px 0 0;
+  padding: 0;
+  border-top: 1px solid #e5e5e7;
+  list-style: none;
+}
+
+.vestry-docs-body .vestry-learn-lessons > li {
+  margin: 0;
+  border-bottom: 1px solid #e5e5e7;
+}
+
+.vestry-docs-body .vestry-learn-lesson {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  gap: 16px;
+  align-items: start;
+  padding: 18px 0;
+  color: inherit;
+  text-decoration: none;
+  transition: none;
+}
+
+.vestry-docs-body .vestry-learn-lesson:hover {
+  background: #fafafa;
+  color: inherit;
+}
+
+.vestry-learn-lesson-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.vestry-learn-lesson-copy strong {
+  color: #1b1c1e;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.006em;
+  line-height: 1.5;
+}
+
+.vestry-learn-lesson-copy > span {
+  margin-top: 4px;
+  color: #606166;
+  font-size: 14px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.vestry-learn-lesson-arrow {
+  margin-top: 2px;
+  color: #b0b1b5;
+}
+
+.vestry-learn-lesson:hover .vestry-learn-lesson-arrow {
+  color: #3f4044;
+}
+
+.vestry-learn-note {
+  margin-top: 56px;
+  border-top: 1px solid #e5e5e7;
+  padding-top: 24px;
+}
+
+.vestry-learn-pagination {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 56px;
+  border-top: 1px solid #e5e5e7;
+  padding-top: 24px;
+}
+
+.vestry-docs-body .vestry-learn-pagination > a {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  color: #3f4044;
+  font-size: 14px;
+  line-height: 1.45;
+  text-decoration: none;
+}
+
+.vestry-docs-body .vestry-learn-pagination > a:last-child {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.vestry-docs-body .vestry-learn-pagination > a:hover {
+  color: #08090a;
+}
+
+.vestry-learn-pagination span {
+  color: #999a9f;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .vestry-learn-body > .vestry-learn-chapter,
+  .vestry-learn-chapter + .vestry-learn-chapter {
+    margin-top: 48px;
+  }
+
+  .vestry-docs-body .vestry-learn-lesson {
+    gap: 12px;
+    padding: 16px 0;
+  }
+
+  .vestry-learn-pagination {
+    grid-template-columns: 1fr;
+  }
+
+  .vestry-docs-body .vestry-learn-pagination > a:last-child {
+    align-items: flex-start;
+    text-align: left;
   }
 }

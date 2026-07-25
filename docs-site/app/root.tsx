@@ -1,4 +1,5 @@
 import { RootProvider } from "fumadocs-ui/provider/react-router";
+import { Analytics } from "@vercel/analytics/react";
 import {
   isRouteErrorResponse,
   Links,
@@ -10,6 +11,11 @@ import {
 import type { Route } from "./+types/root";
 import "./app.css";
 import { isMarkdownPreferred, rewritePath } from "fumadocs-core/negotiation";
+import {
+  DocsSearchDialog,
+  DocsSearchHighlight,
+} from "@/components/docs-search-highlight";
+import { beforeSendAnalyticsEvent } from "@/lib/analytics";
 import { docsContentRoute, docsRoute } from "@/lib/shared";
 import NotFound from "./routes/not-found";
 
@@ -32,12 +38,21 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <link rel="icon" href="/vestry-logo-rounded.svg" type="image/svg+xml" />
+        <link
+          rel="icon"
+          href="/vestry-mark.svg"
+          type="image/svg+xml"
+          sizes="any"
+        />
         <Meta />
         <Links />
       </head>
       <body className="flex flex-col min-h-screen">
-        <RootProvider>{children}</RootProvider>
+        <RootProvider search={{ SearchDialog: DocsSearchDialog }}>
+          <DocsSearchHighlight />
+          {children}
+        </RootProvider>
+        <Analytics beforeSend={beforeSendAnalyticsEvent} />
         <ScrollRestoration />
         <Scripts />
       </body>

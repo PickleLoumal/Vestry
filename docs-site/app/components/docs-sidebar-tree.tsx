@@ -47,7 +47,7 @@ function DocsSidebarLink({
 }
 
 function DocsSidebarItem({ item }: { item: PageTree.Item }) {
-  const label = item.url === "/docs" ? "Overview" : getVisibleName(item.name);
+  const label = item.url === "/docs" ? "Welcome" : getVisibleName(item.name);
   return (
     <DocsSidebarLink item={item}>
       {item.icon}
@@ -74,7 +74,7 @@ function DocsSidebarFolder({
       <SidebarFolder
         active={folderActive}
         collapsible
-        defaultOpen={item.defaultOpen}
+        defaultOpen={folderActive}
         className="vestry-sidebar-subtree"
       >
         {item.index ? (

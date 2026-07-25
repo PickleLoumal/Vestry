@@ -134,6 +134,42 @@ function PlainCodeBlock({ className, ...props }: ComponentProps<"pre">) {
   );
 }
 
+function WelcomeGrid({ children }: { children?: ReactNode }) {
+  return <div className="vestry-welcome-grid">{children}</div>;
+}
+
+function BetaInviteLink() {
+  return (
+    <a className="vestry-beta-invite-link" href="/beta">
+      <span>Join the beta</span>
+      <span aria-hidden>↗</span>
+    </a>
+  );
+}
+
+function WelcomeCard({
+  eyebrow,
+  title,
+  href,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  href: string;
+  children?: ReactNode;
+}) {
+  return (
+    <a className="vestry-welcome-card" href={href}>
+      <span className="vestry-welcome-card-eyebrow">{eyebrow}</span>
+      <span className="vestry-welcome-card-title">
+        {title}
+        <span aria-hidden>↗</span>
+      </span>
+      <span className="vestry-welcome-card-body">{children}</span>
+    </a>
+  );
+}
+
 export function getMDXComponents(components?: MDXComponents) {
   return {
     ...defaultMdxComponents,
@@ -145,6 +181,9 @@ export function getMDXComponents(components?: MDXComponents) {
     Callout: PlainCallout,
     Steps: PlainGroup,
     Step: PlainGroup,
+    BetaInviteLink,
+    WelcomeGrid,
+    WelcomeCard,
     ...components,
   } satisfies MDXComponents;
 }

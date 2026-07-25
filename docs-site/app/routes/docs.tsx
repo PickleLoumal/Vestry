@@ -11,6 +11,7 @@ import { TOCProvider } from "fumadocs-ui/layouts/docs/page/slots/toc";
 import { DocsFooter } from "@/components/docs-footer";
 import { DocsMobileHeader } from "@/components/docs-mobile-header";
 import { DocsPageActions } from "@/components/docs-page-actions";
+import { DocsSidebarResizer } from "@/components/docs-sidebar-resizer";
 import { docsSidebarComponents } from "@/components/docs-sidebar-tree";
 import { DocsToc, DocsTocPopover } from "@/components/docs-toc";
 import { getMDXComponents } from "@/components/mdx";
@@ -29,13 +30,23 @@ export async function loader({ params }: Route.LoaderArgs) {
     markdownUrl: getPageMarkdownUrl(page).url,
     pageTree: await source.serializePageTree(source.getPageTree()),
     imagePath: getPageImagePath(page.slugs, page.locale),
-    heroImage:
-      page.slugs.join("/") === "vestry-intelligence/evidence"
-        ? {
-            alt: "Vestry Evidence view showing cited values, supporting evidence, and calculation inputs",
-            src: "/images/evidence-overview.png",
-          }
-        : null,
+    heroImage: (() => {
+      const slug = page.slugs.join("/");
+      if (slug === "") {
+        return {
+          alt: "Vestry Intelligence reviewing recent spending with the ledger and transaction evidence visible",
+          src: "/images/vestry-welcome.png",
+        };
+      }
+      if (slug === "vestry-intelligence/evidence") {
+        return {
+          alt: "Vestry Evidence view showing cited values, supporting evidence, and calculation inputs",
+          src: "/images/evidence-overview.png",
+        };
+      }
+      return null;
+    })(),
+    isWelcome: page.slugs.join("/") === "",
     lastModified: page.data.lastModified?.toISOString() ?? null,
   };
 }
@@ -47,10 +58,12 @@ const clientLoader = browserCollections.docs.createClientLoader({
     {
       imagePath,
       heroImage,
+      isWelcome,
       lastModified,
       markdownUrl,
     }: {
       heroImage: { alt: string; src: string } | null;
+      isWelcome: boolean;
       markdownUrl: string;
       path: string;
       imagePath: string;
@@ -60,7 +73,11 @@ const clientLoader = browserCollections.docs.createClientLoader({
     return (
       <DocsPage
         toc={toc}
-        className="vestry-docs-page"
+        className={
+          isWelcome
+            ? "vestry-docs-page vestry-welcome-page"
+            : "vestry-docs-page"
+        }
         breadcrumb={{ enabled: false }}
         footer={{ enabled: false }}
         slots={{
@@ -82,9 +99,11 @@ const clientLoader = browserCollections.docs.createClientLoader({
           </figure>
         ) : null}
         <DocsBody className="vestry-docs-body">
-          <DocsDescription className="vestry-docs-description">
-            {frontmatter.description}
-          </DocsDescription>
+          {!isWelcome ? (
+            <DocsDescription className="vestry-docs-description">
+              {frontmatter.description}
+            </DocsDescription>
+          ) : null}
           <Mdx components={getMDXComponents()} />
         </DocsBody>
         <DocsFooter lastModified={lastModified} />
@@ -94,28 +113,39 @@ const clientLoader = browserCollections.docs.createClientLoader({
 });
 
 export default function Page({ loaderData }: Route.ComponentProps) {
-  const { path, pageTree, imagePath, heroImage, markdownUrl, lastModified } =
-    useFumadocsLoader(loaderData);
+  const {
+    path,
+    pageTree,
+    imagePath,
+    heroImage,
+    isWelcome,
+    markdownUrl,
+    lastModified,
+  } = useFumadocsLoader(loaderData);
   const layoutOptions = baseOptions();
 
   return (
-    <DocsLayout
-      {...layoutOptions}
-      tree={pageTree}
-      sidebar={{
-        collapsible: false,
-        components: docsSidebarComponents,
-      }}
-      slots={{ ...layoutOptions.slots, header: DocsMobileHeader }}
-      containerProps={{ className: "vestry-docs-layout" }}
-    >
-      {clientLoader.useContent(path, {
-        markdownUrl,
-        path,
-        imagePath,
-        heroImage,
-        lastModified,
-      })}
-    </DocsLayout>
+    <>
+      <DocsLayout
+        {...layoutOptions}
+        tree={pageTree}
+        sidebar={{
+          collapsible: false,
+          components: docsSidebarComponents,
+        }}
+        slots={{ ...layoutOptions.slots, header: DocsMobileHeader }}
+        containerProps={{ className: "vestry-docs-layout" }}
+      >
+        {clientLoader.useContent(path, {
+          markdownUrl,
+          path,
+          imagePath,
+          heroImage,
+          isWelcome,
+          lastModified,
+        })}
+      </DocsLayout>
+      <DocsSidebarResizer />
+    </>
   );
 }

@@ -1,4 +1,8 @@
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
+import {
+  DocsFullSearchTrigger,
+  DocsSearchTrigger,
+} from "@/components/docs-search-trigger";
 
 export function baseOptions(): BaseLayoutProps {
   return {
@@ -15,12 +19,29 @@ export function baseOptions(): BaseLayoutProps {
       url: "/docs",
       transparentMode: "none",
     },
-    links: [],
+    links: [
+      {
+        text: "Docs",
+        url: "/docs",
+        active: "nested-url",
+      },
+      {
+        text: "Learn",
+        url: "/learn",
+        active: "nested-url",
+      },
+    ],
     themeSwitch: {
       enabled: false,
     },
     searchToggle: {
-      enabled: false,
+      enabled: true,
+    },
+    slots: {
+      searchTrigger: {
+        sm: DocsSearchTrigger,
+        full: DocsFullSearchTrigger,
+      },
     },
   };
 }
