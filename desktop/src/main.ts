@@ -204,6 +204,13 @@ if (!app.requestSingleInstanceLock()) {
   })
 }
 
+// @sentry/electron must initialize before the app 'ready' event fires — it
+// registers a custom protocol that Electron only accepts pre-ready. Calling
+// it from boot() (which runs on whenReady) throws, and that throw used to
+// land before boot's try/catch: no window, no dialog, no sidecar — a silent
+// zombie process that release CI could only kill by job timeout (VES-602).
+initializeDesktopSentry()
+
 // ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
@@ -885,7 +892,6 @@ async function boot(): Promise<void> {
     !app.isPackaged
   )
 
-  initializeDesktopSentry()
   installCsp()
   installPermissionPolicy()
   registerIpc()
@@ -942,10 +948,15 @@ async function boot(): Promise<void> {
     if (readTelemetryPreferences().crashReports) {
       Sentry.captureException(error, { tags: { stage: 'desktop_boot' } })
     }
-    dialog.showErrorBox(
-      'Vestry failed to start',
-      `${message}\n\nLog file: ${path.join(app.getPath('logs'), 'vestry-backend.log')}`
-    )
+    console.error(`[vestry] desktop boot failed: ${message}`)
+    // showErrorBox is a synchronous native modal; on a headless CI runner
+    // nobody can dismiss it and the process hangs until the job times out.
+    if (!process.env.CI) {
+      dialog.showErrorBox(
+        'Vestry failed to start',
+        `${message}\n\nLog file: ${path.join(app.getPath('logs'), 'vestry-backend.log')}`
+      )
+    }
     app.quit()
   }
 }
@@ -964,7 +975,14 @@ async function waitForHealth(healthUrl: string, timeoutMs = 60_000): Promise<voi
   throw new Error('Backend health check timed out')
 }
 
-app.whenReady().then(boot)
+app.whenReady().then(() =>
+  boot().catch((error: unknown) => {
+    // boot() handles its own failures; this guards anything thrown before its
+    // try block so a startup bug can never strand a windowless zombie again.
+    console.error(`[vestry] fatal startup error: ${String(error)}`)
+    app.exit(1)
+  })
+)
 
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) focusOrCreateMainWindow()
