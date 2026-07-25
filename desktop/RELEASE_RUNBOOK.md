@@ -17,9 +17,9 @@ public release repository with `Contents: Read and write`.
 
 ## Beta release
 
-1. Run the Linear release workflow. It creates or validates the immutable
-   private-source SemVer tag, then waits for the signed desktop release.
-2. The reusable `Desktop Release` workflow publishes against that tag with
+1. Run the `Linear Release` workflow. Its first job creates or validates the
+   immutable private-source SemVer tag.
+2. The same workflow publishes the signed desktop build against that tag with
    channel `beta`. For the first rollout, set the staged percentage to 10.
 3. CI must pass desktop type checks/tests, desktop renderer contract checks,
    dependency audits, Python package checks, release-contract tests, signing,
