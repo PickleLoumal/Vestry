@@ -39,6 +39,7 @@ from vestry.desktop.embedded_pg import (
     EmbeddedPostgres,
     EmbeddedPostgresError,
 )
+from vestry.infrastructure.telemetry_consent import crash_reports_enabled
 
 DEFAULT_API_PORT = 8642
 DEFAULT_PG_PORT = 5842
@@ -144,8 +145,12 @@ def _safe_scalar_record(
     }
 
 
-def _scrub_sentry_event(event: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any]:
+def _scrub_sentry_event(
+    event: dict[str, Any], _hint: dict[str, Any]
+) -> dict[str, Any] | None:
     """Reduce a Sentry event to a small, explicitly permitted crash schema."""
+    if not crash_reports_enabled():
+        return None
     user = event.get("user")
     event["user"] = (
         {"id": user["id"]}
@@ -255,7 +260,7 @@ def _init_sentry() -> None:
 
 
 def _capture_exception(exc: BaseException, *, stage: str) -> None:
-    if not os.environ.get("SENTRY_DSN", "").strip():
+    if not crash_reports_enabled() or not os.environ.get("SENTRY_DSN", "").strip():
         return
     import sentry_sdk
 

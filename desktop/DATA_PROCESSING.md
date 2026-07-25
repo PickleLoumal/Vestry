@@ -34,22 +34,26 @@ financial data remains on-device while these features are enabled.
 
 ## Vestry-operated services
 
-- Supabase Singapore (AWS ap-southeast-1): sign-in, access validation, account
-  identifiers, and beta feedback the user explicitly submits. The current
-  us-west-2 project is a development project and must not receive invited-beta
-  user data.
-- PostHog EU: optional allowlisted pseudonymous product events; no screen
-  recording or free-form prompt/ledger fields
-- Sentry DE: optional scrubbed crash metadata; screenshots, native minidumps,
-  local paths, attachments, conversation text, and free-form financial values
-  are disabled or removed before sending
+- Supabase United States (AWS us-west-2): sign-in, access validation, account
+  identifiers, and beta feedback the user explicitly submits. This is the
+  published invited-beta region; a later migration must update the public
+  notice and packaged configuration before user traffic moves.
+- Sentry DE: optional allowlisted pseudonymous product metrics, privacy-safe AI
+  usage aggregates, and scrubbed crash metadata. Screenshots, replay, native
+  minidumps, local paths, attachments, prompt/response content, tool payloads,
+  conversation text, account-user/session/run identifiers, and free-form
+  financial values are disabled or removed before sending
 
-Optional analytics and crash reporting default to off and do not initialize
-until the user has seen the notice and explicitly enables each purpose.
+Optional analytics and crash reporting default to off. The sidecar may
+configure a dormant Sentry client before consent, but no metric or crash event
+may leave the device unless the main-process-owned consent file enables that
+specific purpose. Preference changes take effect without restarting the local
+database or API.
 
 ## User controls
 
-- Privacy and diagnostics settings independently control PostHog and Sentry
+- Privacy and diagnostics settings independently control product metrics and
+  crash reports within Sentry
 - Feedback can be reviewed without diagnostics before submission
 - Encrypted exports use a user-chosen passphrase and can move data to another
   Mac
@@ -60,13 +64,13 @@ until the user has seen the notice and explicitly enables each purpose.
 
 The invited-beta and stable-release Privacy Notice and Hong Kong PICS must
 identify the actual Supabase project region, the retention periods contracted
-for Supabase, PostHog, and Sentry, and one working privacy-request channel.
-Both releases are blocked until the packaged app connects only to the
-Singapore project and the migration has been verified. Provider-account
-features must link to or name the selected provider's region, retention, and
-deletion controls. A release is also blocked if any of those values is still
-unknown; this inventory deliberately does not invent deployment facts that are
-not present in public runtime configuration.
+for Supabase and Sentry, and one working privacy-request channel.
+Both releases are blocked until the packaged app connects only to the project
+and region named in the published notice. Provider-account features must link
+to or name the selected provider's region, retention, and deletion controls. A
+release is also blocked if any of those values is still unknown; this inventory
+deliberately does not invent deployment facts that are not present in public
+runtime configuration.
 
 Any release that changes a provider, region, event allowlist, crash payload,
 retention rule, or backup content must update this inventory and the in-app

@@ -19,10 +19,7 @@ def test_checked_in_release_version_is_unified() -> None:
     assert lock["version"] == release_version
     assert lock["packages"][""]["version"] == release_version
     assert f'version = "{release_version}"' in pyproject
-    assert (
-        f'[[package]]\nname = "vestry"\nversion = "{release_version}"'
-        in uv_lock
-    )
+    assert f'[[package]]\nname = "vestry"\nversion = "{release_version}"' in uv_lock
     assert f'__version__ = "{release_version}"' in python_version
 
 
@@ -77,6 +74,34 @@ def test_desktop_main_validates_ipc_senders_and_denies_permissions() -> None:
     assert "CORS_ALLOWED_ORIGINS" in main
 
 
+def test_telemetry_preferences_update_without_restarting_the_sidecar() -> None:
+    main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
+    handler = main.split(
+        "registerTrustedIpcHandler('telemetry:preferences:set'",
+        1,
+    )[1].split(
+        "registerTrustedIpcHandler('menu-bar:preferences:get'",
+        1,
+    )[0]
+
+    assert "writeTelemetryPreferences(nextPreferences)" in handler
+    assert "sidecar.restart" not in handler
+    assert "VESTRY_TELEMETRY_PREFERENCES_FILE" in main
+    assert "VESTRY_RUNTIME_MODE: 'local_app'" in main
+    assert "SENTRY_PRODUCT_ANALYTICS" not in main
+    assert "SENTRY_CRASH_REPORTS" not in main
+
+
+def test_desktop_sidecar_protocol_matches_across_processes() -> None:
+    sidecar = (ROOT / "desktop/src/sidecar.ts").read_text(encoding="utf-8")
+    health = (ROOT / "vestry/presentation/routers/health.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "DESKTOP_SIDECAR_PROTOCOL = 3" in sidecar
+    assert "DESKTOP_SIDECAR_PROTOCOL = 3" in health
+
+
 def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
     secret_preflight = workflow.split("- name: Validate release secrets", 1)[1].split(
@@ -94,7 +119,6 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     for renderer_secret in (
         "VITE_SUPABASE_URL",
         "VITE_SUPABASE_PUBLISHABLE_KEY",
-        "VITE_POSTHOG_KEY",
         "VITE_SENTRY_DSN",
     ):
         assert renderer_secret in secret_preflight
@@ -107,6 +131,8 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "sync-release-version.mjs" in workflow
     assert "npm run typecheck --prefix desktop" in workflow
     assert "npm run test:desktop-release --prefix frontend" in workflow
+    assert "tests/test_ai_usage.py" in workflow
+    assert "tests/test_telemetry_consent.py" in workflow
     assert "npm audit --audit-level=high" in workflow
     assert "prepare-update-manifest.mjs" in workflow
     assert "Smoke-test packaged local runtime" in workflow
@@ -195,7 +221,7 @@ def test_desktop_creates_a_verified_backup_before_pending_migrations() -> None:
     backup_index = serve.index("backup_before_pending_migrations")
     migration_index = serve.index("_run_migrations_with_rollback(", backup_index)
     assert backup_index < migration_index
-    assert 'VESTRY_DESKTOP_FATAL stage=backup' in serve
+    assert "VESTRY_DESKTOP_FATAL stage=backup" in serve
     assert "restore_snapshot" in serve
 
 
@@ -209,22 +235,14 @@ def test_desktop_privacy_copy_matches_provider_bound_data_flow() -> None:
     inventory = (ROOT / "desktop/DATA_PROCESSING.md").read_text(encoding="utf-8")
 
     assert "Financial data remains on this device" not in page
-    assert "selected financial context" in page
+    assert "Cloud-dependent features only" in page
+    assert "prompt and context needed for that request" in consent
     assert "useState(getTelemetryPreferences)" in consent
     assert "productAnalytics: true" not in consent
     assert "crashReports: true" not in consent
     assert "Optional analytics and crash reporting default to off" in inventory
-    for detail in ("Region / retention", "Deletion"):
-        assert detail in page
-    for field in (
-        "supabaseRegion",
-        "supabaseRetention",
-        "posthogRetention",
-        "sentryRetention",
-        "privacyNoticeUrl",
-        "privacyRequestUrl",
-    ):
-        assert field in page
+    assert "privacy-safe AI" in inventory
+    assert "prompt/response content" in inventory
 
 
 def test_desktop_runtime_uses_an_install_bound_startup_secret() -> None:

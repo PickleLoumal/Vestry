@@ -15,10 +15,7 @@ import { randomBytes } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { buildDesktopCsp } from './csp'
-import {
-  type DesktopPreferences,
-  normalizeDesktopPreferences,
-} from './desktop-preferences'
+import { type DesktopPreferences, normalizeDesktopPreferences } from './desktop-preferences'
 import { currentStatus, validateOnline } from './license'
 import {
   EMPTY_MENU_BAR_SNAPSHOT,
@@ -105,10 +102,13 @@ function readTelemetryPreferences(): DesktopTelemetryPreferences {
 
 function writeTelemetryPreferences(preferences: DesktopTelemetryPreferences): void {
   const normalized = normalizeTelemetryPreferences(preferences)
-  fs.mkdirSync(path.dirname(telemetryPreferencesFile()), { recursive: true })
-  fs.writeFileSync(telemetryPreferencesFile(), JSON.stringify(normalized, null, 2), {
+  const destination = telemetryPreferencesFile()
+  const temporary = `${destination}.${process.pid}.tmp`
+  fs.mkdirSync(path.dirname(destination), { recursive: true })
+  fs.writeFileSync(temporary, JSON.stringify(normalized, null, 2), {
     mode: 0o600,
   })
+  fs.renameSync(temporary, destination)
 }
 
 function desktopPreferencesFile(): string {
@@ -168,9 +168,7 @@ function initializeDesktopSentry(): void {
     skipOpenTelemetrySetup: true,
     transport: Sentry.makeElectronTransport,
     integrations: (integrations) =>
-      integrations.filter(
-        (integration) => !DISALLOWED_SENTRY_INTEGRATIONS.has(integration.name)
-      ),
+      integrations.filter((integration) => !DISALLOWED_SENTRY_INTEGRATIONS.has(integration.name)),
     beforeSend: (event, hint) => {
       if (hint) hint.attachments = []
       if (!readTelemetryPreferences().crashReports) return null
@@ -492,12 +490,7 @@ function registerIpc(): void {
     })
     if (confirmation.response !== 1) return { status: 'cancelled' as const }
 
-    await sidecar.restoreEncryptedBackup(
-      source,
-      passphrase,
-      app.getVersion(),
-      sidecarEnvironment()
-    )
+    await sidecar.restoreEncryptedBackup(source, passphrase, app.getVersion(), sidecarEnvironment())
     const status = sidecar.getStatus()
     const appUrl = getAppUrl(status.apiPort)
     if (appUrl) await win.loadURL(appUrl)
@@ -505,10 +498,7 @@ function registerIpc(): void {
   })
 
   registerTrustedIpcHandler(DESKTOP_NAVIGATION_CHANNELS.getState, (event) =>
-    getDesktopNavigationState(
-      event.sender.navigationHistory,
-      isTrustedAppNavigationUrl
-    )
+    getDesktopNavigationState(event.sender.navigationHistory, isTrustedAppNavigationUrl)
   )
   registerTrustedIpcHandler(DESKTOP_NAVIGATION_CHANNELS.goBack, (event) => {
     goBackWithinApp(event.sender.navigationHistory, isTrustedAppNavigationUrl)
@@ -535,7 +525,6 @@ function registerIpc(): void {
     privacy: {
       supabaseRegion: appConfig.privacy?.supabaseRegion ?? 'See published Privacy Notice',
       supabaseRetention: appConfig.privacy?.supabaseRetention ?? 'See published Privacy Notice',
-      posthogRetention: appConfig.privacy?.posthogRetention ?? 'See published Privacy Notice',
       sentryRetention: appConfig.privacy?.sentryRetention ?? 'See published Privacy Notice',
       privacyNoticeUrl: appConfig.privacy?.privacyNoticeUrl ?? null,
       privacyRequestUrl: appConfig.privacy?.privacyRequestUrl ?? null,
@@ -554,10 +543,12 @@ function registerIpc(): void {
   }))
 
   registerTrustedIpcHandler('telemetry:preferences:get', () => readTelemetryPreferences())
-  registerTrustedIpcHandler('telemetry:preferences:set', async (_event, value: unknown) => {
+  registerTrustedIpcHandler('telemetry:preferences:set', (_event, value: unknown) => {
     if (
       typeof value !== 'object' ||
       value === null ||
+      !('productAnalytics' in value) ||
+      typeof value.productAnalytics !== 'boolean' ||
       !('crashReports' in value) ||
       typeof value.crashReports !== 'boolean' ||
       !('consentGranted' in value) ||
@@ -565,25 +556,16 @@ function registerIpc(): void {
     ) {
       throw new Error('Invalid telemetry preferences')
     }
-    const previousPreferences = readTelemetryPreferences()
     const nextPreferences = normalizeTelemetryPreferences({
+      productAnalytics: value.productAnalytics,
       crashReports: value.crashReports,
       consentGranted: value.consentGranted,
     })
     writeTelemetryPreferences(nextPreferences)
     initializeDesktopSentry()
-    if (
-      sidecar &&
-      appConfig.sentry?.sidecarDsn &&
-      previousPreferences.crashReports !== nextPreferences.crashReports
-    ) {
-      await sidecar.restart(sidecarEnvironment())
-    }
   })
 
-  registerTrustedIpcHandler('menu-bar:preferences:get', () =>
-    currentMenuBarPreferences()
-  )
+  registerTrustedIpcHandler('menu-bar:preferences:get', () => currentMenuBarPreferences())
   registerTrustedIpcHandler('menu-bar:preferences:set', (_event, value: unknown) => {
     if (
       typeof value !== 'object' ||
@@ -647,10 +629,9 @@ function sidecarEnvironment(): Record<string, string | undefined> {
   return {
     VESTRY_DESKTOP_BUILD_ID: app.isPackaged ? app.getVersion() : 'dev',
     VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : '1',
-    SENTRY_DSN:
-      appConfig.sentry?.enabled && readTelemetryPreferences().crashReports
-        ? appConfig.sentry.sidecarDsn
-        : undefined,
+    VESTRY_RUNTIME_MODE: 'local_app',
+    VESTRY_TELEMETRY_PREFERENCES_FILE: telemetryPreferencesFile(),
+    SENTRY_DSN: appConfig.sentry?.enabled ? appConfig.sentry.sidecarDsn : undefined,
     SENTRY_ENVIRONMENT: appConfig.sentry?.environment ?? 'beta',
     SENTRY_RELEASE: `com.vestry.desktop@${app.getVersion()}`,
     CORS_ALLOWED_ORIGINS: encodeCorsAllowedOrigins([devOrigin ?? sidecarOrigin()]),
@@ -684,9 +665,7 @@ function openFeedback(): void {
 }
 
 function buildMenuBarMenu(): Menu {
-  const template: Electron.MenuItemConstructorOptions[] = [
-    { label: 'Recent', enabled: false },
-  ]
+  const template: Electron.MenuItemConstructorOptions[] = [{ label: 'Recent', enabled: false }]
 
   if (menuBarSnapshot.recentChats === null) {
     template.push({
@@ -701,8 +680,7 @@ function buildMenuBarMenu(): Menu {
     template.push(
       ...visibleChats.map((chat) => ({
         label: formatRecentChatLabel(chat.title),
-        click: () =>
-          focusOrCreateMainWindow(`/chat?session=${encodeURIComponent(chat.sessionId)}`),
+        click: () => focusOrCreateMainWindow(`/chat?session=${encodeURIComponent(chat.sessionId)}`),
       }))
     )
     template.push({
@@ -713,9 +691,7 @@ function buildMenuBarMenu(): Menu {
           click: () =>
             focusOrCreateMainWindow(`/chat?session=${encodeURIComponent(chat.sessionId)}`),
         })),
-        ...(overflowChats.length > 0
-          ? [{ type: 'separator' as const }]
-          : []),
+        ...(overflowChats.length > 0 ? [{ type: 'separator' as const }] : []),
         { label: 'All chats', click: () => focusOrCreateMainWindow('/chat') },
       ],
     })
@@ -886,10 +862,7 @@ function installApplicationMenu(): void {
 
 async function boot(): Promise<void> {
   // Dev runs get their own data home so experiments never touch real data.
-  const dataHome = path.join(
-    app.getPath('appData'),
-    app.isPackaged ? 'Vestry' : 'Vestry-Dev'
-  )
+  const dataHome = path.join(app.getPath('appData'), app.isPackaged ? 'Vestry' : 'Vestry-Dev')
   desktopStartupToken = ensureDesktopStartupToken(dataHome)
   const preferredApiPort = app.isPackaged ? await findAvailableLoopbackPort() : undefined
   sidecar = new SidecarManager(

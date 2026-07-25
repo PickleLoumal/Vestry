@@ -15,7 +15,7 @@ from fastapi import APIRouter, Request
 from vestry.ledger import health_check_ledger_db
 
 router = APIRouter()
-DESKTOP_SIDECAR_PROTOCOL = 2
+DESKTOP_SIDECAR_PROTOCOL = 3
 _OPENAPI_METHODS = frozenset(
     {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 )

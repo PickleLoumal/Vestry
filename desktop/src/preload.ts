@@ -1,8 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import {
-  DESKTOP_NAVIGATION_CHANNELS,
-  type DesktopNavigationState,
-} from './navigation'
+import { DESKTOP_NAVIGATION_CHANNELS, type DesktopNavigationState } from './navigation'
 import type { MenuBarSnapshot } from './menu-bar-content'
 
 export type { DesktopNavigationState } from './navigation'
@@ -24,13 +21,7 @@ export interface BackendStatus {
   lastError: string | null
 }
 
-export type SessionContextMenuAction =
-  | 'open'
-  | 'rename'
-  | 'pin'
-  | 'unpin'
-  | 'archive'
-  | 'delete'
+export type SessionContextMenuAction = 'open' | 'rename' | 'pin' | 'unpin' | 'archive' | 'delete'
 
 export interface DesktopPerformanceSnapshot {
   sampledAt: number
@@ -64,25 +55,26 @@ const api = {
     privacy: {
       supabaseRegion: string
       supabaseRetention: string
-      posthogRetention: string
       sentryRetention: string
       privacyNoticeUrl: string | null
       privacyRequestUrl: string | null
     }
-  }> =>
-    ipcRenderer.invoke('app:info'),
+  }> => ipcRenderer.invoke('app:info'),
 
   getPerformanceSnapshot: (): Promise<DesktopPerformanceSnapshot> =>
     ipcRenderer.invoke('performance:snapshot'),
 
-  getTelemetryPreferences: (): Promise<{ crashReports: boolean; consentGranted: boolean }> =>
-    ipcRenderer.invoke('telemetry:preferences:get'),
-
-  setTelemetryPreferences: (preferences: {
+  getTelemetryPreferences: (): Promise<{
+    productAnalytics: boolean
     crashReports: boolean
     consentGranted: boolean
-  }): Promise<void> =>
-    ipcRenderer.invoke('telemetry:preferences:set', preferences),
+  }> => ipcRenderer.invoke('telemetry:preferences:get'),
+
+  setTelemetryPreferences: (preferences: {
+    productAnalytics: boolean
+    crashReports: boolean
+    consentGranted: boolean
+  }): Promise<void> => ipcRenderer.invoke('telemetry:preferences:set', preferences),
 
   getMenuBarPreferences: (): Promise<DesktopMenuBarPreferences> =>
     ipcRenderer.invoke('menu-bar:preferences:get'),
@@ -109,11 +101,9 @@ const api = {
     return () => ipcRenderer.removeListener('feedback:open', handler)
   },
 
-  getBackendStatus: (): Promise<BackendStatus | null> =>
-    ipcRenderer.invoke('backend:status'),
+  getBackendStatus: (): Promise<BackendStatus | null> => ipcRenderer.invoke('backend:status'),
 
-  restartBackend: (): Promise<BackendStatus | null> =>
-    ipcRenderer.invoke('backend:restart'),
+  restartBackend: (): Promise<BackendStatus | null> => ipcRenderer.invoke('backend:restart'),
 
   exportDataBackup: (passphrase: string): Promise<DesktopBackupResult> =>
     ipcRenderer.invoke('data-backup:export', passphrase),
@@ -124,15 +114,11 @@ const api = {
   getNavigationState: (): Promise<DesktopNavigationState> =>
     ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.getState),
 
-  goBack: (): Promise<void> =>
-    ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.goBack),
+  goBack: (): Promise<void> => ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.goBack),
 
-  goForward: (): Promise<void> =>
-    ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.goForward),
+  goForward: (): Promise<void> => ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.goForward),
 
-  onNavigationStateChanged: (
-    callback: (state: DesktopNavigationState) => void
-  ): (() => void) => {
+  onNavigationStateChanged: (callback: (state: DesktopNavigationState) => void): (() => void) => {
     const handler = (_event: unknown, state: DesktopNavigationState) => callback(state)
     ipcRenderer.on(DESKTOP_NAVIGATION_CHANNELS.stateChanged, handler)
     return () => ipcRenderer.removeListener(DESKTOP_NAVIGATION_CHANNELS.stateChanged, handler)

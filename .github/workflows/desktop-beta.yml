@@ -109,7 +109,6 @@ jobs:
           APPLE_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           SUPABASE_URL_VALUE: ${{ secrets.VITE_SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY_VALUE: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          POSTHOG_KEY_VALUE: ${{ secrets.VITE_POSTHOG_KEY }}
           RENDERER_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
@@ -124,7 +123,7 @@ jobs:
             "$SENTRY_RENDERER" "$SENTRY_DESKTOP" "$CERTIFICATE" \
             "$CERTIFICATE_PASSWORD" "$APPLE_KEY" "$APPLE_KEY_ID" "$APPLE_ISSUER" \
             "$SUPABASE_URL_VALUE" "$SUPABASE_PUBLISHABLE_KEY_VALUE" \
-            "$POSTHOG_KEY_VALUE" "$RENDERER_DSN" "$SMOKE_EMAIL" "$SMOKE_PASSWORD"; do
+            "$RENDERER_DSN" "$SMOKE_EMAIL" "$SMOKE_PASSWORD"; do
             test -n "$value" || { echo "A required desktop release secret is missing" >&2; exit 1; }
           done
 
@@ -163,7 +162,6 @@ jobs:
           APP_CONFIG: ${{ secrets.DESKTOP_APP_CONFIG_JSON }}
           RENDERER_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           RENDERER_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          RENDERER_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
           RENDERER_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
         run: |
           set -euo pipefail
@@ -193,7 +191,6 @@ jobs:
             return parsed
           }
           requireHttpsUrl(config.supabaseUrl, 'Desktop Supabase URL')
-          requireHttpsUrl(config.posthog?.host, 'Desktop PostHog host')
           const desktopSentry = requireDeSentryDsn(config.sentry?.desktopDsn, 'Desktop Sentry DSN')
           const sidecarSentry = requireDeSentryDsn(config.sentry?.sidecarDsn, 'Sidecar Sentry DSN')
           const rendererSentry = requireDeSentryDsn(process.env.RENDERER_SENTRY_DSN, 'Renderer Sentry DSN')
@@ -206,12 +203,6 @@ jobs:
           const desktopSupabaseKey = config.supabasePublishableKey ?? config.supabaseAnonKey
           if (desktopSupabaseKey !== process.env.RENDERER_SUPABASE_KEY) {
             throw new Error('Desktop app config does not match renderer Supabase key')
-          }
-          if (config.posthog?.enabled !== true || config.posthog.apiKey !== process.env.RENDERER_POSTHOG_KEY) {
-            throw new Error('Desktop app config does not match renderer PostHog key')
-          }
-          if (config.posthog.host !== 'https://eu.i.posthog.com') {
-            throw new Error('Desktop PostHog host must use the EU endpoint')
           }
           if (config.sentry?.enabled !== true) throw new Error('Desktop Sentry must be enabled')
           if (config.feedback?.enabled !== true) throw new Error('Beta feedback must be enabled')
@@ -232,7 +223,7 @@ jobs:
           if (!Number.isInteger(config.feedback.queueTtlDays) || config.feedback.queueTtlDays < 1 || config.feedback.queueTtlDays > 7) {
             throw new Error('Feedback queue TTL must be between 1 and 7 days')
           }
-          for (const field of ['supabaseRegion', 'supabaseRetention', 'posthogRetention', 'sentryRetention']) {
+          for (const field of ['supabaseRegion', 'supabaseRetention', 'sentryRetention']) {
             if (typeof config.privacy?.[field] !== 'string' || !config.privacy[field].trim()) {
               throw new Error(`Desktop privacy.${field} is required`)
             }
@@ -262,8 +253,6 @@ jobs:
           SENTRY_RENDERER_PROJECT: ${{ secrets.SENTRY_RENDERER_PROJECT }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
-          VITE_POSTHOG_HOST: https://eu.i.posthog.com
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           VITE_SENTRY_ENVIRONMENT: ${{ env.RELEASE_CHANNEL == 'stable' && 'production' || 'beta' }}
           VITE_BETA_COHORT: ${{ env.RELEASE_CHANNEL == 'stable' && 'stable' || 'invited-beta' }}
@@ -273,9 +262,11 @@ jobs:
         run: |
           desktop/resources/python/bin/python3 -m pip check
           desktop/resources/python/bin/python3 -m pytest -q \
+            tests/test_ai_usage.py \
             tests/test_desktop_backups.py \
             tests/test_desktop_serve.py \
-            tests/test_desktop_release_contract.py
+            tests/test_desktop_release_contract.py \
+            tests/test_telemetry_consent.py
 
       - name: Prepare Apple signing credentials
         shell: bash

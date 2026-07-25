@@ -55,7 +55,6 @@ export interface AppConfig {
   supabaseUrl?: string
   supabaseAnonKey?: string
   supabasePublishableKey?: string
-  posthog?: { enabled?: boolean; apiKey?: string; host?: string }
   sentry?: {
     enabled?: boolean
     desktopDsn?: string
@@ -66,7 +65,6 @@ export interface AppConfig {
   privacy?: {
     supabaseRegion?: string
     supabaseRetention?: string
-    posthogRetention?: string
     sentryRetention?: string
     privacyNoticeUrl?: string
     privacyRequestUrl?: string

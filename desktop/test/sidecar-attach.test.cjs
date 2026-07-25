@@ -31,7 +31,7 @@ test('tryAttach succeeds against a healthy local API', async () => {
       JSON.stringify({
         status: 'ok',
         vestry_sidecar: true,
-        desktop_sidecar_protocol: 2,
+        desktop_sidecar_protocol: 3,
       })
     )
   })

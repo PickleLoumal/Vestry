@@ -14,7 +14,10 @@ from vestry.desktop.embedded_pg import PostgresRuntime, pick_port
 from vestry.desktop.spa import mount_spa
 
 
-def test_sentry_scrubber_removes_local_and_free_form_data() -> None:
+def test_sentry_scrubber_removes_local_and_free_form_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(serve, "crash_reports_enabled", lambda: True)
     event = {
         "message": "failed for Alice at /Users/alice/Documents/accounts.csv",
         "user": {"id": "installation-123", "email": "alice@example.com"},
@@ -51,6 +54,7 @@ def test_sentry_scrubber_removes_local_and_free_form_data() -> None:
 
     scrubbed = serve._scrub_sentry_event(event, {})
 
+    assert scrubbed is not None
     assert scrubbed["message"] == "Application error"
     assert scrubbed["user"] == {"id": "installation-123"}
     assert scrubbed["request"] == {"url": "https://api.example.com/users/:id"}

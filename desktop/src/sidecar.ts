@@ -21,7 +21,7 @@ import type { RuntimePaths } from './paths'
  */
 
 export const DEFAULT_API_PORT = 8642
-export const DESKTOP_SIDECAR_PROTOCOL = 2
+export const DESKTOP_SIDECAR_PROTOCOL = 3
 
 const OPENAPI_METHODS = new Set([
   'get',
