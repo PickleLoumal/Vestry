@@ -94,17 +94,18 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
     name=ASK_USER_QUESTION_TOOL_NAME,
     description=(
         "Ask the user one or more multiple-choice questions and wait for their picks "
-        "before continuing. Use for finite clarifications (e.g. which account, which "
-        "category) instead of asking them to type free-form replies only. "
-        "For bookkeeping requests with multiple independent transactions, ask each "
-        "transaction separately by default unless the user already made the field "
-        "shared across the full batch. "
-        "Each `question` string must scope to a single transaction/line item: do not "
-        "enumerate multiple user-mentioned spends or amounts inside one question "
-        "(use separate questions, or a true pairwise A-vs-B clarification only). "
-        "Do not add an 'Other' option in `options`; the UI offers custom input. "
-        "End each `question` with a question mark. Put the recommended choice first "
-        "and append (Recommended) to its label when applicable."
+        "before continuing. This is the shared finite-choice clarification gate for "
+        "bookkeeping, budget goals/tiers, goals, travel assumptions, installment fields, "
+        "subscription matches, and similar blocking decisions — use it instead of asking "
+        "in a plain-text chat reply when a skill or protocol requires a tool-only choice. "
+        "Each `question` must ask exactly one atomic decision. Do not combine account + "
+        "category (or any two decision dimensions) in one question. Do not enumerate "
+        "multiple independent spends or amount lists inside one question text; use "
+        "separate questions, or a true pairwise A-vs-B comparison only. Contextual "
+        "reference numbers (e.g. income vs current budget) are allowed when the decision "
+        "itself is singular. Do not add an 'Other' option in `options`; the UI offers "
+        "custom input. End each `question` with a question mark. Put the recommended "
+        "choice first and append (Recommended) to its label when applicable."
     ),
     parameters={
         "type": "object",
@@ -118,8 +119,8 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
                 "description": (
                     "Questions to present (1-4). Question strings must be unique. "
                     "Each question must ask exactly one decision only; split account, "
-                    "category, amount, date, or similar ambiguities into separate questions. "
-                    "Never bundle multiple transactions or multiple user-mentioned amounts "
+                    "category, amount, date, goal, tier, or similar ambiguities into "
+                    "separate questions. Never bundle enumerated spends or amount lists "
                     "into one question text."
                 ),
                 "items": {
@@ -132,15 +133,16 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
                             "description": (
                                 "Full question text; used as key for answers. Ask exactly "
                                 "one thing per question. Never combine account + category "
-                                "or any other two decisions in the same question. "
-                                "Scope each question to a single transaction/line item; "
-                                "do not list multiple spends/amounts in one prompt unless "
-                                "it is a pairwise A-vs-B choice."
+                                "or any other two decisions in the same question. Do not "
+                                "list multiple independent spends/amounts unless it is a "
+                                "pairwise A-vs-B choice; contextual dual numbers are fine."
                             ),
                         },
                         "header": {
                             "type": "string",
-                            "description": "Short chip label (e.g. Account, Category).",
+                            "description": (
+                                "Short chip label (e.g. Account, Category, Goal, Tier)."
+                            ),
                         },
                         "multiSelect": {
                             "type": "boolean",

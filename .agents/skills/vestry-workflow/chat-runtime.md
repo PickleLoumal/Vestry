@@ -221,6 +221,17 @@ Compaction is part of the durable intent, not a new user turn.
 - Failure copy is attached to the owning row and the run can still finalize
   when the failure is non-fatal.
 
+### `ask_user_question` contract
+
+`ask_user_question` is the shared finite-choice clarification gate for Chat
+skills (bookkeeping, budget goals/tiers, goals, travel, installments,
+subscriptions), not a bookkeeping-only tool. Each question must ask one atomic
+decision. Amount heuristics reject only bundled enumerations (comma/顿号 lists,
+parenthetical multi-amount lists, explicit “these charges/这些消费” cues);
+contextual dual numbers such as income vs current budget are allowed. Pairwise
+A-vs-B amount choices remain allowed. Do not ask skill-required finite choices
+in plain-text replies when this tool is mandated.
+
 ## Runtime Validation
 
 For a runtime change, cover the smallest relevant set:
