@@ -2951,6 +2951,7 @@
             "required": true,
             "schema": {
               "enum": [
+                "deepseek",
                 "glm",
                 "voyage"
               ],
@@ -17620,6 +17621,12 @@
             "title": "Voyage Credit Microcredits",
             "default": 0
           },
+          "deepseek_credit_microcredits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Deepseek Credit Microcredits",
+            "default": 0
+          },
           "date": {
             "type": "string",
             "title": "Date"
@@ -18027,6 +18034,12 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Voyage Credit Microcredits",
+            "default": 0
+          },
+          "deepseek_credit_microcredits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Deepseek Credit Microcredits",
             "default": 0
           }
         },
@@ -31694,6 +31707,34 @@
         ],
         "title": "LedgerSubscriptionDuplicateGroup"
       },
+      "LedgerSubscriptionFrequencyTotal": {
+        "properties": {
+          "frequency": {
+            "type": "string",
+            "title": "Frequency"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "frequency",
+          "currency",
+          "amount",
+          "count"
+        ],
+        "title": "LedgerSubscriptionFrequencyTotal"
+      },
       "LedgerSubscriptionObligationDetail": {
         "properties": {
           "frequency": {
@@ -31967,6 +32008,13 @@
             },
             "type": "array",
             "title": "Duplicate Groups"
+          },
+          "frequency_currency_totals": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerSubscriptionFrequencyTotal"
+            },
+            "type": "array",
+            "title": "Frequency Currency Totals"
           }
         },
         "type": "object",
@@ -32336,7 +32384,9 @@
             "enum": [
               "xai",
               "gemini",
-              "glm"
+              "glm",
+              "deepseek",
+              "qwen"
             ],
             "title": "Provider"
           },
@@ -32423,7 +32473,9 @@
             "enum": [
               "xai",
               "gemini",
-              "glm"
+              "glm",
+              "deepseek",
+              "qwen"
             ],
             "title": "Provider"
           },
@@ -32492,7 +32544,9 @@
             "enum": [
               "xai",
               "gemini",
-              "glm"
+              "glm",
+              "deepseek",
+              "qwen"
             ],
             "title": "Provider"
           },
@@ -33578,6 +33632,7 @@
           "provider": {
             "type": "string",
             "enum": [
+              "deepseek",
               "glm",
               "voyage"
             ],
@@ -33756,7 +33811,10 @@
                 "type": "string",
                 "enum": [
                   "xai",
-                  "gemini"
+                  "gemini",
+                  "glm",
+                  "deepseek",
+                  "qwen"
                 ]
               },
               {
@@ -33788,7 +33846,10 @@
             "type": "string",
             "enum": [
               "xai",
-              "gemini"
+              "gemini",
+              "glm",
+              "deepseek",
+              "qwen"
             ],
             "title": "Provider"
           },
@@ -34018,6 +34079,7 @@
           "provider": {
             "type": "string",
             "enum": [
+              "deepseek",
               "glm",
               "voyage"
             ],
@@ -34130,6 +34192,7 @@
           "provider": {
             "type": "string",
             "enum": [
+              "deepseek",
               "glm",
               "voyage"
             ],

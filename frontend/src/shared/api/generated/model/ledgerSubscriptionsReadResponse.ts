@@ -7,10 +7,12 @@
  */
 import type { LedgerSubscriptionReadItem } from './ledgerSubscriptionReadItem'
 import type { LedgerSubscriptionDuplicateGroup } from './ledgerSubscriptionDuplicateGroup'
+import type { LedgerSubscriptionFrequencyTotal } from './ledgerSubscriptionFrequencyTotal'
 
 export interface LedgerSubscriptionsReadResponse {
   subscriptions: LedgerSubscriptionReadItem[]
   count: number
   active_only: boolean
   duplicate_groups: LedgerSubscriptionDuplicateGroup[]
+  frequency_currency_totals?: LedgerSubscriptionFrequencyTotal[]
 }

@@ -8667,6 +8667,16 @@ export const readSubscriptionsSummarySubscriptionsReadSummaryGetResponse = zod.o
       ),
     })
   ),
+  frequency_currency_totals: zod
+    .array(
+      zod.object({
+        frequency: zod.string(),
+        currency: zod.string(),
+        amount: zod.number(),
+        count: zod.number(),
+      })
+    )
+    .optional(),
 })
 
 /**
@@ -10562,7 +10572,9 @@ export const switchProviderAgentsProviderPostHeader = zod.object({
 
 export const switchProviderAgentsProviderPostBody = zod
   .object({
-    provider: zod.union([zod.enum(['xai', 'gemini']), zod.null()]).optional(),
+    provider: zod
+      .union([zod.enum(['xai', 'gemini', 'glm', 'deepseek', 'qwen']), zod.null()])
+      .optional(),
     provider_model: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Request body for POST /agents/provider.')
@@ -10571,7 +10583,7 @@ export const switchProviderAgentsProviderPostResponseStatusDefault = 'ok'
 
 export const switchProviderAgentsProviderPostResponse = zod
   .object({
-    provider: zod.enum(['xai', 'gemini']),
+    provider: zod.enum(['xai', 'gemini', 'glm', 'deepseek', 'qwen']),
     provider_model: zod.string(),
     status: zod.literal('ok').default(switchProviderAgentsProviderPostResponseStatusDefault),
   })
@@ -11648,7 +11660,7 @@ export const getModelPreferencesAgentsModelPreferencesGetResponse = zod.object({
   options: zod
     .array(
       zod.object({
-        provider: zod.enum(['xai', 'gemini', 'glm']),
+        provider: zod.enum(['xai', 'gemini', 'glm', 'deepseek', 'qwen']),
         model: zod.string(),
         label: zod.string(),
         key: zod.string(),
@@ -11662,7 +11674,7 @@ export const getModelPreferencesAgentsModelPreferencesGetResponse = zod.object({
         group: zod.string(),
         title: zod.string(),
         description: zod.string(),
-        provider: zod.enum(['xai', 'gemini', 'glm']),
+        provider: zod.enum(['xai', 'gemini', 'glm', 'deepseek', 'qwen']),
         model: zod.string(),
         label: zod.string(),
         enabled: zod.boolean(),
@@ -11687,7 +11699,7 @@ export const putModelPreferencesAgentsModelPreferencesPutBody = zod.object({
     .array(
       zod.object({
         slot: zod.string(),
-        provider: zod.enum(['xai', 'gemini', 'glm']),
+        provider: zod.enum(['xai', 'gemini', 'glm', 'deepseek', 'qwen']),
         model: zod.string(),
         enabled: zod.union([zod.boolean(), zod.null()]).optional(),
         mode: zod.union([zod.string(), zod.null()]).optional(),
@@ -11703,7 +11715,7 @@ export const putModelPreferencesAgentsModelPreferencesPutResponse = zod.object({
   options: zod
     .array(
       zod.object({
-        provider: zod.enum(['xai', 'gemini', 'glm']),
+        provider: zod.enum(['xai', 'gemini', 'glm', 'deepseek', 'qwen']),
         model: zod.string(),
         label: zod.string(),
         key: zod.string(),
@@ -11717,7 +11729,7 @@ export const putModelPreferencesAgentsModelPreferencesPutResponse = zod.object({
         group: zod.string(),
         title: zod.string(),
         description: zod.string(),
-        provider: zod.enum(['xai', 'gemini', 'glm']),
+        provider: zod.enum(['xai', 'gemini', 'glm', 'deepseek', 'qwen']),
         model: zod.string(),
         label: zod.string(),
         enabled: zod.boolean(),

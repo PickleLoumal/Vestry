@@ -3647,6 +3647,11 @@ export interface components {
              * @default 0
              */
             voyage_credit_microcredits: number;
+            /**
+             * Deepseek Credit Microcredits
+             * @default 0
+             */
+            deepseek_credit_microcredits: number;
             /** Date */
             date: string;
         };
@@ -3803,6 +3808,11 @@ export interface components {
              * @default 0
              */
             voyage_credit_microcredits: number;
+            /**
+             * Deepseek Credit Microcredits
+             * @default 0
+             */
+            deepseek_credit_microcredits: number;
         };
         /**
          * AllAccountsResponse
@@ -8818,6 +8828,17 @@ export interface components {
             /** Subscriptions */
             subscriptions: components["schemas"]["LedgerSubscriptionReadItem"][];
         };
+        /** LedgerSubscriptionFrequencyTotal */
+        LedgerSubscriptionFrequencyTotal: {
+            /** Frequency */
+            frequency: string;
+            /** Currency */
+            currency: string;
+            /** Amount */
+            amount: number;
+            /** Count */
+            count: number;
+        };
         /** LedgerSubscriptionObligationDetail */
         LedgerSubscriptionObligationDetail: {
             /** Frequency */
@@ -8914,6 +8935,8 @@ export interface components {
             active_only: boolean;
             /** Duplicate Groups */
             duplicate_groups: components["schemas"]["LedgerSubscriptionDuplicateGroup"][];
+            /** Frequency Currency Totals */
+            frequency_currency_totals?: components["schemas"]["LedgerSubscriptionFrequencyTotal"][];
         };
         /** LedgerUpcomingPaymentSummary */
         LedgerUpcomingPaymentSummary: {
@@ -9041,7 +9064,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "xai" | "gemini" | "glm";
+            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen";
             /** Model */
             model: string;
             /** Label */
@@ -9080,7 +9103,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "xai" | "gemini" | "glm";
+            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen";
             /** Model */
             model: string;
             /** Label */
@@ -9104,7 +9127,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "xai" | "gemini" | "glm";
+            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen";
             /** Model */
             model: string;
             /** Enabled */
@@ -9498,7 +9521,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "glm" | "voyage";
+            provider: "deepseek" | "glm" | "voyage";
             /** Provider Account Id */
             provider_account_id: string;
             /** Billing Timezone */
@@ -9573,7 +9596,7 @@ export interface components {
          */
         ProviderSelectionRequest: {
             /** Provider */
-            provider?: ("xai" | "gemini") | null;
+            provider?: ("xai" | "gemini" | "glm" | "deepseek" | "qwen") | null;
             /** Provider Model */
             provider_model?: string | null;
         };
@@ -9586,7 +9609,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "xai" | "gemini";
+            provider: "xai" | "gemini" | "glm" | "deepseek" | "qwen";
             /** Provider Model */
             provider_model: string;
             /**
@@ -9662,7 +9685,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "glm" | "voyage";
+            provider: "deepseek" | "glm" | "voyage";
             /** Provider Account Id */
             provider_account_id?: string | null;
             /** Billing Timezone */
@@ -9712,7 +9735,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "glm" | "voyage";
+            provider: "deepseek" | "glm" | "voyage";
             /** Provider Account Id */
             provider_account_id: string;
             /** Billing Timezone */
@@ -12888,7 +12911,7 @@ export interface operations {
     get_provider_reconciliation_admin_credit_billing_reconciliation_get: {
         parameters: {
             query: {
-                provider: "glm" | "voyage";
+                provider: "deepseek" | "glm" | "voyage";
                 period_start: string;
                 period_end: string;
                 provider_account_id?: string | null;
