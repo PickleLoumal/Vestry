@@ -170,9 +170,7 @@ class Settings(BaseSettings):
             "deepseek_provider_account_id",
             "DEEPSEEK_PROVIDER_ACCOUNT_ID",
         ),
-        description=(
-            "Stable provider billing-account identity for Vestry-funded DeepSeek."
-        ),
+        description="Stable account identity used for DeepSeek usage telemetry.",
     )
     deepseek_provider_billing_timezone: str = Field(
         default="UTC",
@@ -212,6 +210,16 @@ class Settings(BaseSettings):
             "deepseek_reasoning_model", "DEEPSEEK_REASONING_MODEL"
         ),
         description="DeepSeek V4 Pro model (thinking and tool calling supported)",
+    )
+    deepseek_thinking_max_output_tokens: int = Field(
+        default=32_768,
+        ge=4_096,
+        le=384_000,
+        validation_alias=AliasChoices(
+            "deepseek_thinking_max_output_tokens",
+            "DEEPSEEK_THINKING_MAX_OUTPUT_TOKENS",
+        ),
+        description="Output budget for DeepSeek V4 turns with thinking enabled.",
     )
 
     # =====================================================
@@ -292,7 +300,7 @@ class Settings(BaseSettings):
             "glm_provider_account_id",
             "GLM_PROVIDER_ACCOUNT_ID",
         ),
-        description="Stable provider billing-account identity for Vestry-funded GLM.",
+        description="Stable account identity used for GLM usage telemetry.",
     )
     glm_provider_billing_timezone: str = Field(
         default="UTC",
@@ -979,7 +987,7 @@ class Settings(BaseSettings):
     )
     voyage_model: str = Field(
         default="voyage-finance-2",
-        description="Vestry-funded Voyage embedding model.",
+        description="Voyage embedding model.",
     )
     voyage_provider_account_id: str = Field(
         default="voyage-platform-default",
@@ -987,9 +995,7 @@ class Settings(BaseSettings):
             "voyage_provider_account_id",
             "VOYAGE_PROVIDER_ACCOUNT_ID",
         ),
-        description=(
-            "Stable provider billing-account identity for Vestry-funded Voyage."
-        ),
+        description="Stable account identity used for Voyage usage telemetry.",
     )
     voyage_provider_billing_timezone: str = Field(
         default="UTC",

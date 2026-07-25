@@ -7,13 +7,22 @@ const MONEY_VALUE_RE = /^([+\-−]?)([\d,]+)(\.\d+)?(?:\s+(\S+))?$/
  * Matches static MoneyDisplayParts fraction typography via NumberFlow shadow
  * parts. Font-size only — never override line-height here: NumberFlow computes
  * digit-roll offsets from its own `--number-flow-char-height`. Currency is a
- * sibling span (not `suffix`) so color/weight match the static path exactly.
+ * sibling span (not `suffix`) so color/weight match the static path.
+ *
+ * Do not put `[font-weight:inherit]` on the root: when callers pass
+ * `vestry-type-money` on this element, inherit would override the money-role
+ * weight/tracking (300 / −0.02em). Digits inherit those from the root; fraction
+ * and currency keep `tracking-normal` at 0.78em so the unit does not stretch.
  */
+const MONEY_FLOW_ROOT = 'whitespace-nowrap tabular-nums'
+
 const MONEY_FLOW_FRACTION_PARTS =
-  // Inherit weight from the surrounding headline (`font-light`, etc.).
-  '[font-weight:inherit] ' +
+  // NumberFlow is a custom element — inherit weight/tracking from the money root.
+  '[font-weight:inherit] [letter-spacing:inherit] ' +
   '[&::part(fraction)]:text-[0.78em] [&::part(fraction)]:tracking-normal ' +
   '[&::part(decimal)]:text-[0.78em] [&::part(decimal)]:tracking-normal'
+
+const MONEY_PARTS_MINOR = 'text-[0.78em] leading-none tracking-normal text-current'
 
 export type MoneyDisplayPartsValue = {
   sign: string
@@ -117,12 +126,12 @@ export function MoneyDisplayParts({
   const parts = splitMoneyDisplayValue(value)
   if (!parts) return <>{value}</>
 
-  const minorClasses = cn('text-[0.78em] leading-none tracking-normal text-current', minorClassName)
-  const currencyClasses = cn(minorClasses, 'font-normal', currencyClassName)
+  const minorClasses = cn(MONEY_PARTS_MINOR, minorClassName)
+  const currencyClasses = cn(minorClasses, currencyClassName)
 
   return (
     <span
-      className={cn('whitespace-nowrap tabular-nums', lineThrough && 'relative', className)}
+      className={cn(MONEY_FLOW_ROOT, lineThrough && 'relative', className)}
       aria-label={value.trim()}
     >
       <span className={integerClassName}>
@@ -187,7 +196,7 @@ export function MoneyParts({
     const label = moneyDisplayString(amount, currency, options, sign)
 
     return (
-      <span className={cn('whitespace-nowrap tabular-nums', className)} aria-label={label.trim()}>
+      <span className={cn(MONEY_FLOW_ROOT, className)} aria-label={label.trim()}>
         <NumberFlow
           value={value}
           locales="en-HK"
@@ -198,14 +207,7 @@ export function MoneyParts({
           prefix={sign}
           className={cn('tabular-nums', MONEY_FLOW_FRACTION_PARTS, integerClassName)}
         />{' '}
-        <span
-          className={cn(
-            'text-[0.78em] leading-none tracking-normal text-current font-normal',
-            currencyClassName
-          )}
-        >
-          {code}
-        </span>
+        <span className={cn(MONEY_PARTS_MINOR, currencyClassName)}>{code}</span>
       </span>
     )
   }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { EDITABLE_FIELDS_BY_ACTION } from '@/components/tool-permission/ToolPermissionCard/shared/fieldConfig'
 import {
   budgetPlanAllocationRows,
+  budgetPlanScenarioDisplayTitle,
   buildBudgetPlanScenarioMeta,
   formatBudgetPlanMonthLabel,
 } from '../ToolPermissionCard/budgetPlan'
@@ -181,6 +182,24 @@ describe('ToolPermissionCard.helpers', () => {
   it('formats budget plan months as readable labels', () => {
     expect(formatBudgetPlanMonthLabel('2026-05')).toBe('2026 May')
     expect(formatBudgetPlanMonthLabel('bad-month')).toBe('bad-month')
+  })
+
+  it('strips a trailing hero amount from budget plan scenario titles', () => {
+    expect(budgetPlanScenarioDisplayTitle('平衡方案 — 25,000 HKD', 25000, 'HKD')).toBe(
+      '平衡方案'
+    )
+    expect(budgetPlanScenarioDisplayTitle('Raise global budget - 40,000 HKD', 40000, 'HKD')).toBe(
+      'Raise global budget'
+    )
+    expect(budgetPlanScenarioDisplayTitle('平衡方案 — 25,000 HKD', 20000, 'HKD')).toBe(
+      '平衡方案 — 25,000 HKD'
+    )
+    expect(budgetPlanScenarioDisplayTitle('平衡方案 — 25,000 USD', 25000, 'HKD')).toBe(
+      '平衡方案 — 25,000 USD'
+    )
+    expect(budgetPlanScenarioDisplayTitle('Raise global budget', 40000, 'HKD')).toBe(
+      'Raise global budget'
+    )
   })
 
   it('reads previous budget total amounts for change display', () => {

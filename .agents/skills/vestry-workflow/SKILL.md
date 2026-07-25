@@ -438,21 +438,24 @@ them in backticks or fenced code blocks: inline-code formatting can prevent the
 GitHub/Linear integration from recognizing the issue relationship.
 
 For a release PR containing many issues, enumerate every actual key in the
-`Linear / 发布` section. Compact grouped bullets are preferred; keys do not need
-`Fixes`, `Closes`, hyperlinks, or one bullet per issue. Do not rely on a range
-such as `VES-363–VES-400` to represent intermediate issues, because integrations
-may recognize only the two endpoints. The PR title may use a compact range, but
-the body must still contain each key explicitly as plain text:
+`Linear / 发布` section. When the release PR is intended to complete the
+represented issues, follow the established release style and prefix every key
+with `Fixes`; use an unprefixed key only for attribution that must not close the
+issue. Compact grouped bullets are preferred; keys do not need hyperlinks or
+one bullet per issue. Do not rely on a range such as `VES-363–VES-400` to
+represent intermediate issues, because integrations may recognize only the two
+endpoints. The PR title may use a compact range, but the body must still contain
+each key explicitly as ordinary Markdown:
 
 ```markdown
 ## Linear / 发布
 
-本发布包包含以下 Linear issue：
+本发布包明确修复并交付以下 Linear issue：
 
-* VES-108
-* VES-359
-* VES-363 · VES-364 · VES-365 · VES-366
-* VES-367 · VES-368 · VES-369
+* Fixes VES-108
+* Fixes VES-359
+* Fixes VES-363 · Fixes VES-364 · Fixes VES-365 · Fixes VES-366
+* Fixes VES-367 · Fixes VES-368 · Fixes VES-369
 ```
 
 Before publishing or editing the PR, compare the unique `VES-xxx` keys in the
@@ -505,6 +508,76 @@ git switch -c codex/ves-149-short-scope
 git push -u origin codex/ves-149-short-scope
 gh pr create --base main --head codex/ves-149-short-scope
 ```
+
+### Release PR Source And Writing Contract
+
+For a release PR, the commit range is the writing source of truth. Before
+drafting or revising the body:
+
+1. Resolve the exact base and head, then read **every complete commit message**
+   in the range in chronological order: subject and body, not subjects alone.
+2. Build a domain inventory from what those messages explicitly claim. Do not
+   summarize from memory, filenames, issue-number ranges, a previous session
+   recap, or a generic release template.
+3. Read the most recent comparable merged release PR and preserve its stable
+   section rhythm and Linear closing syntax where they still fit the current
+   release. Use it as a writing reference, never as evidence for features that
+   are absent from the current commits.
+4. Treat repeated commits as a delivered chain, not disconnected changelog
+   fragments. Explain how provider adaptation, runtime ownership, tool
+   execution, evidence, persistence, frontend projection, desktop delivery, or
+   another represented chain works end to end.
+5. Cross-check the final body against the complete commit inventory. Every
+   material domain represented by the commits must appear either in the
+   overview or an appropriately prominent section.
+
+The `概要` is a comprehensive release narrative, not a short teaser. A reader
+who does not expand the remaining sections should still understand:
+
+- the main product and architecture changes;
+- the end-to-end user journey they enable;
+- the important runtime/provider/tool/evidence or data-contract changes;
+- the major frontend, desktop, privacy, observability, release, and
+  documentation surfaces actually present in the commit range.
+
+Do not force a domain into the overview when the commits do not contain it.
+Conversely, do not bury a major delivered surface in a generic bullet. A
+first-class provider adaptation, runtime replacement, accounting boundary,
+desktop distribution path, or standalone documentation product deserves its
+own named section when the commit messages show substantial work there.
+
+Use this release-body shape unless the current range clearly needs a narrower
+one:
+
+```markdown
+## 概要
+## 功能
+### <product or architecture domain>
+## <standalone major surface, when warranted>
+## 修复
+## 契约、迁移与发布
+## Linear / 发布
+## 验证
+## Review 说明
+```
+
+Writing quality rules:
+
+- Describe shipped behavior and ownership boundaries precisely. Prefer named
+  components, providers, contracts, and user journeys over vague claims such
+  as “improved the chain” or “enhanced stability.”
+- Group commits by the product capability they collectively deliver; do not
+  reproduce 100+ commit messages as a flat changelog.
+- Separate new functionality from fixes, contracts/migrations, and release
+  operations so reviewers can scan risk by domain.
+- Give a standalone docs product the same prominence as application code when
+  the commits establish its shell, navigation, search, information
+  architecture, deployment, and task-oriented guides.
+- Do not add implementation claims merely because a companion module,
+  remembered decision, or adjacent diff mentions them. The selected commit
+  messages must support every release claim.
+- Do not claim a validation command passed unless its actual result is known.
+  State aggregate checks that were not run in `Review 说明`.
 
 PR body should contain:
 - An `概要` that summarizes the delivered product functionality and user

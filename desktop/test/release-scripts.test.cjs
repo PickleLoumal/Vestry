@@ -10,6 +10,44 @@ async function loadScript(name) {
   return import(pathToFileURL(path.join(__dirname, '..', 'scripts', name)).href)
 }
 
+test('binary inspection limiter enforces one global concurrency boundary', async () => {
+  const {
+    createConcurrencyLimiter,
+    requireConcurrency,
+  } = require('../scripts/binary-inspection-limiter.cjs')
+  const limit = createConcurrencyLimiter(3)
+  let activeTasks = 0
+  let maximumActiveTasks = 0
+
+  const results = await Promise.all(
+    Array.from({ length: 24 }, (_, index) =>
+      limit(async () => {
+        activeTasks += 1
+        maximumActiveTasks = Math.max(maximumActiveTasks, activeTasks)
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        activeTasks -= 1
+        return index
+      })
+    )
+  )
+
+  assert.equal(maximumActiveTasks, 3)
+  assert.deepEqual(results, Array.from({ length: 24 }, (_, index) => index))
+  assert.equal(requireConcurrency(undefined), 64)
+  assert.equal(requireConcurrency('16'), 16)
+  assert.throws(() => requireConcurrency('0'), /between 1 and 256/)
+  assert.throws(() => requireConcurrency('257'), /between 1 and 256/)
+
+  const serialLimit = createConcurrencyLimiter(1)
+  await assert.rejects(
+    serialLimit(async () => {
+      throw new Error('inspection failed')
+    }),
+    /inspection failed/
+  )
+  assert.equal(await serialLimit(async () => 'recovered'), 'recovered')
+})
+
 test('release version synchronization updates every derived version', async () => {
   const { checkReleaseVersion, syncReleaseVersion } = await loadScript(
     'sync-release-version.mjs'

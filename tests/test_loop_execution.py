@@ -42,24 +42,30 @@ def _execution_context(
     *,
     route: TurnRoute = TurnRoute.AGENTIC,
     query: str = "你好",
+    provider: ProviderName = ProviderName.GLM,
+    provider_model: str = "glm-test",
+    provider_options: dict[str, Any] | None = None,
 ) -> TurnExecutionContext:
+    metadata: dict[str, Any] = {
+        "actor": "user-1",
+        "user_id": "user-1",
+        "intent_lease_id": "lease-1",
+    }
+    if provider_options is not None:
+        metadata["provider_options"] = provider_options
     request = TurnRequest(
         run_id="run-loop-execution",
         query=query,
-        provider=ProviderName.GLM,
-        provider_model="glm-test",
+        provider=provider,
+        provider_model=provider_model,
         session_id="session-loop-execution",
-        metadata={
-            "actor": "user-1",
-            "user_id": "user-1",
-            "intent_lease_id": "lease-1",
-        },
+        metadata=metadata,
     )
     return TurnExecutionContext(
         request=request,
         provider=ResolvedProvider(
-            name=ProviderName.GLM,
-            model="glm-test",
+            name=provider,
+            model=provider_model,
             client=_Client(),
             capabilities=ProviderCapabilities(
                 supports_request_metadata=True,
@@ -122,6 +128,40 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
     ]
     sequences = [event.sequence for event in context.emitter.events]
     assert sequences == list(range(7, 7 + len(sequences)))
+
+
+@pytest.mark.asyncio
+async def test_deepseek_thinking_uses_provider_specific_output_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.runtime.loop import execution
+
+    captured: dict[str, Any] = {}
+
+    class _FakeLoop:
+        def __init__(self, **_: Any) -> None:
+            pass
+
+        async def run(self, **kwargs: Any):
+            captured["run"] = kwargs
+            yield RuntimeTextDelta(text="完成")
+            yield RuntimeCompleted(response_id="response-1", usage={})
+
+    monkeypatch.setattr(execution, "ModelToolLoop", _FakeLoop)
+    executor = execution.AgentTurnExecutor(
+        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "system",
+    )
+
+    await executor(
+        _execution_context(
+            provider=ProviderName.DEEPSEEK,
+            provider_model="deepseek-v4-pro",
+            provider_options={"thinking": True, "reasoning_effort": "high"},
+        )
+    )
+
+    assert captured["run"]["max_output_tokens"] == 32_768
 
 
 def test_explicit_tool_admission_requires_exact_canonical_identifier() -> None:

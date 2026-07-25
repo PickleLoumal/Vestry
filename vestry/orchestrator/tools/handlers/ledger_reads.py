@@ -38,6 +38,21 @@ def _parse_optional_date(value: Any) -> date | None:
 
 def build_ledger_read_handlers() -> dict[str, Any]:
     async def ledger_transactions_query(arguments: dict[str, Any]) -> dict[str, Any]:
+        requested_sort_by = str(arguments.get("sort_by") or "transaction_date")
+        requested_currencies = _parse_optional_string_list(
+            arguments.get("currencies_any")
+        )
+        cross_currency_amount_sort_fallback = bool(
+            requested_sort_by == "amount"
+            and len(requested_currencies or []) != 1
+            and arguments.get("amount_min") is None
+            and arguments.get("amount_max") is None
+        )
+        effective_sort_by = (
+            "transaction_date"
+            if cross_currency_amount_sort_fallback
+            else requested_sort_by
+        )
         result = await LedgerReadService().query_transactions(
             as_of=date.fromisoformat(str(arguments["as_of"])),
             start_date=_parse_optional_date(arguments.get("start_date")),
@@ -54,9 +69,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
                 arguments.get("category_ids_any")
             ),
             tags_any=_parse_optional_string_list(arguments.get("tags_any")),
-            currencies_any=_parse_optional_string_list(
-                arguments.get("currencies_any")
-            ),
+            currencies_any=requested_currencies,
             amount_min=(
                 Decimal(str(arguments["amount_min"]))
                 if arguments.get("amount_min") is not None
@@ -67,12 +80,28 @@ def build_ledger_read_handlers() -> dict[str, Any]:
                 if arguments.get("amount_max") is not None
                 else None
             ),
-            sort_by=str(arguments.get("sort_by") or "transaction_date"),
+            sort_by=effective_sort_by,
             sort_direction=str(arguments.get("sort_direction") or "desc"),
             cursor=arguments.get("cursor"),
             limit=int(arguments.get("limit") or 50),
         )
         result = validate_ledger_transaction_query_result(result)
+        if cross_currency_amount_sort_fallback:
+            result["query_adjustments"] = [
+                {
+                    "code": "cross_currency_amount_sort_replaced",
+                    "requested_sort_by": "amount",
+                    "effective_sort_by": "transaction_date",
+                    "reason": (
+                        "Amounts in different currencies are not directly comparable."
+                    ),
+                }
+            ]
+            result["summary_text"] = (
+                f"{result['summary_text']} Cross-currency amount sorting was replaced "
+                "with transaction-date sorting; amounts remain grouped by their "
+                "original currencies."
+            )
         return _attach_evidence("ledger_transactions_query", result)
 
     async def ledger_accounts_read(_arguments: dict[str, Any]) -> dict[str, Any]:

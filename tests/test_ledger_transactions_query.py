@@ -11,6 +11,7 @@ import pytest
 
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.ledger_transaction_query_contract import (
+    LedgerTransactionQueryArgumentError,
     decode_ledger_transaction_cursor,
 )
 from vestry.attribution import AnswerAttributor
@@ -363,13 +364,27 @@ async def test_transaction_query_sorts_and_paginates_without_losing_match_count(
         )
 
     with pytest.raises(
-        ValueError,
+        LedgerTransactionQueryArgumentError,
         match="amount filtering or sorting requires exactly one currency",
-    ):
+    ) as exc_info:
         await service.query_transactions(
             as_of=date(2026, 7, 25),
             sort_by="amount",
         )
+    assert exc_info.value.to_detail() == {
+        "code": "single_currency_required_for_amount_semantics",
+        "message": "amount filtering or sorting requires exactly one currency",
+        "field": "currencies_any",
+        "correction": {
+            "cross_currency_query": {
+                "sort_by": "transaction_date",
+                "omit": ["amount_min", "amount_max"],
+            },
+            "single_currency_query": {
+                "currencies_any": ["<ISO-4217 currency code>"]
+            },
+        },
+    }
 
 
 @pytest.mark.asyncio
@@ -872,6 +887,10 @@ def test_transaction_query_projection_keeps_only_alias_owned_quantities() -> Non
     )
 
     assert projected["matched_count"] == {"alias": "e_count", "value": "4"}
+    assert projected["pagination"]["continuation_tool"] == (
+        "ledger_transactions_query"
+    )
+    assert "e_..." in projected["pagination"]["instruction"]
     assert projected["items"][0]["amount"] == {
         "alias": "e_amount",
         "value": "HKD 118.00",

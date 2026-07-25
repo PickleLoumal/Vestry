@@ -25,6 +25,29 @@ TransactionSortField = Literal[
 SortDirection = Literal["asc", "desc"]
 
 
+class LedgerTransactionQueryArgumentError(ValueError):
+    """Actionable validation failure for model-authored query arguments."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str,
+        field: str,
+        correction: dict[str, Any],
+    ) -> None:
+        super().__init__(message)
+        self._detail = {
+            "code": code,
+            "message": message,
+            "field": field,
+            "correction": correction,
+        }
+
+    def to_detail(self) -> dict[str, Any]:
+        return dict(self._detail)
+
+
 class LedgerTransactionCursor(BaseModel):
     """Opaque keyset cursor bound to one query and one source frontier."""
 
@@ -382,6 +405,7 @@ def ledger_transaction_query_output_schema() -> dict[str, Any]:
 __all__ = [
     "LedgerTransactionCursor",
     "LedgerTransactionMatchFrontier",
+    "LedgerTransactionQueryArgumentError",
     "LedgerTransactionQueryItem",
     "LedgerTransactionQueryScope",
     "LedgerTransactionsQueryResponse",

@@ -15,7 +15,9 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { DreamProfilePreview } from '@/components/memory/DreamProfilePreview'
 import { MemoryCard } from '@/components/memory/MemoryCard'
 import { MemoryCreateDialog } from '@/components/memory/MemoryCreateDialog'
+import { MemoryDeleteDialog } from '@/components/memory/MemoryDeleteDialog'
 import { MemoryDetailDialog } from '@/components/memory/MemoryDetailDialog'
+import { MemoryEditDialog } from '@/components/memory/MemoryEditDialog'
 import { MEMORY_TYPES } from '@/components/memory/memoryTypes'
 import { Button } from '@/components/ui/Button'
 import { CardContent } from '@/components/ui/Card'
@@ -139,6 +141,8 @@ export function MemoryManagerPage() {
   const [activeType, setActiveType] = useState<string>(ALL_TYPES_KEY)
   const [createOpen, setCreateOpen] = useState(false)
   const [selectedMemory, setSelectedMemory] = useState<CuratedMemoryItem | null>(null)
+  const [editingMemory, setEditingMemory] = useState<CuratedMemoryItem | null>(null)
+  const [deletingMemory, setDeletingMemory] = useState<CuratedMemoryItem | null>(null)
 
   const list = useCuratedList({}, { enabled: Boolean(userId) })
   const dreamProfile = useDreamProfile(userId, { enabled: Boolean(userId) })
@@ -292,6 +296,28 @@ export function MemoryManagerPage() {
           if (!open) setSelectedMemory(null)
         }}
         memory={selectedMemory}
+        onEdit={(memory) => {
+          setSelectedMemory(null)
+          setEditingMemory(memory)
+        }}
+        onDelete={(memory) => {
+          setSelectedMemory(null)
+          setDeletingMemory(memory)
+        }}
+      />
+      <MemoryEditDialog
+        open={editingMemory !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingMemory(null)
+        }}
+        memory={editingMemory}
+      />
+      <MemoryDeleteDialog
+        open={deletingMemory !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingMemory(null)
+        }}
+        memory={deletingMemory}
       />
     </div>
   )

@@ -22,8 +22,8 @@ from vestry.infrastructure.credit_costs import (
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import (
-    PlatformBilledCredential,
-    resolve_platform_billed_credential,
+    MeteredProviderCredential,
+    resolve_metered_provider_credential,
 )
 
 logger = get_logger(__name__)
@@ -59,8 +59,8 @@ class VoyageEmbeddingFunction:
         if self._credential() is None:
             logger.warning("voyage_embedding_missing_key")
 
-    def _credential(self) -> PlatformBilledCredential | None:
-        return resolve_platform_billed_credential(
+    def _credential(self) -> MeteredProviderCredential | None:
+        return resolve_metered_provider_credential(
             "voyage",
             deployment_fallback=self._deployment_api_key,
             provider_account_id=self._provider_account_id,

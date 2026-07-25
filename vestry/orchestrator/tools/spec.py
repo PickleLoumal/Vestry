@@ -41,11 +41,14 @@ from vestry.orchestrator.tools.evidence import (
     _tool_display_name,
 )
 from vestry.orchestrator.tools.model_projection import (
+    project_account_snapshot_for_model,
     project_accounts_read_for_model,
     project_budget_diagnostics_for_model,
     project_budget_execution_for_model,
     project_budget_plan_for_model,
     project_card_statement_for_model,
+    project_goals_for_model,
+    project_quant_accounts_for_model,
     project_subscriptions_for_model,
     project_transactions_query_for_model,
     project_upcoming_payments_for_model,
@@ -94,17 +97,18 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
     name=ASK_USER_QUESTION_TOOL_NAME,
     description=(
         "Ask the user one or more multiple-choice questions and wait for their picks "
-        "before continuing. Use for finite clarifications (e.g. which account, which "
-        "category) instead of asking them to type free-form replies only. "
-        "For bookkeeping requests with multiple independent transactions, ask each "
-        "transaction separately by default unless the user already made the field "
-        "shared across the full batch. "
-        "Each `question` string must scope to a single transaction/line item: do not "
-        "enumerate multiple user-mentioned spends or amounts inside one question "
-        "(use separate questions, or a true pairwise A-vs-B clarification only). "
-        "Do not add an 'Other' option in `options`; the UI offers custom input. "
-        "End each `question` with a question mark. Put the recommended choice first "
-        "and append (Recommended) to its label when applicable."
+        "before continuing. This is the shared finite-choice clarification gate for "
+        "bookkeeping, budget goals/tiers, goals, travel assumptions, installment fields, "
+        "subscription matches, and similar blocking decisions — use it instead of asking "
+        "in a plain-text chat reply when a skill or protocol requires a tool-only choice. "
+        "Each `question` must ask exactly one atomic decision. Do not combine account + "
+        "category (or any two decision dimensions) in one question. Do not enumerate "
+        "multiple independent spends or amount lists inside one question text; use "
+        "separate questions, or a true pairwise A-vs-B comparison only. Contextual "
+        "reference numbers (e.g. income vs current budget) are allowed when the decision "
+        "itself is singular. Do not add an 'Other' option in `options`; the UI offers "
+        "custom input. End each `question` with a question mark. Put the recommended "
+        "choice first and append (Recommended) to its label when applicable."
     ),
     parameters={
         "type": "object",
@@ -118,8 +122,8 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
                 "description": (
                     "Questions to present (1-4). Question strings must be unique. "
                     "Each question must ask exactly one decision only; split account, "
-                    "category, amount, date, or similar ambiguities into separate questions. "
-                    "Never bundle multiple transactions or multiple user-mentioned amounts "
+                    "category, amount, date, goal, tier, or similar ambiguities into "
+                    "separate questions. Never bundle enumerated spends or amount lists "
                     "into one question text."
                 ),
                 "items": {
@@ -132,15 +136,16 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
                             "description": (
                                 "Full question text; used as key for answers. Ask exactly "
                                 "one thing per question. Never combine account + category "
-                                "or any other two decisions in the same question. "
-                                "Scope each question to a single transaction/line item; "
-                                "do not list multiple spends/amounts in one prompt unless "
-                                "it is a pairwise A-vs-B choice."
+                                "or any other two decisions in the same question. Do not "
+                                "list multiple independent spends/amounts unless it is a "
+                                "pairwise A-vs-B choice; contextual dual numbers are fine."
                             ),
                         },
                         "header": {
                             "type": "string",
-                            "description": "Short chip label (e.g. Account, Category).",
+                            "description": (
+                                "Short chip label (e.g. Account, Category, Goal, Tier)."
+                            ),
                         },
                         "multiSelect": {
                             "type": "boolean",
@@ -330,6 +335,11 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "search descriptions (including people or merchants), filter exact ledger "
             "fields, sort rows, and paginate across categories. Do not pre-filter by "
             "category when the user asks about a person or free-text description. "
+            "When pagination.has_more is true, call this same tool again with the exact "
+            "pagination.next_cursor and unchanged filters; tool_result_fetch does not "
+            "accept evidence aliases and is not a transaction pagination mechanism. "
+            "For cross-currency queries, keep sort_by='transaction_date'; amount "
+            "sorting or filtering requires exactly one currencies_any value. "
             "This tool returns source transactions and match counts only; use "
             "quant_get_expenses for category/time aggregation and quant_eval_formula "
             "for arithmetic over returned rows."
@@ -637,8 +647,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         name="quant_get_expenses",
         description=(
             "Expense aggregation from the ledger: totals, category (or time-bucket) "
-            "breakdown, optional period-over-period comparison, and optional transaction "
-            "samples. Use group_by day/week/month for spend trends; category for ranking. "
+            "breakdown, and optional period-over-period comparison. Use group_by "
+            "day/week/month for spend trends; category for ranking. "
             "Do not use this for merchant/item-specific transaction questions like "
             "'麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; "
             "use ledger_transactions_query with text_query instead."
@@ -692,11 +702,6 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "default": "amount",
                     "description": "amount (descending) or name (alphabetical).",
-                },
-                "include_transactions": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": "If true, include up to 100 sampled line items in the response.",
                 },
                 "top_n": {
                     "type": "integer",
@@ -783,11 +788,6 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "default": "amount",
                     "description": "amount (descending) or name (alphabetical).",
-                },
-                "include_transactions": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": "Include up to 100 sampled income transactions.",
                 },
                 "top_n": {
                     "type": "integer",
@@ -936,8 +936,10 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_get_accounts",
         description=(
-            "Structural chart of accounts: account names, types, and hierarchy markers from "
-            "the ledger—no balances or transaction totals (use quant_get_balance / flow tools for money)."
+            "Legacy read for canonical expense category names from the ledger. It does "
+            "not return financial accounts, balances, hierarchy metadata, or transaction "
+            "totals. Use ledger_accounts_read for the chart of accounts and "
+            "quant_get_balance for balance-sheet totals."
         ),
         parameters={
             "type": "object",
@@ -948,10 +950,12 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_account_snapshot",
         description=(
-            "Single-account snapshot: current balance, account type/currency, and recent "
-            "transactions for one ledger account. Use this whenever the user asks about a "
-            "specific @mentioned account's balance/assets/holdings. If exactly one account "
-            "was @mentioned, omit account_id and the runtime will use that account."
+            "Single-account balance and metadata snapshot: current balance, account "
+            "type/currency, and last activity date. Use this when the user asks about a "
+            "specific @mentioned account's balance/assets/holdings. For that account's "
+            "transaction history, call ledger_transactions_query with account_ids_any. "
+            "If exactly one account was @mentioned, omit account_id and the runtime will "
+            "use that account."
         ),
         parameters={
             "type": "object",
@@ -1935,11 +1939,12 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         elif name.startswith("quant_"):
             output_schema = quant_tool_output_schema(name)
             validate_output = _quant_output_validator(name)
-            model_projector = (
-                project_budget_diagnostics_for_model
-                if name == "quant_get_budget_diagnostics"
-                else None
-            )
+            model_projector = {
+                "quant_get_budget_diagnostics": project_budget_diagnostics_for_model,
+                "quant_get_accounts": project_quant_accounts_for_model,
+                "quant_account_snapshot": project_account_snapshot_for_model,
+                "quant_get_goals": project_goals_for_model,
+            }.get(name)
         else:
             output_schema = None
             validate_output = None
@@ -2082,11 +2087,19 @@ def _ledger_read_tool_def(
     def _result_summary(context: dict[str, Any]) -> str:
         output = context.get("output")
         if isinstance(output, dict):
-            count = (
-                output.get("matched_count")
-                if output.get("matched_count") is not None
-                else output.get("count") or output.get("total")
-            )
+            matched_count = output.get("matched_count")
+            returned_count = output.get("returned_count")
+            if isinstance(matched_count, int) and isinstance(returned_count, int):
+                if output.get("has_more") is True:
+                    return (
+                        f"{_tool_display_name(name)} returned {returned_count} "
+                        f"of {matched_count} matching rows"
+                    )
+                return (
+                    f"{_tool_display_name(name)} returned {returned_count} "
+                    "matching rows"
+                )
+            count = output.get("count") or output.get("total")
             if isinstance(count, int):
                 return f"{_tool_display_name(name)} returned {count} rows"
         return f"{_tool_display_name(name)} completed"
@@ -2447,7 +2460,12 @@ def _tool_result_fetch_def() -> ToolDef:
             "properties": {
                 "reference_id": {
                     "type": "string",
-                    "description": "Reference id from a prior tool_result_reference payload.",
+                    "pattern": "^tr_[A-Za-z0-9_-]+$",
+                    "description": (
+                        "Reference id from a prior tool_result_reference payload. "
+                        "It always starts with tr_. Never pass an evidence alias that "
+                        "starts with e_; paginate a source tool with its cursor instead."
+                    ),
                 },
                 "view": {
                     "type": "string",

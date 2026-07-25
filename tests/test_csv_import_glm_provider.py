@@ -16,6 +16,7 @@ from vestry.imports.contracts import CsvImportRow
 from vestry.imports.matching import ExistingAccount
 from vestry.imports.parser import parse_csv
 from vestry.infrastructure.clients import llm as llm_module
+from vestry.runtime.provider_credentials import provider_credentials_scope
 
 
 def test_settings_accepts_glm_for_configured_llm_callers() -> None:
@@ -39,6 +40,35 @@ def test_csv_ai_defaults_tolerate_a_long_provider_rate_limit_window() -> None:
 
     assert configured.csv_import_ai_rate_limit_max_attempts >= 16
     assert configured.csv_import_ai_rate_limit_max_delay_seconds >= 300
+
+
+@pytest.mark.parametrize(
+    ("provider", "client_name"),
+    [
+        ("glm", "GLMResponsesClient"),
+        ("deepseek", "DeepSeekResponsesClient"),
+    ],
+)
+def test_async_llm_client_accepts_actor_scoped_byok(
+    provider: str,
+    client_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeResponsesClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(llm_module.settings, f"{provider}_api_key", None)
+    monkeypatch.setattr(llm_module, client_name, FakeResponsesClient)
+
+    with provider_credentials_scope({provider: "actor-key"}):
+        client = llm_module.AsyncLLMClient(provider=provider)  # type: ignore[arg-type]
+
+        assert client.enabled is True
+        assert client._api_key() == "actor-key"
 
 
 @pytest.mark.asyncio
@@ -170,7 +200,7 @@ async def test_configured_csv_runtime_uses_glm_mapping(
     assert result is not None
     assert result.status == "ready"
     assert result.plan.field_mappings[0].target_field.value == "transaction_date"
-    assert requests[0]["init"]["api_key"] == "glm-secret"
+    assert "api_key" not in requests[0]["init"]
     assert requests[1]["create"]["model"] == "glm-5.2"
 
 

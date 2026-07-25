@@ -594,10 +594,17 @@ def project_transactions_query_for_model(output: Any) -> Any:
             "amount_min": query_scope.get("amount_min"),
             "amount_max": query_scope.get("amount_max"),
         },
+        "query_adjustments": output.get("query_adjustments") or [],
         "matched_count": locators.get("matched_count"),
         "pagination": {
             "has_more": output.get("has_more"),
             "next_cursor": output.get("next_cursor"),
+            "continuation_tool": "ledger_transactions_query",
+            "instruction": (
+                "When has_more is true, call ledger_transactions_query again with "
+                "this exact next_cursor and the same filters. Do not pass evidence "
+                "aliases (e_...) to tool_result_fetch."
+            ),
         },
         "items": [
             {
@@ -617,6 +624,134 @@ def project_transactions_query_for_model(output: Any) -> Any:
             for position, item in enumerate(output.get("items") or [])
             if isinstance(item, dict)
         ],
+    }
+
+
+def project_quant_accounts_for_model(output: Any) -> Any:
+    """Expose the legacy category-name catalog without its bare count."""
+
+    if not isinstance(output, dict):
+        return output
+    return {
+        "tool_name": output.get("tool_name"),
+        "summary_text": output.get("summary_text")
+        or "Expense category names were retrieved from the ledger.",
+        "availability": output.get("availability"),
+        "categories": [
+            str(category)
+            for category in (output.get("categories") or [])
+            if str(category).strip()
+        ],
+    }
+
+
+def project_account_snapshot_for_model(output: Any) -> Any:
+    """Keep account identity beside the existing balance evidence alias."""
+
+    if not isinstance(output, dict):
+        return output
+    account = output.get("account")
+    account = account if isinstance(account, dict) else {}
+    locators = _locator_index(_materialized_evidence(output))
+    return {
+        "tool_name": output.get("tool_name"),
+        "summary_text": output.get("summary_text")
+        or "The selected account snapshot was retrieved.",
+        "availability": output.get("availability"),
+        "account": {
+            "id": account.get("id"),
+            "name": account.get("name"),
+            "type": account.get("type"),
+            "account_role": account.get("account_role"),
+            "currency_code": account.get("currency_code"),
+            "include_net_worth": account.get("include_net_worth"),
+            "card_network": account.get("card_network"),
+            "last_activity_date": account.get("last_activity_date"),
+            "current_balance": locators.get("account.current_balance"),
+        },
+        "activity_lookup": {
+            "tool": "ledger_transactions_query",
+            "account_ids_any": [account.get("id")] if account.get("id") else [],
+            "instruction": (
+                "Use ledger_transactions_query with this account ID for transaction "
+                "history; this snapshot is the balance-and-metadata read."
+            ),
+        },
+    }
+
+
+def project_goals_for_model(output: Any) -> Any:
+    """Preserve goal semantics while keeping every numeric cell alias-owned."""
+
+    if not isinstance(output, dict):
+        return output
+    locators = _locator_index(_materialized_evidence(output))
+    goals: list[dict[str, Any]] = []
+    for position, goal in enumerate(output.get("goals") or []):
+        if not isinstance(goal, dict):
+            continue
+        goal_id = str(goal.get("id") or "").strip()
+        locator_key = goal_id or str(position)
+        detail = goal.get("primary_metric_detail")
+        detail = detail if isinstance(detail, dict) else {}
+        savings = goal.get("savings")
+        savings = savings if isinstance(savings, dict) else {}
+        funding_account = savings.get("funding_account")
+        funding_account = (
+            funding_account if isinstance(funding_account, dict) else {}
+        )
+        goals.append(
+            {
+                "id": goal_id,
+                "title": goal.get("title"),
+                "kind": goal.get("kind"),
+                "status": goal.get("status"),
+                "priority": goal.get("priority"),
+                "scope_type": goal.get("scope_type"),
+                "target_date": goal.get("target_date"),
+                "current_status": goal.get("current_status"),
+                "primary_metric": {
+                    "metric_id": detail.get("metric_id"),
+                    "operator": detail.get("operator"),
+                    "unit": detail.get("unit"),
+                    "target_value": locators.get(
+                        f"goals.{locator_key}.primary_metric_detail.target_value"
+                    ),
+                }
+                if detail
+                else None,
+                "savings": {
+                    "funding_mode": savings.get("funding_mode"),
+                    "funded": savings.get("funded"),
+                    "funding_account": {
+                        "id": funding_account.get("id"),
+                        "name": funding_account.get("name"),
+                        "currency_code": funding_account.get("currency_code"),
+                        "is_virtual": funding_account.get("is_virtual"),
+                    }
+                    if funding_account
+                    else None,
+                    "target_amount": locators.get(
+                        f"goals.{locator_key}.savings.target_amount"
+                    ),
+                    "current_amount": locators.get(
+                        f"goals.{locator_key}.savings.current_amount"
+                    ),
+                    "percentage": locators.get(
+                        f"goals.{locator_key}.savings.percentage"
+                    ),
+                }
+                if savings
+                else None,
+            }
+        )
+    return {
+        "tool_name": output.get("tool_name"),
+        "summary_text": output.get("summary_text")
+        or "Financial goals and their current progress were retrieved.",
+        "availability": output.get("availability"),
+        "include_inactive": output.get("include_inactive"),
+        "goals": goals,
     }
 
 
@@ -797,11 +932,14 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
 
 
 __all__ = [
+    "project_account_snapshot_for_model",
     "project_accounts_read_for_model",
     "project_budget_diagnostics_for_model",
     "project_budget_execution_for_model",
     "project_budget_plan_for_model",
     "project_card_statement_for_model",
+    "project_goals_for_model",
+    "project_quant_accounts_for_model",
     "project_subscriptions_for_model",
     "project_transactions_query_for_model",
     "project_upcoming_payments_for_model",

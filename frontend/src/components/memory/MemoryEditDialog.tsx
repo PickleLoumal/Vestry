@@ -11,18 +11,18 @@
 
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  WorkspaceFormDialog,
+  workspaceAccountFormControlClassName,
+  workspaceFormLabelClassName,
+} from '@/components/ui/workspace-form-dialog'
 import { useCuratedEdit } from '@/hooks/useCuratedMemory'
 import { UserApiError } from '@/lib/userClient'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
+import { Alert02Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { type FormEvent, useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -85,82 +85,89 @@ export function MemoryEditDialog({ open, onOpenChange, memory }: MemoryEditDialo
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="memory-edit-dialog">
-        <DialogHeader>
-          <DialogTitle>Edit memory</DialogTitle>
-          <DialogDescription>
-            {memory ? `${memory.memory_type} · ${memory.id.slice(0, 8)}` : ''}
-          </DialogDescription>
-        </DialogHeader>
+    <WorkspaceFormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Edit memory"
+      appearance="account"
+      maxWidthClassName="max-w-[560px]"
+      onSubmit={handleSubmit}
+      contentProps={{ 'data-testid': 'memory-edit-dialog' }}
+      dismissDisabled={submitting}
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            disabled={submitting}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" size="sm" disabled={!canSubmit} data-testid="memory-edit-submit">
+            {submitting ? 'Saving…' : 'Save new version'}
+          </Button>
+        </>
+      }
+    >
+      <div>
+        <VestryStatusPill
+          tone="warning"
+          icon={<HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden />}
+        >
+          Creates a new version
+        </VestryStatusPill>
+      </div>
 
-        <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Saving creates a new version. The current row is preserved as an audit trail.
-          </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={titleId} className={workspaceFormLabelClassName}>
+          Title
+        </label>
+        <Input
+          id={titleId}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          disabled={submitting}
+          className={workspaceAccountFormControlClassName}
+          data-testid="memory-edit-title"
+          required
+        />
+      </div>
 
-          <div className="flex flex-col gap-1.5 text-sm">
-            <label htmlFor={titleId} className="text-zinc-700">
-              Title
-            </label>
-            <Input
-              id={titleId}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              disabled={submitting}
-              data-testid="memory-edit-title"
-              required
-            />
-          </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={bodyId} className={workspaceFormLabelClassName}>
+          Body
+        </label>
+        <Textarea
+          id={bodyId}
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          disabled={submitting}
+          rows={8}
+          className="min-h-40 resize-y rounded-[9px] border-zinc-200 bg-white px-2.5 py-2 text-[13px] leading-5 text-zinc-900 shadow-none focus-visible:border-zinc-300 focus-visible:ring-2 focus-visible:ring-zinc-300"
+          data-testid="memory-edit-body"
+          required
+        />
+      </div>
 
-          <div className="flex flex-col gap-1.5 text-sm">
-            <label htmlFor={bodyId} className="text-zinc-700">
-              Body
-            </label>
-            <Textarea
-              id={bodyId}
-              value={body}
-              onChange={(event) => setBody(event.target.value)}
-              disabled={submitting}
-              rows={8}
-              className="font-mono text-xs"
-              data-testid="memory-edit-body"
-              required
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5 text-sm">
-            <label htmlFor={confidenceId} className="text-zinc-700">
-              Confidence ({(clampConfidence(confidence) * 100).toFixed(0)}%)
-            </label>
-            <Input
-              id={confidenceId}
-              type="number"
-              min={0}
-              max={1}
-              step={0.05}
-              value={confidence}
-              onChange={(event) => setConfidence(Number.parseFloat(event.target.value))}
-              disabled={submitting}
-              data-testid="memory-edit-confidence"
-            />
-          </div>
-
-          <DialogFooter className="mt-2 gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={submitting}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!canSubmit} data-testid="memory-edit-submit">
-              {submitting ? 'Saving…' : 'Save new version'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={confidenceId} className={workspaceFormLabelClassName}>
+          Confidence ({(clampConfidence(confidence) * 100).toFixed(0)}%)
+        </label>
+        <Input
+          id={confidenceId}
+          type="number"
+          min={0}
+          max={1}
+          step={0.05}
+          value={confidence}
+          onChange={(event) => setConfidence(Number.parseFloat(event.target.value))}
+          disabled={submitting}
+          className={workspaceAccountFormControlClassName}
+          data-testid="memory-edit-confidence"
+        />
+      </div>
+    </WorkspaceFormDialog>
   )
 }

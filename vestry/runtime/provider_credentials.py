@@ -34,13 +34,16 @@ SUPPORTED_PROVIDERS: tuple[ProviderName, ...] = (
     "glm",
     "voyage",
 )
-UserManagedProviderName = Literal["xai", "gemini", "qwen"]
+UserManagedProviderName = ProviderName
 USER_MANAGED_PROVIDERS: tuple[UserManagedProviderName, ...] = (
     "xai",
     "gemini",
+    "deepseek",
     "qwen",
+    "glm",
+    "voyage",
 )
-PlatformBilledProviderName = Literal["deepseek", "glm", "voyage"]
+MeteredProviderName = Literal["deepseek", "glm", "voyage"]
 
 _UNBOUND = object()
 _credentials_var: ContextVar[Mapping[str, str] | object] = ContextVar(
@@ -59,47 +62,17 @@ def normalize_provider(provider: str) -> ProviderName:
 
 def normalize_user_managed_provider(provider: str) -> UserManagedProviderName:
     normalized = normalize_provider(provider)
-    if normalized not in USER_MANAGED_PROVIDERS:
-        raise ValueError(
-            f"{normalized} is Vestry-funded during beta and does not accept BYOK"
-        )
     return cast(UserManagedProviderName, normalized)
 
 
 @dataclass(frozen=True, slots=True)
-class PlatformBilledCredential:
-    """Resolved deployment credential plus its stable provider billing account."""
+class MeteredProviderCredential:
+    """Resolved local credential plus the account identity used for telemetry."""
 
-    provider: PlatformBilledProviderName
+    provider: MeteredProviderName
     api_key: str
     provider_account_id: str
-    credential_source: Literal["platform"] = "platform"
-
-
-def resolve_platform_billed_credential(
-    provider: PlatformBilledProviderName,
-    *,
-    explicit: str | None = None,
-    deployment_fallback: str | None = None,
-    provider_account_id: str,
-) -> PlatformBilledCredential | None:
-    """Resolve a Vestry-funded key without consulting actor-scoped BYOK state."""
-
-    key = (explicit or deployment_fallback or "").strip()
-    account_id = provider_account_id.strip()
-    if not key:
-        return None
-    if not account_id:
-        raise RuntimeError(f"{provider} provider billing account id is not configured")
-    if len(account_id) > 128:
-        raise RuntimeError(
-            f"{provider} provider billing account id exceeds 128 characters"
-        )
-    return PlatformBilledCredential(
-        provider=provider,
-        api_key=key,
-        provider_account_id=account_id,
-    )
+    credential_source: Literal["actor", "explicit", "deployment"]
 
 
 def _master_key() -> bytes:
@@ -253,10 +226,45 @@ def provider_credentials_bound() -> bool:
     return _credentials_var.get() is not _UNBOUND
 
 
+def resolve_metered_provider_credential(
+    provider: MeteredProviderName,
+    *,
+    explicit: str | None = None,
+    deployment_fallback: str | None = None,
+    provider_account_id: str,
+) -> MeteredProviderCredential | None:
+    """Resolve BYOK first, with env fallback only outside an actor scope."""
+
+    key = resolve_provider_api_key(
+        provider,
+        explicit=explicit,
+        deployment_fallback=deployment_fallback,
+    )
+    if key is None:
+        return None
+    account_id = provider_account_id.strip()
+    if not account_id:
+        raise RuntimeError(f"{provider} usage account id is not configured")
+    if len(account_id) > 128:
+        raise RuntimeError(f"{provider} usage account id exceeds 128 characters")
+    if explicit:
+        source: Literal["actor", "explicit", "deployment"] = "explicit"
+    elif provider_credentials_bound():
+        source = "actor"
+    else:
+        source = "deployment"
+    return MeteredProviderCredential(
+        provider=provider,
+        api_key=key,
+        provider_account_id=account_id,
+        credential_source=source,
+    )
+
+
 __all__ = [
     "SUPPORTED_PROVIDERS",
     "USER_MANAGED_PROVIDERS",
-    "PlatformBilledCredential",
+    "MeteredProviderCredential",
     "clear_credential",
     "credential_status",
     "decrypt_secret",
@@ -266,7 +274,7 @@ __all__ = [
     "normalize_user_managed_provider",
     "provider_credentials_bound",
     "provider_credentials_scope",
-    "resolve_platform_billed_credential",
+    "resolve_metered_provider_credential",
     "resolve_provider_api_key",
     "store_credential",
 ]

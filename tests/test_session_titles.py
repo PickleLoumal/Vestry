@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -15,6 +16,7 @@ from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.session_history import MemorySessionHistoryBackend
 from vestry.application.services.session_read_state import SessionReadState
 from vestry.application.services.session_titles import (
+    ProviderSessionTitleGenerator,
     SessionTitleResult,
     SessionTitleService,
 )
@@ -148,6 +150,56 @@ async def test_title_service_rejects_too_short_chinese_generator_title() -> None
     assert result.status == "ready"
     assert result.source == "fallback"
     assert 3 <= len(result.title) <= 12
+
+
+@pytest.mark.asyncio
+async def test_qwen_session_title_uses_streaming_with_saved_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[dict[str, Any]] = []
+
+    class Client:
+        enabled = True
+
+        async def create(self, **kwargs: Any):
+            requests.append(kwargs)
+
+            async def events():
+                from vestry.infrastructure.clients.responses_types import (
+                    ResponseTextDelta,
+                )
+
+                yield ResponseTextDelta("财务")
+                yield ResponseTextDelta("焦虑支持")
+
+            return events()
+
+    monkeypatch.setattr(
+        "vestry.runtime.model_routing.resolve",
+        lambda slot: SimpleNamespace(
+            slot=slot,
+            provider="qwen",
+            model="Qwen3.6-27B",
+            mode="qwen3.6-27b",
+        ),
+    )
+    client = Client()
+    generator = ProviderSessionTitleGenerator(
+        provider_resolver=lambda **_kwargs: SimpleNamespace(
+            client=client,
+            model="Qwen3.6-27B",
+        )
+    )
+
+    title = await generator.generate_session_title(
+        first_user_query="我最近有点财务焦虑",
+        assistant_response_excerpt="",
+    )
+
+    assert title == "财务焦虑支持"
+    assert requests[0]["stream"] is True
+    assert requests[0]["extra_body"]["provider_options"]["thinking"] is False
+    assert requests[0]["model"] == "Qwen3.6-27B"
 
 
 def test_session_title_lookup_response_preserves_titles_and_adds_statuses() -> None:

@@ -535,7 +535,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:3afee5c4314b5409ce26276f6e8b84145e6aa985d233287b92475a4f7856bbaa",
+        "schema_digest": "sha256:a6230703e38b605fee6f2854ff2d76c70b4e537c3cc99045785f72a0d4e46eac",
         "tool_ref": "ask_user_question@1"
       },
       "display": {
@@ -571,7 +571,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Ask the user one or more multiple-choice questions and wait for their picks before continuing. Use for finite clarifications (e.g. which account, which category) instead of asking them to type free-form replies only. For bookkeeping requests with multiple independent transactions, ask each transaction separately by default unless the user already made the field shared across the full batch. Each `question` string must scope to a single transaction/line item: do not enumerate multiple user-mentioned spends or amounts inside one question (use separate questions, or a true pairwise A-vs-B clarification only). Do not add an 'Other' option in `options`; the UI offers custom input. End each `question` with a question mark. Put the recommended choice first and append (Recommended) to its label when applicable.",
+        "description": "Ask the user one or more multiple-choice questions and wait for their picks before continuing. This is the shared finite-choice clarification gate for bookkeeping, budget goals/tiers, goals, travel assumptions, installment fields, subscription matches, and similar blocking decisions — use it instead of asking in a plain-text chat reply when a skill or protocol requires a tool-only choice. Each `question` must ask exactly one atomic decision. Do not combine account + category (or any two decision dimensions) in one question. Do not enumerate multiple independent spends or amount lists inside one question text; use separate questions, or a true pairwise A-vs-B comparison only. Contextual reference numbers (e.g. income vs current budget) are allowed when the decision itself is singular. Do not add an 'Other' option in `options`; the UI offers custom input. End each `question` with a question mark. Put the recommended choice first and append (Recommended) to its label when applicable.",
         "name": "ask_user_question",
         "parameters": {
           "additionalProperties": false,
@@ -611,12 +611,12 @@
               "type": "object"
             },
             "questions": {
-              "description": "Questions to present (1-4). Question strings must be unique. Each question must ask exactly one decision only; split account, category, amount, date, or similar ambiguities into separate questions. Never bundle multiple transactions or multiple user-mentioned amounts into one question text.",
+              "description": "Questions to present (1-4). Question strings must be unique. Each question must ask exactly one decision only; split account, category, amount, date, goal, tier, or similar ambiguities into separate questions. Never bundle enumerated spends or amount lists into one question text.",
               "items": {
                 "additionalProperties": false,
                 "properties": {
                   "header": {
-                    "description": "Short chip label (e.g. Account, Category).",
+                    "description": "Short chip label (e.g. Account, Category, Goal, Tier).",
                     "type": "string"
                   },
                   "multiSelect": {
@@ -652,7 +652,7 @@
                     "type": "array"
                   },
                   "question": {
-                    "description": "Full question text; used as key for answers. Ask exactly one thing per question. Never combine account + category or any other two decisions in the same question. Scope each question to a single transaction/line item; do not list multiple spends/amounts in one prompt unless it is a pairwise A-vs-B choice.",
+                    "description": "Full question text; used as key for answers. Ask exactly one thing per question. Never combine account + category or any other two decisions in the same question. Do not list multiple independent spends/amounts unless it is a pairwise A-vs-B choice; contextual dual numbers are fine.",
                     "type": "string"
                   }
                 },
@@ -1426,7 +1426,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. This tool returns source transactions and match counts only; use quant_get_expenses for category/time aggregation and quant_eval_formula for arithmetic over returned rows.",
+        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. When pagination.has_more is true, call this same tool again with the exact pagination.next_cursor and unchanged filters; tool_result_fetch does not accept evidence aliases and is not a transaction pagination mechanism. For cross-currency queries, keep sort_by='transaction_date'; amount sorting or filtering requires exactly one currencies_any value. This tool returns source transactions and match counts only; use quant_get_expenses for category/time aggregation and quant_eval_formula for arithmetic over returned rows.",
         "name": "ledger_transactions_query",
         "parameters": {
           "additionalProperties": false,
@@ -4052,7 +4052,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Single-account snapshot: current balance, account type/currency, and recent transactions for one ledger account. Use this whenever the user asks about a specific @mentioned account's balance/assets/holdings. If exactly one account was @mentioned, omit account_id and the runtime will use that account.",
+        "description": "Single-account balance and metadata snapshot: current balance, account type/currency, and last activity date. Use this when the user asks about a specific @mentioned account's balance/assets/holdings. For that account's transaction history, call ledger_transactions_query with account_ids_any. If exactly one account was @mentioned, omit account_id and the runtime will use that account.",
         "name": "quant_account_snapshot",
         "parameters": {
           "additionalProperties": false,
@@ -4449,7 +4449,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Structural chart of accounts: account names, types, and hierarchy markers from the ledger—no balances or transaction totals (use quant_get_balance / flow tools for money).",
+        "description": "Legacy read for canonical expense category names from the ledger. It does not return financial accounts, balances, hierarchy metadata, or transaction totals. Use ledger_accounts_read for the chart of accounts and quant_get_balance for balance-sheet totals.",
         "name": "quant_get_accounts",
         "parameters": {
           "additionalProperties": false,
@@ -4675,7 +4675,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:828bae510fb1d359cda470cac2fac7b5764dc3ec2b6bfd950e68abfa91898b66",
+        "schema_digest": "sha256:c9d0a305fefefb3fe02fe1efeb3c3003a71320b8304784ed8938469f3f6267b7",
         "tool_ref": "quant_get_expenses@1"
       },
       "display": {
@@ -4711,7 +4711,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, optional period-over-period comparison, and optional transaction samples. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
+        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, and optional period-over-period comparison. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
         "name": "quant_get_expenses",
         "parameters": {
           "additionalProperties": false,
@@ -4760,11 +4760,6 @@
               "default": "category",
               "description": "category | day | week | month. Time buckets populate trend; category returns top_n ranks.",
               "type": "string"
-            },
-            "include_transactions": {
-              "default": false,
-              "description": "If true, include up to 100 sampled line items in the response.",
-              "type": "boolean"
             },
             "period": {
               "default": "last_month",
@@ -4865,7 +4860,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:658e1cd40ffe31f216613d685fe54d40e5aec8d070c0bd3ffb65ca6e71bd2798",
+        "schema_digest": "sha256:2dd8fb3cc60432641a8113a4023078b28743ddb2edb24d65a9244908723256d2",
         "tool_ref": "quant_get_income@1"
       },
       "display": {
@@ -4950,11 +4945,6 @@
               "default": "category",
               "description": "category | day | week | month.",
               "type": "string"
-            },
-            "include_transactions": {
-              "default": false,
-              "description": "Include up to 100 sampled income transactions.",
-              "type": "boolean"
             },
             "period": {
               "default": "last_month",
@@ -5590,7 +5580,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:5bf15ab6968ddd56be594eb00c0f39f40cd723fd079b9c395de5d6c9ab5c611d",
+        "schema_digest": "sha256:f45073b5e82b599be0d35bd14cb6effbbde650681bbb6a5865d7168054b77726",
         "tool_ref": "tool_result_fetch@1"
       },
       "display": {
@@ -5630,7 +5620,8 @@
           "additionalProperties": false,
           "properties": {
             "reference_id": {
-              "description": "Reference id from a prior tool_result_reference payload.",
+              "description": "Reference id from a prior tool_result_reference payload. It always starts with tr_. Never pass an evidence alias that starts with e_; paginate a source tool with its cursor instead.",
+              "pattern": "^tr_[A-Za-z0-9_-]+$",
               "type": "string"
             },
             "select_path": {

@@ -20,6 +20,16 @@ _AMOUNT_TOKEN_RE = re.compile(r"(?<![\d.])(?:\d+\.\d+|\d{2,6})(?![\d.])")
 _COMMA_SEPARATED_AMOUNTS_RE = re.compile(
     r"(?<![\d.])(?:\d+\.\d+|\d{2,6})(?![\d.])\s*[,，]\s*(?<![\d.])(?:\d+\.\d+|\d{2,6})(?![\d.])",
 )
+_PARENTHETICAL_AMOUNT_LIST_RE = re.compile(
+    r"[（(][^)）]*\d[^)）]*[,，、][^)）]*\d[^)）]*[)）]",
+)
+_AMOUNT_ENUMERATION_CUE_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"这些消费|这些开支|这些账单|这些花费"),
+    re.compile(
+        r"\bthese\s+(?:charges|spends|expenses|transactions|purchases)\b",
+        re.IGNORECASE,
+    ),
+)
 _PAIRWISE_MARKER_RES: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bvs\b", re.IGNORECASE),
     re.compile(r"\bversus\b", re.IGNORECASE),
@@ -37,6 +47,15 @@ _QUESTION_DIMENSIONS: dict[str, tuple[str, ...]] = {
 }
 _RECOMMENDED_SUFFIX_RE = re.compile(r"\s*\(recommended\)\s*$", re.IGNORECASE)
 _ALL_BUSINESS_TAG_LABELS = frozenset(CANONICAL_BUSINESS_TAGS) | frozenset(CANONICAL_LEDGER_TAGS)
+_COMPOUND_DECISION_ERROR = (
+    "Each question must ask exactly one decision; "
+    "split compound clarifications into separate questions"
+)
+_AMOUNT_ENUMERATION_ERROR = (
+    "Each question must ask about one amount or line-item choice only; "
+    "split bundled enumerations into separate questions, "
+    "or use a true A-vs-B comparison"
+)
 
 
 def _has_pairwise_marker(lowered: str) -> bool:
@@ -45,31 +64,28 @@ def _has_pairwise_marker(lowered: str) -> bool:
     return any(rx.search(lowered) for rx in _PAIRWISE_MARKER_RES)
 
 
+def _has_bundled_amount_enumeration(qtext: str, lowered: str) -> bool:
+    """True only for enumerated spend/amount lists — not contextual dual numbers."""
+    amount_hits = _AMOUNT_TOKEN_RE.findall(qtext)
+    if len(amount_hits) < 2 or _has_pairwise_marker(lowered):
+        return False
+    if _COMMA_SEPARATED_AMOUNTS_RE.search(qtext):
+        return True
+    if "、" in qtext:
+        return True
+    if _PARENTHETICAL_AMOUNT_LIST_RE.search(qtext):
+        return True
+    return any(rx.search(qtext) for rx in _AMOUNT_ENUMERATION_CUE_RES)
+
+
 def _validate_atomic_question_text(qtext: str) -> None:
     question_mark_count = len(_QUESTION_MARK_RE.findall(qtext))
     if question_mark_count > 1:
-        raise ValueError(
-            "Each question must ask exactly one decision; split compound clarifications into separate questions",
-        )
+        raise ValueError(_COMPOUND_DECISION_ERROR)
 
     lowered = qtext.casefold()
-    amount_hits = _AMOUNT_TOKEN_RE.findall(qtext)
-    if _COMMA_SEPARATED_AMOUNTS_RE.search(qtext) and not _has_pairwise_marker(lowered):
-        raise ValueError(
-            "Each question must clarify at most one transaction or line item; "
-            "split bundled clarifications into separate questions",
-        )
-    if len(amount_hits) >= 2:
-        if not _has_pairwise_marker(lowered):
-            raise ValueError(
-                "Each question must clarify at most one transaction or line item; "
-                "split bundled clarifications into separate questions",
-            )
-    if "、" in qtext and len(amount_hits) >= 2 and not _has_pairwise_marker(lowered):
-        raise ValueError(
-            "Each question must clarify at most one transaction or line item; "
-            "split bundled clarifications into separate questions",
-        )
+    if _has_bundled_amount_enumeration(qtext, lowered):
+        raise ValueError(_AMOUNT_ENUMERATION_ERROR)
 
     matched_dimensions = {
         dimension
@@ -77,9 +93,7 @@ def _validate_atomic_question_text(qtext: str) -> None:
         if any(keyword in lowered for keyword in keywords)
     }
     if len(matched_dimensions) > 1:
-        raise ValueError(
-            "Each question must ask exactly one decision; split compound clarifications into separate questions",
-        )
+        raise ValueError(_COMPOUND_DECISION_ERROR)
 
 
 def _is_category_question(header: str, question: str) -> bool:

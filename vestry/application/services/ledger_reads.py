@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 from vestry.application.services.installment_policy import scheduled_due_date
 from vestry.application.services.ledger_transaction_query_contract import (
+    LedgerTransactionQueryArgumentError,
     decode_ledger_transaction_cursor,
     encode_ledger_transaction_cursor,
     make_ledger_transaction_query_scope,
@@ -313,8 +314,19 @@ class LedgerReadService:
             or amount_max is not None
             or sort_by == "amount"
         ) and len(normalized_currencies) != 1:
-            raise ValueError(
-                "amount filtering or sorting requires exactly one currency"
+            raise LedgerTransactionQueryArgumentError(
+                "amount filtering or sorting requires exactly one currency",
+                code="single_currency_required_for_amount_semantics",
+                field="currencies_any",
+                correction={
+                    "cross_currency_query": {
+                        "sort_by": "transaction_date",
+                        "omit": ["amount_min", "amount_max"],
+                    },
+                    "single_currency_query": {
+                        "currencies_any": ["<ISO-4217 currency code>"],
+                    },
+                },
             )
         normalized_text_query = str(text_query or "").strip() or None
         if sort_by == "relevance" and (

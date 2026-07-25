@@ -133,7 +133,7 @@ def test_normalize_rejects_compound_question_text() -> None:
 
 
 def test_normalize_rejects_bundled_multi_transaction_question() -> None:
-    with pytest.raises(ValueError, match="at most one transaction"):
+    with pytest.raises(ValueError, match="one amount or line-item choice"):
         normalize_ask_user_question_arguments(
             {
                 "questions": [
@@ -154,7 +154,7 @@ def test_normalize_rejects_bundled_multi_transaction_question() -> None:
 
 
 def test_normalize_rejects_comma_separated_amount_bundles() -> None:
-    with pytest.raises(ValueError, match="at most one transaction"):
+    with pytest.raises(ValueError, match="one amount or line-item choice"):
         normalize_ask_user_question_arguments(
             {
                 "questions": [
@@ -189,6 +189,27 @@ def test_normalize_allows_pairwise_amount_question() -> None:
         }
     )
     assert normalized["questions"][0]["question"].startswith("这笔消费更像是")
+
+
+def test_normalize_allows_budget_goal_with_contextual_amounts() -> None:
+    normalized = normalize_ask_user_question_arguments(
+        {
+            "questions": [
+                {
+                    "header": "Goal",
+                    "question": (
+                        "基于月均收入 50000 和当前预算 20000，这次调整的首要目标是什么？"
+                    ),
+                    "multiSelect": False,
+                    "options": [
+                        {"label": "控制支出 (Recommended)", "description": "压支出"},
+                        {"label": "提高储蓄", "description": "抬储蓄率"},
+                    ],
+                }
+            ]
+        }
+    )
+    assert "首要目标" in normalized["questions"][0]["question"]
 
 
 def test_normalize_rejects_budget_tags_as_category_options() -> None:

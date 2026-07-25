@@ -47,8 +47,8 @@ from vestry.infrastructure.credit_costs import (
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import (
-    PlatformBilledCredential,
-    resolve_platform_billed_credential,
+    MeteredProviderCredential,
+    resolve_metered_provider_credential,
 )
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
@@ -1086,15 +1086,15 @@ class DeepSeekResponsesClient:
     def enabled(self) -> bool:
         return self._credential() is not None
 
-    def _credential(self) -> PlatformBilledCredential | None:
-        return resolve_platform_billed_credential(
+    def _credential(self) -> MeteredProviderCredential | None:
+        return resolve_metered_provider_credential(
             "deepseek",
             explicit=self._explicit_api_key,
             deployment_fallback=settings.deepseek_api_key,
             provider_account_id=settings.deepseek_provider_account_id,
         )
 
-    def _require_enabled(self) -> PlatformBilledCredential:
+    def _require_enabled(self) -> MeteredProviderCredential:
         credential = self._credential()
         if credential is None:
             raise RuntimeError(
@@ -1321,7 +1321,7 @@ class DeepSeekResponsesClient:
     async def _create_non_stream(
         self,
         *,
-        credential: PlatformBilledCredential,
+        credential: MeteredProviderCredential,
         attempt: ProviderUsageAttempt,
         observation: _AttemptObservation,
         started_at: float,
@@ -1605,7 +1605,7 @@ class DeepSeekResponsesClient:
     async def _stream_turn(
         self,
         *,
-        credential: PlatformBilledCredential,
+        credential: MeteredProviderCredential,
         model: str,
         metadata: dict[str, str] | None,
         **kwargs: Any,
@@ -1650,7 +1650,7 @@ class DeepSeekResponsesClient:
     async def _stream_turn_accounted(
         self,
         *,
-        credential: PlatformBilledCredential,
+        credential: MeteredProviderCredential,
         attempt: ProviderUsageAttempt,
         observation: _AttemptObservation,
         started_at: float,
@@ -2054,6 +2054,7 @@ class DeepSeekResponsesClient:
             response_id=response_id,
             provider_request_id=observation.provider_request_id,
             tool_calls=len(assistant_tool_calls),
+            finish_reason=finish_reason,
             usage=usage,
         )
         yield ResponseCompleted(

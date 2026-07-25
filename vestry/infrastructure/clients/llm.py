@@ -166,8 +166,6 @@ class AsyncLLMClient:
             "deepseek": settings.deepseek_api_key,
             "qwen": settings.qwen_api_key,
         }
-        if self._provider in {"glm", "deepseek"}:
-            return fallbacks[self._provider]
         return resolve_provider_api_key(
             self._provider, deployment_fallback=fallbacks[self._provider]
         )
@@ -176,8 +174,8 @@ class AsyncLLMClient:
         if not self.enabled:
             provider_name = self._provider.upper()
             raise RuntimeError(
-                "LLM endpoint not configured. "
-                f"Set {provider_name}_API_KEY in config/.env.local"
+                f"{provider_name} API key is not configured. "
+                "Save it in Settings → API keys."
             )
 
     def _create_openai_client(self):

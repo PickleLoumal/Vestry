@@ -759,6 +759,14 @@ _ERROR_FINISH_REASONS = frozenset(
         "model_context_window_exceeded",
     }
 )
+
+
+def _normalize_commentary_text(text: str) -> str:
+    """Remove provider-owned boundary whitespace while preserving paragraphs."""
+
+    return text.strip()
+
+
 def _reasoning_window_efforts(
     *,
     provider: str | None,
@@ -1299,7 +1307,31 @@ class ModelToolLoop:
         if not isinstance(reference_id, str) or not reference_id.strip():
             return {
                 "error": True,
+                "error_code": "tool_result_reference_missing",
                 "summary": "Tool result fetch failed: missing reference_id.",
+            }
+        reference_id = reference_id.strip()
+        if reference_id.startswith("e_"):
+            return {
+                "error": True,
+                "error_code": "evidence_alias_is_not_tool_result_reference",
+                "summary": (
+                    "Tool result fetch rejected an evidence alias. Evidence aliases "
+                    "(e_...) bind answer facts and cannot be fetched. Use only a tr_... "
+                    "id from a prior tool_result_reference payload; for transaction "
+                    "pages, call ledger_transactions_query with pagination.next_cursor."
+                ),
+                "reference_id": reference_id,
+            }
+        if not reference_id.startswith("tr_"):
+            return {
+                "error": True,
+                "error_code": "invalid_tool_result_reference_kind",
+                "summary": (
+                    "Tool result fetch requires a tr_... reference id from a prior "
+                    "tool_result_reference payload."
+                ),
+                "reference_id": reference_id,
             }
         view = arguments.get("view", "preview")
         if view not in {"preview", "full", "path"}:
@@ -1695,6 +1727,18 @@ class ModelToolLoop:
                 resolved_parallel_tool_calls = None
             provider_metadata = dict(metadata or {})
             provider_metadata["_vestry_attempt_owner"] = "model_loop"
+            request_extra_body = extra_body
+            if force_final_synthesis and request_provider == "deepseek":
+                request_extra_body = dict(extra_body or {})
+                raw_provider_options = request_extra_body.get("provider_options")
+                provider_options = (
+                    dict(raw_provider_options)
+                    if isinstance(raw_provider_options, Mapping)
+                    else {}
+                )
+                provider_options["thinking"] = False
+                provider_options.pop("reasoning_effort", None)
+                request_extra_body["provider_options"] = provider_options
             create_kwargs: dict[str, Any] = {
                 "model": active_model,
                 "input": current_input,
@@ -1709,7 +1753,7 @@ class ModelToolLoop:
                 "max_tool_calls": request_max_tool_calls,
                 "metadata": provider_metadata,
                 "previous_response_id": current_previous_response_id,
-                "extra_body": extra_body,
+                "extra_body": request_extra_body,
                 "stream": True,
             }
             if current_continuation_state is not None:
@@ -1726,7 +1770,7 @@ class ModelToolLoop:
             reasoning_efforts = _reasoning_window_efforts(
                 provider=request_provider,
                 reasoning=reasoning,
-                extra_body=extra_body,
+                extra_body=request_extra_body,
             )
             reasoning_window_id = (
                 f"{rollout_scope}:reasoning:{turn_index}:{uuid.uuid4().hex}"
@@ -2308,8 +2352,10 @@ class ModelToolLoop:
                         # answer draft. It re-enters below as commentary.
                         yield RuntimeAnswerDraftRetract(chars=ambiguous_streamed_chars)
                         ambiguous_streamed_chars = 0
-                    commentary_text = "".join(response_text_chunks)
-                    if commentary_text.strip():
+                    commentary_text = _normalize_commentary_text(
+                        "".join(response_text_chunks)
+                    )
+                    if commentary_text:
                         response_text_chunks.clear()
                         ordered_rollout.note_commentary(
                             provider_turn=turn_index,
@@ -2457,8 +2503,10 @@ class ModelToolLoop:
                 _ = chunks
 
             if buffered_tool_calls:
-                commentary_text = "".join(response_text_chunks)
-                if commentary_text.strip():
+                commentary_text = _normalize_commentary_text(
+                    "".join(response_text_chunks)
+                )
+                if commentary_text:
                     ordered_rollout.note_commentary(
                         provider_turn=turn_index,
                         text=commentary_text,

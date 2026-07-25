@@ -1512,6 +1512,14 @@ class AgentTurnExecutor:
                     self._max_output_tokens,
                     get_settings().qwen_thinking_max_output_tokens,
                 )
+            if (
+                context.provider.name is ProviderName.DEEPSEEK
+                and turn_context.provider_options.get("thinking") is True
+            ):
+                loop_kwargs["max_output_tokens"] = max(
+                    self._max_output_tokens,
+                    get_settings().deepseek_thinking_max_output_tokens,
+                )
             reasoning_effort = turn_context.provider_options.get("reasoning_effort")
             if context.provider.name is ProviderName.XAI and reasoning_effort in {
                 "low",

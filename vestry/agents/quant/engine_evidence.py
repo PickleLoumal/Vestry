@@ -258,20 +258,22 @@ def extract_account_snapshot_evidence(
 
     currency = str(account.get("currency_code") or "")
     name = str(account.get("name") or "Account")
-    return [
-        {
-            "source": "quant",
-            "kind": "metric",
-            "label": f"{name} balance",
-            "numeric_value": balance,
-            "display_value": _fmt_currency(balance, currency),
-            "unit": "currency",
-            "currency": currency,
-            "scope": "user_financial",
-            "locator": "account.current_balance",
-            "api_endpoint": "ledger_sql/get_account_snapshot",
-        }
-    ]
+    return _materialize_observations(
+        [
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": f"{name} balance",
+                "numeric_value": balance,
+                "display_value": _fmt_currency(balance, currency),
+                "unit": "currency",
+                "currency": currency,
+                "scope": "user_financial",
+                "locator": "account.current_balance",
+                "api_endpoint": "ledger_sql/get_account_snapshot",
+            }
+        ]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1479,9 +1481,9 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
             raw_derived_scope if isinstance(raw_derived_scope, dict) else None
         )
         result_metadata: dict[str, Any] = {
-            "scope_relation": str(
-                entry.get("scope_relation") or "same_scope"
-            ).strip().lower()
+            "scope_relation": str(entry.get("scope_relation") or "same_scope")
+            .strip()
+            .lower()
         }
         if derived_scope is not None:
             result_metadata.update(

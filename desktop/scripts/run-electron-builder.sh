@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Run electron-builder with enough file descriptors to inspect the complete
-# embedded Python and PostgreSQL resource trees during macOS code signing.
+# Run electron-builder within explicit resource boundaries while it inspects
+# the embedded Python and PostgreSQL trees during macOS code signing.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(dirname "$SCRIPT_DIR")"
 BUILDER="$DESKTOP_DIR/node_modules/.bin/electron-builder"
+PRELOAD="$SCRIPT_DIR/limit-binary-file-inspections.cjs"
 
 REQUESTED_LIMIT="${VESTRY_ELECTRON_BUILDER_NOFILE_LIMIT:-65536}"
 MINIMUM_LIMIT=4096
@@ -38,7 +39,11 @@ test -x "$BUILDER" || {
   echo "electron-builder is not installed at $BUILDER; run npm ci in desktop first" >&2
   exit 1
 }
+test -f "$PRELOAD" || {
+  echo "electron-builder binary inspection preload is missing at $PRELOAD" >&2
+  exit 1
+}
 
 echo "electron-builder open-file limit: soft=${SOFT_LIMIT} hard=${HARD_LIMIT}"
 cd "$DESKTOP_DIR"
-exec "$BUILDER" --config electron-builder.yml "$@"
+exec node --require "$PRELOAD" "$BUILDER" --config electron-builder.yml "$@"
