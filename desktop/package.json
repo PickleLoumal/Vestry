@@ -1,6 +1,6 @@
 {
   "name": "@vestry/desktop",
-  "version": "0.1.57",
+  "version": "0.1.58",
   "private": true,
   "description": "Vestry — macOS desktop app (Electron shell + local Python sidecar)",
   "author": "Vestry",
@@ -14,10 +14,11 @@
     "typecheck": "tsc --noEmit",
     "start": "electron .",
     "prepare:resources": "bash scripts/prepare-resources.sh",
-    "pack": "npm run build && electron-builder --config electron-builder.yml --dir",
-    "pack:sentry": "npm run build && npm run sentry:sourcemaps && electron-builder --config electron-builder.yml --dir",
-    "dist": "npm run build && electron-builder --config electron-builder.yml",
-    "dist:sentry": "npm run build && npm run sentry:sourcemaps && electron-builder --config electron-builder.yml"
+    "electron-builder": "bash scripts/run-electron-builder.sh",
+    "pack": "npm run build && npm run electron-builder -- --dir",
+    "pack:sentry": "npm run build && npm run sentry:sourcemaps && npm run electron-builder -- --dir",
+    "dist": "npm run build && npm run electron-builder",
+    "dist:sentry": "npm run build && npm run sentry:sourcemaps && npm run electron-builder"
   },
   "dependencies": {
     "@sentry/electron": "7.15.0",

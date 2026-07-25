@@ -51,6 +51,22 @@ def test_main_sourcemaps_are_uploaded_after_the_final_build_before_packaging() -
     assert "npm run dist" not in command
 
 
+def test_all_desktop_packaging_uses_the_file_limit_boundary() -> None:
+    package = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))
+    wrapper = (ROOT / "desktop/scripts/run-electron-builder.sh").read_text(
+        encoding="utf-8"
+    )
+
+    assert package["scripts"]["electron-builder"] == (
+        "bash scripts/run-electron-builder.sh"
+    )
+    for script in ("pack", "pack:sentry", "dist", "dist:sentry"):
+        assert "npm run electron-builder" in package["scripts"][script]
+    assert 'REQUESTED_LIMIT="${VESTRY_ELECTRON_BUILDER_NOFILE_LIMIT:-65536}"' in wrapper
+    assert 'ulimit -Sn "$TARGET_LIMIT"' in wrapper
+    assert 'exec "$BUILDER" --config electron-builder.yml "$@"' in wrapper
+
+
 def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> None:
     builder = (ROOT / "desktop/electron-builder.yml").read_text(encoding="utf-8")
     prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
@@ -132,7 +148,7 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
 
     assert "npm run build --prefix desktop" in workflow
     assert "npm run sentry:sourcemaps --prefix desktop" in workflow
-    assert "npx electron-builder" in workflow
+    assert "npm run electron-builder --prefix desktop --" in workflow
     assert "SENTRY_RENDERER_PROJECT" in workflow
     assert "SENTRY_DESKTOP_PROJECT" in workflow
     assert "CSC_LINK" in workflow

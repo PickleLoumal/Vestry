@@ -304,9 +304,7 @@ jobs:
           npm run build --prefix desktop
           npm run sentry:sourcemaps --prefix desktop
           release_type="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo release || echo prerelease)"
-          cd desktop
-          npx electron-builder \
-            --config electron-builder.yml \
+          npm run electron-builder --prefix desktop -- \
             --config.publish.channel="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)" \
             --config.publish.releaseType="$release_type"
 
