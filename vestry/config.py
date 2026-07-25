@@ -211,6 +211,16 @@ class Settings(BaseSettings):
         ),
         description="DeepSeek V4 Pro model (thinking and tool calling supported)",
     )
+    deepseek_thinking_max_output_tokens: int = Field(
+        default=32_768,
+        ge=4_096,
+        le=384_000,
+        validation_alias=AliasChoices(
+            "deepseek_thinking_max_output_tokens",
+            "DEEPSEEK_THINKING_MAX_OUTPUT_TOKENS",
+        ),
+        description="Output budget for DeepSeek V4 turns with thinking enabled.",
+    )
 
     # =====================================================
     # Qwen (private OpenAI-compatible Chat Completions deployment)

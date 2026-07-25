@@ -1695,6 +1695,18 @@ class ModelToolLoop:
                 resolved_parallel_tool_calls = None
             provider_metadata = dict(metadata or {})
             provider_metadata["_vestry_attempt_owner"] = "model_loop"
+            request_extra_body = extra_body
+            if force_final_synthesis and request_provider == "deepseek":
+                request_extra_body = dict(extra_body or {})
+                raw_provider_options = request_extra_body.get("provider_options")
+                provider_options = (
+                    dict(raw_provider_options)
+                    if isinstance(raw_provider_options, Mapping)
+                    else {}
+                )
+                provider_options["thinking"] = False
+                provider_options.pop("reasoning_effort", None)
+                request_extra_body["provider_options"] = provider_options
             create_kwargs: dict[str, Any] = {
                 "model": active_model,
                 "input": current_input,
@@ -1709,7 +1721,7 @@ class ModelToolLoop:
                 "max_tool_calls": request_max_tool_calls,
                 "metadata": provider_metadata,
                 "previous_response_id": current_previous_response_id,
-                "extra_body": extra_body,
+                "extra_body": request_extra_body,
                 "stream": True,
             }
             if current_continuation_state is not None:
@@ -1726,7 +1738,7 @@ class ModelToolLoop:
             reasoning_efforts = _reasoning_window_efforts(
                 provider=request_provider,
                 reasoning=reasoning,
-                extra_body=extra_body,
+                extra_body=request_extra_body,
             )
             reasoning_window_id = (
                 f"{rollout_scope}:reasoning:{turn_index}:{uuid.uuid4().hex}"

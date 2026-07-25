@@ -2054,6 +2054,7 @@ class DeepSeekResponsesClient:
             response_id=response_id,
             provider_request_id=observation.provider_request_id,
             tool_calls=len(assistant_tool_calls),
+            finish_reason=finish_reason,
             usage=usage,
         )
         yield ResponseCompleted(

@@ -343,16 +343,35 @@ Treat `content_filter` as terminal and fail closed.
 optimistic draft before retry or final failure, and it must not publish a
 failed completion as an answer.
 
-## Platform Credit Accounting
+### DeepSeek V4 output budget and final closeout
 
-Adding a platform-funded provider is incomplete until the application types,
-rate card, usage attempt, immutable Credit receipt, billing statement import,
-admin/read APIs, and database constraints all accept the provider.
+DeepSeek V4 thinking and visible content share the request's output ceiling.
+The platform supports up to 384K output tokens, but that capability ceiling is
+not the normal Chat default. Vestry uses a configurable 32,768-token output
+budget for thinking turns; the generic 4,096-token runtime default is too small
+for V4 Pro High and can be consumed entirely by `reasoning_content`.
 
-For DeepSeek, the July 25 contract uses one platform credential and stable
-provider account, records every billable request before network I/O, finalizes
-successful attempts atomically with `ai_usage_events` and
-`credit_cost_receipts`, and retains ambiguous failures as `uncertain`.
+When a DeepSeek turn reaches the output limit with reasoning but no answer or
+tool call, preserve the existing provider continuation and enter the shared
+text-only final-synthesis path. That closeout request must explicitly disable
+thinking and remove `reasoning_effort` so the next output budget is available
+to the user-facing answer. Do not retry the same reasoning-enabled request,
+create a second continuation/evidence path, or treat the provider's 384K
+capability limit as the production default. Keep `finish_reason` in terminal
+telemetry so a repeated truncation is diagnosable from the sidecar log.
+
+## BYOK usage accounting
+
+BYOK changes credential ownership, not usage observability. GLM, DeepSeek, and
+Voyage still record provider usage attempts and immutable shadow-Credit
+receipts so users can inspect token and estimated-cost history. Shadow Credits
+are informational and are not deducted from the user.
+
+For DeepSeek, resolve the current actor's encrypted key before network I/O,
+keep a stable telemetry account identity, finalize successful attempts
+atomically with `ai_usage_events` and `credit_cost_receipts`, and retain
+ambiguous failures as `uncertain`. Provider statement reconciliation must not
+be presented as Vestry paying the user's BYOK provider bill.
 
 Schema changes must cover all provider allowlist constraints:
 

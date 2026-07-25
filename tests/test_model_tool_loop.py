@@ -514,6 +514,67 @@ async def test_reasoning_window_protocol_is_ordered_and_complete() -> None:
 
 
 @pytest.mark.asyncio
+async def test_deepseek_reasoning_only_truncation_closes_out_without_thinking() -> None:
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseReasoningDelta(text="分析到输出上限"),
+                ResponseReasoningUpdate(reasoning_tokens=32_768),
+                ResponseCompleted(
+                    response_id="resp_truncated",
+                    usage={"output_tokens": 32_768, "reasoning_tokens": 32_768},
+                    sources=[],
+                    finish_reason="length",
+                ),
+            ],
+            [
+                ResponseTextDelta(text="这是最终答案。"),
+                ResponseCompleted(
+                    response_id="resp_closeout",
+                    usage={"output_tokens": 8},
+                    sources=[],
+                    finish_reason="stop",
+                ),
+            ],
+        ]
+    )
+
+    events = [
+        event
+        async for event in ModelToolLoop(client=client).run(
+            model="deepseek-v4-pro",
+            input=[{"role": "user", "content": "分析季度支出"}],
+            tools=[_tool_schema("quant_get_expenses")],
+            metadata={"run_id": "run-deepseek-closeout", "provider": "deepseek"},
+            max_output_tokens=32_768,
+            extra_body={
+                "provider_options": {
+                    "thinking": True,
+                    "reasoning_effort": "high",
+                }
+            },
+        )
+    ]
+
+    assert [
+        event.text for event in events if isinstance(event, RuntimeTextDelta)
+    ] == ["这是最终答案。"]
+    assert client.create_calls[0]["max_output_tokens"] == 32_768
+    assert client.create_calls[0]["extra_body"] == {
+        "provider_options": {
+            "thinking": True,
+            "reasoning_effort": "high",
+        }
+    }
+    assert client.create_calls[1]["tools"] is None
+    assert client.create_calls[1]["extra_body"] == {
+        "provider_options": {"thinking": False}
+    }
+
+
+@pytest.mark.asyncio
 async def test_resumed_turn_forwards_durable_provider_continuation_state() -> None:
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
@@ -1550,7 +1611,11 @@ async def test_direct_opening_keeps_tools_and_selected_profile() -> None:
 
 @pytest.mark.parametrize(
     ("provider", "model"),
-    (("glm", "glm-5.2"), ("deepseek", "deepseek-v4-pro")),
+    (
+        ("glm", "glm-5.2"),
+        ("deepseek", "deepseek-v4-pro"),
+        ("qwen", "Qwen3.6-27B"),
+    ),
 )
 @pytest.mark.asyncio
 async def test_chat_completions_unlabeled_text_flushes_as_commentary_before_tool_call(
@@ -1568,8 +1633,8 @@ async def test_chat_completions_unlabeled_text_flushes_as_commentary_before_tool
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="Checking your "),
-                ResponseTextDelta(text="recent spending."),
+                ResponseTextDelta(text="\n\nChecking your "),
+                ResponseTextDelta(text="recent spending.\n\n\n"),
                 ResponseToolCall(
                     call_id="call-read",
                     tool_name="read_data",
@@ -1604,14 +1669,14 @@ async def test_chat_completions_unlabeled_text_flushes_as_commentary_before_tool
     # Unlabeled Chat Completions text is shown optimistically from its first
     # delta. A later tool call reclassifies the exact preview as commentary.
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        "Checking your ",
-        "recent spending.",
+        "\n\nChecking your ",
+        "recent spending.\n\n\n",
         "Answer from the closing turn.",
     ]
     retract = next(
         event for event in events if isinstance(event, RuntimeAnswerDraftRetract)
     )
-    assert retract.chars == len("Checking your recent spending.")
+    assert retract.chars == len("\n\nChecking your recent spending.\n\n\n")
     closes = [event for event in events if isinstance(event, RuntimeAssistantMessage)]
     assert [event.text for event in closes] == ["Checking your recent spending."]
     assert events.index(retract) < events.index(closes[0])
@@ -3232,7 +3297,7 @@ async def test_invalid_question_becomes_tool_error() -> None:
     assert non_reasoning_events[2].output["kind"] == "tool_error"
     assert non_reasoning_events[2].output["error_code"] == "tool_execution_failed"
     assert (
-        "at most one transaction or line item"
+        "one amount or line-item choice"
         in non_reasoning_events[2].output["summary"]
     )
     assert non_reasoning_events[3] == RuntimeTextDelta(
@@ -3596,3 +3661,6 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
             ),
         }
     ]
+
+
+@pytest.mark.asyncio
