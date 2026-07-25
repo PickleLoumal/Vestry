@@ -630,6 +630,9 @@ function sidecarEnvironment(): Record<string, string | undefined> {
     VESTRY_DESKTOP_BUILD_ID: app.isPackaged ? app.getVersion() : 'dev',
     VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : '1',
     VESTRY_RUNTIME_MODE: 'local_app',
+    // The packaged backend has no .env files; without this the sidecar cannot
+    // verify Supabase access tokens and /auth/session returns 503.
+    SUPABASE_URL: appConfig.supabaseUrl,
     VESTRY_TELEMETRY_PREFERENCES_FILE: telemetryPreferencesFile(),
     SENTRY_DSN: appConfig.sentry?.enabled ? appConfig.sentry.sidecarDsn : undefined,
     SENTRY_ENVIRONMENT: appConfig.sentry?.environment ?? 'beta',
