@@ -9,6 +9,10 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from vestry.infrastructure.clients.response_turn_adapter import extract_response_text
+from vestry.infrastructure.clients.responses_types import ResponseTextDelta
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
 
 TitleStatus = Literal["pending", "ready", "failed"]
 TitleSource = Literal["auto", "fallback", "manual"]
@@ -96,6 +100,11 @@ class SessionTitleService:
                     )
             except Exception as exc:
                 error = str(exc)
+                logger.warning("session_title_model_failed", error=error)
+
+        if self._generator is not None and error is None:
+            error = "title model returned an invalid title"
+            logger.warning("session_title_model_invalid")
 
         fallback = build_fallback_title(
             first_user_query=first_user_query,
@@ -148,9 +157,9 @@ class ProviderSessionTitleGenerator:
         if not getattr(client, "enabled", False):
             raise RuntimeError(f"{provider} provider is disabled")
 
-        response = await client.create(
-            model=getattr(resolved, "model", provider_model),
-            input=[
+        request: dict[str, Any] = {
+            "model": getattr(resolved, "model", provider_model),
+            "input": [
                 {"role": "system", "content": _TITLE_SYSTEM_PROMPT},
                 {
                     "role": "user",
@@ -162,9 +171,35 @@ class ProviderSessionTitleGenerator:
                     ),
                 },
             ],
+            "temperature": 0.2,
+            "max_output_tokens": 32,
+        }
+        if binding.mode is not None:
+            from vestry.orchestrator.chat_model_modes import (
+                provider_options_for_chat_model_mode,
+            )
+
+            provider_options = provider_options_for_chat_model_mode(binding.mode)
+            if provider_options is not None:
+                request["extra_body"] = {"provider_options": provider_options}
+
+        # Qwen chat is operated through its streaming path. Use the same
+        # transport contract for the small title request instead of relying on
+        # a separate non-streaming deployment path.
+        if provider == "qwen":
+            response_stream = await client.create(
+                **request,
+                stream=True,
+            )
+            chunks: list[str] = []
+            async for event in response_stream:
+                if isinstance(event, ResponseTextDelta):
+                    chunks.append(event.text)
+            return "".join(chunks)
+
+        response = await client.create(
+            **request,
             stream=False,
-            temperature=0.2,
-            max_output_tokens=32,
         )
         text = extract_response_text(response)
         if text:
