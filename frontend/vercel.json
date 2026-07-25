@@ -19,6 +19,14 @@
     {
       "source": "/budget",
       "destination": "/index.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/privacy-request",
+      "destination": "/index.html"
     }
   ]
 }

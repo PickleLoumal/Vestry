@@ -7,6 +7,8 @@ import { ArticlesPage } from './pages/ArticlesPage'
 import { BudgetPage } from './pages/BudgetPage'
 import { ResearchPage } from './pages/ResearchPage'
 import { LandingPage } from './pages/landing'
+import { PrivacyNoticePage } from './pages/legal/PrivacyNoticePage'
+import { PrivacyRequestPage } from './pages/legal/PrivacyRequestPage'
 
 const publicQueryClient = new QueryClient({
   defaultOptions: {
@@ -25,6 +27,8 @@ export function PublicSiteRoutes() {
       <Route path="/articles" element={<ArticlesPage />} />
       <Route path="/research" element={<ResearchPage />} />
       <Route path="/budget" element={<BudgetPage />} />
+      <Route path="/privacy" element={<PrivacyNoticePage />} />
+      <Route path="/privacy-request" element={<PrivacyRequestPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

@@ -247,7 +247,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                 Send feedback
               </DialogTitle>
               <DialogDescription id="beta-feedback-description" className="mt-2 leading-6">
-                Feedback is stored in our Singapore beta service. Avoid including account numbers,
+                Feedback is stored in the Vestry beta service. Avoid including account numbers,
                 credentials, or other sensitive information.
               </DialogDescription>
             </DialogHeader>

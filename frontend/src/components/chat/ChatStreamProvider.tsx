@@ -62,8 +62,7 @@ const tokenTelemetryProperties = (
         reasoning_tokens?: number
       }
     | null
-    | undefined,
-  providerModel: string | null | undefined
+    | undefined
 ): TelemetryEventProperties => ({
   ...(usage
     ? {
@@ -73,7 +72,6 @@ const tokenTelemetryProperties = (
         reasoning_tokens: usage.reasoning_tokens ?? 0,
       }
     : {}),
-  ...(providerModel ? { provider_model: providerModel } : {}),
 })
 
 const reportRunTelemetry = (
@@ -110,7 +108,7 @@ const reportRunTelemetry = (
   if (event.event === 'run_completed') {
     captureTelemetryEvent('chat_run_completed', {
       result: 'completed',
-      ...tokenTelemetryProperties(event.output.usage, event.output.provider_model),
+      ...tokenTelemetryProperties(event.output.usage),
     })
     return
   }
@@ -124,7 +122,7 @@ const reportRunTelemetry = (
         : 'cancelled'
       : 'failed',
     error_code: event.error.code,
-    ...tokenTelemetryProperties(event.usage, event.provider_model),
+    ...tokenTelemetryProperties(event.usage),
   })
 }
 

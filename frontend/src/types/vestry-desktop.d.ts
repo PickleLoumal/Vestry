@@ -101,15 +101,19 @@ export interface VestryDesktopApi {
     privacy: {
       supabaseRegion: string
       supabaseRetention: string
-      posthogRetention: string
       sentryRetention: string
       privacyNoticeUrl: string | null
       privacyRequestUrl: string | null
     }
   }>
   getPerformanceSnapshot(): Promise<DesktopPerformanceSnapshot>
-  getTelemetryPreferences(): Promise<{ crashReports: boolean; consentGranted: boolean }>
+  getTelemetryPreferences(): Promise<{
+    productAnalytics: boolean
+    crashReports: boolean
+    consentGranted: boolean
+  }>
   setTelemetryPreferences(preferences: {
+    productAnalytics: boolean
     crashReports: boolean
     consentGranted: boolean
   }): Promise<void>

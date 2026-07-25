@@ -183,7 +183,6 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       cached_input_tokens: 80,
       output_tokens: 40,
       reasoning_tokens: 10,
-      provider_model: 'glm-5.2',
     })
     expect(
       telemetryMocks.captureTelemetryEvent.mock.calls.filter(
@@ -232,7 +231,6 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       cached_input_tokens: 5,
       output_tokens: 2,
       reasoning_tokens: 1,
-      provider_model: 'grok-4.3-latest',
     })
   })
 

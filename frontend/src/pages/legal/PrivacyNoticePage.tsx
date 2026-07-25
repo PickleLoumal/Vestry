@@ -1,0 +1,109 @@
+import { Link } from 'react-router-dom'
+import { LegalPageShell, LegalSection } from './LegalPageShell'
+
+export function PrivacyNoticePage() {
+  return (
+    <LegalPageShell
+      title="Privacy notice"
+      description="How Vestry handles information in the invited beta of its macOS application."
+      updatedAt="24 July 2026"
+    >
+      <LegalSection title="A local-first application">
+        <p>
+          Vestry stores your ledger, transactions, uploaded files, conversations, automations,
+          memories, and local backups on your Mac. Opening the application does not upload this
+          content to Vestry.
+        </p>
+        <p>
+          Network-dependent features send only the information needed to perform the action you
+          request. For example, an AI request may include your prompt and relevant financial
+          context, while a market-data request includes the requested symbol and date range.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Account and beta access">
+        <p>
+          Vestry uses Supabase Auth to create and protect your account, maintain your signed-in
+          session, and verify beta access. This service processes your email address, account
+          identifier, and authentication events. The current beta project is hosted in the United
+          States on AWS <code>us-west-2</code>. Vestry does not receive or store your password in
+          plaintext.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Diagnostics and product analytics">
+        <p>
+          Product analytics and crash reporting are separate, optional controls and start disabled.
+          You can change either choice at any time in <strong>Settings → Privacy and diagnostics</strong>.
+        </p>
+        <p>
+          When enabled, Vestry sends allowlisted product events or scrubbed technical errors to
+          Sentry&apos;s Germany-hosted service. Vestry excludes screen recordings, prompts,
+          responses, account names, transaction descriptions and amounts, uploaded files, local
+          file paths, credentials, and request bodies. Sentry events are configured for a 30-day
+          retention period.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Feedback">
+        <p>
+          Feedback is sent only when you choose to submit it. It can include the category, message,
+          app version, and any diagnostics you review and attach. Do not include passwords, account
+          numbers, API keys, or information that is not needed to understand your request.
+        </p>
+        <p>
+          Unsent feedback queued on your Mac is limited to 20 items and is removed after no more
+          than seven days.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Service providers">
+        <p>
+          Vestry uses service providers only to deliver features you invoke: Supabase for account
+          access and beta services, Sentry for optional diagnostics, configured AI providers for AI
+          requests, data providers for search or market-data requests, and GitHub Releases for
+          signed application updates. These providers receive standard network metadata in
+          addition to the minimum request data needed for their service.
+        </p>
+        <p>Vestry does not sell personal data or use beta data for targeted advertising.</p>
+      </LegalSection>
+
+      <LegalSection title="Retention and control">
+        <ul className="list-disc space-y-2 pl-5">
+          <li>Local application data remains on your Mac until you remove it.</li>
+          <li>
+            Account and authentication records remain while your account is active and through the
+            published deletion process.
+          </li>
+          <li>Sentry diagnostics are retained for 30 days.</li>
+          <li>Local feedback waiting to retry is retained for no more than seven days.</li>
+        </ul>
+        <p>
+          You can reset Vestry&apos;s pseudonymous installation identifier, change diagnostics
+          choices, export an encrypted local backup, and request access, correction, or deletion of
+          information controlled by Vestry.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Privacy requests">
+        <p>
+          Follow the steps on the{' '}
+          <Link className="font-medium text-zinc-950 underline underline-offset-4" to="/privacy-request">
+            privacy request page
+          </Link>
+          . Vestry may need to verify that a request comes from the account holder before acting on
+          it.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Changes to this notice">
+        <p>
+          Vestry will update this page when its data practices, service providers, or hosting
+          regions materially change. The latest revision date appears at the top of the page.
+        </p>
+      </LegalSection>
+    </LegalPageShell>
+  )
+}
+
+export default PrivacyNoticePage
