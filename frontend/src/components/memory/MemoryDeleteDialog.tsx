@@ -10,8 +10,10 @@
  *      since the autonomous strategist depends on it heavily.
  */
 
-import { buttonVariants } from '@/components/ui/Button'
+import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
+import { VESTRY_LIGHT_DIALOG_OVERLAY_CLASS } from '@/components/ui/VestryLightDialog'
+import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,10 +24,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import {
+  workspaceAccountFormControlClassName,
+  workspaceFormLabelClassName,
+} from '@/components/ui/workspace-form-dialog'
 import { useCuratedDelete } from '@/hooks/useCuratedMemory'
 import { UserApiError } from '@/lib/userClient'
-import { cn } from '@/lib/utils'
 import type { CuratedMemoryItem } from '@/shared/api/generated/model'
+import { Alert02Icon, Delete02Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -37,11 +44,7 @@ export interface MemoryDeleteDialogProps {
 
 const SENSITIVE_TYPES = new Set<string>(['user_profile'])
 
-export function MemoryDeleteDialog({
-  open,
-  onOpenChange,
-  memory,
-}: MemoryDeleteDialogProps) {
+export function MemoryDeleteDialog({ open, onOpenChange, memory }: MemoryDeleteDialogProps) {
   const confirmInputId = useId()
   const [confirmation, setConfirmation] = useState('')
   const del = useCuratedDelete()
@@ -74,53 +77,79 @@ export function MemoryDeleteDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent data-testid="memory-delete-dialog">
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete memory?</AlertDialogTitle>
-          <AlertDialogDescription>
+      <AlertDialogContent
+        className="w-[min(92vw,480px)] max-w-none gap-0 rounded-[18px] p-0"
+        overlayClassName={VESTRY_LIGHT_DIALOG_OVERLAY_CLASS}
+        data-testid="memory-delete-dialog"
+      >
+        <AlertDialogHeader className="space-y-1.5 px-5 pb-3 pt-5 text-left">
+          <AlertDialogTitle className="text-[14px] font-medium leading-5 tracking-[-0.02em] text-zinc-950">
+            Delete memory?
+          </AlertDialogTitle>
+          <AlertDialogDescription className="text-[13px] leading-5 text-zinc-500">
             Hard delete — this row will not be recoverable. The supersede chain pointing at it stays
             intact, but the body content is gone for good.
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {sensitive ? (
-          <div
-            className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900"
-            data-testid="memory-delete-sensitive"
-          >
-            <strong>Heads up:</strong> {memory.memory_type} memories are read on every plan step.
-            Deleting one can degrade the agent's behaviour for {memory.user_id} until the next
-            consolidation pass rebuilds it.
+        <div className="space-y-4 px-5 pb-4 pt-1">
+          <div className="space-y-2">
+            <VestryStatusPill
+              tone="warning"
+              role="alert"
+              icon={<HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden />}
+            >
+              Permanent deletion
+            </VestryStatusPill>
+            {sensitive ? (
+              <p
+                className="text-[12px] leading-5 text-zinc-500"
+                data-testid="memory-delete-sensitive"
+              >
+                User profile memories are used during planning. Deleting this one may reduce answer
+                quality until memory consolidation rebuilds it.
+              </p>
+            ) : null}
           </div>
-        ) : null}
 
-        <div className="flex flex-col gap-1.5 text-sm">
-          <label htmlFor={confirmInputId} className="text-zinc-700">
-            Type the memory title to confirm:{' '}
-            <span className="font-mono text-xs text-zinc-900">{memory.title}</span>
-          </label>
-          <Input
-            id={confirmInputId}
-            value={confirmation}
-            onChange={(event) => setConfirmation(event.target.value)}
-            placeholder={memory.title}
-            autoFocus
-            data-testid="memory-delete-confirm-input"
-          />
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={confirmInputId} className={workspaceFormLabelClassName}>
+              Type the memory title to confirm
+            </label>
+            <p className="truncate text-[12px] leading-4 text-zinc-500">{memory.title}</p>
+            <Input
+              id={confirmInputId}
+              value={confirmation}
+              onChange={(event) => setConfirmation(event.target.value)}
+              placeholder={memory.title}
+              autoFocus
+              className={workspaceAccountFormControlClassName}
+              data-testid="memory-delete-confirm-input"
+            />
+          </div>
         </div>
 
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={submitting}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={!matches || submitting}
-            onClick={(event) => {
-              event.preventDefault()
-              void handleDelete()
-            }}
-            className={cn(buttonVariants({ variant: 'destructive' }))}
-            data-testid="memory-delete-submit"
-          >
-            {submitting ? 'Deleting…' : 'Delete'}
+        <AlertDialogFooter className="flex-row items-center justify-end gap-2 px-5 py-3 sm:space-x-0">
+          <AlertDialogCancel asChild>
+            <Button type="button" variant="outline" size="sm" disabled={submitting}>
+              Cancel
+            </Button>
+          </AlertDialogCancel>
+          <AlertDialogAction asChild>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={!matches || submitting}
+              onClick={(event) => {
+                event.preventDefault()
+                void handleDelete()
+              }}
+              data-testid="memory-delete-submit"
+            >
+              <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
+              {submitting ? 'Deleting…' : 'Delete'}
+            </Button>
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

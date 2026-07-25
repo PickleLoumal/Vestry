@@ -303,6 +303,14 @@ class list into a page-local lookalike.
 - Use sentence case for page titles, section titles, tabs, menu items, and buttons.
 - Use one title plus one short description for settings, Skills, and Memory pages.
 - Remove explanatory copy that repeats obvious control behavior or exposes implementation detail.
+- Keep compact dialogs task-focused. Do not show internal entity types,
+  truncated IDs, storage/version metadata, or other implementation identifiers
+  as ambient title descriptions unless users need them to disambiguate the
+  action.
+- A warning or status pill should carry the concise consequence by itself. Do
+  not add helper copy that merely restates the pill or explains backend
+  mechanics; add supporting text only when it changes the user's decision or
+  tells them what to do next.
 - Prefer direct labels: use `View transactions`, not `View categorized transactions`.
 - Represent persisted/saved state with a check icon when text such as `(saved)` adds noise.
 - Use tabular numerals for changing financial values and table counts.
