@@ -19,11 +19,18 @@ EXTRA_PY_DEPS=(scipy numpy-financial mortgage riskfolio-lib cashflower chromadb 
 
 PBS_TAG="${PBS_TAG:-20250409}"
 PBS_PYTHON="${PBS_PYTHON:-3.12.10}"
-case "$(uname -m)" in
+UNAME_S="$(uname -s)"
+UNAME_M="$(uname -m)"
+if [ "$UNAME_S" != "Darwin" ]; then
+  echo "unsupported host OS for python-build-standalone macOS assets: ${UNAME_S}" >&2
+  exit 1
+fi
+
+case "$UNAME_M" in
   arm64) PBS_ARCH="aarch64" ;;
   x86_64) PBS_ARCH="x86_64" ;;
   *)
-    echo "unsupported macOS architecture for python-build-standalone: $(uname -m)" >&2
+    echo "unsupported macOS architecture for python-build-standalone: ${UNAME_M}" >&2
     exit 1
     ;;
 esac
