@@ -10,7 +10,10 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Any
 
-from vestry.application.services.installment_policy import scheduled_due_date
+from vestry.application.services.installment_policy import (
+    scheduled_due_date,
+    scheduled_installment_amount,
+)
 from vestry.ledger.business_date import normalize_timezone_name
 from vestry.ledger.currencies import (
     quantize_currency_amount,
@@ -280,8 +283,13 @@ def project_installment_obligations(
     category: dict[str, Any] | None,
 ) -> tuple[PaymentObligation, ...]:
     source_id = _required_identity(row.get("id"), source="installment")
-    amount, currency = _money(
+    regular_amount, currency = _money(
         row.get("installment_amount"), row.get("currency"), "installment"
+    )
+    total_amount, _ = _money(
+        row.get("total_amount"),
+        currency,
+        "installment total",
     )
     installments_total = _required_installment_count(
         row.get("installments_total"), field="installments_total", minimum=1
@@ -336,7 +344,13 @@ def project_installment_obligations(
                     f"installment:{source_id}:{payment_number}:{due_date.isoformat()}"
                 ),
                 name=str(row.get("name") or "Installment"),
-                amount=amount,
+                amount=scheduled_installment_amount(
+                    total_amount=total_amount,
+                    regular_amount=regular_amount,
+                    installments_total=installments_total,
+                    payment_number=payment_number,
+                    currency=currency,
+                ),
                 currency=currency,
                 due_date=due_date,
                 account_id=_required_identity(

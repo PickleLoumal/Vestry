@@ -34,7 +34,7 @@ Operational protocol for turning an installment intent into one safe `propose_in
 Distinguish **manual plan creation** from **statement-level conversion**:
 
 - **Manual plan creation** — the user is recording a purchase or contract that is repaid in installments (merchant plan, card purchase installment, personal contract).
-- **Statement-level conversion** — the user converts an existing card statement (or part of it) into installments. Uses the same commercial fields but should capture **amount or date-range hints** inside `conversion_context`, then collect `settle_date` and `first_due_date` (plus `first_payment_date` when the first charge should post immediately).
+- **Statement-level conversion** — the user converts an existing card statement (or part of it) into installments. Capture the statement principal as `conversion_context.statement_amount`; an optional statement date range and note may add context but cannot replace the amount. Then collect `settle_date` and `first_due_date` (plus `first_payment_date` when the first charge should post immediately).
 
 ## Required fields (manual setup)
 
@@ -59,6 +59,8 @@ If any required field is missing, collect it professionally before calling the t
 - `original_amount` is the purchase principal; `total_amount` is always the complete contractual cash repayment, so it must equal `original_amount + fee_total`.
 - The regular installment is the currency-rounded `total_amount / installments_total`; the final period absorbs only the minor-unit rounding remainder.
 - If the user gives a purchase/signing date instead of the first due date, collect `first_due_date` separately rather than reusing it as `start_date`.
+- When a source transaction or statement conversion already represents the purchase, Vestry enforces `exclude_from_budget=true` and `exclude_from_ei=true` for later principal payments to prevent double counting. An unlinked manual plan keeps scheduled payments in budget and expense/income reporting. Finance fees remain separately recognized expenses.
+- `auto_post=true` makes due periods eligible when the user runs installment auto-post. Do not describe it as an independent background scheduler.
 
 ## Ask-user gate
 

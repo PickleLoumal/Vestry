@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
 from vestry.agents.guardian import GuardianAgent
+from vestry.application.services.ledger_transaction_query_contract import (
+    make_ledger_transaction_query_scope,
+)
 from vestry.attribution import AnswerAttributor
 from vestry.attribution.contracts import (
     EvidenceDerivationDraft,
@@ -1136,33 +1140,52 @@ def test_attachment_rejects_a_mismatched_scope_fingerprint() -> None:
         )
 
 
-def test_recent_spending_promotes_matched_transaction_count_to_evidence() -> None:
+def test_transaction_query_promotes_matched_count_with_canonical_scope() -> None:
+    query_scope = make_ledger_transaction_query_scope(
+        ledger_id="ledger-1",
+        as_of=date(2026, 7, 25),
+        timezone="Asia/Hong_Kong",
+        start_date=date(2026, 2, 1),
+        end_date=date(2026, 7, 25),
+        transaction_types=["expense"],
+        text_query="Kiona",
+        text_match="contains",
+        account_ids_any=[],
+        category_ids_any=[],
+        tags_any=[],
+        currencies_any=[],
+        amount_min=None,
+        amount_max=None,
+        sort_by="transaction_date",
+        sort_direction="desc",
+        cursor_offset=4,
+        limit=20,
+    )
     output = _attach_evidence(
-        "ledger_recent_spending_read",
+        "ledger_transactions_query",
         {
+            "availability": "available",
+            "summary_text": "Transaction detail query completed.",
+            "query_scope": query_scope,
+            "scope_fingerprint": query_scope["scope_fingerprint"],
+            "source_revision": "a" * 64,
+            "match_frontier": {
+                "algorithm": "ledger-transaction-frontier-v1",
+                "source_revision": "a" * 64,
+                "record_keys": ["tx-1", "tx-2", "tx-3", "tx-4"],
+            },
             "items": [],
-            "total": 4,
-            "limit": 20,
-            "match": {
-                "query": "Kiona",
-                "matched_count": 4,
-            },
-            "currency_totals": [
-                {"currency": "HKD", "amount": "2284.73", "count": 4}
-            ],
-            "period": {
-                "mode": "recent",
-                "start_date": None,
-                "end_date": None,
-                "timezone": "Asia/Hong_Kong",
-            },
+            "matched_count": 4,
+            "returned_count": 0,
+            "next_cursor": None,
+            "has_more": False,
         },
     )
 
     count = next(
         item
         for item in output["evidence"]
-        if item["locator"] == "match.matched_count"
+        if item["locator"] == "matched_count"
     )
     assert count["display_value"] == "4"
     assert count["quantity"] == {
@@ -1171,15 +1194,16 @@ def test_recent_spending_promotes_matched_transaction_count_to_evidence() -> Non
         "canonical_unit": "count",
         "currency": None,
         "per_unit": None,
-        "temporal_scope": None,
-        "entity_scope": "Kiona",
+        "temporal_scope": "2026-02-01/2026-07-25",
+        "entity_scope": "ledger:ledger-1",
         "aggregation": None,
         "scenario_id": None,
         "measure": "transaction_count",
     }
-    assert count["metadata"]["api_endpoint"] == (
-        "GET /transactions/recent-spending"
-    )
+    assert count["metadata"]["api_endpoint"] == "tool:ledger_transactions_query"
+    assert count["metadata"]["scope_fingerprint"] == query_scope[
+        "scope_fingerprint"
+    ]
 
 
 @pytest.mark.asyncio

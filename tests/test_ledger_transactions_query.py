@@ -1,0 +1,879 @@
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from vestry.application.services.ledger_reads import LedgerReadService
+from vestry.application.services.ledger_transaction_query_contract import (
+    decode_ledger_transaction_cursor,
+)
+from vestry.attribution import AnswerAttributor
+from vestry.attribution.contracts import EvidenceDraft
+from vestry.attribution.posthoc_verification import verify_answer_snapshot
+from vestry.attribution.run import AttributionRun
+from vestry.attribution.scope import scope_fingerprint
+from vestry.attribution.source_snapshot import ToolResultSnapshot
+from vestry.attribution.tool_evidence import MaterializedToolEvidence
+from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.ledger.transaction_query import (
+    LedgerTransactionQueryPage,
+    select_transaction_query_page,
+    validate_selected_transaction_snapshot,
+)
+from vestry.orchestrator.tools import _attach_evidence, create_all_tools
+from vestry.orchestrator.tools.model_projection import (
+    project_transactions_query_for_model,
+)
+
+
+def _transaction(
+    transaction_id: str,
+    *,
+    transaction_date: date,
+    description: str,
+    amount: str,
+    category_id: str,
+    category_name: str,
+    tags: list[str] | None = None,
+) -> Transaction:
+    return Transaction(
+        id=transaction_id,
+        amount=Decimal(amount),
+        currency="HKD",
+        transaction_type=TransactionType.EXPENSE,
+        date=transaction_date,
+        description=description,
+        source_account_id="card-1",
+        source_account="HSBC",
+        category_id=category_id,
+        category_name=category_name,
+        tags=tags or ["Daily Expenses"],
+    )
+
+
+class _TransactionRepository:
+    def __init__(self, rows: list[Transaction]) -> None:
+        self.rows = rows
+        self.calls: list[dict[str, Any]] = []
+        self.query_calls: list[Any] = []
+
+    async def get_by_date_range(self, **kwargs: Any) -> list[Transaction]:
+        self.calls.append(kwargs)
+        return [
+            row
+            for row in self.rows
+            if kwargs["start_date"] <= row.date <= kwargs["end_date"]
+        ]
+
+    async def resolved_ledger_id(self) -> str:
+        return "ledger-test"
+
+    async def query_transactions(self, request: Any) -> LedgerTransactionQueryPage:
+        self.query_calls.append(request)
+        selection = select_transaction_query_page(self.rows, request)
+        row_by_id = {row.id: row for row in self.rows}
+        return LedgerTransactionQueryPage(
+            ledger_id="ledger-test",
+            rows=tuple(
+                row_by_id[record_key]
+                for record_key in selection.selected_record_keys
+            ),
+            record_keys=selection.record_keys,
+            source_revision=selection.source_revision,
+            start_index=selection.start_index,
+            next_record_id=selection.next_record_id,
+        )
+
+
+class _AccountRepository:
+    async def list_accounts(self, account_type: str | None = None):
+        del account_type
+        return [
+            {
+                "id": "card-1",
+                "name": "HSBC",
+                "type": "credit_card",
+                "card_network": "visa",
+                "card_last4": "1234",
+            }
+        ]
+
+
+class _CanonicalTransactionRepository:
+    def __init__(self, rows: list[Transaction]) -> None:
+        self.rows = rows
+        self.query_calls: list[Any] = []
+
+    async def query_transactions(self, request: Any) -> Any:
+        self.query_calls.append(request)
+        return SimpleNamespace(
+            ledger_id="ledger-test",
+            rows=tuple(self.rows[: request.limit]),
+            record_keys=tuple(row.id for row in self.rows),
+            source_revision="a" * 64,
+            start_index=0,
+            next_record_id=(
+                self.rows[request.limit - 1].id
+                if len(self.rows) > request.limit
+                else None
+            ),
+        )
+
+    async def get_by_date_range(self, **_kwargs: Any) -> list[Transaction]:
+        raise AssertionError("canonical transaction query must not use date-range scan")
+
+    async def resolved_ledger_id(self) -> str:
+        return "ledger-test"
+
+
+@pytest.mark.asyncio
+async def test_transaction_query_finds_person_across_categories_and_binds_scope(
+) -> None:
+    rows = [
+        _transaction(
+            "social",
+            transaction_date=date(2026, 7, 20),
+            description="和Lydia Emily在Twist聚餐",
+            amount="267.00",
+            category_id="cat-social",
+            category_name="社交",
+        ),
+        _transaction(
+            "brunch",
+            transaction_date=date(2026, 7, 17),
+            description="和Lydia Brunch",
+            amount="160.00",
+            category_id="cat-social",
+            category_name="社交",
+        ),
+        _transaction(
+            "transport",
+            transaction_date=date(2026, 7, 9),
+            description="Uber打车送Lydia",
+            amount="275.63",
+            category_id="cat-transport",
+            category_name="交通",
+        ),
+        _transaction(
+            "dining",
+            transaction_date=date(2026, 7, 7),
+            description="Lydia Brunch 午餐",
+            amount="118.00",
+            category_id="cat-dining",
+            category_name="餐饮",
+        ),
+        _transaction(
+            "other",
+            transaction_date=date(2026, 7, 5),
+            description="和Kiona在Gokan喝酒",
+            amount="750.00",
+            category_id="cat-social",
+            category_name="社交",
+        ),
+    ]
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(rows),
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+
+    output = await service.query_transactions(
+        as_of=date(2026, 7, 25),
+        start_date=date(2026, 2, 1),
+        end_date=date(2026, 7, 25),
+        transaction_types=["expense"],
+        text_query="Lydia",
+        text_match="contains",
+        sort_by="transaction_date",
+        sort_direction="desc",
+    )
+
+    assert output["matched_count"] == 4
+    assert output["returned_count"] == 4
+    assert [item["transaction_id"] for item in output["items"]] == [
+        "social",
+        "brunch",
+        "transport",
+        "dining",
+    ]
+    assert {item["category"] for item in output["items"]} == {
+        "社交",
+        "交通",
+        "餐饮",
+    }
+    assert output["query_scope"]["category_ids_any"] == []
+    assert output["scope_fingerprint"] == scope_fingerprint(
+        {
+            key: value
+            for key, value in output["query_scope"].items()
+            if key != "scope_fingerprint"
+        }
+    )
+
+    enriched = _attach_evidence("ledger_transactions_query", output)
+    count = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "matched_count"
+    )
+    transport = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "items.2.amount"
+    )
+    assert count["quantity"]["decimal_value"] == "4"
+    assert count["metadata"]["scope_fingerprint"] == output["scope_fingerprint"]
+    assert transport["metadata"]["source_record_key"] == "transport"
+    assert transport["metadata"]["raw_fields"] == output["items"][2]
+    assert transport["metadata"]["raw_fields_binding"] == "source_record"
+    assert transport["quantity"]["temporal_scope"] == "2026-07-09"
+
+
+@pytest.mark.asyncio
+async def test_transaction_query_uses_source_owned_repository_page_contract() -> None:
+    repository = _CanonicalTransactionRepository(
+        [
+            _transaction(
+                "tx-1",
+                transaction_date=date(2026, 7, 20),
+                description="Lydia dinner",
+                amount="267.00",
+                category_id="cat-social",
+                category_name="社交",
+            )
+        ]
+    )
+    service = LedgerReadService(
+        transaction_repo=repository,
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+
+    output = await service.query_transactions(
+        as_of=date(2026, 7, 25),
+        text_query="Lydia",
+    )
+
+    assert [item["transaction_id"] for item in output["items"]] == ["tx-1"]
+    assert repository.query_calls
+    request = repository.query_calls[0]
+    assert request.text_query == "Lydia"
+    assert request.text_match == "contains"
+    assert request.limit == 50
+
+
+def test_registry_exposes_one_transaction_detail_query_without_quant_overlap() -> None:
+    from types import SimpleNamespace
+
+    registry = create_all_tools(quant_agent=SimpleNamespace())
+    names = {tool_def.name for tool_def in registry.tool_defs}
+
+    assert "ledger_transactions_query" in names
+    assert "ledger_recent_spending_read" not in names
+    detail = registry.get_tool_def("ledger_transactions_query")
+    aggregate = registry.get_tool_def("quant_get_expenses")
+    assert detail is not None
+    assert aggregate is not None
+    assert detail.display.capability_kind == "read"
+    assert detail.results.model_view == "evidence_only"
+    assert detail.results.validate_output is not None
+    assert "source transactions and match counts only" in detail.render_description()
+    assert "Expense aggregation" in aggregate.render_description()
+
+
+@pytest.mark.asyncio
+async def test_transaction_query_sorts_and_paginates_without_losing_match_count() -> (
+    None
+):
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(
+            [
+                _transaction(
+                    "large",
+                    transaction_date=date(2026, 7, 20),
+                    description="Lydia dinner",
+                    amount="267.00",
+                    category_id="cat-social",
+                    category_name="社交",
+                ),
+                _transaction(
+                    "small",
+                    transaction_date=date(2026, 7, 7),
+                    description="Lydia brunch",
+                    amount="118.00",
+                    category_id="cat-dining",
+                    category_name="餐饮",
+                ),
+                _transaction(
+                    "largest",
+                    transaction_date=date(2026, 7, 9),
+                    description="Lydia taxi",
+                    amount="275.63",
+                    category_id="cat-transport",
+                    category_name="交通",
+                ),
+            ]
+        ),
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+    arguments = {
+        "as_of": date(2026, 7, 25),
+        "start_date": date(2026, 2, 1),
+        "transaction_types": ["expense"],
+        "text_query": "Lydia",
+        "currencies_any": ["HKD"],
+        "amount_min": Decimal("100"),
+        "amount_max": Decimal("300"),
+        "sort_by": "amount",
+        "sort_direction": "asc",
+        "limit": 2,
+    }
+
+    first = await service.query_transactions(**arguments)
+    second = await service.query_transactions(**arguments, cursor=first["next_cursor"])
+
+    assert first["matched_count"] == second["matched_count"] == 3
+    assert [item["transaction_id"] for item in first["items"]] == [
+        "small",
+        "large",
+    ]
+    assert first["has_more"] is True
+    cursor = decode_ledger_transaction_cursor(first["next_cursor"])
+    assert cursor.after_transaction_id == "large"
+    assert cursor.query_fingerprint == first["query_scope"]["query_fingerprint"]
+    assert cursor.source_revision == first["source_revision"]
+    assert [item["transaction_id"] for item in second["items"]] == ["largest"]
+    assert second["has_more"] is False
+    assert second["next_cursor"] is None
+
+    with pytest.raises(
+        ValueError,
+        match="cursor does not belong to this transaction query",
+    ):
+        await service.query_transactions(
+            **{**arguments, "text_query": "Kiona"},
+            cursor=first["next_cursor"],
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="amount filtering or sorting requires exactly one currency",
+    ):
+        await service.query_transactions(
+            as_of=date(2026, 7, 25),
+            sort_by="amount",
+        )
+
+
+@pytest.mark.asyncio
+async def test_query_rejects_cursor_after_matching_frontier_changes() -> None:
+    repository = _TransactionRepository(
+        [
+            _transaction(
+                "third",
+                transaction_date=date(2026, 7, 3),
+                description="Lydia third",
+                amount="30.00",
+                category_id="cat-social",
+                category_name="社交",
+            ),
+            _transaction(
+                "second",
+                transaction_date=date(2026, 7, 2),
+                description="Lydia second",
+                amount="20.00",
+                category_id="cat-social",
+                category_name="社交",
+            ),
+            _transaction(
+                "first",
+                transaction_date=date(2026, 7, 1),
+                description="Lydia first",
+                amount="10.00",
+                category_id="cat-social",
+                category_name="社交",
+            ),
+        ]
+    )
+    service = LedgerReadService(
+        transaction_repo=repository,
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+    arguments = {
+        "as_of": date(2026, 7, 25),
+        "text_query": "Lydia",
+        "limit": 2,
+    }
+
+    first_page = await service.query_transactions(**arguments)
+    repository.rows.append(
+        _transaction(
+            "newest",
+            transaction_date=date(2026, 7, 4),
+            description="Lydia newest",
+            amount="40.00",
+            category_id="cat-social",
+            category_name="社交",
+        )
+    )
+
+    with pytest.raises(ValueError, match="source snapshot changed"):
+        await service.query_transactions(
+            **arguments,
+            cursor=first_page["next_cursor"],
+        )
+
+
+@pytest.mark.asyncio
+async def test_query_matches_business_tag_across_legacy_aliases() -> None:
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(
+            [
+                _transaction(
+                    "legacy-daily",
+                    transaction_date=date(2026, 7, 1),
+                    description="Lunch",
+                    amount="42.00",
+                    category_id="cat-dining",
+                    category_name="餐饮",
+                    tags=["日常"],
+                ),
+                _transaction(
+                    "unexpected",
+                    transaction_date=date(2026, 7, 2),
+                    description="Repair",
+                    amount="88.00",
+                    category_id="cat-home",
+                    category_name="居家",
+                    tags=["Unexpected Expenses"],
+                ),
+            ]
+        ),
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+
+    output = await service.query_transactions(
+        as_of=date(2026, 7, 25),
+        tags_any=["Daily Expenses"],
+    )
+
+    assert [item["transaction_id"] for item in output["items"]] == ["legacy-daily"]
+    assert output["query_scope"]["tags_any"] == ["Daily Expenses"]
+
+
+@pytest.mark.asyncio
+async def test_transaction_query_exact_match_preserves_numeric_identity() -> None:
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(
+            [
+                _transaction(
+                    "invoice-123",
+                    transaction_date=date(2026, 7, 1),
+                    description="Invoice 123",
+                    amount="42.00",
+                    category_id="cat-work",
+                    category_name="工作",
+                ),
+                _transaction(
+                    "invoice-456",
+                    transaction_date=date(2026, 7, 2),
+                    description="Invoice 456",
+                    amount="42.00",
+                    category_id="cat-work",
+                    category_name="工作",
+                ),
+            ]
+        ),
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+
+    output = await service.query_transactions(
+        as_of=date(2026, 7, 25),
+        text_query="Invoice 123",
+        text_match="exact",
+    )
+
+    assert [item["transaction_id"] for item in output["items"]] == ["invoice-123"]
+
+
+@pytest.mark.asyncio
+async def test_transaction_query_requires_fuzzy_matching_for_relevance_sort() -> None:
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository([]),
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="sort_by='relevance' requires text_match='fuzzy'",
+    ):
+        await service.query_transactions(
+            as_of=date(2026, 7, 25),
+            text_query="Lydia",
+            text_match="contains",
+            sort_by="relevance",
+        )
+
+
+def test_selected_transaction_page_rejects_mixed_source_snapshots() -> None:
+    original = _transaction(
+        "tx-1",
+        transaction_date=date(2026, 7, 25),
+        description="Lydia brunch",
+        amount="118.00",
+        category_id="cat-social",
+        category_name="社交",
+    )
+    changed = _transaction(
+        "tx-1",
+        transaction_date=date(2026, 7, 25),
+        description="Lydia brunch corrected",
+        amount="128.00",
+        category_id="cat-social",
+        category_name="社交",
+    )
+
+    with pytest.raises(ValueError, match="source snapshot changed"):
+        validate_selected_transaction_snapshot(
+            candidates=[original],
+            selected_rows=[changed],
+            selected_record_keys=("tx-1",),
+        )
+
+
+@pytest.mark.asyncio
+async def test_transaction_amount_replays_against_immutable_source_record() -> None:
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(
+            [
+                _transaction(
+                    "transport",
+                    transaction_date=date(2026, 7, 9),
+                    description="Uber打车送Lydia",
+                    amount="275.63",
+                    category_id="cat-transport",
+                    category_name="交通",
+                )
+            ]
+        ),
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+    payload = await service.query_transactions(
+        as_of=date(2026, 7, 25),
+        start_date=date(2026, 2, 1),
+        text_query="Lydia",
+        transaction_types=["expense"],
+    )
+    attached = _attach_evidence("ledger_transactions_query", payload)
+    amount_draft = next(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in attached["evidence"]
+        if item["locator"] == "items.0.amount"
+    )
+    run = AttributionRun.open(run_id="run-query", session_id="session-query")
+    handle = run.ingest_tool_result(
+        call_id="call-query",
+        tool_name="ledger_transactions_query",
+        drafts=(amount_draft,),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"送 Lydia 的车费是 [value:{handle.alias}]。",
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-query",
+        user_id="user-query",
+        session_id="session-query",
+        run_id="run-query",
+        call_id="call-query",
+        tool_name="ledger_transactions_query",
+        arguments={
+            "as_of": "2026-07-25",
+            "start_date": "2026-02-01",
+            "text_query": "Lydia",
+            "transaction_types": ["expense"],
+        },
+        payload=payload,
+        ledger_id="ledger-test",
+    )
+
+    result = verify_answer_snapshot(
+        answer,
+        interaction_id="run-query",
+        source_snapshots=(snapshot,),
+    )
+
+    assert result.status == "passed", result.model_dump(mode="json")
+    check_codes = {check.code for check in result.evidence[0].checks}
+    assert "SOURCE_RECORD_KEY_BOUND" in check_codes
+    assert "RAW_FIELDS_RECOMPUTED" in check_codes
+    assert "QUERY_SCOPE_RECOMPUTED" in check_codes
+
+
+@pytest.mark.asyncio
+async def test_transaction_match_count_replays_from_complete_record_frontier() -> None:
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(
+            [
+                _transaction(
+                    transaction_id,
+                    transaction_date=date(2026, 7, day),
+                    description=f"Lydia item {transaction_id}",
+                    amount="10.00",
+                    category_id="cat-social",
+                    category_name="社交",
+                )
+                for transaction_id, day in (("one", 1), ("two", 2), ("three", 3))
+            ]
+        ),
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+    payload = await service.query_transactions(
+        as_of=date(2026, 7, 25),
+        text_query="Lydia",
+        limit=2,
+    )
+
+    assert payload["match_frontier"]["record_keys"] == ["three", "two", "one"]
+    attached = _attach_evidence("ledger_transactions_query", payload)
+    count_draft = next(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in attached["evidence"]
+        if item["locator"] == "matched_count"
+    )
+    run = AttributionRun.open(run_id="run-count", session_id="session-count")
+    handle = run.ingest_tool_result(
+        call_id="call-count",
+        tool_name="ledger_transactions_query",
+        drafts=(count_draft,),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"共找到 [value:{handle.alias}] 笔。",
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-count",
+        user_id="user-count",
+        session_id="session-count",
+        run_id="run-count",
+        call_id="call-count",
+        tool_name="ledger_transactions_query",
+        arguments={"as_of": "2026-07-25", "text_query": "Lydia", "limit": 2},
+        payload=payload,
+        ledger_id="ledger-test",
+    )
+
+    verified = verify_answer_snapshot(
+        answer,
+        interaction_id="run-count",
+        source_snapshots=(snapshot,),
+    )
+
+    assert verified.status == "passed", verified.model_dump(mode="json")
+    assert "COUNT_SOURCE_RECOMPUTED" in {
+        check.code for check in verified.evidence[0].checks
+    }
+
+    revision_draft = count_draft.model_copy(
+        update={
+            "metadata": {
+                **count_draft.metadata,
+                "source_revision": "b" * 64,
+            }
+        }
+    )
+    revision_run = AttributionRun.open(
+        run_id="run-count-revision",
+        session_id="session-count-revision",
+    )
+    revision_handle = revision_run.ingest_tool_result(
+        call_id="call-count-revision",
+        tool_name="ledger_transactions_query",
+        drafts=(revision_draft,),
+    )[0]
+    revision_answer = AnswerAttributor.compile(
+        raw_markdown=f"共找到 [value:{revision_handle.alias}] 笔。",
+        evidence=revision_run.freeze(),
+    )
+    revision_snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-count-revision",
+        user_id="user-count",
+        session_id="session-count-revision",
+        run_id="run-count-revision",
+        call_id="call-count-revision",
+        tool_name="ledger_transactions_query",
+        arguments={"as_of": "2026-07-25", "text_query": "Lydia", "limit": 2},
+        payload=payload,
+        ledger_id="ledger-test",
+    )
+
+    revision_rejected = verify_answer_snapshot(
+        revision_answer,
+        interaction_id="run-count-revision",
+        source_snapshots=(revision_snapshot,),
+    )
+
+    assert revision_rejected.status == "failed"
+    assert "COUNT_SOURCE_REVISION_MISMATCH" in {
+        check.code for check in revision_rejected.evidence[0].checks
+    }
+
+    corrupted_payload = deepcopy(payload)
+    corrupted_payload["match_frontier"]["record_keys"].pop()
+    corrupted_attached = _attach_evidence(
+        "ledger_transactions_query",
+        corrupted_payload,
+    )
+    corrupted_draft = next(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in corrupted_attached["evidence"]
+        if item["locator"] == "matched_count"
+    )
+    corrupted_run = AttributionRun.open(
+        run_id="run-count-corrupt",
+        session_id="session-count-corrupt",
+    )
+    corrupted_handle = corrupted_run.ingest_tool_result(
+        call_id="call-count-corrupt",
+        tool_name="ledger_transactions_query",
+        drafts=(corrupted_draft,),
+    )[0]
+    corrupted_answer = AnswerAttributor.compile(
+        raw_markdown=f"共找到 [value:{corrupted_handle.alias}] 笔。",
+        evidence=corrupted_run.freeze(),
+    )
+    corrupted_snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-count-corrupt",
+        user_id="user-count",
+        session_id="session-count-corrupt",
+        run_id="run-count-corrupt",
+        call_id="call-count-corrupt",
+        tool_name="ledger_transactions_query",
+        arguments={"as_of": "2026-07-25", "text_query": "Lydia", "limit": 2},
+        payload=corrupted_payload,
+        ledger_id="ledger-test",
+    )
+
+    rejected = verify_answer_snapshot(
+        corrupted_answer,
+        interaction_id="run-count-corrupt",
+        source_snapshots=(corrupted_snapshot,),
+    )
+
+    assert rejected.status == "failed"
+    assert "COUNT_SOURCE_MISMATCH" in {
+        check.code for check in rejected.evidence[0].checks
+    }
+
+
+@pytest.mark.asyncio
+async def test_transaction_model_view_keeps_aliases_beside_row_identity() -> None:
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(
+            [
+                _transaction(
+                    "transport",
+                    transaction_date=date(2026, 7, 9),
+                    description="Uber打车送Lydia",
+                    amount="275.63",
+                    category_id="cat-transport",
+                    category_name="交通",
+                )
+            ]
+        ),
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+    payload = await service.query_transactions(
+        as_of=date(2026, 7, 25),
+        start_date=date(2026, 2, 1),
+        text_query="Lydia",
+        transaction_types=["expense"],
+    )
+    attached = _attach_evidence("ledger_transactions_query", payload)
+    drafts = tuple(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in attached["evidence"]
+    )
+    run = AttributionRun.open(run_id="run-model", session_id="session-model")
+    handles = run.ingest_tool_result(
+        call_id="call-model",
+        tool_name="ledger_transactions_query",
+        drafts=drafts,
+    )
+    evidence_by_id = {
+        item.evidence_id: item for item in run.freeze().evidence
+    }
+    materialized = {
+        **attached,
+        "evidence": [
+            MaterializedToolEvidence(
+                handle=handle,
+                item=evidence_by_id[handle.evidence_id],
+            ).model_dump(mode="json")
+            for handle in handles
+        ],
+    }
+
+    projected = project_transactions_query_for_model(materialized)
+
+    assert projected["items"][0]["transaction_id"] == "transport"
+    assert projected["items"][0]["amount"]["alias"].startswith("e_")
+    assert projected["matched_count"]["alias"].startswith("e_")
+    assert '"amount": "275.63"' not in json.dumps(projected)
+
+
+def test_transaction_query_projection_keeps_only_alias_owned_quantities() -> None:
+    projected = project_transactions_query_for_model(
+        {
+            "tool_name": "ledger_transactions_query",
+            "matched_count": 4,
+            "returned_count": 4,
+            "query_scope": {"text_query": "Lydia"},
+            "items": [
+                {
+                    "transaction_id": "tx-lydia",
+                    "description": "Lydia Brunch",
+                    "transaction_date": "2026-07-07",
+                    "amount": 118.0,
+                    "currency": "HKD",
+                }
+            ],
+            "evidence": [
+                {
+                    "handle": {
+                        "alias": "e_count",
+                        "display_value": "4",
+                    },
+                    "item": {"locator": "matched_count"},
+                },
+                {
+                    "handle": {
+                        "alias": "e_amount",
+                        "display_value": "HKD 118.00",
+                    },
+                    "item": {"locator": "items.0.amount"},
+                },
+            ],
+        }
+    )
+
+    assert projected["matched_count"] == {"alias": "e_count", "value": "4"}
+    assert projected["items"][0]["amount"] == {
+        "alias": "e_amount",
+        "value": "HKD 118.00",
+    }
+    assert "returned_count" not in projected

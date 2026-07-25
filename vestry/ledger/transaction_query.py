@@ -1,0 +1,243 @@
+"""Source-owned transaction query request and deterministic frontier selection."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Any, Literal
+
+from vestry.domain.entities.transaction import Transaction
+from vestry.ledger.tag_query import (
+    normalize_tags_for_api,
+    row_matches_business_tag_filter,
+)
+from vestry.ledger.transaction_text_search import (
+    normalize_transaction_literal,
+    score_transaction_text,
+)
+
+TransactionTextMatch = Literal["exact", "contains", "fuzzy"]
+TransactionSortField = Literal[
+    "transaction_date",
+    "amount",
+    "description",
+    "relevance",
+]
+SortDirection = Literal["asc", "desc"]
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerTransactionQueryRequest:
+    start_date: date | None
+    end_date: date
+    transaction_types: tuple[str, ...]
+    text_query: str | None
+    text_match: TransactionTextMatch
+    account_ids_any: tuple[str, ...]
+    category_ids_any: tuple[str, ...]
+    tags_any: tuple[str, ...]
+    currencies_any: tuple[str, ...]
+    amount_min: Decimal | None
+    amount_max: Decimal | None
+    sort_by: TransactionSortField
+    sort_direction: SortDirection
+    after_transaction_id: str | None
+    expected_source_revision: str | None
+    limit: int
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerTransactionQuerySelection:
+    record_keys: tuple[str, ...]
+    selected_record_keys: tuple[str, ...]
+    source_revision: str
+    start_index: int
+    next_record_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerTransactionQueryPage:
+    ledger_id: str
+    rows: tuple[Transaction, ...]
+    record_keys: tuple[str, ...]
+    source_revision: str
+    start_index: int
+    next_record_id: str | None
+
+
+def _matches_request(
+    tx: Transaction,
+    request: LedgerTransactionQueryRequest,
+) -> tuple[bool, float]:
+    if request.start_date is not None and tx.date < request.start_date:
+        return False, 0.0
+    if tx.date > request.end_date:
+        return False, 0.0
+    if tx.transaction_type.value not in request.transaction_types:
+        return False, 0.0
+    if request.account_ids_any and not {
+        str(tx.source_account_id or ""),
+        str(tx.destination_account_id or ""),
+    }.intersection(request.account_ids_any):
+        return False, 0.0
+    if request.category_ids_any and str(tx.category_id or "") not in {
+        str(value) for value in request.category_ids_any
+    }:
+        return False, 0.0
+    if request.tags_any and not any(
+        row_matches_business_tag_filter(tx.tags, tag) for tag in request.tags_any
+    ):
+        return False, 0.0
+    if request.currencies_any and tx.currency.upper() not in request.currencies_any:
+        return False, 0.0
+    if request.amount_min is not None and tx.amount < request.amount_min:
+        return False, 0.0
+    if request.amount_max is not None and tx.amount > request.amount_max:
+        return False, 0.0
+    if request.text_query is None:
+        return True, 0.0
+    query = normalize_transaction_literal(request.text_query)
+    description = normalize_transaction_literal(tx.description)
+    if request.text_match == "exact":
+        return description == query, 0.0
+    if request.text_match == "contains":
+        return query in description, 0.0
+    score = score_transaction_text(
+        query=request.text_query,
+        candidate=tx.description,
+    )
+    return score.is_match, score.score
+
+
+def _sort_value(
+    tx: Transaction,
+    *,
+    request: LedgerTransactionQueryRequest,
+    relevance: dict[str, float],
+) -> object:
+    if request.sort_by == "amount":
+        return tx.amount
+    if request.sort_by == "description":
+        return normalize_transaction_literal(tx.description)
+    if request.sort_by == "relevance":
+        return relevance[tx.id]
+    return tx.date
+
+
+def _transaction_source_record(tx: Transaction) -> dict[str, Any]:
+    return {
+        "transaction_id": tx.id,
+        "transaction_type": tx.transaction_type.value,
+        "amount": format(tx.amount, "f"),
+        "currency": tx.currency.upper(),
+        "transaction_date": tx.date.isoformat(),
+        "description": tx.description,
+        "source_account_id": tx.source_account_id,
+        "destination_account_id": tx.destination_account_id,
+        "category_id": tx.category_id,
+        "tags": normalize_tags_for_api(tx.tags),
+    }
+
+
+def _source_revision(rows: list[Transaction]) -> str:
+    canonical = {
+        "algorithm": "ledger-transaction-frontier-v1",
+        "records": [_transaction_source_record(tx) for tx in rows],
+    }
+    encoded = json.dumps(
+        canonical,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def select_transaction_query_page(
+    rows: list[Transaction],
+    request: LedgerTransactionQueryRequest,
+) -> LedgerTransactionQuerySelection:
+    relevance: dict[str, float] = {}
+    matched: list[Transaction] = []
+    for tx in rows:
+        is_match, score = _matches_request(tx, request)
+        if not is_match:
+            continue
+        matched.append(tx)
+        relevance[tx.id] = score
+    matched.sort(
+        key=lambda tx: (
+            _sort_value(tx, request=request, relevance=relevance),
+            tx.date,
+            tx.id,
+        ),
+        reverse=request.sort_direction == "desc",
+    )
+    revision = _source_revision(matched)
+    if (
+        request.expected_source_revision is not None
+        and request.expected_source_revision != revision
+    ):
+        raise ValueError(
+            "transaction query source snapshot changed; restart pagination"
+        )
+    record_keys = tuple(tx.id for tx in matched)
+    start_index = 0
+    if request.after_transaction_id is not None:
+        try:
+            start_index = record_keys.index(request.after_transaction_id) + 1
+        except ValueError as exc:
+            raise ValueError(
+                "transaction query cursor boundary is missing; restart pagination"
+            ) from exc
+    selected = record_keys[start_index : start_index + request.limit]
+    next_record_id = (
+        selected[-1] if start_index + len(selected) < len(record_keys) else None
+    )
+    return LedgerTransactionQuerySelection(
+        record_keys=record_keys,
+        selected_record_keys=selected,
+        source_revision=revision,
+        start_index=start_index,
+        next_record_id=next_record_id,
+    )
+
+
+def validate_selected_transaction_snapshot(
+    *,
+    candidates: Sequence[Transaction],
+    selected_rows: Sequence[Transaction],
+    selected_record_keys: tuple[str, ...],
+) -> None:
+    """Reject a page enriched from a different database statement snapshot."""
+
+    if tuple(row.id for row in selected_rows) != selected_record_keys:
+        raise ValueError(
+            "transaction query source snapshot changed; restart pagination"
+        )
+    candidate_by_id = {row.id: row for row in candidates}
+    if len(candidate_by_id) != len(candidates):
+        raise ValueError(
+            "transaction query source snapshot changed; restart pagination"
+        )
+    for row in selected_rows:
+        candidate = candidate_by_id.get(row.id)
+        if candidate is None or _transaction_source_record(
+            candidate
+        ) != _transaction_source_record(row):
+            raise ValueError(
+                "transaction query source snapshot changed; restart pagination"
+            )
+
+
+__all__ = [
+    "LedgerTransactionQueryPage",
+    "LedgerTransactionQueryRequest",
+    "LedgerTransactionQuerySelection",
+    "select_transaction_query_page",
+    "validate_selected_transaction_snapshot",
+]

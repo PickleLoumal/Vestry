@@ -7,6 +7,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.agents.ledger.evidence import extract_accounts_read_evidence
+from vestry.application.services.ledger_transaction_query_contract import (
+    make_ledger_transaction_query_scope,
+)
 from vestry.attribution.run import AttributionRun
 from vestry.ledger.payment_obligations import obligation_scope_fingerprint
 from vestry.ledger.tenancy import get_ledger_owner_user_id
@@ -34,6 +37,34 @@ def _obligation_scope(
         **payload,
         "scope_fingerprint": obligation_scope_fingerprint(payload),
     }
+
+
+def _transaction_query_scope() -> dict[str, object]:
+    return make_ledger_transaction_query_scope(
+        ledger_id="ledger-test",
+        as_of=date(2026, 6, 10),
+        timezone="Asia/Hong_Kong",
+        start_date=None,
+        end_date=date(2026, 6, 10),
+        transaction_types=[
+            "expense",
+            "income",
+            "investment",
+            "transfer",
+        ],
+        text_query=None,
+        text_match="contains",
+        account_ids_any=[],
+        category_ids_any=[],
+        tags_any=[],
+        currencies_any=[],
+        amount_min=None,
+        amount_max=None,
+        sort_by="transaction_date",
+        sort_direction="desc",
+        cursor_offset=0,
+        limit=50,
+    )
 
 
 def test_accounts_fact_labels_profile_amount_as_forecast_not_due() -> None:
@@ -312,7 +343,7 @@ def test_ledger_read_tools_register_as_read_only() -> None:
         proposal_service=ProposalService(store=InMemoryProposalStore(), executors={}),
     )
     names = {
-        "ledger_recent_spending_read",
+        "ledger_transactions_query",
         "ledger_accounts_read",
         "ledger_subscriptions_read",
         "ledger_card_statement_read",
@@ -417,18 +448,20 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
 
     labels = [entry["item"]["label"] for entry in output["evidence"]]
     assert labels == [
+        "Credit-card statement preview count",
         "HSBC Pulse HKD next statement forecast",
         "HSBC Pulse HKD open-cycle new charges",
         "HSBC Pulse HKD pending statement remaining due",
     ]
-    first_item = output["evidence"][0]["item"]
+    first_item = output["evidence"][1]["item"]
     assert first_item["evidence_id"].startswith("ev_run-card_")
     assert first_item["display_value"] == "HKD 1,200.00"
     assert first_item["locator"] == "cards.0.forecast.statement_amount"
     assert first_item["metadata"]["source_record_key"] == "card-1"
-    pending_item = output["evidence"][2]["item"]
+    pending_item = output["evidence"][3]["item"]
     assert pending_item["metadata"]["source_record_key"] == "statement-1"
     assert [item.display_value for item in attribution_run.freeze().evidence] == [
+        "1",
         "HKD 1,200.00",
         "HKD 300.00",
         "HKD 88.50",
@@ -666,12 +699,14 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
     monkeypatch,
 ) -> None:
     class _FakeLedgerReadService:
-        async def recent_spending(self, **_kwargs):
+        async def query_transactions(self, **_kwargs):
+            scope = _transaction_query_scope()
             return {
                 "items": [
                     {
-                        "id": "tx-1",
-                        "amount": 42.5,
+                        "transaction_id": "tx-1",
+                        "transaction_type": "expense",
+                        "amount": "42.5",
                         "currency": "HKD",
                         "transaction_date": "2026-06-10",
                         "description": "Coffee",
@@ -681,17 +716,27 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                         "account_name": "HSBC Pulse HKD",
                         "card_network": "visa",
                         "card_last4": "1234",
+                        "destination_account_id": None,
+                        "destination_account": None,
+                        "category_id": None,
+                        "category": None,
+                        "tags": [],
                     }
                 ],
-                "total": 1,
-                "limit": 20,
-                "currency_totals": [{"currency": "HKD", "amount": 42.5, "count": 1}],
-                "period": {
-                    "mode": "this_week",
-                    "start_date": "2026-06-08",
-                    "end_date": "2026-06-10",
-                    "timezone": "Asia/Hong_Kong",
+                "availability": "available",
+                "summary_text": "Transaction detail query completed.",
+                "query_scope": scope,
+                "scope_fingerprint": scope["scope_fingerprint"],
+                "source_revision": "a" * 64,
+                "match_frontier": {
+                    "algorithm": "ledger-transaction-frontier-v1",
+                    "source_revision": "a" * 64,
+                    "record_keys": ["tx-1"],
                 },
+                "matched_count": 1,
+                "returned_count": 1,
+                "next_cursor": None,
+                "has_more": False,
             }
 
         async def accounts_summary(self):
@@ -840,19 +885,21 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
 
     for index, tool_name in enumerate(
         (
-            "ledger_recent_spending_read",
+            "ledger_transactions_query",
             "ledger_accounts_read",
             "ledger_subscriptions_read",
             "ledger_card_statement_read",
             "ledger_upcoming_payments_read",
         )
     ):
-        output = await handlers[tool_name]({}, call_id=f"call-{index}")
-        assert output["evidence"], tool_name
+        arguments = {"as_of": "2026-06-10"} if index == 0 else {}
+        output = await handlers[tool_name](arguments, call_id=f"call-{index}")
+        assert output.get("evidence"), (tool_name, output)
 
     evidence = attribution_run.freeze().evidence
     labels = [item.label for item in evidence]
-    assert "Recent spending total (HKD)" in labels
+    assert "Matched transaction count" in labels
+    assert "Coffee expense (2026-06-10)" in labels
     assert "HSBC Pulse HKD account balance" in labels
     assert "Netflix subscription amount" in labels
     assert "HSBC Pulse HKD next statement forecast" in labels

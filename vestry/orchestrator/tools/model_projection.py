@@ -75,6 +75,18 @@ def _metric_index(
     return indexed
 
 
+def _locator_index(
+    evidence: Iterable[dict[str, Any]],
+) -> dict[str, dict[str, str]]:
+    indexed: dict[str, dict[str, str]] = {}
+    for entry in evidence:
+        cell = _cell(entry)
+        locator = str(_item(entry).get("locator") or "").strip()
+        if cell is not None and locator:
+            indexed[locator] = cell
+    return indexed
+
+
 def _selected_metrics(
     index: dict[tuple[str, str], dict[str, str]],
     *,
@@ -483,6 +495,7 @@ def project_subscriptions_for_model(output: Any) -> Any:
         return output
     evidence = _materialized_evidence(output)
     index = _metric_index(evidence)
+    locators = _locator_index(evidence)
     subscriptions: list[dict[str, Any]] = []
     for item in output.get("subscriptions") or []:
         if not isinstance(item, dict):
@@ -526,14 +539,270 @@ def project_subscriptions_for_model(output: Any) -> Any:
         ),
         "availability": "available",
         "scope": {"active_only": output.get("active_only")},
+        "count": locators.get("count"),
         "subscriptions": subscriptions,
+        "frequency_currency_totals": [
+            {
+                "frequency": total.get("frequency"),
+                "currency": total.get("currency"),
+                "count": locators.get(
+                    f"frequency_currency_totals.{position}.count"
+                ),
+                "amount": locators.get(
+                    f"frequency_currency_totals.{position}.amount"
+                ),
+            }
+            for position, total in enumerate(
+                output.get("frequency_currency_totals") or []
+            )
+            if isinstance(total, dict)
+        ],
         "duplicate_groups": duplicate_groups,
     }
 
 
+def project_transactions_query_for_model(output: Any) -> Any:
+    """Keep transaction identity beside alias-owned amounts; omit raw numerics."""
+
+    if not isinstance(output, dict):
+        return output
+    locators = _locator_index(_materialized_evidence(output))
+    query_scope = output.get("query_scope")
+    query_scope = query_scope if isinstance(query_scope, dict) else {}
+    return {
+        "tool_name": output.get("tool_name"),
+        "summary_text": output.get("summary_text") or "Ledger transactions were queried.",
+        "availability": output.get("availability"),
+        "scope": {
+            "as_of": query_scope.get("as_of"),
+            "start_date": query_scope.get("start_date"),
+            "end_date": query_scope.get("end_date"),
+            "transaction_types": query_scope.get("transaction_types"),
+            "text_query": query_scope.get("text_query"),
+            "text_match": query_scope.get("text_match"),
+            "sort_by": query_scope.get("sort_by"),
+            "sort_direction": query_scope.get("sort_direction"),
+            "query_fingerprint": query_scope.get("query_fingerprint"),
+            "scope_fingerprint": output.get("scope_fingerprint"),
+            "source_revision": output.get("source_revision"),
+        },
+        "filters": {
+            "account_ids_any": query_scope.get("account_ids_any"),
+            "category_ids_any": query_scope.get("category_ids_any"),
+            "tags_any": query_scope.get("tags_any"),
+            "currencies_any": query_scope.get("currencies_any"),
+            "amount_min": query_scope.get("amount_min"),
+            "amount_max": query_scope.get("amount_max"),
+        },
+        "matched_count": locators.get("matched_count"),
+        "pagination": {
+            "has_more": output.get("has_more"),
+            "next_cursor": output.get("next_cursor"),
+        },
+        "items": [
+            {
+                "transaction_id": item.get("transaction_id"),
+                "transaction_type": item.get("transaction_type"),
+                "description": item.get("description"),
+                "transaction_date": item.get("transaction_date"),
+                "currency": item.get("currency"),
+                "category": item.get("category"),
+                "category_id": item.get("category_id"),
+                "account_id": item.get("account_id"),
+                "account_name": item.get("account_name"),
+                "card_network": item.get("card_network"),
+                "card_last4": item.get("card_last4"),
+                "amount": locators.get(f"items.{position}.amount"),
+            }
+            for position, item in enumerate(output.get("items") or [])
+            if isinstance(item, dict)
+        ],
+    }
+
+
+def project_accounts_read_for_model(output: Any) -> Any:
+    """Project account identity with alias-owned balances and repayments."""
+
+    if not isinstance(output, dict):
+        return output
+    locators = _locator_index(_materialized_evidence(output))
+    accounts: list[dict[str, Any]] = []
+    for position, account in enumerate(output.get("accounts") or []):
+        if not isinstance(account, dict):
+            continue
+        repayment = account.get("repayment_summary")
+        repayment_meta = repayment if isinstance(repayment, dict) else {}
+        accounts.append(
+            {
+                "account_id": account.get("id"),
+                "name": account.get("name"),
+                "type": account.get("type"),
+                "currency": account.get("currency_code"),
+                "account_role": account.get("account_role"),
+                "include_net_worth": account.get("include_net_worth"),
+                "card_network": account.get("card_network"),
+                "card_last4": account.get("card_last4"),
+                "last_activity_date": account.get("last_activity_date"),
+                "current_balance": locators.get(
+                    f"accounts.{position}.current_balance"
+                ),
+                "repayment": (
+                    {
+                        "due_date": repayment_meta.get("due_date"),
+                        "status": repayment_meta.get("status"),
+                        "source": repayment_meta.get("source"),
+                        "amount_kind": repayment_meta.get("amount_kind"),
+                        "recommendation_allowed": repayment_meta.get(
+                            "recommendation_allowed"
+                        ),
+                        "amount_due": locators.get(
+                            f"accounts.{position}.repayment_summary.amount_due"
+                        ),
+                    }
+                    if repayment_meta
+                    else None
+                ),
+            }
+        )
+    return {
+        "tool_name": output.get("tool_name"),
+        "summary_text": output.get("summary_text") or "Ledger accounts were retrieved.",
+        "count": locators.get("count"),
+        "accounts": accounts,
+    }
+
+
+def project_card_statement_for_model(output: Any) -> Any:
+    """Project statement identity and status without exposing bare money fields."""
+
+    if not isinstance(output, dict):
+        return output
+    locators = _locator_index(_materialized_evidence(output))
+    cards: list[dict[str, Any]] = []
+    for position, card in enumerate(output.get("cards") or []):
+        if not isinstance(card, dict):
+            continue
+        forecast = card.get("forecast")
+        forecast_meta = forecast if isinstance(forecast, dict) else {}
+        pending = card.get("pending_statement")
+        pending_meta = pending if isinstance(pending, dict) else {}
+        cards.append(
+            {
+                "account_id": card.get("account_id"),
+                "account_name": card.get("account_name"),
+                "card_network": card.get("card_network"),
+                "card_last4": card.get("card_last4"),
+                "currency": card.get("currency"),
+                "forecast": {
+                    "cycle_start": forecast_meta.get("cycle_start"),
+                    "cycle_end": forecast_meta.get("cycle_end"),
+                    "due_date": forecast_meta.get("due_date"),
+                    "source": forecast_meta.get("source"),
+                    "statement_amount": locators.get(
+                        f"cards.{position}.forecast.statement_amount"
+                    ),
+                    "new_charges": locators.get(
+                        f"cards.{position}.forecast.new_charges"
+                    ),
+                },
+                "pending_statement": (
+                    {
+                        "statement_id": pending_meta.get("id"),
+                        "due_date": pending_meta.get("due_date"),
+                        "closing_date": pending_meta.get("closing_date"),
+                        "status": pending_meta.get("status"),
+                        "source": pending_meta.get("source"),
+                        "remaining_due": locators.get(
+                            f"cards.{position}.pending_statement.remaining_due"
+                        ),
+                    }
+                    if pending_meta
+                    else None
+                ),
+            }
+        )
+    return {
+        "tool_name": output.get("tool_name"),
+        "summary_text": (
+            output.get("summary_text") or "Credit-card statement data was retrieved."
+        ),
+        "count": locators.get("count"),
+        "cards": cards,
+    }
+
+
+def project_upcoming_payments_for_model(output: Any) -> Any:
+    """Project obligations and attributable roll-ups with alias-owned amounts."""
+
+    if not isinstance(output, dict):
+        return output
+    locators = _locator_index(_materialized_evidence(output))
+    return {
+        "tool_name": output.get("tool_name"),
+        "summary_text": output.get("summary_text") or "Upcoming payments were retrieved.",
+        "availability": output.get("availability"),
+        "scope": output.get("query_scope"),
+        "count": locators.get("count"),
+        "obligations": [
+            {
+                "source_type": item.get("source_type"),
+                "source_id": item.get("source_id"),
+                "occurrence_key": item.get("occurrence_key"),
+                "name": item.get("name"),
+                "due_date": item.get("due_date"),
+                "status": item.get("status"),
+                "currency": item.get("currency"),
+                "account_id": item.get("account_id"),
+                "account_name": item.get("account_name"),
+                "amount": locators.get(f"obligations.{position}.amount"),
+                "detail": {
+                    key: value
+                    for key, value in (
+                        item.get("detail_snapshot")
+                        if isinstance(item.get("detail_snapshot"), dict)
+                        else {}
+                    ).items()
+                    if key
+                    in {
+                        "frequency",
+                        "source_status",
+                        "category_id",
+                        "category_name",
+                        "category_path",
+                        "tags",
+                        "auto_post",
+                        "billing_anchor_date",
+                        "source_url",
+                        "active",
+                        "statement_id",
+                        "closing_date",
+                        "amount_kind",
+                    }
+                },
+            }
+            for position, item in enumerate(output.get("obligations") or [])
+            if isinstance(item, dict)
+        ],
+        "summary": [
+            {
+                "source_type": item.get("source_type"),
+                "currency": item.get("currency"),
+                "count": locators.get(f"summary.{position}.count"),
+                "amount": locators.get(f"summary.{position}.amount"),
+            }
+            for position, item in enumerate(output.get("summary") or [])
+            if isinstance(item, dict)
+        ],
+    }
+
+
 __all__ = [
+    "project_accounts_read_for_model",
     "project_budget_diagnostics_for_model",
     "project_budget_execution_for_model",
     "project_budget_plan_for_model",
+    "project_card_statement_for_model",
     "project_subscriptions_for_model",
+    "project_transactions_query_for_model",
+    "project_upcoming_payments_for_model",
 ]

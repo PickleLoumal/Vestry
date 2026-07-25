@@ -143,6 +143,15 @@ class LedgerSubscriptionDuplicateGroup(BaseModel):
     subscriptions: list[LedgerSubscriptionReadItem]
 
 
+class LedgerSubscriptionFrequencyTotal(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    frequency: str
+    currency: str
+    amount: float
+    count: int
+
+
 class LedgerSubscriptionsReadResponse(BaseModel):
     model_config = ConfigDict(strict=False)
 
@@ -150,6 +159,9 @@ class LedgerSubscriptionsReadResponse(BaseModel):
     count: int
     active_only: bool
     duplicate_groups: list[LedgerSubscriptionDuplicateGroup]
+    frequency_currency_totals: list[LedgerSubscriptionFrequencyTotal] = Field(
+        default_factory=list
+    )
 
 
 class LedgerCardStatementForecast(BaseModel):

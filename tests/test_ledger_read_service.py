@@ -8,6 +8,10 @@ import pytest
 
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.ledger.transaction_query import (
+    LedgerTransactionQueryPage,
+    select_transaction_query_page,
+)
 from vestry.presentation.schemas.ledger_reads import (
     LedgerUpcomingPaymentsReadResponse,
 )
@@ -46,6 +50,7 @@ class _TransactionRepo:
     def __init__(self, rows: list[Transaction]) -> None:
         self.rows = rows
         self.date_calls: list[dict[str, Any]] = []
+        self.query_calls: list[Any] = []
 
     async def get_by_date_range(self, **kwargs):
         self.date_calls.append(kwargs)
@@ -53,6 +58,25 @@ class _TransactionRepo:
 
     async def get_all(self, **_kwargs):
         return self.rows
+
+    async def resolved_ledger_id(self) -> str:
+        return "ledger-test"
+
+    async def query_transactions(self, request: Any) -> LedgerTransactionQueryPage:
+        self.query_calls.append(request)
+        selection = select_transaction_query_page(self.rows, request)
+        row_by_id = {row.id: row for row in self.rows}
+        return LedgerTransactionQueryPage(
+            ledger_id="ledger-test",
+            rows=tuple(
+                row_by_id[record_key]
+                for record_key in selection.selected_record_keys
+            ),
+            record_keys=selection.record_keys,
+            source_revision=selection.source_revision,
+            start_index=selection.start_index,
+            next_record_id=selection.next_record_id,
+        )
 
 
 class _AccountRepo:
@@ -158,8 +182,8 @@ async def test_recent_spending_defaults_to_this_week_and_expenses_only() -> None
 
     out = await svc.recent_spending()
 
-    assert repo.date_calls[0]["start_date"] == date(2026, 6, 8)
-    assert repo.date_calls[0]["end_date"] == date(2026, 6, 10)
+    assert repo.query_calls[0].start_date == date(2026, 6, 8)
+    assert repo.query_calls[0].end_date == date(2026, 6, 10)
     assert out["total"] == 1
     assert out["items"][0]["id"] == "expense-1"
     assert {
@@ -175,12 +199,84 @@ async def test_recent_spending_defaults_to_this_week_and_expenses_only() -> None
 
 
 @pytest.mark.asyncio
+async def test_recent_spending_is_adapter_over_canonical_transaction_query() -> None:
+    class _CanonicalService(LedgerReadService):
+        def __init__(self) -> None:
+            super().__init__(today_provider=lambda: date(2026, 6, 10))
+            self.query_calls: list[dict[str, Any]] = []
+
+        async def query_transactions(self, **kwargs: Any) -> dict[str, Any]:
+            self.query_calls.append(kwargs)
+            return {
+                "availability": "available",
+                "summary_text": "Transaction detail query completed.",
+                "items": [
+                    {
+                        "transaction_id": "expense-1",
+                        "transaction_type": "expense",
+                        "amount": "10.00",
+                        "currency": "HKD",
+                        "transaction_date": "2026-06-08",
+                        "description": "Coffee",
+                        "source_account_id": "acc-card",
+                        "source_account": "Card",
+                        "destination_account_id": None,
+                        "destination_account": None,
+                        "account_id": "acc-card",
+                        "account_name": "Card",
+                        "card_network": "visa",
+                        "card_last4": "1234",
+                        "category_id": "cat-food",
+                        "category": "Dining",
+                        "tags": ["Daily Expenses"],
+                    }
+                ],
+                "matched_count": 1,
+                "returned_count": 1,
+                "has_more": False,
+                "next_cursor": None,
+                "query_scope": {
+                    "text_query": "Coffee",
+                    "text_match": "fuzzy",
+                    "start_date": "2026-06-08",
+                    "end_date": "2026-06-10",
+                    "timezone": "Asia/Hong_Kong",
+                },
+            }
+
+    service = _CanonicalService()
+
+    output = await service.recent_spending(match_query="Coffee")
+
+    assert service.query_calls == [
+        {
+            "as_of": date(2026, 6, 10),
+            "start_date": date(2026, 6, 8),
+            "end_date": date(2026, 6, 10),
+            "transaction_types": ["expense"],
+            "text_query": "Coffee",
+            "text_match": "fuzzy",
+            "account_ids_any": None,
+            "category_ids_any": None,
+            "sort_by": "relevance",
+            "sort_direction": "desc",
+            "limit": 20,
+        }
+    ]
+    assert output["items"][0]["id"] == "expense-1"
+    assert output["match"]["matched_count"] == 1
+    assert output["currency_totals"] == [
+        {"currency": "HKD", "amount": 10.0, "count": 1}
+    ]
+
+
+@pytest.mark.asyncio
 async def test_recent_spending_recent_mode_uses_latest_limit() -> None:
     rows = [_tx(f"expense-{i}") for i in range(5)]
 
     out = await _service(transactions=rows).recent_spending(limit=2, period="recent")
 
-    assert [item["id"] for item in out["items"]] == ["expense-0", "expense-1"]
+    assert [item["id"] for item in out["items"]] == ["expense-4", "expense-3"]
     assert out["period"]["mode"] == "recent"
 
 
@@ -207,27 +303,35 @@ async def test_recent_spending_match_query_reuses_bookkeeping_matcher() -> None:
     ]
     assert out["match"] == {
         "query": "麦当劳",
-        "strategy": "bookkeeping_defaults_text_similarity",
+        "strategy": "canonical_transaction_query_fuzzy",
         "matched_count": 2,
-        "matched_terms": ["当劳", "麦当", "麦当劳"],
-        "candidate_source": "ledger_recent_spending_rows",
+        "matched_terms": [],
+        "candidate_source": "ledger_transactions_query",
     }
 
 
 @pytest.mark.asyncio
 async def test_recent_spending_filters_by_category_names_for_food_samples() -> None:
     rows = [
-        _tx("lunch", amount="96.00", description="Pret lunch", category_name="Dining"),
+        _tx(
+            "lunch",
+            amount="96.00",
+            description="Pret lunch",
+            category_id="cat-dining",
+            category_name="Dining",
+        ),
         _tx(
             "coffee",
             amount="36.00",
             description="Office coffee",
+            category_id="cat-coffee",
             category_name="Coffee",
         ),
         _tx(
             "grocery",
             amount="365.00",
             description="Meal prep groceries",
+            category_id="cat-groceries",
             category_name="Groceries",
         ),
         _tx(
@@ -239,14 +343,26 @@ async def test_recent_spending_filters_by_category_names_for_food_samples() -> N
         ),
     ]
 
-    out = await _service(transactions=rows).recent_spending(
+    out = await _service(
+        transactions=rows,
+        categories=[
+            {"id": "cat-dining", "name": "Dining", "full_path": "Dining"},
+            {"id": "cat-coffee", "name": "Coffee", "full_path": "Coffee"},
+            {
+                "id": "cat-groceries",
+                "name": "Groceries",
+                "full_path": "Groceries",
+            },
+            {"id": "cat-transport", "name": "Transport", "full_path": "Transport"},
+        ],
+    ).recent_spending(
         start_date=date(2026, 5, 10),
         end_date=date(2026, 6, 10),
         limit=100,
         category_names=["Dining", "Groceries", "Coffee"],
     )
 
-    assert [item["id"] for item in out["items"]] == ["lunch", "coffee", "grocery"]
+    assert [item["id"] for item in out["items"]] == ["lunch", "grocery", "coffee"]
     assert out["total"] == 3
     assert out["currency_totals"] == [
         {"currency": "HKD", "amount": 497.0, "count": 3}
@@ -340,6 +456,20 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
     ]
     assert out["subscriptions"][0]["card_network"] == "mastercard"
     assert out["subscriptions"][0]["card_last4"] == "5678"
+    assert out["frequency_currency_totals"] == [
+        {
+            "frequency": "monthly",
+            "currency": "HKD",
+            "amount": 177.0,
+            "count": 2,
+        },
+        {
+            "frequency": "monthly",
+            "currency": "USD",
+            "amount": 89.0,
+            "count": 1,
+        },
+    ]
 
 
 @pytest.mark.asyncio
@@ -480,6 +610,48 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
     response = LedgerUpcomingPaymentsReadResponse.model_validate(out)
     assert response.obligations[0].detail_snapshot.payment_number == 5
     assert response.availability.state == "available"
+
+
+@pytest.mark.asyncio
+async def test_upcoming_installment_uses_contract_remainder_for_final_period() -> None:
+    out = await _service(
+        installments=[
+            {
+                "id": "ins-rounding",
+                "name": "JPY plan",
+                "installment_amount": 334,
+                "currency": "JPY",
+                "frequency": "monthly",
+                "installments_total": 3,
+                "installments_paid": 0,
+                "total_amount": 1001,
+                "original_amount": 1000,
+                "fee_per_period": 0,
+                "start_date": "2026-06-10",
+                "next_due_date": "2026-06-10",
+                "account_id": "card-jpy",
+                "status": "active",
+            }
+        ],
+        accounts=[
+            {
+                "id": "card-jpy",
+                "name": "JPY card",
+                "type": "credit_card",
+                "currency_code": "JPY",
+            }
+        ],
+    ).upcoming_payments(horizon_days=80, include_overdue=True)
+
+    assert [item["amount"] for item in out["obligations"]] == [334.0, 334.0, 333.0]
+    assert out["summary"] == [
+        {
+            "source_type": "installment",
+            "currency": "JPY",
+            "amount": 1001.0,
+            "count": 3,
+        }
+    ]
 
 
 @pytest.mark.asyncio

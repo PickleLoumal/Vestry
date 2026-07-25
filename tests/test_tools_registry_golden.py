@@ -118,7 +118,7 @@ def test_registered_tools_publish_explicit_capability_and_surface_contracts():
     by_name = {tool.name: tool for tool in registry.tool_defs}
 
     assert by_name["Skill"].display.capability_kind == "skill"
-    assert by_name["ledger_recent_spending_read"].display.capability_kind == "read"
+    assert by_name["ledger_transactions_query"].display.capability_kind == "read"
     assert by_name["web_search"].display.capability_kind == "search"
     assert by_name["code_interpreter"].display.capability_kind == "command"
     assert by_name["quant_get_expenses"].display.capability_kind == "analysis"

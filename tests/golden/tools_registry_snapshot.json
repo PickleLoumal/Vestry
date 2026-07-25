@@ -63,19 +63,19 @@
       "source_override": null,
       "summary": "Card statement preview"
     },
-    "ledger_recent_spending_read": {
-      "extractors": [
-        "extract_recent_spending_read_evidence"
-      ],
-      "source_override": null,
-      "summary": "Recent spending"
-    },
     "ledger_subscriptions_read": {
       "extractors": [
         "extract_subscriptions_read_evidence"
       ],
       "source_override": null,
       "summary": "Ledger subscriptions"
+    },
+    "ledger_transactions_query": {
+      "extractors": [
+        "extract_transactions_query_evidence"
+      ],
+      "source_override": null,
+      "summary": "Querying ledger transactions"
     },
     "ledger_upcoming_payments_read": {
       "extractors": [
@@ -313,8 +313,8 @@
     "budget_get_plan",
     "ledger_accounts_read",
     "ledger_card_statement_read",
-    "ledger_recent_spending_read",
     "ledger_subscriptions_read",
+    "ledger_transactions_query",
     "ledger_upcoming_payments_read",
     "propose_transaction",
     "propose_transactions",
@@ -340,8 +340,8 @@
     "cashflow_simulate_life_event",
     "ledger_accounts_read",
     "ledger_card_statement_read",
-    "ledger_recent_spending_read",
     "ledger_subscriptions_read",
+    "ledger_transactions_query",
     "ledger_upcoming_payments_read",
     "market_fx_rates",
     "market_historical_returns",
@@ -403,8 +403,8 @@
     "code_interpreter",
     "ledger_accounts_read",
     "ledger_card_statement_read",
-    "ledger_recent_spending_read",
     "ledger_subscriptions_read",
+    "ledger_transactions_query",
     "ledger_upcoming_payments_read",
     "market_fx_rates",
     "market_historical_returns",
@@ -720,7 +720,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: infer likely source account, category, and tags from the last ~200 ledger rows that resemble the user's bookkeeping text. Call this before `propose_transaction` when the user did not name a payment account or category. Do not use this to answer historical ledger questions such as 'what did I spend this week' or 'list my recent expenses'; use `ledger_recent_spending_read` for those read-only queries. Use returned `top_account.id` / `top_category.id` in the proposal when confidence is high or medium. Does not write to the ledger. If the user lists several spends in one message (e.g. comma-separated clauses with different amounts), call this **once per line**: pass only that segment as `query` and that line's numeric `amount`—not the entire message—so category signals stay accurate per row.",
+        "description": "Read-only: infer likely source account, category, and tags from the last ~200 ledger rows that resemble the user's bookkeeping text. Call this before `propose_transaction` when the user did not name a payment account or category. Do not use this to answer historical ledger questions such as 'what did I spend this week' or 'list my recent expenses'; use `ledger_transactions_query` for those read-only queries. Use returned `top_account.id` / `top_category.id` in the proposal when confidence is high or medium. Does not write to the ledger. If the user lists several spends in one message (e.g. comma-separated clauses with different amounts), call this **once per line**: pass only that segment as `query` and that line's numeric `amount`—not the entire message—so category signals stay accurate per row.",
         "name": "bookkeeping_suggest_defaults",
         "parameters": {
           "additionalProperties": false,
@@ -1242,7 +1242,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1298,7 +1298,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1311,102 +1311,6 @@
           "properties": {
             "account_id": {
               "description": "Optional card account id.",
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "strict": false,
-        "type": "function"
-      }
-    },
-    {
-      "aliases": [],
-      "catalog": {
-        "contract_version": "1",
-        "exposure": "direct",
-        "namespace": "ledger",
-        "permission_class": "read",
-        "provider_compatibility": [],
-        "readiness": "ready",
-        "schema_digest": "sha256:3ccc1f95d92facfc23861b7ad3769f4606a17ca123a38d88032675229eb82ad9",
-        "tool_ref": "ledger_recent_spending_read@1"
-      },
-      "display": {
-        "activity_surface": "work",
-        "capability_kind": "read",
-        "collapse_kind": "read",
-        "group": "ledger",
-        "interaction_kind": "none",
-        "result_kind": "text",
-        "result_surface": "work",
-        "user_facing_name": "Ledger Recent Spending Read"
-      },
-      "evidence": {
-        "default_summary": "Recent spending",
-        "extractors": [
-          "extract_recent_spending_read_evidence"
-        ],
-        "source_override": null
-      },
-      "is_native": false,
-      "name": "ledger_recent_spending_read",
-      "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
-      },
-      "results": {
-        "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
-        "model_view": "full",
-        "never_persist": true,
-        "persist_above_chars": 12000,
-        "reference_kind": "json_ref"
-      },
-      "spec": {
-        "description": "Read-only: answer questions like 'list my latest X expenses' or 'what did I spend this week'. Defaults to this week in the actor's profile timezone with up to 20 expense rows. For 'latest X expenses', set period='recent' and limit=X instead of using quant_get_expenses. For merchant/item questions like '麦当劳呢' or 'how many times did I eat pizza', pass match_query; it uses the same transaction matcher as bookkeeping defaults. For preference/sample questions over a category family, such as '最近喜欢吃什么', pass category_names like ['Dining', 'Groceries', 'Coffee'] so the tool does not return unrelated expenses.",
-        "name": "ledger_recent_spending_read",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "type": "string"
-            },
-            "category_id": {
-              "type": "string"
-            },
-            "category_names": {
-              "description": "Optional category names or path fragments to include. Use for sample questions about food/dining/groceries or another category family when exact category_id is unavailable.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "end_date": {
-              "description": "Inclusive YYYY-MM-DD.",
-              "type": "string"
-            },
-            "limit": {
-              "default": 20,
-              "maximum": 100,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "match_query": {
-              "description": "Optional natural-language merchant/item/description query. Use this for follow-ups like 麦当劳, pizza, or 午餐.",
-              "type": "string"
-            },
-            "period": {
-              "default": "this_week",
-              "enum": [
-                "this_week",
-                "recent"
-              ],
-              "type": "string"
-            },
-            "start_date": {
-              "description": "Inclusive YYYY-MM-DD.",
               "type": "string"
             }
           },
@@ -1486,6 +1390,177 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
+        "schema_digest": "sha256:80162ea433cf7164f78ff24842738b515c63e215fc65d06baeea0ed0dbe0dfab",
+        "tool_ref": "ledger_transactions_query@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "read",
+        "group": "ledger",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Ledger Transactions Query"
+      },
+      "evidence": {
+        "default_summary": "Querying ledger transactions",
+        "extractors": [
+          "extract_transactions_query_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_transactions_query",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "evidence_only",
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. This tool returns source transactions and match counts only; use quant_get_expenses for category/time aggregation and quant_eval_formula for arithmetic over returned rows.",
+        "name": "ledger_transactions_query",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account_ids_any": {
+              "description": "Match either side of any listed account ID.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "amount_max": {
+              "description": "Optional inclusive amount ceiling. Requires exactly one currencies_any value.",
+              "type": "number"
+            },
+            "amount_min": {
+              "description": "Optional inclusive amount floor. Requires exactly one currencies_any value.",
+              "type": "number"
+            },
+            "as_of": {
+              "description": "Required inclusive user-local cut-off date in YYYY-MM-DD.",
+              "type": "string"
+            },
+            "category_ids_any": {
+              "description": "Match any exact canonical category ID.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "currencies_any": {
+              "description": "Match any listed transaction currency.",
+              "items": {
+                "pattern": "^[A-Za-z]{3}$",
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "cursor": {
+              "description": "Opaque keyset cursor returned by the preceding call. If the matching ledger frontier changes, restart from the first page.",
+              "type": "string"
+            },
+            "end_date": {
+              "description": "Optional inclusive YYYY-MM-DD range end; defaults to as_of.",
+              "type": "string"
+            },
+            "limit": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "sort_by": {
+              "default": "transaction_date",
+              "description": "Sort field. amount requires exactly one currencies_any value; relevance requires text_query and text_match='fuzzy'.",
+              "enum": [
+                "transaction_date",
+                "amount",
+                "description",
+                "relevance"
+              ],
+              "type": "string"
+            },
+            "sort_direction": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            },
+            "start_date": {
+              "description": "Optional inclusive YYYY-MM-DD range start.",
+              "type": "string"
+            },
+            "tags_any": {
+              "description": "Match any listed canonical business tag.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "text_match": {
+              "default": "contains",
+              "description": "Description matching semantics. Prefer contains for names and exact tokens; use fuzzy only for uncertain wording.",
+              "enum": [
+                "exact",
+                "contains",
+                "fuzzy"
+              ],
+              "type": "string"
+            },
+            "text_query": {
+              "description": "Optional transaction-description query, including a person, merchant, activity, or free-text note.",
+              "type": "string"
+            },
+            "transaction_types": {
+              "description": "Optional transaction kinds. Omit to search every kind; pass ['expense'] for spending-only questions.",
+              "items": {
+                "enum": [
+                  "expense",
+                  "income",
+                  "transfer",
+                  "investment"
+                ],
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "as_of"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
         "schema_digest": "sha256:a2b8e9f0969a03e7e47269b25eae846646cba7d0566eb062002cc9dbd4622474",
         "tool_ref": "ledger_upcoming_payments_read@1"
       },
@@ -1516,7 +1591,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3414,7 +3489,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:17f5444a0237aadabedc8af1e37c96028a73fb83362aed6e9aca2044d433b3ac",
+        "schema_digest": "sha256:4f8bc6896c1c76ca7e00cd395b1d4b2fa2d962df15b4bcacb1059bb72d0c90cc",
         "tool_ref": "propose_installment@1"
       },
       "display": {
@@ -3458,6 +3533,7 @@
             },
             "auto_post": {
               "default": false,
+              "description": "Include due periods when the user runs installment auto-post.",
               "type": "boolean"
             },
             "category_id": {
@@ -3485,10 +3561,12 @@
             },
             "exclude_from_budget": {
               "default": false,
+              "description": "Derived by Vestry: true when an original source transaction or statement conversion already represents the principal.",
               "type": "boolean"
             },
             "exclude_from_ei": {
               "default": false,
+              "description": "Derived by Vestry: true when an original source transaction or statement conversion already represents the principal.",
               "type": "boolean"
             },
             "fee_per_period": {
@@ -4633,7 +4711,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, optional period-over-period comparison, and optional transaction samples. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_recent_spending_read with match_query instead.",
+        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, optional period-over-period comparison, and optional transaction samples. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
         "name": "quant_get_expenses",
         "parameters": {
           "additionalProperties": false,

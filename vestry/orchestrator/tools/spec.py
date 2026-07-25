@@ -15,6 +15,10 @@ from vestry.application.services.budget_plan import (
     validate_budget_execution_tool_output,
     validate_budget_tool_output,
 )
+from vestry.application.services.ledger_transaction_query_contract import (
+    ledger_transaction_query_output_schema,
+    validate_ledger_transaction_query_result,
+)
 from vestry.application.services.quant_tool_contract import (
     quant_tool_output_schema,
     validate_quant_tool_result,
@@ -37,10 +41,14 @@ from vestry.orchestrator.tools.evidence import (
     _tool_display_name,
 )
 from vestry.orchestrator.tools.model_projection import (
+    project_accounts_read_for_model,
     project_budget_diagnostics_for_model,
     project_budget_execution_for_model,
     project_budget_plan_for_model,
+    project_card_statement_for_model,
     project_subscriptions_for_model,
+    project_transactions_query_for_model,
+    project_upcoming_payments_for_model,
 )
 from vestry.orchestrator.tools_remember import (
     REMEMBER_TOOL_NAME,
@@ -316,56 +324,139 @@ _BUDGET_TOOLS: list[dict[str, Any]] = [
 
 _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
-        name="ledger_recent_spending_read",
+        name="ledger_transactions_query",
         description=(
-            "Read-only: answer questions like 'list my latest X expenses' or "
-            "'what did I spend this week'. Defaults to this week in the actor's "
-            "profile timezone with up to 20 expense rows. For 'latest X expenses', set period='recent' "
-            "and limit=X instead of using quant_get_expenses. For merchant/item "
-            "questions like '麦当劳呢' or 'how many times did I eat pizza', pass "
-            "match_query; it uses the same transaction matcher as bookkeeping defaults. "
-            "For preference/sample questions over a category family, such as '最近喜欢吃什么', "
-            "pass category_names like ['Dining', 'Groceries', 'Coffee'] so the tool "
-            "does not return unrelated expenses."
+            "The sole read-only tool for transaction-level ledger lookup. Use it to "
+            "search descriptions (including people or merchants), filter exact ledger "
+            "fields, sort rows, and paginate across categories. Do not pre-filter by "
+            "category when the user asks about a person or free-text description. "
+            "This tool returns source transactions and match counts only; use "
+            "quant_get_expenses for category/time aggregation and quant_eval_formula "
+            "for arithmetic over returned rows."
         ),
         parameters={
             "type": "object",
             "properties": {
+                "as_of": {
+                    "type": "string",
+                    "description": (
+                        "Required inclusive user-local cut-off date in YYYY-MM-DD."
+                    ),
+                },
+                "start_date": {
+                    "type": "string",
+                    "description": "Optional inclusive YYYY-MM-DD range start.",
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": (
+                        "Optional inclusive YYYY-MM-DD range end; defaults to as_of."
+                    ),
+                },
+                "transaction_types": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["expense", "income", "transfer", "investment"],
+                    },
+                    "minItems": 1,
+                    "uniqueItems": True,
+                    "description": (
+                        "Optional transaction kinds. Omit to search every kind; pass "
+                        "['expense'] for spending-only questions."
+                    ),
+                },
+                "text_query": {
+                    "type": "string",
+                    "description": (
+                        "Optional transaction-description query, including a person, "
+                        "merchant, activity, or free-text note."
+                    ),
+                },
+                "text_match": {
+                    "type": "string",
+                    "enum": ["exact", "contains", "fuzzy"],
+                    "default": "contains",
+                    "description": (
+                        "Description matching semantics. Prefer contains for names and "
+                        "exact tokens; use fuzzy only for uncertain wording."
+                    ),
+                },
+                "account_ids_any": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "uniqueItems": True,
+                    "description": "Match either side of any listed account ID.",
+                },
+                "category_ids_any": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "uniqueItems": True,
+                    "description": "Match any exact canonical category ID.",
+                },
+                "tags_any": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "uniqueItems": True,
+                    "description": "Match any listed canonical business tag.",
+                },
+                "currencies_any": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z]{3}$",
+                    },
+                    "uniqueItems": True,
+                    "description": "Match any listed transaction currency.",
+                },
+                "amount_min": {
+                    "type": "number",
+                    "description": (
+                        "Optional inclusive amount floor. Requires exactly one "
+                        "currencies_any value."
+                    ),
+                },
+                "amount_max": {
+                    "type": "number",
+                    "description": (
+                        "Optional inclusive amount ceiling. Requires exactly one "
+                        "currencies_any value."
+                    ),
+                },
+                "sort_by": {
+                    "type": "string",
+                    "enum": [
+                        "transaction_date",
+                        "amount",
+                        "description",
+                        "relevance",
+                    ],
+                    "default": "transaction_date",
+                    "description": (
+                        "Sort field. amount requires exactly one currencies_any value; "
+                        "relevance requires text_query and text_match='fuzzy'."
+                    ),
+                },
+                "sort_direction": {
+                    "type": "string",
+                    "enum": ["asc", "desc"],
+                    "default": "desc",
+                },
                 "limit": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 100,
-                    "default": 20,
+                    "default": 50,
                 },
-                "period": {
-                    "type": "string",
-                    "enum": ["this_week", "recent"],
-                    "default": "this_week",
-                },
-                "start_date": {
-                    "type": "string",
-                    "description": "Inclusive YYYY-MM-DD.",
-                },
-                "end_date": {"type": "string", "description": "Inclusive YYYY-MM-DD."},
-                "account_id": {"type": "string"},
-                "category_id": {"type": "string"},
-                "category_names": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": (
-                        "Optional category names or path fragments to include. Use for "
-                        "sample questions about food/dining/groceries or another "
-                        "category family when exact category_id is unavailable."
-                    ),
-                },
-                "match_query": {
+                "cursor": {
                     "type": "string",
                     "description": (
-                        "Optional natural-language merchant/item/description query. "
-                        "Use this for follow-ups like 麦当劳, pizza, or 午餐."
+                        "Opaque keyset cursor returned by the preceding call. If the "
+                        "matching ledger frontier changes, restart from the first page."
                     ),
                 },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -550,7 +641,7 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "samples. Use group_by day/week/month for spend trends; category for ranking. "
             "Do not use this for merchant/item-specific transaction questions like "
             "'麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; "
-            "use ledger_recent_spending_read with match_query instead."
+            "use ledger_transactions_query with text_query instead."
         ),
         parameters={
             "type": "object",
@@ -1991,10 +2082,22 @@ def _ledger_read_tool_def(
     def _result_summary(context: dict[str, Any]) -> str:
         output = context.get("output")
         if isinstance(output, dict):
-            count = output.get("count") or output.get("total")
+            count = (
+                output.get("matched_count")
+                if output.get("matched_count") is not None
+                else output.get("count") or output.get("total")
+            )
             if isinstance(count, int):
                 return f"{_tool_display_name(name)} returned {count} rows"
         return f"{_tool_display_name(name)} completed"
+
+    model_projectors = {
+        "ledger_transactions_query": project_transactions_query_for_model,
+        "ledger_accounts_read": project_accounts_read_for_model,
+        "ledger_subscriptions_read": project_subscriptions_for_model,
+        "ledger_card_statement_read": project_card_statement_for_model,
+        "ledger_upcoming_payments_read": project_upcoming_payments_for_model,
+    }
 
     return ToolDef(
         name=name,
@@ -2008,17 +2111,19 @@ def _ledger_read_tool_def(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
         ),
         results=ToolResultSpec(
-            never_persist=True,
-            model_view=(
-                "evidence_only"
-                if name in {"budget_get_plan", "ledger_subscriptions_read"}
-                else "full"
-            ),
-            model_projector=(
-                project_subscriptions_for_model
-                if name == "ledger_subscriptions_read"
+            output_schema=(
+                ledger_transaction_query_output_schema()
+                if name == "ledger_transactions_query"
                 else None
             ),
+            validate_output=(
+                validate_ledger_transaction_query_result
+                if name == "ledger_transactions_query"
+                else None
+            ),
+            never_persist=True,
+            model_view="evidence_only",
+            model_projector=model_projectors.get(name),
         ),
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),

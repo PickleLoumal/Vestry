@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from vestry.application.services.ledger_reads import LedgerReadService
+from vestry.application.services.ledger_transaction_query_contract import (
+    validate_ledger_transaction_query_result,
+)
 from vestry.orchestrator.tools.evidence import _attach_evidence
 from vestry.presentation.schemas.ledger_reads import (
     LedgerAccountsReadResponse,
     LedgerCardStatementReadResponse,
-    LedgerRecentSpendingReadResponse,
     LedgerSubscriptionsReadResponse,
     LedgerUpcomingPaymentsReadResponse,
 )
@@ -34,21 +37,43 @@ def _parse_optional_date(value: Any) -> date | None:
 
 
 def build_ledger_read_handlers() -> dict[str, Any]:
-    async def ledger_recent_spending_read(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await LedgerReadService().recent_spending(
-            limit=int(arguments.get("limit") or 20),
+    async def ledger_transactions_query(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await LedgerReadService().query_transactions(
+            as_of=date.fromisoformat(str(arguments["as_of"])),
             start_date=_parse_optional_date(arguments.get("start_date")),
             end_date=_parse_optional_date(arguments.get("end_date")),
-            account_id=arguments.get("account_id"),
-            category_id=arguments.get("category_id"),
-            category_names=_parse_optional_string_list(arguments.get("category_names")),
-            match_query=arguments.get("match_query"),
-            period=str(arguments.get("period") or "this_week"),
+            transaction_types=_parse_optional_string_list(
+                arguments.get("transaction_types")
+            ),
+            text_query=arguments.get("text_query"),
+            text_match=str(arguments.get("text_match") or "contains"),
+            account_ids_any=_parse_optional_string_list(
+                arguments.get("account_ids_any")
+            ),
+            category_ids_any=_parse_optional_string_list(
+                arguments.get("category_ids_any")
+            ),
+            tags_any=_parse_optional_string_list(arguments.get("tags_any")),
+            currencies_any=_parse_optional_string_list(
+                arguments.get("currencies_any")
+            ),
+            amount_min=(
+                Decimal(str(arguments["amount_min"]))
+                if arguments.get("amount_min") is not None
+                else None
+            ),
+            amount_max=(
+                Decimal(str(arguments["amount_max"]))
+                if arguments.get("amount_max") is not None
+                else None
+            ),
+            sort_by=str(arguments.get("sort_by") or "transaction_date"),
+            sort_direction=str(arguments.get("sort_direction") or "desc"),
+            cursor=arguments.get("cursor"),
+            limit=int(arguments.get("limit") or 50),
         )
-        result = LedgerRecentSpendingReadResponse.model_validate(result).model_dump(
-            mode="json"
-        )
-        return _attach_evidence("ledger_recent_spending_read", result)
+        result = validate_ledger_transaction_query_result(result)
+        return _attach_evidence("ledger_transactions_query", result)
 
     async def ledger_accounts_read(_arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().accounts_summary()
@@ -89,7 +114,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         return _attach_evidence("ledger_upcoming_payments_read", result)
 
     return {
-        "ledger_recent_spending_read": ledger_recent_spending_read,
+        "ledger_transactions_query": ledger_transactions_query,
         "ledger_accounts_read": ledger_accounts_read,
         "ledger_subscriptions_read": ledger_subscriptions_read,
         "ledger_card_statement_read": ledger_card_statement_read,

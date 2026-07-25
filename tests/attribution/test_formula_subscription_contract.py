@@ -165,6 +165,14 @@ def test_subscription_projection_groups_alias_with_cadence() -> None:
         ],
         "count": 1,
         "active_only": True,
+        "frequency_currency_totals": [
+            {
+                "frequency": "monthly",
+                "currency": "HKD",
+                "amount": 148.0,
+                "count": 1,
+            }
+        ],
         "duplicate_groups": [],
     }
     attached = _attach_evidence("ledger_subscriptions_read", source)
@@ -192,11 +200,20 @@ def test_subscription_projection_groups_alias_with_cadence() -> None:
 
     projected = project_subscriptions_for_model(materialized)
     charge = projected["subscriptions"][0]["current_charge"]
-    evidence_item = items[handles[0].evidence_id]
+    charge_handle = next(
+        handle for handle in handles if handle.alias == charge["alias"]
+    )
+    evidence_item = items[charge_handle.evidence_id]
 
     assert projected["subscriptions"][0]["frequency"] == "monthly"
-    assert charge["alias"] == handles[0].alias
     assert charge["value"] == "HKD 148.00"
+    assert projected["count"]["value"] == "1"
+    projected_total = projected["frequency_currency_totals"][0]
+    assert projected_total["frequency"] == "monthly"
+    assert projected_total["currency"] == "HKD"
+    assert projected_total["count"]["value"] == "1"
+    assert projected_total["amount"]["alias"].startswith("e_")
+    assert projected_total["amount"]["value"] == "HKD 148.00"
     assert evidence_item.quantity is not None
     assert evidence_item.quantity.per_unit == "month"
     assert evidence_item.quantity.entity_scope == "subscription:sub-adobe"

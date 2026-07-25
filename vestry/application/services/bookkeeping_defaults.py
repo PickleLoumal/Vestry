@@ -8,13 +8,10 @@ Mirrors ``HabitService`` matching heuristics but returns ranked evidence for the
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
-
-from rapidfuzz import fuzz
 
 from vestry.application.services.habit import (
     _coerce_amount,
@@ -28,6 +25,13 @@ from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     long_business_tag_label,
 )
+from vestry.ledger.transaction_text_search import (
+    extract_transaction_terms as _extract_match_terms,
+)
+from vestry.ledger.transaction_text_search import (
+    normalize_transaction_text as _normalize_match_text,
+)
+from vestry.ledger.transaction_text_search import score_transaction_text
 
 _BOOKKEEPING_LEAD = re.compile(
     r"^\s*(?:记账|记一笔|bookkeeping)\s*[:\uFF1A]?\s*",
@@ -91,41 +95,6 @@ def _extract_keywords(description: str) -> list[str]:
     if not description:
         return []
     return re.findall(r"[a-zA-Z\u4e00-\u9fff]{2,}", description.lower())
-
-
-def _normalize_match_text(raw: str) -> str:
-    text = unicodedata.normalize("NFKC", raw or "").casefold()
-    text = re.sub(r"\b\d+(?:\.\d+)?\b", " ", text)
-    text = re.sub(r"[^\w\u4e00-\u9fff]+", " ", text, flags=re.UNICODE)
-    return re.sub(r"\s+", " ", text).strip()
-
-
-def _chinese_grams(run: str) -> set[str]:
-    grams: set[str] = set()
-    if len(run) >= 2:
-        if len(run) <= 4:
-            grams.add(run)
-        for size in (2, 3):
-            for index in range(0, max(0, len(run) - size + 1)):
-                grams.add(run[index : index + size])
-    return grams
-
-
-def _extract_match_terms(raw: str) -> set[str]:
-    text = _normalize_match_text(raw)
-    if not text:
-        return set()
-
-    terms: set[str] = set()
-    for token in re.findall(r"[a-z][a-z0-9]{1,}", text):
-        terms.add(token)
-    for run in re.findall(r"[\u4e00-\u9fff]+", text):
-        terms.update(_chinese_grams(run))
-    return {term for term in terms if len(term) >= 2}
-
-
-def _token_text(terms: set[str]) -> str:
-    return " ".join(sorted(terms))
 
 
 def _amount_boost(tx_amount: Decimal | None, wanted: Decimal | None) -> float:
@@ -228,33 +197,16 @@ def _score_transaction(
     tx: Transaction,
     *,
     query_text: str,
-    query_terms: set[str],
     amount: Decimal | None,
     index: int,
     candidate_source: str,
 ) -> _ScoredTransaction:
-    tx_text = _normalize_match_text(tx.description or "")
-    tx_terms = _extract_match_terms(tx.description or "")
-    matched_terms = sorted(query_terms & tx_terms)[:8]
-
-    text_score = 0.0
-    if query_text and tx_text:
-        partial = fuzz.partial_ratio(query_text, tx_text) / 100
-        token_set = (
-            fuzz.token_set_ratio(_token_text(query_terms), _token_text(tx_terms)) / 100
-            if query_terms and tx_terms
-            else 0.0
-        )
-        overlap = (
-            min(1.0, len(matched_terms) / max(1, min(len(query_terms), 4)))
-            if query_terms
-            else 0.0
-        )
-        text_score = max(
-            partial * 0.82,
-            token_set * 0.9,
-            (overlap * 0.62) + (partial * 0.25),
-        )
+    text_result = score_transaction_text(
+        query=query_text,
+        candidate=tx.description or "",
+    )
+    matched_terms = list(text_result.matched_terms)
+    text_score = text_result.score
 
     amount_score = _amount_boost(tx.amount, amount)
     score = min(1.0, text_score + amount_score)
@@ -305,7 +257,6 @@ def rank_matching_transactions(
         _score_transaction(
             tx,
             query_text=query_text,
-            query_terms=query_terms,
             amount=amount_dec,
             index=index,
             candidate_source="provided_rows",
@@ -508,7 +459,6 @@ class BookkeepingDefaultsService:
             _score_transaction(
                 tx,
                 query_text=query_text,
-                query_terms=query_terms,
                 amount=amount_dec,
                 index=index,
                 candidate_source="recent_rows",
@@ -531,7 +481,6 @@ class BookkeepingDefaultsService:
                 _score_transaction(
                     tx,
                     query_text=query_text,
-                    query_terms=query_terms,
                     amount=amount_dec,
                     index=index,
                     candidate_source=(

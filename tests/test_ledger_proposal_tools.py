@@ -4208,6 +4208,60 @@ async def test_propose_installment_creates_single_item_group(
     assert payload["account_id"] == account_id
     assert payload["next_due_date"] == "2026-04-15"
     assert payload["tags"] == ["Fixed Expenses"]
+    assert payload["exclude_from_budget"] is False
+    assert payload["exclude_from_ei"] is False
+
+
+@pytest.mark.asyncio
+async def test_propose_installment_excludes_principal_when_source_transaction_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    account_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    category_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+    proposal_service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={},
+    )
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    result = await registry.custom_tool_handlers["propose_installment"](
+        {
+            "name": "Linked purchase plan",
+            "total_amount": 3000,
+            "original_amount": 3000,
+            "currency": "HKD",
+            "frequency": "monthly",
+            "installments_total": 3,
+            "installment_amount": 1000,
+            "start_date": "2026-04-15",
+            "account_id": account_id,
+            "category_id": category_id,
+            "tags": ["Fixed Expenses"],
+            "source_transaction_id": "11111111-1111-1111-1111-111111111111",
+            "exclude_from_budget": False,
+            "exclude_from_ei": False,
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert payload["exclude_from_budget"] is True
+    assert payload["exclude_from_ei"] is True
 
 
 @pytest.mark.asyncio
@@ -4291,6 +4345,8 @@ async def test_propose_installment_statement_conversion_uses_settle_action(
                 "statement_period_end": "2026-03-31",
                 "statement_note": "March card statement",
             },
+            "exclude_from_budget": False,
+            "exclude_from_ei": False,
         },
         session_id="sess-1",
         actor="dev-token",
@@ -4300,6 +4356,8 @@ async def test_propose_installment_statement_conversion_uses_settle_action(
     assert pg["items"][0]["action_type"] == "settle_installment"
     payload = pg["items"][0]["current_revision"]["payload"]
     assert payload["conversion_context"]["statement_note"] == "March card statement"
+    assert payload["exclude_from_budget"] is True
+    assert payload["exclude_from_ei"] is True
 
 
 @pytest.mark.asyncio

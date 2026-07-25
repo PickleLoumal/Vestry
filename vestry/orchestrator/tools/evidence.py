@@ -15,8 +15,8 @@ from vestry.agents.ledger.evidence import (
     extract_budget_plan_definition_evidence,
     extract_budget_plan_evidence,
     extract_card_statement_read_evidence,
-    extract_recent_spending_read_evidence,
     extract_subscriptions_read_evidence,
+    extract_transactions_query_evidence,
     extract_upcoming_payments_read_evidence,
 )
 from vestry.agents.quant.engine_evidence import (
@@ -109,9 +109,9 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         extractors=(extract_goal_evidence,),
         summary="Listing goals",
     ),
-    "ledger_recent_spending_read": ToolEvidenceConfig(
-        extractors=(extract_recent_spending_read_evidence,),
-        summary="Recent spending",
+    "ledger_transactions_query": ToolEvidenceConfig(
+        extractors=(extract_transactions_query_evidence,),
+        summary="Querying ledger transactions",
     ),
     "ledger_accounts_read": ToolEvidenceConfig(
         extractors=(extract_accounts_read_evidence,),

@@ -1956,6 +1956,11 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
             "installment_amount": float(contract.installment_amount),
             "fee_total": float(contract.fee_total),
             "fee_per_period": float(contract.fee_per_period),
+            # A linked source transaction already represents the purchase.
+            # Unlinked manual plans still need their scheduled payments to
+            # contribute to budget and expense/income reporting.
+            "exclude_from_budget": bool(payload.get("source_transaction_id")),
+            "exclude_from_ei": bool(payload.get("source_transaction_id")),
         }
     )
     first_due_date = date.fromisoformat(str(normalized["start_date"]))
@@ -2022,8 +2027,10 @@ async def _normalize_settle_installment_payload(
             else None
         ),
         "auto_post": command.auto_post,
-        "exclude_from_budget": command.exclude_from_budget,
-        "exclude_from_ei": command.exclude_from_ei,
+        # Statement conversion preserves the original purchase as the economic
+        # expense, so future principal must never be counted a second time.
+        "exclude_from_budget": True,
+        "exclude_from_ei": True,
         "notes": command.notes,
     }
 
@@ -2595,7 +2602,7 @@ def create_ledger_proposal_tools(
                 "ledger rows that resemble the user's bookkeeping text. Call this before "
                 "`propose_transaction` when the user did not name a payment account or category. "
                 "Do not use this to answer historical ledger questions such as 'what did I "
-                "spend this week' or 'list my recent expenses'; use `ledger_recent_spending_read` "
+                "spend this week' or 'list my recent expenses'; use `ledger_transactions_query` "
                 "for those read-only queries. "
                 "Use returned `top_account.id` / `top_category.id` in the proposal when "
                 "confidence is high or medium. Does not write to the ledger. "
@@ -3291,9 +3298,29 @@ def create_ledger_proposal_tools(
                             "statement_note": {"type": "string"},
                         },
                     },
-                    "auto_post": {"type": "boolean", "default": False},
-                    "exclude_from_budget": {"type": "boolean", "default": False},
-                    "exclude_from_ei": {"type": "boolean", "default": False},
+                    "auto_post": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": (
+                            "Include due periods when the user runs installment auto-post."
+                        ),
+                    },
+                    "exclude_from_budget": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": (
+                            "Derived by Vestry: true when an original source transaction or "
+                            "statement conversion already represents the principal."
+                        ),
+                    },
+                    "exclude_from_ei": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": (
+                            "Derived by Vestry: true when an original source transaction or "
+                            "statement conversion already represents the principal."
+                        ),
+                    },
                     "notes": {"type": "string"},
                 },
                 "required": [
