@@ -73,6 +73,16 @@ def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> 
         assert fuse in builder
 
 
+def test_python_standalone_uses_upstream_macos_architecture_names() -> None:
+    prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'arm64) PBS_ARCH="aarch64"' in prepare
+    assert 'x86_64) PBS_ARCH="x86_64"' in prepare
+    assert 'PBS_TRIPLE="${PBS_ARCH}-apple-darwin"' in prepare
+
+
 def test_desktop_main_validates_ipc_senders_and_denies_permissions() -> None:
     main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
 
