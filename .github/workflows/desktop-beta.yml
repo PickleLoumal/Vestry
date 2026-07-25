@@ -306,7 +306,8 @@ jobs:
           release_type="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo release || echo prerelease)"
           npm run electron-builder --prefix desktop -- \
             --config.publish.channel="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)" \
-            --config.publish.releaseType="$release_type"
+            --config.publish.releaseType="$release_type" \
+            --publish never
 
       - name: Validate update metadata and staged rollout
         shell: bash

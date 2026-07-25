@@ -161,6 +161,7 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "npm run build --prefix desktop" in workflow
     assert "npm run sentry:sourcemaps --prefix desktop" in workflow
     assert "npm run electron-builder --prefix desktop --" in workflow
+    assert "--publish never" in workflow
     assert "SENTRY_RENDERER_PROJECT" in workflow
     assert "SENTRY_DESKTOP_PROJECT" in workflow
     assert "CSC_LINK" in workflow
