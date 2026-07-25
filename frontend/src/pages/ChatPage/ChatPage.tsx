@@ -86,6 +86,8 @@ const SUGGESTION_ACCENT_CLASSES = [
 ] as const
 const ACTIVE_CSV_IMPORT_STORAGE_KEY = 'vestry:active-csv-import'
 const CSV_IMPORT_POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
+const COMPOSER_TRANSCRIPT_GAP_PX = 32
+const ACTIVE_COMPOSER_TRANSCRIPT_GAP_PX = 80
 const buildOnboardingGuideAnswer = (text: string, sessionId: string | null) =>
   createTransientTextAnswer({
     text,
@@ -442,43 +444,57 @@ export default function ChatPage({
     () => ({ beginLayoutChange, finishLayoutChange }),
     [beginLayoutChange, finishLayoutChange]
   )
+  // The activity pill is absolutely positioned above ChatInput, so its 48px
+  // footprint is not included in the measured composer height.
+  const composerTranscriptGapPx = isProcessing
+    ? ACTIVE_COMPOSER_TRANSCRIPT_GAP_PX
+    : COMPOSER_TRANSCRIPT_GAP_PX
 
-  const handleComposerReserveRef = useCallback((node: HTMLDivElement | null) => {
-    composerReserveObserverRef.current?.disconnect()
-    composerReserveObserverRef.current = null
-    composerReserveNodeRef.current = node
+  const handleComposerReserveRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      composerReserveObserverRef.current?.disconnect()
+      composerReserveObserverRef.current = null
+      composerReserveNodeRef.current = node
 
-    if (!node || typeof ResizeObserver === 'undefined') {
-      return
-    }
-
-    const updateReserve = () => {
-      if (isAppSidebarResizing()) {
-        composerReservePendingRef.current = true
+      if (!node || typeof ResizeObserver === 'undefined') {
         return
       }
-      composerReservePendingRef.current = false
-      const nextReserve = Math.max(104, Math.ceil(node.getBoundingClientRect().height + 32))
-      setComposerReservePx((current) => (current === nextReserve ? current : nextReserve))
-    }
 
-    updateReserve()
-    const observer = new ResizeObserver(updateReserve)
-    observer.observe(node)
-    composerReserveObserverRef.current = observer
-  }, [])
+      const updateReserve = () => {
+        if (isAppSidebarResizing()) {
+          composerReservePendingRef.current = true
+          return
+        }
+        composerReservePendingRef.current = false
+        const nextReserve = Math.max(
+          104,
+          Math.ceil(node.getBoundingClientRect().height + composerTranscriptGapPx)
+        )
+        setComposerReservePx((current) => (current === nextReserve ? current : nextReserve))
+      }
+
+      updateReserve()
+      const observer = new ResizeObserver(updateReserve)
+      observer.observe(node)
+      composerReserveObserverRef.current = observer
+    },
+    [composerTranscriptGapPx]
+  )
 
   useEffect(() => {
     const reconcileComposerReserve = () => {
       const node = composerReserveNodeRef.current
       if (!node || !composerReservePendingRef.current) return
       composerReservePendingRef.current = false
-      const nextReserve = Math.max(104, Math.ceil(node.getBoundingClientRect().height + 32))
+      const nextReserve = Math.max(
+        104,
+        Math.ceil(node.getBoundingClientRect().height + composerTranscriptGapPx)
+      )
       setComposerReservePx((current) => (current === nextReserve ? current : nextReserve))
     }
     window.addEventListener(APP_SIDEBAR_RESIZE_END_EVENT, reconcileComposerReserve)
     return () => window.removeEventListener(APP_SIDEBAR_RESIZE_END_EVENT, reconcileComposerReserve)
-  }, [])
+  }, [composerTranscriptGapPx])
 
   useEffect(
     () => () => {
