@@ -156,6 +156,87 @@ def test_use_tool_resolves_to_granted_target_and_validates_target_schema() -> No
     assert resolved.tool_def is target
 
 
+def test_use_tool_accepts_bare_name_after_versioned_discovery_grant() -> None:
+    target = ToolDef(
+        name="quant_simulate_spending",
+        input_schema={
+            "type": "object",
+            "properties": {"expense_amount": {"type": "number"}},
+            "required": ["expense_amount"],
+            "additionalProperties": False,
+        },
+        handler=_handler,
+        description_builder="Simulate one-off spend affordability.",
+        catalog=ToolCatalogSpec(
+            namespace="quant",
+            contract_version="1",
+            exposure="searchable",
+        ),
+    )
+    registry = ToolRegistry(tool_defs=(target,))
+    state = ToolRuntimeState()
+    state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest=target.schema_digest,
+            catalog_revision=registry.catalog_revision,
+            discovered_at_turn=1,
+            source="exact",
+        )
+    )
+
+    resolved = resolve_effective_tool_call(
+        call_id="call-bare",
+        wire_tool_name="use_tool",
+        wire_arguments={
+            "tool_ref": "quant_simulate_spending",
+            "arguments": {"expense_amount": 1200},
+        },
+        registry=registry,
+        runtime_state=state,
+        provider="glm",
+    )
+
+    assert resolved.effective_tool_name == "quant_simulate_spending"
+    assert resolved.tool_ref == "quant_simulate_spending@1"
+    assert resolved.arguments == {"expense_amount": 1200}
+
+
+def test_use_tool_bare_name_still_requires_discovery_grant() -> None:
+    target = ToolDef(
+        name="quant_simulate_spending",
+        input_schema={
+            "type": "object",
+            "properties": {"expense_amount": {"type": "number"}},
+            "required": ["expense_amount"],
+            "additionalProperties": False,
+        },
+        handler=_handler,
+        description_builder="Simulate one-off spend affordability.",
+        catalog=ToolCatalogSpec(
+            namespace="quant",
+            contract_version="1",
+            exposure="searchable",
+        ),
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-undiscovered",
+            wire_tool_name="use_tool",
+            wire_arguments={
+                "tool_ref": "quant_simulate_spending",
+                "arguments": {"expense_amount": 1200},
+            },
+            registry=ToolRegistry(tool_defs=(target,)),
+            runtime_state=ToolRuntimeState(),
+            provider="glm",
+        )
+
+    assert raised.value.code == "capability_not_discovered"
+    assert raised.value.details["tool_ref"] == "quant_simulate_spending@1"
+
+
 def test_direct_tool_outside_durable_admission_is_rejected() -> None:
     admitted = ToolDef(
         name="quant_get_balance",

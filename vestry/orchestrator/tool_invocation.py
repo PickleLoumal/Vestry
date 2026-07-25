@@ -63,7 +63,18 @@ def resolve_effective_tool_call(
             raise ToolInvocationResolutionError(
                 "invalid_arguments_envelope", "use_tool arguments must be a JSON object"
             )
+        # Prefer the versioned ref from tool_search. Also accept a bare
+        # canonical/alias name for searchable capabilities so a model that
+        # rediscovers the logical name after search does not fail closed as
+        # "not in catalog" — discovery grant still keys off the versioned ref.
         tool_def = registry.resolve_ref(tool_ref)
+        if tool_def is None:
+            candidate = registry.get(tool_ref)
+            if (
+                candidate is not None
+                and candidate.catalog.exposure == "searchable"
+            ):
+                tool_def = candidate
         if tool_def is None:
             raise ToolInvocationResolutionError(
                 "tool_unavailable",
@@ -82,25 +93,25 @@ def resolve_effective_tool_call(
                 ),
                 details={"tool_ref": tool_def.tool_ref},
             )
-        grant = runtime_state.capability_grant(tool_ref)
+        grant = runtime_state.capability_grant(tool_def.tool_ref)
         if grant is None:
             raise ToolInvocationResolutionError(
                 "capability_not_discovered",
                 (
-                    f"Capability {tool_ref!r} must be returned by tool_search "
-                    "before use_tool can call it."
+                    f"Capability {tool_def.tool_ref!r} must be returned by "
+                    "tool_search before use_tool can call it."
                 ),
-                details={"tool_ref": tool_ref},
+                details={"tool_ref": tool_def.tool_ref},
             )
         if grant.schema_digest != tool_def.schema_digest:
             raise ToolInvocationResolutionError(
                 "schema_changed",
                 (
-                    f"Capability {tool_ref!r} has an incompatible schema revision; "
-                    "search again and reconstruct the arguments."
+                    f"Capability {tool_def.tool_ref!r} has an incompatible "
+                    "schema revision; search again and reconstruct the arguments."
                 ),
                 details={
-                    "tool_ref": tool_ref,
+                    "tool_ref": tool_def.tool_ref,
                     "granted_schema_digest": grant.schema_digest,
                     "current_schema_digest": tool_def.schema_digest,
                     "input_schema": tool_def.input_schema,
@@ -108,6 +119,7 @@ def resolve_effective_tool_call(
                 },
             )
         provenance = grant.to_dict()
+        tool_ref = tool_def.tool_ref
     else:
         tool_def = registry.get(wire_tool_name)
         if tool_def is None:

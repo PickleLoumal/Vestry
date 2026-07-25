@@ -2408,7 +2408,11 @@ def _use_tool_def() -> ToolDef:
             "properties": {
                 "tool_ref": {
                     "type": "string",
-                    "description": "Exact versioned tool_ref returned by tool_search.",
+                    "description": (
+                        "Exact versioned tool_ref returned by tool_search "
+                        "(must include @version, e.g. quant_simulate_spending@1). "
+                        "Do not pass a bare logical tool name."
+                    ),
                 },
                 "arguments": {
                     "type": "object",

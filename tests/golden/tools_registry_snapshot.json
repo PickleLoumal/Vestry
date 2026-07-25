@@ -6225,7 +6225,7 @@
         "permission_class": "dynamic",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:7e609ea22c35dddaf1e7daab3dcd4c693f83a0207bd00567205cba0ef33ace5f",
+        "schema_digest": "sha256:903fa490b634351612ce1c3964e30bfbdcca51b584f2951920fc819d20ea32a0",
         "tool_ref": "use_tool@1"
       },
       "display": {
@@ -6270,7 +6270,7 @@
               "type": "object"
             },
             "tool_ref": {
-              "description": "Exact versioned tool_ref returned by tool_search.",
+              "description": "Exact versioned tool_ref returned by tool_search (must include @version, e.g. quant_simulate_spending@1). Do not pass a bare logical tool name.",
               "type": "string"
             }
           },

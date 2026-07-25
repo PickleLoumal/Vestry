@@ -61,11 +61,14 @@ Use `travel_recovery_plan` when you have enough posture data or user assumptions
 
 ## Tool routing
 
+Searchable tools below are not native calls: `tool_search` with the exact canonical name, then `use_tool` with the returned versioned `tool_ref` (must include `@version`). Never pass a bare logical name as `use_tool.tool_ref`.
+
 1. Destination assumptions first: user budget, booking prices, user-provided rough total budget bands, or native web-search evidence.
-2. Budget scenarios: `travel_budget_builder` for user budget + minimum/economy/comfortable.
-3. Posture: `quant_get_balance`, `quant_get_cashflow`, or `quant_deep_scan`.
-4. Explicit future assumptions: `cashflow_project_runway`; use `quant_simulate_spending` for one-off spend shocks.
-5. Scenario ranking: `travel_scenario_compare`.
-6. Recovery: `travel_recovery_plan`.
-7. FX: `market_fx_rates`.
-8. Stress/ruin analytics: `cashflow_bankruptcy_prob` only when relevant and requested.
+2. Budget scenarios (searchable): `travel_budget_builder` for user budget + minimum/economy/comfortable.
+3. Posture: direct `quant_get_balance` / `quant_get_cashflow`, or searchable `quant_deep_scan`.
+4. Explicit future assumptions (searchable): `cashflow_project_runway`; use `quant_simulate_spending` for one-off spend shocks.
+5. Scenario ranking (searchable): `travel_scenario_compare`.
+6. Recovery (searchable): `travel_recovery_plan`.
+7. FX (searchable): `market_fx_rates`.
+8. Stress/ruin analytics (searchable): `cashflow_bankruptcy_prob` only when relevant and requested.
+9. Affordability table (searchable): `travel_budget_affordability_table` for the inline GenUI comparison artifact.
