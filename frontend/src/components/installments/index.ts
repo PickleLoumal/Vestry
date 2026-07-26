@@ -1,4 +1,4 @@
-export { InstallmentSettleForm } from './InstallmentSettleForm'
+export { InstallmentCreateForm } from './InstallmentCreateForm'
 export { InstallmentConfirmationSheet } from './InstallmentConfirmationSheet'
 export { InstallmentBrandMark } from './InstallmentBrandMark'
 export { InstallmentStatRail } from './InstallmentStatRail'
@@ -6,12 +6,12 @@ export { InstallmentCards } from './InstallmentCards'
 export { InstallmentEditDialog } from './InstallmentEditDialog'
 export {
   installmentKeys,
-  type InstallmentSettlePreviewData,
-  type InstallmentSettleRequestInput,
+  type InstallmentPreviewData,
+  type InstallmentPreviewInput,
+  useCreateInstallment,
   useInstallments,
-  usePreviewInstallmentSettle,
+  usePreviewInstallment,
   useRunInstallmentAutoPost,
-  useSettleInstallment,
   useUpdateInstallment,
 } from './api'
 export {
