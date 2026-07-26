@@ -411,5 +411,6 @@ def test_export_openapi_clean_outputs_json():
     schema = json.loads(output)
     assert "/admin/reset/run" in schema["paths"]
     assert "/categories/{category_id}" in schema["paths"]
-    assert "/installments/settle" in schema["paths"]
-    assert "/installments/settle/preview" in schema["paths"]
+    assert "/installments" in schema["paths"]
+    assert "/installments/preview" in schema["paths"]
+    assert "/installments/settle" not in schema["paths"]

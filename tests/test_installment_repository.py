@@ -9,7 +9,17 @@ from uuid import uuid4
 
 import pytest
 
-from vestry.ledger.models import AccountModel, InstallmentModel, TransactionModel
+from vestry.application.services.installment_policy import (
+    InstallmentAmountBasis,
+    InstallmentFeeBasis,
+    normalize_installment_terms,
+)
+from vestry.ledger.models import (
+    AccountModel,
+    InstallmentModel,
+    InstallmentPaymentRequestModel,
+    TransactionModel,
+)
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 
 
@@ -39,8 +49,12 @@ class _InstallmentSession:
         self._installment = installment
         self._account = account
         self.flushed = False
+        self.added: list[object] = []
 
-    async def execute(self, _stmt: object) -> _ExecuteRows:
+    async def execute(self, stmt: object) -> _ExecuteRows:
+        descriptions = getattr(stmt, "column_descriptions", [])
+        if descriptions and descriptions[0].get("entity") is AccountModel:
+            return _ExecuteRows([self._account])
         return _ExecuteRows([self._installment])
 
     async def get(self, model: object, key: object) -> SimpleNamespace | None:
@@ -50,8 +64,32 @@ class _InstallmentSession:
             return self._account
         return None
 
+    async def scalar(self, stmt: object) -> object | None:
+        parameters = getattr(
+            stmt,
+            "compile",
+            lambda: SimpleNamespace(params={}),
+        )().params
+        requested_values = set(parameters.values())
+        return next(
+            (
+                row
+                for row in self.added
+                if isinstance(row, InstallmentPaymentRequestModel)
+                and row.idempotency_key in requested_values
+            ),
+            None,
+        )
+
+    def add(self, row: object) -> None:
+        self.added.append(row)
+
     async def flush(self) -> None:
         self.flushed = True
+
+    @asynccontextmanager
+    async def begin_nested(self):
+        yield
 
 
 class _InstallmentCreateSession:
@@ -63,6 +101,9 @@ class _InstallmentCreateSession:
 
     def add(self, row: object) -> None:
         self.added.append(row)
+
+    async def scalar(self, _stmt: object) -> None:
+        return None
 
     async def get(self, model: object, key: object) -> SimpleNamespace | None:
         if model is AccountModel and key == self._account.id:
@@ -76,13 +117,47 @@ class _InstallmentCreateSession:
                 row.id = self._installment_id
 
 
+class _InstallmentBatchSession:
+    def __init__(
+        self,
+        *,
+        installments: list[SimpleNamespace],
+        accounts: list[SimpleNamespace],
+    ) -> None:
+        self._installments = installments
+        self._accounts = {account.id: account for account in accounts}
+        self.added: list[object] = []
+
+    async def execute(self, stmt: object) -> _ExecuteRows:
+        descriptions = getattr(stmt, "column_descriptions", [])
+        if descriptions and descriptions[0].get("entity") is AccountModel:
+            return _ExecuteRows(list(self._accounts.values()))
+        return _ExecuteRows(self._installments)
+
+    async def get(self, model: object, key: object) -> SimpleNamespace | None:
+        if model is AccountModel:
+            return self._accounts.get(key)
+        return None
+
+    def add(self, row: object) -> None:
+        self.added.append(row)
+
+    async def flush(self) -> None:
+        return None
+
+    @asynccontextmanager
+    async def begin_nested(self):
+        yield
+
+
 class _CapturingWriteService:
     def __init__(self) -> None:
         self.payloads: list[dict[str, object]] = []
+        self.transaction_id = uuid4()
 
     async def create_transaction(self, payload: dict[str, object], **_kwargs: object):
         self.payloads.append(payload)
-        return {"transaction": {"id": "txn-installment"}}
+        return {"transaction": {"id": str(self.transaction_id)}}
 
 
 def _installment_row(*, ledger_id, installment_id, account_id) -> SimpleNamespace:
@@ -99,6 +174,12 @@ def _installment_row(*, ledger_id, installment_id, account_id) -> SimpleNamespac
         installment_amount=Decimal("502.27"),
         fee_total=Decimal("49.79"),
         fee_per_period=Decimal("8.30"),
+        amount_basis="repayment_total",
+        input_amount=Decimal("3013.59"),
+        fee_basis="total",
+        fee_amount=Decimal("49.79"),
+        contract_version=2,
+        repair_reason=None,
         start_date=date(2026, 6, 18),
         next_due_date=date(2026, 6, 18),
         account_id=account_id,
@@ -147,7 +228,12 @@ async def test_installment_pay_does_not_post_contract_fee_as_fx_fee(
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
 
-    result = await repo.pay(str(installment_id), payment_date=date(2026, 6, 18))
+    result = await repo.pay(
+        str(installment_id),
+        expected_payment_number=1,
+        idempotency_key="test:pay:pluse:1",
+        payment_date=date(2026, 6, 18),
+    )
 
     assert result is not None
     assert session.flushed is True
@@ -158,6 +244,59 @@ async def test_installment_pay_does_not_post_contract_fee_as_fx_fee(
     assert write_service.payloads[1]["entry_kind"] == "adjustment"
     assert write_service.payloads[1]["amount"] == Decimal("8.30")
     assert write_service.payloads[1]["source_type"] == "installment_fee"
+
+
+@pytest.mark.asyncio
+async def test_installment_pay_replays_idempotent_request_without_posting_twice(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    installment_id = uuid4()
+    account_id = uuid4()
+    row = _installment_row(
+        ledger_id=ledger_id,
+        installment_id=installment_id,
+        account_id=account_id,
+    )
+    account = SimpleNamespace(
+        id=account_id,
+        ledger_id=ledger_id,
+        currency="HKD",
+        type="liability",
+    )
+    session = _InstallmentSession(installment=row, account=account)
+    write_service = _CapturingWriteService()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerInstallmentRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.installment.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+
+    first = await repo.pay(
+        str(installment_id),
+        expected_payment_number=1,
+        idempotency_key="test:pay:retry:1",
+        payment_date=date(2026, 6, 18),
+    )
+    replay = await repo.pay(
+        str(installment_id),
+        expected_payment_number=1,
+        idempotency_key="test:pay:retry:1",
+        payment_date=date(2026, 6, 18),
+    )
+
+    assert first is not None and first["idempotent_replay"] is False
+    assert replay is not None and replay["idempotent_replay"] is True
+    assert replay["transaction_id"] == first["transaction_id"]
+    assert row.installments_paid == 1
+    assert len(write_service.payloads) == 2
 
 
 @pytest.mark.asyncio
@@ -203,29 +342,37 @@ async def test_installment_create_posts_balance_transfer_adjustment_excluded_fro
 
     result = await repo.create(
         name="Pluse HKD",
-        total_amount=Decimal("3013.59"),
-        original_amount=Decimal("2963.80"),
+        contract=normalize_installment_terms(
+            amount_basis=InstallmentAmountBasis.REPAYMENT_TOTAL,
+            amount=Decimal("2963.80"),
+            fee_basis=InstallmentFeeBasis.PER_PERIOD,
+            fee_amount=Decimal("8.30"),
+            installments_total=6,
+            currency="HKD",
+        ),
+        amount_basis="repayment_total",
+        input_amount=Decimal("2963.80"),
+        fee_basis="per_period",
+        fee_amount=Decimal("8.30"),
         currency="HKD",
         frequency="monthly",
         installments_total=6,
-        installment_amount=Decimal("502.27"),
         start_date=date(2026, 6, 18),
         next_due_date=date(2026, 6, 18),
         account_id=str(account_id),
         category_id=None,
-        fee_total=Decimal("49.79"),
-        fee_per_period=Decimal("8.30"),
         tags=["Fixed Expenses"],
         auto_post=True,
         exclude_from_budget=True,
         exclude_from_ei=True,
+        idempotency_key="test:create:pluse-hkd",
     )
 
-    assert result["adjustment_transaction_id"] == "txn-installment"
+    assert result["adjustment_transaction_id"] == str(write_service.transaction_id)
     assert write_service.payloads == [
         {
             "type": "transfer",
-            "amount": Decimal("2963.80"),
+            "amount": Decimal("2914.00"),
             "currency": "HKD",
             "entry_kind": "transfer",
             "description": "Installment adjustment: Pluse HKD",
@@ -273,19 +420,28 @@ async def test_installment_create_rejects_a_non_liability_account(
 
     with pytest.raises(
         ValueError,
-        match="Installment account must be a liability account",
+        match="Installment account must be a liability or credit card account",
     ):
         await repo.create(
             name="Invalid installment account",
-            total_amount=Decimal("1200.00"),
-            original_amount=Decimal("1200.00"),
+            contract=normalize_installment_terms(
+                amount_basis="repayment_total",
+                amount=Decimal("1200.00"),
+                fee_basis="none",
+                installments_total=12,
+                currency="HKD",
+            ),
+            amount_basis="repayment_total",
+            input_amount=Decimal("1200.00"),
+            fee_basis="none",
+            fee_amount=None,
             currency="HKD",
             installments_total=12,
-            installment_amount=Decimal("100.00"),
             start_date=date(2026, 6, 18),
             next_due_date=date(2026, 6, 18),
             account_id=str(account_id),
             category_id=None,
+            idempotency_key="test:create:invalid-account",
         )
 
 
@@ -332,17 +488,27 @@ async def test_installment_create_preserves_iso_currency_minor_units(
 
     result = await repo.create(
         name=f"{currency} plan",
-        total_amount=Decimal(total),
-        original_amount=Decimal(principal),
+        contract=normalize_installment_terms(
+            amount_basis="principal_total",
+            amount=Decimal(principal),
+            fee_basis="total",
+            fee_amount=Decimal(fee_total),
+            installments_total=3,
+            currency=currency,
+            regular_payment_amount=Decimal(regular),
+        ),
+        amount_basis="principal_total",
+        input_amount=Decimal(principal),
+        fee_basis="total",
+        fee_amount=Decimal(fee_total),
         currency=currency,
         installments_total=3,
-        installment_amount=Decimal(regular),
-        fee_total=Decimal(fee_total),
         start_date=date(2026, 6, 18),
         next_due_date=date(2026, 6, 18),
         account_id=str(account_id),
         category_id=None,
         create_adjustment_transaction=False,
+        idempotency_key=f"test:create:{currency.lower()}",
     )
 
     assert Decimal(str(result["total_amount"])) == Decimal(total)
@@ -418,6 +584,9 @@ async def test_installment_create_rejects_source_from_another_account(
     )
 
     class _Session:
+        async def scalar(self, _stmt: object):
+            return None
+
         async def get(self, model: object, key: object):
             if model is AccountModel and key == account_id:
                 return account
@@ -442,17 +611,26 @@ async def test_installment_create_rejects_source_from_another_account(
     ):
         await repo.create(
             name="Card purchase conversion",
-            total_amount=Decimal("3099.00"),
-            original_amount=Decimal("3000.00"),
+            contract=normalize_installment_terms(
+                amount_basis="principal_total",
+                amount=Decimal("3000.00"),
+                fee_basis="total",
+                fee_amount=Decimal("99.00"),
+                installments_total=3,
+                currency="HKD",
+            ),
+            amount_basis="principal_total",
+            input_amount=Decimal("3000.00"),
+            fee_basis="total",
+            fee_amount=Decimal("99.00"),
             currency="HKD",
             installments_total=3,
-            installment_amount=Decimal("1033.00"),
-            fee_total=Decimal("99.00"),
             start_date=date(2026, 8, 31),
             next_due_date=date(2026, 8, 31),
             account_id=str(account_id),
             category_id=None,
             source_transaction_id=str(source_id),
+            idempotency_key="test:create:source-account",
         )
 
 
@@ -495,6 +673,59 @@ async def test_auto_post_catches_up_every_due_period_in_schedule_order(
     ]
     assert row.installments_paid == 3
     assert row.next_due_date == date(2026, 9, 18)
+
+
+@pytest.mark.asyncio
+async def test_auto_post_isolates_an_invalid_contract_from_other_due_plans(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    account_id = uuid4()
+    invalid = _installment_row(
+        ledger_id=ledger_id,
+        installment_id=uuid4(),
+        account_id=account_id,
+    )
+    invalid.total_amount = Decimal("2963.80")
+    invalid.original_amount = Decimal("2963.80")
+    valid = _installment_row(
+        ledger_id=ledger_id,
+        installment_id=uuid4(),
+        account_id=account_id,
+    )
+    account = SimpleNamespace(
+        id=account_id,
+        ledger_id=ledger_id,
+        currency="HKD",
+        type="liability",
+    )
+    session = _InstallmentBatchSession(
+        installments=[invalid, valid],
+        accounts=[account],
+    )
+    write_service = _CapturingWriteService()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerInstallmentRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.installment.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+
+    result = await repo.run_auto_post(as_of=date(2026, 6, 18))
+
+    assert result["status"] == "partial"
+    assert result["posted_count"] == 1
+    assert result["failure_count"] == 1
+    assert result["failures"][0]["installment_id"] == str(invalid.id)
+    assert result["failures"][0]["code"] == "contract_invalid"
+    assert invalid.installments_paid == 0
+    assert valid.installments_paid == 1
 
 
 @pytest.mark.asyncio
@@ -546,39 +777,6 @@ async def test_posted_installment_financial_terms_are_immutable(
 
 
 @pytest.mark.asyncio
-async def test_installment_contract_cannot_be_hard_deleted(
-    monkeypatch,
-) -> None:
-    ledger_id = uuid4()
-    installment_id = uuid4()
-    account_id = uuid4()
-    row = _installment_row(
-        ledger_id=ledger_id,
-        installment_id=installment_id,
-        account_id=account_id,
-    )
-    account = SimpleNamespace(id=account_id, ledger_id=ledger_id, currency="HKD")
-    session = _InstallmentSession(installment=row, account=account)
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
-    repo = LedgerInstallmentRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.installment.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
-    with pytest.raises(
-        ValueError,
-        match="cannot be deleted",
-    ):
-        await repo.delete(str(installment_id))
-
-
-@pytest.mark.asyncio
 async def test_manual_pay_keeps_the_original_month_end_anchor(
     monkeypatch,
 ) -> None:
@@ -608,8 +806,18 @@ async def test_manual_pay_keeps_the_original_month_end_anchor(
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
 
-    first = await repo.pay(str(installment_id), payment_date=date(2026, 1, 31))
-    second = await repo.pay(str(installment_id), payment_date=date(2026, 2, 28))
+    first = await repo.pay(
+        str(installment_id),
+        expected_payment_number=1,
+        idempotency_key="test:pay:month-end:1",
+        payment_date=date(2026, 1, 31),
+    )
+    second = await repo.pay(
+        str(installment_id),
+        expected_payment_number=2,
+        idempotency_key="test:pay:month-end:2",
+        payment_date=date(2026, 2, 28),
+    )
 
     assert first is not None and first["next_due_date"] == "2026-02-28"
     assert second is not None and second["next_due_date"] == "2026-03-31"

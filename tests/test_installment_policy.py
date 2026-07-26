@@ -6,8 +6,11 @@ from decimal import Decimal
 import pytest
 
 from vestry.application.services.installment_policy import (
+    InstallmentAmountBasis,
+    InstallmentFeeBasis,
     derive_fee_inputs,
     derive_first_due_date,
+    normalize_installment_terms,
     resolve_installment_payment,
     validate_installment_contract,
 )
@@ -127,6 +130,103 @@ def test_contract_derives_principal_when_only_total_and_fee_are_known() -> None:
     )
 
     assert validated.original_amount == Decimal("3000.00")
+
+
+@pytest.mark.parametrize(
+    (
+        "amount_basis",
+        "amount",
+        "fee_basis",
+        "fee_amount",
+        "expected_total",
+        "expected_principal",
+        "expected_regular",
+    ),
+    [
+        (
+            InstallmentAmountBasis.REPAYMENT_TOTAL,
+            "2963.80",
+            InstallmentFeeBasis.PER_PERIOD,
+            "8.30",
+            "2963.80",
+            "2914.00",
+            "493.97",
+        ),
+        (
+            InstallmentAmountBasis.REPAYMENT_PER_PERIOD,
+            "493.97",
+            InstallmentFeeBasis.PER_PERIOD,
+            "8.30",
+            "2963.82",
+            "2914.02",
+            "493.97",
+        ),
+        (
+            InstallmentAmountBasis.PRINCIPAL_TOTAL,
+            "2963.80",
+            InstallmentFeeBasis.PER_PERIOD,
+            "8.30",
+            "3013.60",
+            "2963.80",
+            "502.27",
+        ),
+        (
+            InstallmentAmountBasis.PRINCIPAL_PER_PERIOD,
+            "485.67",
+            InstallmentFeeBasis.PER_PERIOD,
+            "8.30",
+            "2963.82",
+            "2914.02",
+            "493.97",
+        ),
+        (
+            InstallmentAmountBasis.PRINCIPAL_PER_PERIOD,
+            "485.67",
+            InstallmentFeeBasis.TOTAL,
+            "49.79",
+            "2963.81",
+            "2914.02",
+            "493.96",
+        ),
+    ],
+)
+def test_terms_normalization_supports_each_user_amount_contract(
+    amount_basis: InstallmentAmountBasis,
+    amount: str,
+    fee_basis: InstallmentFeeBasis,
+    fee_amount: str,
+    expected_total: str,
+    expected_principal: str,
+    expected_regular: str,
+) -> None:
+    contract = normalize_installment_terms(
+        amount_basis=amount_basis,
+        amount=Decimal(amount),
+        currency="HKD",
+        installments_total=6,
+        fee_basis=fee_basis,
+        fee_amount=Decimal(fee_amount),
+    )
+
+    assert contract.total_amount == Decimal(expected_total)
+    assert contract.original_amount == Decimal(expected_principal)
+    assert contract.installment_amount == Decimal(expected_regular)
+
+
+def test_terms_normalization_rejects_conflicting_regular_payment() -> None:
+    with pytest.raises(
+        ValueError,
+        match="regular_payment_amount conflicts with the normalized contract",
+    ):
+        normalize_installment_terms(
+            amount_basis=InstallmentAmountBasis.REPAYMENT_TOTAL,
+            amount=Decimal("2963.80"),
+            currency="HKD",
+            installments_total=6,
+            fee_basis=InstallmentFeeBasis.PER_PERIOD,
+            fee_amount=Decimal("8.30"),
+            regular_payment_amount=Decimal("502.27"),
+        )
 
 
 def test_payment_split_keeps_principal_and_fee_separate_through_last_period() -> None:
