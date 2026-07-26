@@ -115,13 +115,6 @@ jobs:
             frontend/package-lock.json
             desktop/package-lock.json
 
-      - name: Pin npm audit client
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm install --global npm@11.9.0 --no-audit --no-fund
-          test "$(npm --version)" = "11.9.0"
-
       - name: Cache deterministic desktop runtime
         id: desktop-runtime-cache
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
@@ -224,10 +217,10 @@ jobs:
           npm test --prefix desktop
           npm run typecheck:desktop-release --prefix frontend
           npm run test:desktop-release --prefix frontend
-          npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org --prefix desktop
-          npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org --prefix frontend
-          npm audit --audit-level=critical --registry=https://registry.npmjs.org --prefix desktop
-          npm audit --audit-level=critical --registry=https://registry.npmjs.org --prefix frontend
+          node desktop/scripts/audit-package-lock.mjs --lock desktop/package-lock.json --omit-dev --level high
+          node desktop/scripts/audit-package-lock.mjs --lock frontend/package-lock.json --omit-dev --level high
+          node desktop/scripts/audit-package-lock.mjs --lock desktop/package-lock.json --level critical
+          node desktop/scripts/audit-package-lock.mjs --lock frontend/package-lock.json --level critical
 
       - name: Prepare public runtime configuration
         shell: bash

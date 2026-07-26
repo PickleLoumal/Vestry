@@ -141,6 +141,88 @@ test('macOS signing never seals a bundle after a leaf signature fails', async ()
   assert.equal(attempted.includes(bundle), false)
 })
 
+test('lockfile audit keeps dev scope explicit and decodes mislabeled gzip responses', async () => {
+  const {
+    advisoriesAtOrAbove,
+    auditPackageLock,
+    buildBulkAdvisoryPayload,
+    decodeBulkAdvisoryResponse,
+  } = await loadScript('audit-package-lock.mjs')
+  const lockfile = {
+    lockfileVersion: 3,
+    packages: {
+      '': { name: '@vestry/desktop', version: '0.1.63' },
+      'node_modules/runtime-package': { version: '1.0.0' },
+      'node_modules/dev-package': { version: '2.0.0', dev: true },
+      'node_modules/@scope/tool': { version: '3.0.0', dev: true },
+      'node_modules/runtime-package/node_modules/shared': { version: '4.0.0' },
+      'node_modules/dev-package/node_modules/shared': { version: '4.1.0', dev: true },
+    },
+  }
+
+  assert.deepEqual(buildBulkAdvisoryPayload(lockfile, { omitDev: true }), {
+    'runtime-package': ['1.0.0'],
+    shared: ['4.0.0'],
+  })
+  assert.deepEqual(buildBulkAdvisoryPayload(lockfile), {
+    '@scope/tool': ['3.0.0'],
+    'dev-package': ['2.0.0'],
+    'runtime-package': ['1.0.0'],
+    shared: ['4.0.0', '4.1.0'],
+  })
+
+  const report = {
+    'dev-package': [
+      {
+        severity: 'critical',
+        title: 'Critical dev advisory',
+        url: 'https://github.com/advisories/example',
+      },
+    ],
+    shared: [{ severity: 'moderate', title: 'Moderate advisory' }],
+  }
+  const compressed = require('node:zlib').gzipSync(JSON.stringify(report))
+  assert.deepEqual(decodeBulkAdvisoryResponse(compressed), report)
+  assert.deepEqual(advisoriesAtOrAbove(report, 'critical'), [
+    {
+      packageName: 'dev-package',
+      severity: 'critical',
+      title: 'Critical dev advisory',
+      url: 'https://github.com/advisories/example',
+    },
+  ])
+  assert.throws(
+    () => advisoriesAtOrAbove({ package: [{ severity: 'unknown' }] }, 'high'),
+    /unknown severity/
+  )
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-lock-audit-'))
+  const lockPath = path.join(directory, 'package-lock.json')
+  fs.writeFileSync(lockPath, JSON.stringify(lockfile))
+  let capturedRequest
+  const result = await auditPackageLock({
+    lockPath,
+    minimumSeverity: 'critical',
+    fetchImplementation: async (url, options) => {
+      capturedRequest = { url, options }
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => compressed,
+      }
+    },
+  })
+
+  assert.equal(
+    capturedRequest.url,
+    'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk'
+  )
+  assert.equal(capturedRequest.options.headers['accept-encoding'], 'identity')
+  assert.deepEqual(JSON.parse(capturedRequest.options.body), buildBulkAdvisoryPayload(lockfile))
+  assert.equal(result.packageCount, 4)
+  assert.deepEqual(result.findings, advisoriesAtOrAbove(report, 'critical'))
+})
+
 test('release version synchronization updates every derived version', async () => {
   const { checkReleaseVersion, syncReleaseVersion } = await loadScript(
     'sync-release-version.mjs'

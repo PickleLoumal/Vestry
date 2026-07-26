@@ -313,28 +313,23 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "sync-release-version.mjs" in workflow
     assert "npm run typecheck --prefix desktop" in workflow
     assert "npm run test:desktop-release --prefix frontend" in workflow
-    assert "npm install --global npm@11.9.0 --no-audit --no-fund" in workflow
-    assert 'test "$(npm --version)" = "11.9.0"' in workflow
-    assert workflow.index("Pin npm audit client") < workflow.index(
-        "Run desktop release quality gates"
-    )
     assert "tests/test_ai_usage.py" in workflow
     assert "tests/test_telemetry_consent.py" in workflow
     assert (
-        "npm audit --omit=dev --audit-level=high "
-        "--registry=https://registry.npmjs.org --prefix desktop"
+        "node desktop/scripts/audit-package-lock.mjs "
+        "--lock desktop/package-lock.json --omit-dev --level high"
     ) in workflow
     assert (
-        "npm audit --audit-level=critical "
-        "--registry=https://registry.npmjs.org --prefix desktop"
+        "node desktop/scripts/audit-package-lock.mjs "
+        "--lock desktop/package-lock.json --level critical"
     ) in workflow
     assert (
-        "npm audit --omit=dev --audit-level=high "
-        "--registry=https://registry.npmjs.org --prefix frontend"
+        "node desktop/scripts/audit-package-lock.mjs "
+        "--lock frontend/package-lock.json --omit-dev --level high"
     ) in workflow
     assert (
-        "npm audit --audit-level=critical "
-        "--registry=https://registry.npmjs.org --prefix frontend"
+        "node desktop/scripts/audit-package-lock.mjs "
+        "--lock frontend/package-lock.json --level critical"
     ) in workflow
     assert "prepare-update-manifest.mjs" in workflow
     assert "Smoke-test packaged local runtime" in workflow
