@@ -174,7 +174,7 @@ def _accounts_fields(draft: dict[str, Any]) -> list[_FieldSnapshot]:
                 _field(
                     f"{prefix}.total",
                     step,
-                    _present(installment, "original_total_repayment_amount"),
+                    _present(installment, "amount"),
                 ),
                 _field(
                     f"{prefix}.progress",

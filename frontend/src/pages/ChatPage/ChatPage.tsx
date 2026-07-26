@@ -658,8 +658,7 @@ export default function ChatPage({
         const proposalGroup = groups[groupIndex]
         if (
           proposalGroup?.kind === 'transaction_batch' ||
-          proposalGroup?.kind === 'create_installment' ||
-          proposalGroup?.kind === 'settle_installment'
+          proposalGroup?.kind === 'create_installment'
         ) {
           return { message, proposalGroup }
         }

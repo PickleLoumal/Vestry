@@ -17,16 +17,19 @@ from typing import Any
 
 from sqlalchemy import select
 
-from vestry.application.services.installments import build_preview
+from vestry.application.services.installments import (
+    InstallmentCommand,
+    InstallmentLifecycle,
+)
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
-    InstallmentConfirmationModel,
     InstallmentModel,
     TransactionModel,
 )
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 
 KNOWN_LIABILITY_ACCOUNTS = {"京东白条", "花呗", "汇财金卡(7486)"}
@@ -91,15 +94,16 @@ class AccountSnapshot:
 @dataclass(frozen=True)
 class InstallmentContractOverride:
     name: str
-    original_amount: Decimal
-    fee_total: Decimal
+    amount_basis: str
+    amount: Decimal
+    fee_basis: str
+    fee_amount: Decimal | None
     installments_total: int
-    settle_date: date
-    first_due_date: date
-    first_payment_date: date
+    installments_paid: int
+    start_date: date
     frequency: str = "monthly"
     currency: str | None = None
-    installment_amount: Decimal | None = None
+    regular_payment_amount: Decimal | None = None
     auto_post: bool = False
     exclude_from_budget: bool = False
     exclude_from_ei: bool = False
@@ -549,17 +553,22 @@ def _normalize_installment_overrides(
     for name, payload in (overrides or {}).items():
         normalized[name] = InstallmentContractOverride(
             name=name,
-            original_amount=Decimal(str(payload["original_amount"])),
-            fee_total=Decimal(str(payload["fee_total"])),
+            amount_basis=str(payload["amount_basis"]),
+            amount=Decimal(str(payload["amount"])),
+            fee_basis=str(payload.get("fee_basis") or "none"),
+            fee_amount=(
+                Decimal(str(payload["fee_amount"]))
+                if payload.get("fee_amount") is not None
+                else None
+            ),
             installments_total=int(payload["installments_total"]),
-            settle_date=_coerce_date(payload["settle_date"]),
-            first_due_date=_coerce_date(payload["first_due_date"]),
-            first_payment_date=_coerce_date(payload["first_payment_date"]),
+            installments_paid=int(payload.get("installments_paid") or 0),
+            start_date=_coerce_date(payload["start_date"]),
             frequency=str(payload.get("frequency") or "monthly"),
             currency=str(payload["currency"]).upper() if payload.get("currency") else None,
-            installment_amount=(
-                Decimal(str(payload["installment_amount"]))
-                if payload.get("installment_amount") is not None
+            regular_payment_amount=(
+                Decimal(str(payload["regular_payment_amount"]))
+                if payload.get("regular_payment_amount") is not None
                 else None
             ),
             auto_post=bool(payload.get("auto_post", False)),
@@ -784,25 +793,6 @@ async def _apply_transaction_payload(
     return status, transaction_id
 
 
-def _installment_confirmation_snapshot(preview) -> dict[str, Any]:
-    return {
-        "summary": preview.summary,
-        "timeline": [
-            {
-                "sequence": entry.sequence,
-                "due_date": entry.due_date.isoformat(),
-                "amount": float(entry.amount),
-                "currency": entry.currency,
-                "recorded_at_settle": entry.recorded_at_settle,
-            }
-            for entry in preview.timeline
-        ],
-        "record_first_payment": preview.record_first_payment,
-        "installments_paid_after_settle": preview.installments_paid_after_settle,
-        "next_due_date": preview.next_due_date.isoformat() if preview.next_due_date else None,
-    }
-
-
 async def _apply_installment_overrides(
     *,
     ledger_id: str,
@@ -819,7 +809,7 @@ async def _apply_installment_overrides(
             matches = [
                 row
                 for row in row_lookup.get(name, [])
-                if row.tx_type == "expense" and row.tx_date == override.first_payment_date
+                if row.tx_type == "expense" and row.tx_date == override.start_date
             ]
             if not matches and row_lookup.get(name):
                 matches = [row_lookup[name][0]]
@@ -850,95 +840,41 @@ async def _apply_installment_overrides(
                 )
                 continue
 
-            currency = override.currency or tx_row.currency
-            if override.installment_amount is not None:
-                installment_amount = override.installment_amount
-            elif tx_row.amount is not None:
-                installment_amount = Decimal(str(tx_row.amount))
-            else:
-                installment_amount = (
-                    (override.original_amount + override.fee_total)
-                    / Decimal(str(override.installments_total))
-                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            total_amount = (override.original_amount + override.fee_total).quantize(
-                Decimal("0.01"),
-                rounding=ROUND_HALF_UP,
-            )
-            preview = build_preview(
-                settle_date=override.settle_date,
-                first_due_date=override.first_due_date,
-                first_payment_date=override.first_payment_date,
-                frequency=override.frequency,
-                installments_total=override.installments_total,
-                installment_amount=installment_amount,
-                name=override.name,
-                currency=currency,
-                total_amount=total_amount,
-                account_id=str(tx_row.account_id),
-                category_id=str(tx_row.category_id) if tx_row.category_id is not None else None,
-                auto_post=override.auto_post,
-                exclude_from_budget=override.exclude_from_budget,
-                exclude_from_ei=override.exclude_from_ei,
-                notes=override.notes,
-            )
-
-            installment = InstallmentModel(
-                ledger_id=tx_row.ledger_id,
-                name=override.name,
-                total_amount=total_amount,
-                original_amount=override.original_amount,
-                currency=currency,
-                frequency=override.frequency,
-                installments_total=override.installments_total,
-                installments_paid=preview.installments_paid_after_settle,
-                installment_amount=installment_amount,
-                fee_total=override.fee_total,
-                fee_per_period=(
-                    override.fee_total / Decimal(str(override.installments_total))
-                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-                start_date=override.first_due_date,
-                next_due_date=preview.next_due_date,
-                account_id=tx_row.account_id,
-                category_id=tx_row.category_id,
-                source_transaction_id=tx_row.id,
-                status=(
-                    "completed"
-                    if preview.installments_paid_after_settle >= override.installments_total
-                    else "active"
-                ),
-                auto_post=override.auto_post,
-                exclude_from_budget=override.exclude_from_budget,
-                exclude_from_ei=override.exclude_from_ei,
-                notes=override.notes,
-            )
-            session.add(installment)
-            await session.flush()
-
-            confirmation = InstallmentConfirmationModel(
-                ledger_id=installment.ledger_id,
-                installment_id=installment.id,
-                snapshot=_installment_confirmation_snapshot(preview),
-            )
-            session.add(confirmation)
-            await session.flush()
-
-            created.append(
+            command = InstallmentCommand.from_mapping(
                 {
-                    "id": str(installment.id),
-                    "name": installment.name,
-                    "original_amount": float(installment.original_amount or 0),
-                    "total_amount": float(installment.total_amount),
-                    "installments_total": installment.installments_total,
-                    "installments_paid": installment.installments_paid,
-                    "installment_amount": float(installment.installment_amount),
-                    "next_due_date": (
-                        installment.next_due_date.isoformat()
-                        if installment.next_due_date is not None
+                    "name": override.name,
+                    "amount_basis": override.amount_basis,
+                    "amount": override.amount,
+                    "fee_basis": override.fee_basis,
+                    "fee_amount": override.fee_amount,
+                    "regular_payment_amount": override.regular_payment_amount,
+                    "currency": override.currency or tx_row.currency,
+                    "frequency": override.frequency,
+                    "installments_total": override.installments_total,
+                    "installments_paid": override.installments_paid,
+                    "start_date": override.start_date,
+                    "account_id": str(tx_row.account_id),
+                    "category_id": (
+                        str(tx_row.category_id)
+                        if tx_row.category_id is not None
                         else None
                     ),
-                    "status": installment.status,
+                    "origin": "legacy_import",
+                    "origin_metadata": {
+                        "cookie_first_payment_transaction_id": str(tx_row.id)
+                    },
+                    "auto_post": override.auto_post,
+                    "exclude_from_budget": override.exclude_from_budget,
+                    "exclude_from_ei": override.exclude_from_ei,
+                    "notes": override.notes,
+                    "idempotency_key": f"cookie:installment:{tx_row.id}",
+                    "create_adjustment_transaction": False,
                 }
             )
+            installment = await InstallmentLifecycle(
+                LedgerInstallmentRepository(ledger_id=ledger_id)
+            ).create(command)
+            created.append({**installment, "status": installment["status"]})
     return created
 
 

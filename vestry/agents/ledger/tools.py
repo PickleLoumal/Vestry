@@ -21,13 +21,15 @@ from sqlalchemy import select
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.installment_policy import (
+    InstallmentAmountBasis,
+    InstallmentFeeBasis,
+    normalize_installment_terms,
     scheduled_due_date,
-    validate_installment_contract,
     validate_installment_tenor,
 )
 from vestry.application.services.installments import (
-    InstallmentSettlementCommand,
-    InstallmentSettlementService,
+    InstallmentCommand,
+    InstallmentLifecycle,
 )
 from vestry.application.services.proposal_models import grouped_tool_result
 from vestry.application.services.proposals import (
@@ -48,7 +50,6 @@ from vestry.ledger.models import AccountModel, CategoryModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.repositories.goal import LedgerGoalRepository
-from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.proposal_store import PostgresProposalStore
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
@@ -760,40 +761,19 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
     "update_subscription": ("patch",),
     "create_installment": (
         "name",
-        "total_amount",
+        "amount_basis",
+        "amount",
+        "fee_basis",
+        "fee_amount",
         "currency",
         "frequency",
         "installments_total",
-        "installment_amount",
+        "regular_payment_amount",
         "start_date",
         "account_id",
         "category_id",
         "tags",
-        "original_amount",
-        "fee_total",
-        "fee_per_period",
         "source_transaction_id",
-        "auto_post",
-        "exclude_from_budget",
-        "exclude_from_ei",
-        "notes",
-    ),
-    "settle_installment": (
-        "name",
-        "total_amount",
-        "currency",
-        "frequency",
-        "installments_total",
-        "installment_amount",
-        "fee_total",
-        "fee_per_period",
-        "settle_date",
-        "first_due_date",
-        "first_payment_date",
-        "account_id",
-        "category_id",
-        "source_transaction_id",
-        "conversion_context",
         "auto_post",
         "exclude_from_budget",
         "exclude_from_ei",
@@ -1170,40 +1150,6 @@ async def _installment_revision_content(
             "category_id": category_id,
             "category_display": _category_display_name(category_id, categories),
             "tags_display": _format_tags_line(payload.get("tags")),
-        },
-        impact_snapshot={"total_amount": payload.get("total_amount")},
-    )
-
-
-async def _installment_settlement_revision_content(
-    payload: dict[str, Any],
-    previous_revision,
-) -> ProposalRevisionContent:
-    summary = str(
-        payload.get("name") or previous_revision.summary or "Installment conversion"
-    ).strip()
-    conversion_context = payload.get("conversion_context") or {}
-    repo = LedgerTransactionRepository()
-    accounts = await repo.get_all_accounts()
-    categories = await repo.get_categories()
-    account_id = str(payload.get("account_id") or "")
-    category_id = str(payload.get("category_id") or "")
-    return ProposalRevisionContent(
-        summary=summary or "Installment conversion",
-        details={
-            "name": str(payload.get("name") or ""),
-            "currency": str(payload.get("currency") or ""),
-            "frequency": str(payload.get("frequency") or "monthly"),
-            "settle_date": str(payload.get("settle_date") or ""),
-            "first_due_date": str(payload.get("first_due_date") or ""),
-            "first_payment_date": str(payload.get("first_payment_date") or ""),
-            "account_id": account_id,
-            "account_display": _account_display_name(account_id, accounts),
-            "category_id": category_id,
-            "category_display": _category_display_name(category_id, categories),
-            "conversion_context": dict(conversion_context)
-            if isinstance(conversion_context, dict)
-            else {},
         },
         impact_snapshot={"total_amount": payload.get("total_amount")},
     )
@@ -1913,54 +1859,120 @@ async def _validate_subscription_update_patch_references(
         )
 
 
+def _normalize_installment_amounts(payload: dict[str, Any]) -> dict[str, Any]:
+    """Resolve one explicit source amount into the persisted cash contract."""
+
+    installments_total = validate_installment_tenor(int(payload["installments_total"]))
+    if payload.get("amount_basis") is not None:
+        amount_basis = InstallmentAmountBasis(str(payload["amount_basis"]))
+        if payload.get("amount") is None:
+            raise ValueError("amount is required")
+        amount = payload["amount"]
+        asserted_regular_payment = payload.get("regular_payment_amount")
+    else:
+        if payload.get("total_amount") is None:
+            raise ValueError("amount_basis and amount are required")
+        if payload.get("original_amount") is not None:
+            amount_basis = InstallmentAmountBasis.PRINCIPAL_TOTAL
+            amount = payload["original_amount"]
+        else:
+            amount_basis = InstallmentAmountBasis.REPAYMENT_TOTAL
+            amount = payload["total_amount"]
+        asserted_regular_payment = payload.get("installment_amount")
+
+    if payload.get("fee_basis") is not None:
+        fee_basis = InstallmentFeeBasis(str(payload["fee_basis"]))
+        fee_amount = payload.get("fee_amount")
+    elif payload.get("fee_total") is not None:
+        fee_basis = InstallmentFeeBasis.TOTAL
+        fee_amount = payload["fee_total"]
+    elif payload.get("fee_per_period") is not None:
+        fee_basis = InstallmentFeeBasis.PER_PERIOD
+        fee_amount = payload["fee_per_period"]
+    else:
+        fee_basis = InstallmentFeeBasis.NONE
+        fee_amount = None
+
+    contract = normalize_installment_terms(
+        amount_basis=amount_basis,
+        amount=amount,
+        installments_total=installments_total,
+        fee_basis=fee_basis,
+        fee_amount=(
+            Decimal(str(fee_amount)) if fee_amount is not None else None
+        ),
+        currency=str(payload["currency"]),
+        regular_payment_amount=(
+            Decimal(str(asserted_regular_payment))
+            if asserted_regular_payment is not None
+            else None
+        ),
+    )
+    if payload.get("total_amount") is not None and Decimal(
+        str(payload["total_amount"])
+    ) != contract.total_amount:
+        raise ValueError("total_amount conflicts with the normalized contract")
+    return {
+        **payload,
+        "amount_basis": amount_basis.value,
+        "amount": float(Decimal(str(amount))),
+        "fee_basis": fee_basis.value,
+        "fee_amount": (
+            float(Decimal(str(fee_amount))) if fee_amount is not None else None
+        ),
+        "total_amount": float(contract.total_amount),
+        "original_amount": float(contract.original_amount),
+        "installment_amount": float(contract.installment_amount),
+        "fee_total": float(contract.fee_total),
+        "fee_per_period": float(contract.fee_per_period),
+    }
+
+
 async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    if float(payload.get("total_amount", 0)) <= 0:
-        raise ValueError("total_amount must be positive")
     payload = dict(payload)
+    if not payload.get("start_date") and payload.get("first_due_date"):
+        # Read-only compatibility for proposal snapshots created before the
+        # canonical lifecycle; no current tool schema exposes first_due_date.
+        payload["start_date"] = payload["first_due_date"]
+    payload.pop("settle_date", None)
+    payload.pop("first_due_date", None)
     if not str(payload.get("currency") or "").strip():
         payload["currency"] = await _account_currency(payload.get("account_id"))
     if not str(payload.get("frequency") or "").strip():
         raise ValueError("frequency is required")
-    installments_total = validate_installment_tenor(int(payload["installments_total"]))
     await _assert_account_exists(str(payload.get("account_id") or ""))
-    if not str(payload.get("category_id") or "").strip():
+    is_statement_conversion = bool(payload.get("conversion_context"))
+    if not is_statement_conversion and not str(payload.get("category_id") or "").strip():
         raise ValueError("category_id is required")
-    await _assert_category_exists(
-        str(payload["category_id"]),
-        expected_type="expense",
-    )
+    if str(payload.get("category_id") or "").strip():
+        await _assert_category_exists(
+            str(payload["category_id"]),
+            expected_type="expense",
+        )
     date.fromisoformat(str(payload["start_date"]))
-    normalized = dict(payload)
-    normalized["tags"] = _normalize_required_installment_tags(payload.get("tags"))
-    contract = validate_installment_contract(
-        installments_total=installments_total,
-        total_amount=payload["total_amount"],
-        original_amount=payload.get("original_amount"),
-        installment_amount=payload["installment_amount"],
-        fee_total=(
-            Decimal(str(payload["fee_total"]))
-            if payload.get("fee_total") is not None
-            else None
-        ),
-        fee_per_period=(
-            Decimal(str(payload["fee_per_period"]))
-            if payload.get("fee_per_period") is not None
-            else None
-        ),
-        currency=str(payload["currency"]),
-    )
+    normalized = _normalize_installment_amounts(payload)
+    source_already_recorded = bool(payload.get("source_transaction_id")) or is_statement_conversion
     normalized.update(
         {
-            "total_amount": float(contract.total_amount),
-            "original_amount": float(contract.original_amount),
-            "installment_amount": float(contract.installment_amount),
-            "fee_total": float(contract.fee_total),
-            "fee_per_period": float(contract.fee_per_period),
+            "tags": (
+                _normalize_required_installment_tags(payload.get("tags"))
+                if not is_statement_conversion
+                else list(payload.get("tags") or [])
+            ),
             # A linked source transaction already represents the purchase.
             # Unlinked manual plans still need their scheduled payments to
             # contribute to budget and expense/income reporting.
-            "exclude_from_budget": bool(payload.get("source_transaction_id")),
-            "exclude_from_ei": bool(payload.get("source_transaction_id")),
+            "exclude_from_budget": source_already_recorded,
+            "exclude_from_ei": source_already_recorded,
+            "origin": (
+                "statement_conversion"
+                if is_statement_conversion
+                else str(payload.get("origin") or "conversation")
+            ),
+            "idempotency_key": str(
+                payload.get("idempotency_key")
+                or f"proposal:installment:{uuid.uuid4().hex}"
+            ),
         }
     )
     first_due_date = date.fromisoformat(str(normalized["start_date"]))
@@ -1977,62 +1989,10 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
     ):
         raise ValueError(
             "next_due_date is derived from start_date and installments_paid"
-        )
+    )
     normalized["next_due_date"] = derived_next_due_date.isoformat()
+    InstallmentCommand.from_mapping(normalized)
     return normalized
-
-
-async def _normalize_settle_installment_payload(
-    payload: dict[str, Any],
-) -> dict[str, Any]:
-    payload = dict(payload)
-    if not str(payload.get("currency") or "").strip():
-        payload["currency"] = await _account_currency(payload.get("account_id"))
-    command = InstallmentSettlementCommand.from_mapping(payload)
-    await _assert_account_exists(command.account_id)
-    if command.category_id:
-        await _assert_category_exists(
-            command.category_id,
-            expected_type="expense",
-        )
-    return {
-        "name": command.name,
-        "total_amount": float(command.total_amount),
-        "original_amount": float(command.original_amount)
-        if command.original_amount is not None
-        else None,
-        "currency": command.currency,
-        "frequency": command.frequency,
-        "installments_total": command.installments_total,
-        "installment_amount": float(command.installment_amount),
-        "fee_total": float(command.fee_total)
-        if command.fee_total is not None
-        else None,
-        "fee_per_period": float(command.fee_per_period)
-        if command.fee_per_period is not None
-        else None,
-        "settle_date": command.settle_date.isoformat(),
-        "first_due_date": command.first_due_date.isoformat(),
-        "first_payment_date": (
-            command.first_payment_date.isoformat()
-            if command.first_payment_date is not None
-            else None
-        ),
-        "account_id": command.account_id,
-        "category_id": command.category_id,
-        "source_transaction_id": command.source_transaction_id,
-        "conversion_context": (
-            command.conversion_context.to_dict()
-            if command.conversion_context is not None
-            else None
-        ),
-        "auto_post": command.auto_post,
-        # Statement conversion preserves the original purchase as the economic
-        # expense, so future principal must never be counted a second time.
-        "exclude_from_budget": True,
-        "exclude_from_ei": True,
-        "notes": command.notes,
-    }
 
 
 async def _normalize_create_goal_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -2421,56 +2381,9 @@ def create_default_proposal_service() -> ProposalService:
         return {"success": True}
 
     async def _create_installment(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerInstallmentRepository()
-        return await repo.create(
-            name=str(payload["name"]),
-            total_amount=Decimal(str(payload["total_amount"])),
-            currency=str(payload.get("currency") or ""),
-            frequency=str(payload.get("frequency") or "monthly"),
-            installments_total=int(payload["installments_total"]),
-            installment_amount=Decimal(str(payload["installment_amount"])),
-            start_date=date.fromisoformat(str(payload["start_date"])),
-            next_due_date=(
-                date.fromisoformat(str(payload["next_due_date"]))
-                if payload.get("next_due_date") is not None
-                else None
-            ),
-            account_id=str(payload["account_id"]),
-            category_id=(
-                str(payload["category_id"])
-                if payload.get("category_id") is not None
-                else None
-            ),
-            original_amount=(
-                Decimal(str(payload["original_amount"]))
-                if payload.get("original_amount") is not None
-                else None
-            ),
-            fee_total=(
-                Decimal(str(payload["fee_total"]))
-                if payload.get("fee_total") is not None
-                else None
-            ),
-            fee_per_period=(
-                Decimal(str(payload["fee_per_period"]))
-                if payload.get("fee_per_period") is not None
-                else None
-            ),
-            source_transaction_id=(
-                str(payload["source_transaction_id"])
-                if payload.get("source_transaction_id") is not None
-                else None
-            ),
-            tags=list(payload.get("tags") or []),
-            auto_post=bool(payload.get("auto_post", False)),
-            exclude_from_budget=bool(payload.get("exclude_from_budget", False)),
-            exclude_from_ei=bool(payload.get("exclude_from_ei", False)),
-            notes=str(payload["notes"]) if payload.get("notes") is not None else None,
+        return await InstallmentLifecycle().create(
+            InstallmentCommand.from_mapping(payload)
         )
-
-    async def _settle_installment(payload: dict[str, Any]) -> dict[str, Any]:
-        service = InstallmentSettlementService()
-        return await service.settle(InstallmentSettlementCommand.from_mapping(payload))
 
     async def _create_goal(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerGoalRepository()
@@ -2536,7 +2449,6 @@ def create_default_proposal_service() -> ProposalService:
             "resume_subscription": _resume_subscription,
             "delete_subscription": _delete_subscription,
             "create_installment": _create_installment,
-            "settle_installment": _settle_installment,
             "create_goal": _create_goal,
             "update_goal": _update_goal,
             "contribute_goal_funds": _contribute_goal_funds,
@@ -2548,7 +2460,6 @@ def create_default_proposal_service() -> ProposalService:
             "create_subscription": _subscription_revision_content,
             "update_subscription": _subscription_update_revision_content,
             "create_installment": _installment_revision_content,
-            "settle_installment": _installment_settlement_revision_content,
             "create_goal": _goal_revision_content,
             "update_goal": _goal_revision_content,
             "contribute_goal_funds": _goal_contribution_revision_content,
@@ -2560,7 +2471,6 @@ def create_default_proposal_service() -> ProposalService:
             "create_subscription": _normalize_subscription_payload,
             "update_subscription": _normalize_update_subscription_payload,
             "create_installment": _normalize_installment_payload,
-            "settle_installment": _normalize_settle_installment_payload,
             "create_goal": _normalize_create_goal_payload,
             "update_goal": _normalize_update_goal_payload,
             "contribute_goal_funds": _normalize_goal_contribution_payload,
@@ -3244,17 +3154,27 @@ def create_ledger_proposal_tools(
                 "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo "
                 "this as installation in finance chat) that requires explicit user approval before "
                 "execution. Support both manual plan creation and statement-level conversion. "
-                "`total_amount` is contractual repayment (principal plus all fees); "
-                "`original_amount` is principal. Manual setup needs `name`, `total_amount`, "
-                "`currency`, `frequency`, "
-                "`installments_total`, `installment_amount`, `start_date`, `account_id`, "
+                "Always preserve the meaning of the user's amount with `amount_basis`: "
+                "`repayment_total` means the amount already includes all fees; "
+                "`repayment_per_period` means one ordinary payment already includes its fee; "
+                "`principal_total` means total principal before fees; "
+                "`principal_per_period` means principal in one ordinary period. "
+                "`amount` is interpreted only according to that basis. Supply either "
+                "`fee_basis=total` with the one total fee, or `fee_basis=per_period` "
+                "with the one ordinary-period fee. Use `fee_basis=none` only when the "
+                "contract has no fee. `fee_amount` is interpreted only by `fee_basis`. "
+                "`regular_payment_amount` is optional and must only confirm an amount explicitly "
+                "given by the user; Vestry derives it otherwise. Manual setup needs `name`, "
+                "`amount_basis`, `amount`, `currency`, `frequency`, "
+                "`installments_total`, `start_date`, `account_id`, "
                 "`category_id`, and `tags`. `start_date` is the first contractual due date, "
                 "not a purchase or signing date. Do not default currency/frequency/category/tags; "
                 "ask first. `next_due_date` is derived from the first due anchor, frequency, "
                 "and paid count; do not ask the user for it. "
-                "Statement conversion should "
-                "carry `conversion_context` plus `settle_date` and `first_due_date`; "
-                "`first_payment_date` is optional. Use bank-style preset tenors only: 3 / 6 / 12 / "
+                "Statement conversion is the same create action with "
+                "`conversion_context`; `start_date` remains the first contractual due "
+                "date and `first_payment_date` optionally records payment 1 atomically. "
+                "Use bank-style preset tenors only: 3 / 6 / 12 / "
                 "24. When details are missing, use ask_user_question for every missing installment "
                 "intake field, including name, computed amount/date options, and finite account/category/"
                 "tag choices. For name, offer sensible title suggestions and rely on the UI custom input "
@@ -3264,7 +3184,33 @@ def create_ledger_proposal_tools(
                 "type": "object",
                 "properties": {
                     "name": {"type": "string"},
-                    "total_amount": {"type": "number"},
+                    "amount_basis": {
+                        "type": "string",
+                        "enum": [
+                            "repayment_total",
+                            "repayment_per_period",
+                            "principal_total",
+                            "principal_per_period",
+                        ],
+                        "description": (
+                            "Accounting meaning of amount. repayment values already include fees."
+                        ),
+                    },
+                    "amount": {
+                        "type": "number",
+                        "description": "User-stated amount interpreted by amount_basis.",
+                    },
+                    "fee_basis": {
+                        "type": "string",
+                        "enum": ["none", "total", "per_period"],
+                        "description": "Meaning of the one authoritative fee amount.",
+                    },
+                    "fee_amount": {
+                        "type": "number",
+                        "description": (
+                            "Required for total or per_period fee basis; omitted for none."
+                        ),
+                    },
                     "currency": {"type": "string"},
                     "frequency": {
                         "type": "string",
@@ -3277,17 +3223,18 @@ def create_ledger_proposal_tools(
                             "preset values: 3, 6, 12, 24."
                         ),
                     },
-                    "installment_amount": {"type": "number"},
+                    "regular_payment_amount": {
+                        "type": "number",
+                        "description": (
+                            "Optional user-stated ordinary cash payment; used only as a "
+                            "consistency check."
+                        ),
+                    },
                     "start_date": {"type": "string"},
-                    "settle_date": {"type": "string"},
-                    "first_due_date": {"type": "string"},
                     "first_payment_date": {"type": "string"},
                     "account_id": {"type": "string"},
                     "category_id": {"type": "string"},
                     "tags": {"type": "array", "items": {"type": "string"}},
-                    "original_amount": {"type": "number"},
-                    "fee_total": {"type": "number"},
-                    "fee_per_period": {"type": "number"},
                     "source_transaction_id": {"type": "string"},
                     "conversion_context": {
                         "type": "object",
@@ -3325,11 +3272,13 @@ def create_ledger_proposal_tools(
                 },
                 "required": [
                     "name",
-                    "total_amount",
+                    "amount_basis",
+                    "amount",
+                    "fee_basis",
                     "currency",
                     "frequency",
                     "installments_total",
-                    "installment_amount",
+                    "start_date",
                     "account_id",
                 ],
                 "additionalProperties": False,
@@ -3936,8 +3885,11 @@ def create_ledger_proposal_tools(
             _accounts,
             _categories,
         ) = await _resolve_installment_references(arguments)
-        if float(resolved_arguments.get("total_amount", 0)) <= 0:
-            raise ValueError("total_amount must be positive")
+        if (
+            resolved_arguments.get("amount") is None
+            and resolved_arguments.get("total_amount") is None
+        ):
+            raise ValueError("amount_basis and amount are required")
         if not str(resolved_arguments.get("frequency") or "").strip():
             raise ValueError("frequency is required")
         await _assert_account_exists(str(resolved_arguments.get("account_id") or ""))
@@ -3946,75 +3898,61 @@ def create_ledger_proposal_tools(
                 str(resolved_arguments["category_id"]),
                 expected_type="expense",
             )
-        is_statement_conversion = bool(resolved_arguments.get("conversion_context"))
-        if is_statement_conversion:
-            resolved_arguments = await _normalize_settle_installment_payload(
-                resolved_arguments
-            )
-            action_type = "settle_installment"
-            kind = "settle_installment"
-            title = "1 installment conversion ready"
-            group_summary = (
-                "Review and approve the installment conversion in the proposal card."
-            )
-            tool_summary = "Create installment conversion proposal"
-            details = {
-                "name": str(resolved_arguments.get("name") or ""),
-                "currency": str(resolved_arguments.get("currency") or ""),
-                "frequency": str(resolved_arguments.get("frequency") or "monthly"),
-                "settle_date": str(resolved_arguments.get("settle_date") or ""),
-                "first_due_date": str(resolved_arguments.get("first_due_date") or ""),
-                "first_payment_date": str(
-                    resolved_arguments.get("first_payment_date") or ""
-                ),
-                "account_id": str(resolved_arguments.get("account_id") or ""),
-                "account_display": _account_display_name(
-                    str(resolved_arguments.get("account_id") or ""),
-                    _accounts,
-                ),
-                "category_id": str(resolved_arguments.get("category_id") or ""),
-                "category_display": _category_display_name(
-                    str(resolved_arguments.get("category_id") or ""),
-                    _categories,
-                ),
-                "conversion_context": dict(
-                    resolved_arguments.get("conversion_context") or {}
-                ),
-            }
-        else:
-            resolved_arguments = await _normalize_installment_payload(
-                resolved_arguments
-            )
-            action_type = "create_installment"
-            kind = "create_installment"
-            title = "1 installment ready"
-            group_summary = "Review and approve the installment in the proposal card."
-            tool_summary = "Create installment proposal"
-            details = {
-                "name": str(resolved_arguments.get("name") or ""),
-                "currency": str(resolved_arguments.get("currency") or ""),
-                "frequency": str(resolved_arguments.get("frequency") or "monthly"),
-                "total_amount": resolved_arguments.get("total_amount"),
-                "original_amount": resolved_arguments.get("original_amount"),
-                "installments_total": resolved_arguments.get("installments_total"),
-                "installments_paid": resolved_arguments.get("installments_paid"),
-                "installment_amount": resolved_arguments.get("installment_amount"),
-                "fee_total": resolved_arguments.get("fee_total"),
-                "fee_per_period": resolved_arguments.get("fee_per_period"),
-                "start_date": str(resolved_arguments.get("start_date") or ""),
-                "next_due_date": str(resolved_arguments.get("next_due_date") or ""),
-                "account_id": str(resolved_arguments.get("account_id") or ""),
-                "account_display": _account_display_name(
-                    str(resolved_arguments.get("account_id") or ""),
-                    _accounts,
-                ),
-                "category_id": str(resolved_arguments.get("category_id") or ""),
-                "category_display": _category_display_name(
-                    str(resolved_arguments.get("category_id") or ""),
-                    _categories,
-                ),
-                "tags_display": _format_tags_line(resolved_arguments.get("tags")),
-            }
+        resolved_arguments = await _normalize_installment_payload(
+            resolved_arguments
+        )
+        is_statement_conversion = (
+            resolved_arguments.get("origin") == "statement_conversion"
+        )
+        action_type = "create_installment"
+        kind = "create_installment"
+        title = (
+            "1 installment conversion ready"
+            if is_statement_conversion
+            else "1 installment ready"
+        )
+        group_summary = (
+            "Review and approve the installment conversion in the proposal card."
+            if is_statement_conversion
+            else "Review and approve the installment in the proposal card."
+        )
+        tool_summary = (
+            "Create installment conversion proposal"
+            if is_statement_conversion
+            else "Create installment proposal"
+        )
+        details = {
+            "name": str(resolved_arguments.get("name") or ""),
+            "currency": str(resolved_arguments.get("currency") or ""),
+            "frequency": str(resolved_arguments.get("frequency") or "monthly"),
+            "origin": str(resolved_arguments.get("origin") or ""),
+            "repayment_total": resolved_arguments.get("total_amount"),
+            "principal_total": resolved_arguments.get("original_amount"),
+            "installments_total": resolved_arguments.get("installments_total"),
+            "installments_paid": resolved_arguments.get("installments_paid"),
+            "regular_payment_amount": resolved_arguments.get("installment_amount"),
+            "fee_total": resolved_arguments.get("fee_total"),
+            "fee_per_period": resolved_arguments.get("fee_per_period"),
+            "start_date": str(resolved_arguments.get("start_date") or ""),
+            "next_due_date": str(resolved_arguments.get("next_due_date") or ""),
+            "first_payment_date": str(
+                resolved_arguments.get("first_payment_date") or ""
+            ),
+            "account_id": str(resolved_arguments.get("account_id") or ""),
+            "account_display": _account_display_name(
+                str(resolved_arguments.get("account_id") or ""),
+                _accounts,
+            ),
+            "category_id": str(resolved_arguments.get("category_id") or ""),
+            "category_display": _category_display_name(
+                str(resolved_arguments.get("category_id") or ""),
+                _categories,
+            ),
+            "tags_display": _format_tags_line(resolved_arguments.get("tags")),
+            "conversion_context": dict(
+                resolved_arguments.get("conversion_context") or {}
+            ),
+        }
         return await _grouped_single_item_result(
             context=context,
             action_type=action_type,

@@ -1024,7 +1024,7 @@ async def test_payment_occurrences_maps_installment_paid_sequence() -> None:
                 "installment_amount": 500.0,
                 "currency": "HKD",
                 "frequency": "monthly",
-                "installments_total": 5,
+                "installments_total": 6,
                 "installments_paid": 2,
                 "start_date": "2026-04-01",
                 "next_due_date": "2026-06-01",
@@ -1050,14 +1050,17 @@ async def test_payment_occurrences_maps_installment_paid_sequence() -> None:
         )
         for item in items
     ] == [
-        ("2026-04-01", "posted", 1, 5),
-        ("2026-05-01", "posted", 2, 5),
-        ("2026-06-01", "overdue", 3, 5),
-        ("2026-07-01", "due", 4, 5),
-        ("2026-08-01", "due", 5, 5),
+        ("2026-04-01", "posted", 1, 6),
+        ("2026-05-01", "posted", 2, 6),
+        ("2026-06-01", "overdue", 3, 6),
+        ("2026-07-01", "due", 4, 6),
+        ("2026-08-01", "due", 5, 6),
+        ("2026-09-01", "due", 6, 6),
     ]
     assert all(item["source_type"] == "installment" for item in items)
     assert items[2]["transaction_id"] is None
+
+
 @pytest.mark.parametrize(
     ("amount", "currency", "expected"),
     [

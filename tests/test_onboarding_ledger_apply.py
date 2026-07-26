@@ -383,13 +383,13 @@ async def test_completion_preserves_installment_contract_and_schedule_anchor() -
                     "draft_id": "installment-draft-1",
                     "credit_card_draft_id": "card-1",
                     "name": "Laptop",
-                    "original_total_repayment_amount": 309.9,
-                    "original_purchase_amount": 300,
-                    "fee_total": 9.9,
+                    "amount_basis": "principal_total",
+                    "amount": 300,
+                    "fee_basis": "total",
+                    "fee_amount": 9.9,
                     "installments_total": 3,
                     "installments_paid": 1,
-                    "installment_amount": 103.3,
-                    "first_due_date": "2026-01-31",
+                    "start_date": "2026-01-31",
                     "next_due_date": "2026-02-28",
                 }
             ],
@@ -400,9 +400,9 @@ async def test_completion_preserves_installment_contract_and_schedule_anchor() -
 
     assert created == ["installment-1"]
     assert installments.create_kwargs is not None
-    assert installments.create_kwargs["total_amount"] == Decimal("309.9")
-    assert installments.create_kwargs["original_amount"] == Decimal("300")
-    assert installments.create_kwargs["fee_total"] == Decimal("9.9")
+    assert installments.create_kwargs["contract"].total_amount == Decimal("309.900")
+    assert installments.create_kwargs["contract"].original_amount == Decimal("300.000")
+    assert installments.create_kwargs["contract"].fee_total == Decimal("9.900")
     assert installments.create_kwargs["currency"] == "KWD"
     assert installments.create_kwargs["start_date"] == date(2026, 1, 31)
     assert installments.create_kwargs["next_due_date"] == date(2026, 2, 28)

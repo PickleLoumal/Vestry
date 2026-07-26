@@ -11,10 +11,20 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from vestry.application.services.installment_policy import (
+    InstallmentAmountBasis,
+    InstallmentFeeBasis,
     derive_first_due_date,
+    normalize_installment_terms,
     scheduled_due_date,
     validate_installment_tenor,
 )
@@ -253,12 +263,25 @@ class InstallmentDraft(_DraftModel):
     draft_id: str = Field(min_length=1, max_length=128)
     credit_card_draft_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=255)
-    original_total_repayment_amount: float = Field(gt=0)
-    original_purchase_amount: float | None = Field(default=None, gt=0)
-    fee_total: float | None = Field(default=None, ge=0)
+    amount_basis: Literal[
+        "repayment_total",
+        "repayment_per_period",
+        "principal_total",
+        "principal_per_period",
+    ]
+    amount: float = Field(gt=0)
+    fee_basis: Literal["none", "total", "per_period"]
+    fee_amount: float | None = Field(default=None, ge=0)
     installments_total: int = Field(gt=0, le=600)
     installments_paid: int = Field(ge=0)
-    first_due_date: date | None = None
+    start_date: date | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "start_date",
+            "first_due_date",
+            "first_payment_due_date",
+        ),
+    )
     next_due_date: date
 
     @model_validator(mode="after")
@@ -266,27 +289,12 @@ class InstallmentDraft(_DraftModel):
         validate_installment_tenor(self.installments_total)
         if self.installments_paid >= self.installments_total:
             raise ValueError("an onboarding installment must have payments remaining")
-        contract_total = Decimal(str(self.original_total_repayment_amount))
-        principal = (
-            Decimal(str(self.original_purchase_amount))
-            if self.original_purchase_amount is not None
-            else None
-        )
-        fee = Decimal(str(self.fee_total)) if self.fee_total is not None else None
-        if principal is None and fee is None:
-            principal, fee = contract_total, Decimal("0")
-        elif principal is None:
-            principal = contract_total - (fee or Decimal("0"))
-        elif fee is None:
-            fee = contract_total - principal
-        if principal <= 0 or fee < 0 or principal + fee != contract_total:
-            raise ValueError(
-                "original total repayment must equal principal plus fee"
-            )
-        self.original_purchase_amount = float(principal)
-        self.fee_total = float(fee)
+        if self.fee_basis == "none" and self.fee_amount not in {None, 0}:
+            raise ValueError("fee_amount must be omitted when fee_basis is none")
+        if self.fee_basis != "none" and self.fee_amount is None:
+            raise ValueError("fee_amount is required when the installment has a fee")
 
-        anchor = self.first_due_date or derive_first_due_date(
+        anchor = self.start_date or derive_first_due_date(
             next_due_date=self.next_due_date,
             frequency="monthly",
             installments_paid=self.installments_paid,
@@ -297,20 +305,35 @@ class InstallmentDraft(_DraftModel):
             payment_number=self.installments_paid + 1,
         ) != self.next_due_date:
             raise ValueError(
-                "next_due_date must follow first_due_date and installments_paid"
+                "next_due_date must follow start_date and installments_paid"
             )
-        self.first_due_date = anchor
+        self.start_date = anchor
         return self
 
-    def to_application_payload(self) -> dict[str, Any]:
-        installment_amount = (
-            self.original_total_repayment_amount / self.installments_total
+    def to_application_payload(self, *, currency: str) -> dict[str, Any]:
+        contract = normalize_installment_terms(
+            amount_basis=InstallmentAmountBasis(self.amount_basis),
+            amount=Decimal(str(self.amount)),
+            fee_basis=InstallmentFeeBasis(self.fee_basis),
+            fee_amount=(
+                Decimal(str(self.fee_amount))
+                if self.fee_amount is not None
+                else None
+            ),
+            currency=currency,
+            installments_total=self.installments_total,
+        )
+        paid_amount = (
+            contract.installment_amount * Decimal(self.installments_paid)
         )
         return {
             **self.model_dump(mode="json"),
-            "installment_amount": installment_amount,
-            "remaining_amount": installment_amount
-            * (self.installments_total - self.installments_paid),
+            "repayment_total": float(contract.total_amount),
+            "principal_total": float(contract.original_amount),
+            "fee_total": float(contract.fee_total),
+            "fee_per_period": float(contract.fee_per_period),
+            "regular_payment_amount": float(contract.installment_amount),
+            "remaining_amount": float(contract.total_amount - paid_amount),
         }
 
 
@@ -371,13 +394,21 @@ class AccountsDraft(_DraftModel):
         return self
 
     def to_application_payload(self) -> dict[str, Any]:
+        currency_by_card = {
+            row.draft_id: row.currency_code for row in self.credit_cards
+        }
         return {
             "cash_accounts": [
                 row.model_dump(mode="json") for row in self.cash_accounts
             ],
             "has_credit_cards": self.has_credit_cards,
             "credit_cards": [row.model_dump(mode="json") for row in self.credit_cards],
-            "installments": [row.to_application_payload() for row in self.installments],
+            "installments": [
+                row.to_application_payload(
+                    currency=currency_by_card[row.credit_card_draft_id]
+                )
+                for row in self.installments
+            ],
             "has_subscriptions": self.has_subscriptions,
             "subscriptions": [
                 row.model_dump(mode="json") for row in self.subscriptions

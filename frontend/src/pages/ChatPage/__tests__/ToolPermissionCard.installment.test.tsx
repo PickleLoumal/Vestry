@@ -163,7 +163,8 @@ describe('ToolPermissionCard.installment', () => {
       />
     )
 
-    expect(screen.getByText('•••• 3197 Pluse HKD')).toBeInTheDocument()
+    expect(screen.getByText('Pluse HKD')).toBeInTheDocument()
+    expect(screen.getByText('•••• 3197')).toBeInTheDocument()
     expect(container.querySelector('[data-card-network="unionpay"]')).not.toBeNull()
     expect(screen.queryByText(/[*]{4}/)).not.toBeInTheDocument()
   })

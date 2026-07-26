@@ -12,6 +12,10 @@ from typing import Any
 
 from sqlalchemy import text
 
+from vestry.application.services.installments import (
+    InstallmentCommand,
+    InstallmentLifecycle,
+)
 from vestry.ledger.db import session_scope
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
@@ -388,32 +392,37 @@ class LedgerOnboardingCompletionApplier:
         repo = self._installment_repository_factory(owner_user_id=owner_user_id)
         ids: list[str] = []
         for row in draft["installments"]:
-            created = await repo.create(
-                name=row["name"],
-                total_amount=Decimal(str(row["original_total_repayment_amount"])),
-                original_amount=Decimal(str(row["original_purchase_amount"])),
-                fee_total=Decimal(str(row["fee_total"])),
-                currency=next(
-                    card["currency_code"]
-                    for card in draft["credit_cards"]
-                    if card["draft_id"] == row["credit_card_draft_id"]
-                ),
-                frequency="monthly",
-                installments_total=row["installments_total"],
-                installments_paid=row["installments_paid"],
-                installment_amount=Decimal(str(row["installment_amount"])),
-                start_date=date.fromisoformat(row["first_due_date"]),
-                next_due_date=date.fromisoformat(row["next_due_date"]),
-                account_id=account_by_draft[row["credit_card_draft_id"]],
-                category_id=None,
-                auto_post=True,
-                exclude_from_budget=True,
-                exclude_from_ei=False,
-                onboarding_idempotency_key=(
-                    f"{idempotency_key}:installment:{row['draft_id']}"
-                ),
-                create_adjustment_transaction=False,
+            currency = next(
+                card["currency_code"]
+                for card in draft["credit_cards"]
+                if card["draft_id"] == row["credit_card_draft_id"]
             )
+            command = InstallmentCommand.from_mapping(
+                {
+                    "name": row["name"],
+                    "amount_basis": row["amount_basis"],
+                    "amount": row["amount"],
+                    "fee_basis": row["fee_basis"],
+                    "fee_amount": row.get("fee_amount"),
+                    "currency": currency,
+                    "frequency": "monthly",
+                    "installments_total": row["installments_total"],
+                    "installments_paid": row["installments_paid"],
+                    "start_date": row["start_date"],
+                    "next_due_date": row["next_due_date"],
+                    "account_id": account_by_draft[row["credit_card_draft_id"]],
+                    "category_id": None,
+                    "auto_post": True,
+                    "exclude_from_budget": True,
+                    "exclude_from_ei": False,
+                    "idempotency_key": (
+                        f"{idempotency_key}:installment:{row['draft_id']}"
+                    ),
+                    "origin": "onboarding",
+                    "create_adjustment_transaction": False,
+                }
+            )
+            created = await InstallmentLifecycle(repo).create(command)
             ids.append(str(created["id"]))
         return ids
 

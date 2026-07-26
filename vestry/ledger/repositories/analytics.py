@@ -15,8 +15,14 @@ from typing import Any, Literal
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import aliased
 
+from vestry.application.services.installment_policy import (
+    scheduled_installment_amount,
+)
+from vestry.domain.financial_metrics import LiquidityCoverage, MetricAvailability
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
+from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.db import initialize_ledger_engine, session_scope
 from vestry.ledger.models import (
     AccountModel,
@@ -44,9 +50,6 @@ from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     row_matches_business_tag_filter,
 )
-from vestry.ledger.business_date import ledger_business_date
-from vestry.ledger.currencies import quantize_currency_amount
-from vestry.domain.financial_metrics import LiquidityCoverage, MetricAvailability
 
 
 def _tags_match_untagged_filter(tags: list[str] | None) -> bool:
@@ -1053,8 +1056,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             counted = 0
             while due <= end and counted < remaining:
                 if due >= start:
-                    amount = Decimal(str(row.installment_amount or 0)) + Decimal(
-                        str(row.fee_per_period or 0)
+                    amount = scheduled_installment_amount(
+                        total_amount=Decimal(str(row.total_amount or 0)),
+                        regular_amount=Decimal(str(row.installment_amount or 0)),
+                        installments_total=int(row.installments_total or 0),
+                        payment_number=int(row.installments_paid or 0) + counted + 1,
+                        currency=row.currency,
                     )
                     total += await self._convert_to_base(
                         amount=amount,

@@ -230,7 +230,9 @@ const populatedState: OnboardingState = {
           {
             name: 'MacBook Pro',
             credit_card_draft_id: 'card-hsbc-visa',
-            original_total_repayment_amount: 18_999,
+            amount_basis: 'repayment_total',
+            amount: 18_999,
+            fee_basis: 'none',
             installments_paid: 7,
             installments_total: 12,
           },

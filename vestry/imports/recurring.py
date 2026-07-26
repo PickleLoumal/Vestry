@@ -14,6 +14,7 @@ from itertools import pairwise
 from statistics import median
 from typing import Any
 
+from vestry.application.services.installment_policy import validate_installment_tenor
 from vestry.imports.contracts import CsvImportRow, CsvImportSession
 from vestry.imports.matching import ExistingTransaction
 from vestry.logging import get_logger
@@ -28,10 +29,12 @@ _RECURRING_COMMON_REVIEW_FIELDS = (
     "billing_anchor_date",
 )
 _RECURRING_INSTALLMENT_REVIEW_FIELDS = (
-    "installment_amount",
+    "amount_basis",
+    "amount",
+    "fee_basis",
+    "fee_amount",
     "installments_total",
     "installments_paid",
-    "total_amount",
 )
 
 
@@ -383,8 +386,7 @@ def normalize_recurring_review(
             total = int(raw_total)
         except (TypeError, ValueError) as exc:
             raise ValueError("installments_total must use a whole number") from exc
-        if total < 2:
-            raise ValueError("installments_total must be at least 2")
+        validate_installment_tenor(total)
         normalized["installments_total"] = total
     elif "installments_total" in confirmed:
         raise ValueError("installments_total is required")
@@ -398,26 +400,45 @@ def normalize_recurring_review(
         normalized["installments_paid"] = paid
     elif "installments_paid" in confirmed:
         raise ValueError("installments_paid is required")
-    for field in ("installment_amount", "total_amount"):
-        raw = normalized.get(field)
-        if raw in {None, ""}:
-            normalized.pop(field, None)
-            if field in confirmed:
-                raise ValueError(f"{field} is required")
-            continue
-        normalized[field] = str(_positive_decimal(normalized, field))
-    for field in ("original_amount", "fee_total", "fee_per_period"):
-        raw = normalized.get(field)
-        if raw in {None, ""}:
-            normalized.pop(field, None)
-            continue
-        try:
-            value = Decimal(str(raw))
-        except (InvalidOperation, TypeError, ValueError) as exc:
-            raise ValueError(f"{field} must be a number") from exc
-        if value < 0:
-            raise ValueError(f"{field} cannot be negative")
-        normalized[field] = str(value)
+    if normalized.get("amount_basis") is None:
+        if normalized.get("total_amount") not in {None, ""}:
+            normalized["amount_basis"] = "repayment_total"
+            normalized["amount"] = normalized["total_amount"]
+        elif normalized.get("installment_amount") not in {None, ""}:
+            normalized["amount_basis"] = "repayment_per_period"
+            normalized["amount"] = normalized["installment_amount"]
+    if normalized.get("fee_basis") is None:
+        if normalized.get("fee_per_period") not in {None, ""}:
+            normalized["fee_basis"] = "per_period"
+            normalized["fee_amount"] = normalized["fee_per_period"]
+        elif normalized.get("fee_total") not in {None, ""}:
+            normalized["fee_basis"] = "total"
+            normalized["fee_amount"] = normalized["fee_total"]
+        else:
+            normalized["fee_basis"] = "none"
+    if normalized.get("amount_basis") not in {
+        "repayment_total",
+        "repayment_per_period",
+        "principal_total",
+        "principal_per_period",
+    }:
+        raise ValueError("amount_basis is required")
+    normalized["amount"] = str(_positive_decimal(normalized, "amount"))
+    if normalized.get("fee_basis") not in {"none", "total", "per_period"}:
+        raise ValueError("fee_basis is required")
+    if normalized["fee_basis"] == "none":
+        normalized.pop("fee_amount", None)
+    else:
+        fee_amount = _positive_decimal(normalized, "fee_amount")
+        normalized["fee_amount"] = str(fee_amount)
+    for legacy_field in (
+        "installment_amount",
+        "total_amount",
+        "original_amount",
+        "fee_total",
+        "fee_per_period",
+    ):
+        normalized.pop(legacy_field, None)
     for field in ("start_date", "billing_anchor_date"):
         raw_date = str(normalized.get(field) or "").strip()
         if not raw_date:
@@ -1129,7 +1150,9 @@ async def create_csv_recurring_proposals(
             count = int(count)
         except (TypeError, ValueError):
             count = 0
-        if count < 2:
+        try:
+            count = validate_installment_tenor(count)
+        except ValueError:
             warnings.append(
                 "Installment candidate "
                 f"{candidate.get('merchant') or 'Unknown'} has no supported tenor."
@@ -1139,8 +1162,10 @@ async def create_csv_recurring_proposals(
             "name": str(
                 effective.get("name") or effective.get("merchant") or "Installment"
             ),
-            "total_amount": effective.get("total_amount"),
-            "original_amount": effective.get("original_amount"),
+            "amount_basis": effective.get("amount_basis"),
+            "amount": effective.get("amount"),
+            "fee_basis": effective.get("fee_basis"),
+            "fee_amount": effective.get("fee_amount"),
             "currency": effective.get("currency")
             or (row.normalized_data.get("currency") if row else None),
             "frequency": _frequency(
@@ -1148,10 +1173,6 @@ async def create_csv_recurring_proposals(
             ),
             "installments_total": count,
             "installments_paid": int(effective.get("installments_paid") or 0),
-            "installment_amount": effective.get("installment_amount")
-            or effective.get("payment_amount"),
-            "fee_total": effective.get("fee_total"),
-            "fee_per_period": effective.get("fee_per_period"),
             "start_date": effective.get("start_date")
             or (row.normalized_data.get("date") if row else None),
             "account_id": account_id,
@@ -1160,11 +1181,12 @@ async def create_csv_recurring_proposals(
         }
         required = (
             payload["name"],
-            payload["total_amount"],
+            payload["amount_basis"],
+            payload["amount"],
+            payload["fee_basis"],
             payload["currency"],
             payload["frequency"],
             payload["installments_total"],
-            payload["installment_amount"],
             payload["start_date"],
             payload["account_id"],
             payload["category_id"],

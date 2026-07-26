@@ -124,7 +124,7 @@ export function useProposalGroupController({
   )
   const isPendingGroup = proposalGroup.status === 'pending'
   const isInstallmentGroup =
-    proposalGroup.kind === 'create_installment' || proposalGroup.kind === 'settle_installment'
+    proposalGroup.kind === 'create_installment'
   const isBudgetPlanGroup = proposalGroup.kind === 'budget_plan'
   const isGoalGroup = proposalGroup.kind === 'goal' || proposalGroup.kind === 'goal_funds'
   const isSubscriptionGroup =
@@ -813,7 +813,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
               iconLabel={isInstallmentGroup ? 'Installments' : 'Transactions'}
               message={
                 isInstallmentGroup
-                  ? `Vestry would like to ${proposalGroup.kind === 'settle_installment' ? 'settle' : 'create'} ${items.length} installment ${items.length === 1 ? 'plan' : 'plans'}.`
+                  ? `Vestry would like to create ${items.length} installment ${items.length === 1 ? 'plan' : 'plans'}.`
                   : `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
               }
               pendingAction={pendingAction}

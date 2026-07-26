@@ -620,15 +620,15 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
   ],
 }
 
-// --- Instalment settlement (settle_installment) ------------------------------
+// --- Instalment creation (create_installment) --------------------------------
 
-/** Pay one off early — the schedule closes, the books stay straight. */
-export const DEMO_SETTLE_INSTALLMENT_GROUP: ProposalGroupView = {
-  group_id: 'demo-group-settle-installment',
-  kind: 'settle_installment',
+/** Create a fee-aware repayment schedule from one explicit amount contract. */
+export const DEMO_CREATE_INSTALLMENT_GROUP: ProposalGroupView = {
+  group_id: 'demo-group-create-installment',
+  kind: 'create_installment',
   status: 'pending',
-  title: 'Instalment settlement',
-  summary: 'Settle the remaining balance early and close the schedule.',
+  title: 'Instalment contract',
+  summary: 'Create a six-period principal schedule with explicit fee semantics.',
   version: 1,
   created_at: '2026-06-09T18:30:00Z',
   approved_at: null,
@@ -636,16 +636,16 @@ export const DEMO_SETTLE_INSTALLMENT_GROUP: ProposalGroupView = {
   expires_at: null,
   items: [
     {
-      item_id: 'demo-item-settle',
+      item_id: 'demo-item-create-installment',
       display_order: 1,
-      action_type: 'settle_installment',
+      action_type: 'create_installment',
       status: 'pending',
       execution_result: null,
       legacy_proposal_id: null,
       current_revision: {
-        revision_id: 'demo-rev-settle',
+        revision_id: 'demo-rev-create-installment',
         supersedes_revision_id: null,
-        summary: 'iPhone 17 Pro — settle early',
+        summary: 'iPhone 17 Pro — six-period plan',
         details: {
           account_display: '•••• 1638',
           account_card_network: 'mastercard',
@@ -655,18 +655,18 @@ export const DEMO_SETTLE_INSTALLMENT_GROUP: ProposalGroupView = {
         },
         impact_snapshot: {},
         payload: {
-          name: 'iPhone 17 Pro — final settlement',
-          total_amount: 5_499,
+          name: 'iPhone 17 Pro',
+          amount_basis: 'principal_total',
+          amount: 5_499,
+          fee_basis: 'none',
           currency: 'HKD',
-          installments_total: 12,
-          installments_remaining: 6,
-          installment_amount: 916.58,
+          installments_total: 6,
           frequency: 'monthly',
-          start_date: '2026-01-05',
-          next_due_date: '2026-07-05',
+          start_date: '2026-07-05',
           account_id: 'demo-acct-red',
           category_id: 'demo-cat-electronics',
           tags: ['Fixed'],
+          origin: 'conversation',
         },
         status: 'pending',
         created_at: '2026-06-09T18:30:00Z',

@@ -674,28 +674,35 @@ _DRAFT_SCHEMA_BY_STEP = {
                         "draft_id": {"type": "string", "minLength": 1},
                         "credit_card_draft_id": {"type": "string", "minLength": 1},
                         "name": {"type": "string", "minLength": 1},
-                        "original_total_repayment_amount": {
+                        "amount_basis": {
+                            "type": "string",
+                            "enum": [
+                                "repayment_total",
+                                "repayment_per_period",
+                                "principal_total",
+                                "principal_per_period",
+                            ],
+                        },
+                        "amount": {
                             "type": "number",
                             "exclusiveMinimum": 0,
-                            "description": (
-                                "Full contractual repayment including all fees."
-                            ),
+                            "description": "Amount interpreted only by amount_basis.",
                         },
-                        "original_purchase_amount": {
-                            "type": "number",
-                            "exclusiveMinimum": 0,
-                            "description": "Original purchase principal.",
+                        "fee_basis": {
+                            "type": "string",
+                            "enum": ["none", "total", "per_period"],
                         },
-                        "fee_total": {
+                        "fee_amount": {
                             "type": "number",
                             "minimum": 0,
+                            "description": "Omit only when fee_basis is none.",
                         },
                         "installments_total": {
                             "type": "integer",
                             "enum": [3, 6, 12, 24],
                         },
                         "installments_paid": {"type": "integer", "minimum": 0},
-                        "first_due_date": {
+                        "start_date": {
                             "type": "string",
                             "pattern": r"^\d{4}-\d{2}-\d{2}$",
                         },
@@ -708,12 +715,12 @@ _DRAFT_SCHEMA_BY_STEP = {
                         "draft_id",
                         "credit_card_draft_id",
                         "name",
-                        "original_total_repayment_amount",
-                        "original_purchase_amount",
-                        "fee_total",
+                        "amount_basis",
+                        "amount",
+                        "fee_basis",
                         "installments_total",
                         "installments_paid",
-                        "first_due_date",
+                        "start_date",
                         "next_due_date",
                     ),
                 ),
@@ -998,16 +1005,38 @@ def _normalize_account_rows(draft: Mapping[str, Any]) -> dict[str, Any]:
                 raw_row,
                 {
                     "card_draft_id": "credit_card_draft_id",
-                    "total_amount": "original_total_repayment_amount",
-                    "principal_amount": "original_purchase_amount",
-                    "original_amount": "original_purchase_amount",
-                    "fees": "fee_total",
                     "total_terms": "installments_total",
                     "paid_terms": "installments_paid",
-                    "first_payment_due_date": "first_due_date",
+                    "first_payment_due_date": "start_date",
+                    "first_due_date": "start_date",
                     "due_date": "next_due_date",
                 },
             )
+            if row.get("amount_basis") is None:
+                if row.get("original_total_repayment_amount") is not None:
+                    row["amount_basis"] = "repayment_total"
+                    row["amount"] = row["original_total_repayment_amount"]
+                elif row.get("total_amount") is not None:
+                    row["amount_basis"] = "repayment_total"
+                    row["amount"] = row["total_amount"]
+                elif row.get("principal_amount") is not None:
+                    row["amount_basis"] = "principal_total"
+                    row["amount"] = row["principal_amount"]
+                elif row.get("original_amount") is not None:
+                    row["amount_basis"] = "principal_total"
+                    row["amount"] = row["original_amount"]
+            if row.get("fee_basis") is None:
+                if row.get("fee_per_period") is not None:
+                    row["fee_basis"] = "per_period"
+                    row["fee_amount"] = row["fee_per_period"]
+                elif row.get("fee_total") is not None:
+                    row["fee_basis"] = "total"
+                    row["fee_amount"] = row["fee_total"]
+                elif row.get("fees") is not None:
+                    row["fee_basis"] = "total"
+                    row["fee_amount"] = row["fees"]
+                else:
+                    row["fee_basis"] = "none"
             row.setdefault("draft_id", _stable_draft_id("installment", row.get("name")))
             if row.get("draft_id") is None:
                 row.pop("draft_id", None)
