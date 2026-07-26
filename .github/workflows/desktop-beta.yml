@@ -274,7 +274,8 @@ jobs:
             --no-deps \
             --target "$release_test_site" \
             -r desktop/requirements-release-test.lock
-          PYTHONPATH="$release_test_site" \
+          VESTRY_PG_BIN="$PWD/desktop/resources/pg/bin" \
+            PYTHONPATH="$release_test_site" \
             desktop/resources/python/bin/python3 -m pytest -q \
             tests/test_ai_usage.py \
             tests/test_desktop_backups.py \
