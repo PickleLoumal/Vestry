@@ -33,10 +33,7 @@ export function UserAuthLoadingShell() {
           data-testid="user-auth-loading-content"
           className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]"
         >
-          <div
-            aria-hidden
-            className="flex h-11 shrink-0 items-center border-b border-zinc-100 px-4"
-          />
+          <div aria-hidden className="flex h-11 shrink-0 items-center px-4" />
         </main>
       </div>
     </div>

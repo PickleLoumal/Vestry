@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OnboardingGate, useOnboarding } from './OnboardingGate'
 import { onboardingApi } from './api'
 import type { OnboardingState } from './types'
@@ -94,13 +94,34 @@ describe('OnboardingGate', () => {
     vi.mocked(onboardingApi.getState).mockResolvedValue(inProgressState)
   })
 
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('skips onboarding by default without loading setup state', async () => {
+    renderGate('/chat')
+
+    expect(await screen.findByTestId('location')).toHaveTextContent('/chat')
+    expect(onboardingApi.getState).not.toHaveBeenCalled()
+    expect(onboardingApi.start).not.toHaveBeenCalled()
+  })
+
+  it('redirects the disabled onboarding route back to chat', async () => {
+    renderGate('/onboarding')
+
+    expect(await screen.findByTestId('location')).toHaveTextContent('/chat')
+    expect(onboardingApi.getState).not.toHaveBeenCalled()
+  })
+
   it('sends an unfinished user to onboarding before showing the app', async () => {
+    vi.stubEnv('VITE_ONBOARDING_ENABLED', 'true')
     renderGate('/chat')
 
     expect(await screen.findByTestId('location')).toHaveTextContent('/onboarding')
   })
 
   it('shimmers the complete Vestry mark while preparing the workspace', () => {
+    vi.stubEnv('VITE_ONBOARDING_ENABLED', 'true')
     vi.mocked(onboardingApi.getState).mockReturnValue(new Promise(() => {}))
 
     renderGate('/chat')
@@ -113,6 +134,7 @@ describe('OnboardingGate', () => {
   })
 
   it('starts onboarding once for a user who has not begun', async () => {
+    vi.stubEnv('VITE_ONBOARDING_ENABLED', 'true')
     vi.mocked(onboardingApi.getState).mockResolvedValue({
       ...inProgressState,
       status: 'not_started',
@@ -128,6 +150,7 @@ describe('OnboardingGate', () => {
   })
 
   it('lets an unfinished user pause setup for the current browser session', async () => {
+    vi.stubEnv('VITE_ONBOARDING_ENABLED', 'true')
     renderGate('/onboarding', <PauseHarness />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'pause setup' }))

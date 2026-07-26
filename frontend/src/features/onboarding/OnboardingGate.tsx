@@ -39,7 +39,24 @@ export function useOnboarding() {
   return value
 }
 
+function isOnboardingEnabled() {
+  // Onboarding is temporarily opt-in so new users enter the main app immediately.
+  return import.meta.env.VITE_ONBOARDING_ENABLED === 'true'
+}
+
+function BypassedOnboardingGate() {
+  const location = useLocation()
+  if (location.pathname === '/onboarding') {
+    return <Navigate to="/chat" replace />
+  }
+  return <Outlet />
+}
+
 export function OnboardingGate() {
+  return isOnboardingEnabled() ? <EnabledOnboardingGate /> : <BypassedOnboardingGate />
+}
+
+function EnabledOnboardingGate() {
   const { me } = useUserAuth()
   const location = useLocation()
   const navigate = useNavigate()
@@ -123,10 +140,6 @@ export function OnboardingGate() {
   if (stateQuery.data.status !== 'completed' && !isOnboardingRoute && !paused) {
     return <Navigate to="/onboarding" replace />
   }
-  if (stateQuery.data.status === 'completed' && isOnboardingRoute) {
-    return <Navigate to="/chat" replace />
-  }
-
   const contextValue = {
     state: stateQuery.data,
     pause,
