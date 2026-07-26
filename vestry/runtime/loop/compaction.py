@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from vestry.logging import get_logger
+from vestry.orchestrator.tool_runtime_context import get_active_tool_runtime_state
 from vestry.runtime.loop.context_assembly import (
     ContextBudget,
     approximate_token_count,
@@ -52,11 +53,49 @@ def estimate_provider_input_budget(
     return ContextBudget.capture(provider_input)
 
 
+def _turn_state_digest() -> str:
+    """Deterministic digest of already-completed setup work.
+
+    The LLM summary alone loses procedural state (loaded skills, discovered
+    capability grants), which makes the model redo skill loads and tool_search
+    after every compaction and re-inflate the context. This digest is built
+    from execution records, never from model output, so it cannot hallucinate.
+    """
+
+    state = get_active_tool_runtime_state()
+    if state is None:
+        return ""
+    lines: list[str] = []
+    if state.active_skills:
+        skills = ", ".join(state.active_skills)
+        lines.append(
+            f"- Skills already loaded this turn: {skills}. Their protocols "
+            "remain binding. Do NOT call Skill again for these ids; pass "
+            'args="reload" only if you must re-read a full protocol text.'
+        )
+    if state.discovered_capabilities:
+        refs = ", ".join(sorted(state.discovered_capabilities))
+        lines.append(
+            f"- Capabilities already discovered via tool_search: {refs}. "
+            "Invoke them directly with use_tool and these exact tool_refs; "
+            "do NOT run tool_search for them again."
+        )
+    if not lines:
+        return ""
+    return (
+        "Turn state (runtime-authoritative, derived from execution records "
+        "— trust this over the narrative summary above):\n" + "\n".join(lines)
+    )
+
+
 def _summary_message(summary_text: str) -> str:
     summary = summary_text.strip() or "(no summary available)"
-    if summary.startswith(SUMMARY_PREFIX):
-        return summary
-    return f"{SUMMARY_PREFIX}\n{summary}"
+    if not summary.startswith(SUMMARY_PREFIX):
+        summary = f"{SUMMARY_PREFIX}\n{summary}"
+    digest = _turn_state_digest()
+    if digest:
+        summary = f"{summary}\n\n{digest}"
+    return summary
 
 
 def build_compacted_history(
