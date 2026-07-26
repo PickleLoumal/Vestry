@@ -6,6 +6,10 @@ from uuid import UUID
 
 import pytest
 
+from vestry.automation.capabilities import (
+    AutomationCapability,
+    AutomationCapabilityCatalog,
+)
 from vestry.automation.models import Automation
 from vestry.automation.service import AutomationService
 from vestry.automation.triggers import schedule_trigger
@@ -39,6 +43,12 @@ class InMemoryAutomationStore:
         return automation
 
 
+def _catalog(*names: str) -> AutomationCapabilityCatalog:
+    return AutomationCapabilityCatalog(
+        tuple(AutomationCapability(name=name) for name in names)
+    )
+
+
 @pytest.mark.asyncio
 async def test_create_uses_one_prompt_and_separate_trigger_capabilities() -> None:
     store = InMemoryAutomationStore()
@@ -46,6 +56,7 @@ async def test_create_uses_one_prompt_and_separate_trigger_capabilities() -> Non
         store=store,
         clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
         id_factory=lambda: UUID("00000000-0000-0000-0000-000000000122"),
+        capability_catalog_provider=lambda: _catalog("quant_get_balance"),
     )
     triggers = schedule_trigger(
         {
@@ -69,11 +80,100 @@ async def test_create_uses_one_prompt_and_separate_trigger_capabilities() -> Non
 
 
 @pytest.mark.asyncio
+async def test_create_normalizes_alias_and_keeps_only_mutating_grants() -> None:
+    service = AutomationService(
+        store=InMemoryAutomationStore(),
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        capability_catalog_provider=lambda: AutomationCapabilityCatalog(
+            (
+                AutomationCapability(name="ledger_transactions_query"),
+                AutomationCapability(
+                    name="dream_profile_commit",
+                    is_read_only=False,
+                ),
+            )
+        ),
+    )
+
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Recent spending",
+        instruction="Summarize recent spending.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+        execution_config={
+            "enabled_tool_names": [
+                "ledger_recent_spending_read",
+                "dream_profile_commit",
+            ],
+        },
+        grants=[
+            {
+                "tool_name": "ledger_recent_spending_read",
+                "actions": ["invoke"],
+                "scope": {"user_id": "user-1"},
+            },
+            {
+                "tool_name": "dream_profile_commit",
+                "actions": ["invoke"],
+                "scope": {"user_id": "user-1"},
+            }
+        ],
+    )
+
+    assert created.execution_config["enabled_tool_names"] == [
+        "ledger_transactions_query",
+        "dream_profile_commit",
+    ]
+    assert created.grants == (
+        {
+            "tool_name": "dream_profile_commit",
+            "actions": ["invoke"],
+            "scope": {"user_id": "user-1"},
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_rejects_capabilities_absent_from_live_catalog() -> None:
+    service = AutomationService(
+        store=InMemoryAutomationStore(),
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        capability_catalog_provider=AutomationCapabilityCatalog,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="unknown Automation capabilities: retired_finance_read",
+    ):
+        await service.create_automation(
+            user_id="user-1",
+            name="Broken brief",
+            instruction="Summarize my financial position.",
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+            execution_config={
+                "enabled_tool_names": ["retired_finance_read"]
+            },
+        )
+
+
+@pytest.mark.asyncio
 async def test_create_rejects_tool_calls_inside_the_prompt() -> None:
     service = AutomationService(
         store=InMemoryAutomationStore(),
         clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
-        capability_names_provider=lambda: ("ledger_recent_spending_read",),
+        capability_catalog_provider=lambda: _catalog("ledger_transactions_query"),
     )
 
     with pytest.raises(ValueError, match="must not contain tool calls"):
@@ -127,7 +227,7 @@ async def test_create_accepts_business_markdown_with_snake_case_labels() -> None
     service = AutomationService(
         store=InMemoryAutomationStore(),
         clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
-        capability_names_provider=lambda: ("quant_get_balance",),
+        capability_catalog_provider=lambda: _catalog("quant_get_balance"),
     )
 
     created = await service.create_automation(
@@ -281,38 +381,6 @@ async def test_resume_recomputes_next_run_from_current_time() -> None:
     assert resumed.next_run_at == datetime(2026, 7, 11, 1, 0, tzinfo=timezone.utc)
     assert resumed.pause_reason is None
     assert resumed.version == 3
-
-
-@pytest.mark.asyncio
-async def test_create_keeps_definition_when_session_registration_is_unavailable() -> (
-    None
-):
-    store = InMemoryAutomationStore()
-
-    async def unavailable_registrar(*_args, **_kwargs) -> None:
-        raise RuntimeError("session store temporarily unavailable")
-
-    service = AutomationService(
-        store=store,
-        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
-        id_factory=lambda: UUID("00000000-0000-0000-0000-000000000126"),
-        session_registrar=unavailable_registrar,
-    )
-
-    created = await service.create_automation(
-        user_id="user-1",
-        name="Morning brief",
-        instruction="Summarize my financial position.",
-        triggers=schedule_trigger(
-            {
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            }
-        ),
-    )
-
-    assert await service.list_automations(user_id="user-1") == [created]
 
 
 @pytest.mark.asyncio

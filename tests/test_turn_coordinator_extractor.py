@@ -280,6 +280,25 @@ async def test_schedule_skips_when_user_id_blank() -> None:
     extractor.run.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_schedule_skips_global_extraction_for_automation_memory_owner() -> None:
+    extractor = MagicMock()
+    extractor.run = AsyncMock(return_value=None)
+    svc = _service(extractor=extractor)
+
+    plan = svc._memory_extraction_job_plan(
+        run_id="run-1",
+        user_id="u-1",
+        session_id="s-1",
+        query="q",
+        events=[],
+        automation_id="automation-1",
+    )
+
+    assert plan is None
+    extractor.run.assert_not_awaited()
+
+
 # ---------------------------------------------------------------------------
 # ContextVar lifetime around set_runtime_identity
 # ---------------------------------------------------------------------------

@@ -1052,6 +1052,9 @@ class TurnCoordinator:
                         session_id=session_id,
                         query=query,
                         events=stream_events,
+                        automation_id=turn_context.extra_metadata.get(
+                            "automation_id"
+                        ),
                     )
                     if memory_plan is not None:
                         post_terminal_jobs.append(memory_plan)
@@ -1711,6 +1714,9 @@ class TurnCoordinator:
                         session_id=session_id,
                         query=query,
                         events=stream_events,
+                        automation_id=resumed_context.extra_metadata.get(
+                            "automation_id"
+                        ),
                     )
                     if memory_plan is not None:
                         post_terminal_jobs.append(memory_plan)
@@ -2147,11 +2153,12 @@ class TurnCoordinator:
         session_id: str,
         query: str,
         events: Iterable[RuntimeStreamEvent],
+        automation_id: object = None,
     ) -> _PostTerminalJobPlan | None:
         """Build the memory job before the accounting manifest is frozen."""
 
         extractor = self._memory_extractor
-        if extractor is None or not user_id:
+        if extractor is None or not user_id or automation_id:
             return None
 
         events_seq = tuple(events)

@@ -122,6 +122,7 @@ class AutomationRunAttempt:
 class ClaimedAutomationRun:
     run: AutomationRun
     attempt: AutomationRunAttempt
+    automation_name: str
 
 
 @dataclass(frozen=True, slots=True)

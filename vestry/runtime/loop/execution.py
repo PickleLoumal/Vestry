@@ -2483,9 +2483,8 @@ class AgentTurnExecutor:
                     if isinstance(raw_name, str) and raw_name.strip()
                     else "Automation"
                 )
-                automation_memory = AutomationMemoryStore(
-                    root=get_settings().automation_root
-                ).read(
+                automation_memory = await asyncio.to_thread(
+                    AutomationMemoryStore(root=get_settings().automation_root).read,
                     automation_id=UUID(automation_id),
                     name=automation_name,
                 )

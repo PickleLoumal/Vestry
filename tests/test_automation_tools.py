@@ -10,6 +10,11 @@ from vestry.automation.models import Automation, AutomationStatus
 from vestry.automation.triggers import schedule_trigger
 from vestry.ledger.business_date import actor_timezone_scope
 from vestry.orchestrator.runtime_context import set_runtime_identity
+from vestry.orchestrator.tool_contract import (
+    ToolDef,
+    ToolDisplaySpec,
+    ToolSemanticsSpec,
+)
 from vestry.orchestrator.tool_policy import ToolPermissionContext
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
@@ -131,6 +136,78 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
 
 
 @pytest.mark.asyncio
+async def test_chat_create_canonicalizes_retired_capability_aliases() -> None:
+    automation_id = UUID("00000000-0000-0000-0000-000000000655")
+    now = datetime(2026, 7, 10, tzinfo=timezone.utc)
+    created = Automation(
+        id=automation_id,
+        user_id="user-1",
+        name="Recent spending",
+        instruction="Review recent spending.",
+        status=AutomationStatus.ACTIVE,
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+        execution_config={},
+        created_at=now,
+        updated_at=now,
+    )
+    service = AsyncMock()
+    service.list_automations.return_value = []
+    service.create_automation.return_value = created
+    canonical = ToolDef(
+        name="ledger_transactions_query",
+        input_schema={"type": "object"},
+        handler=AsyncMock(),
+        semantics=ToolSemanticsSpec(
+            aliases=("ledger_recent_spending_read",),
+        ),
+        display=ToolDisplaySpec(capability_kind="read"),
+    )
+    _query, manage, _memory = make_automation_tool_defs(
+        service=service,
+        catalog_provider=lambda: (canonical,),
+    )
+    handler = manage.custom_handler
+    assert handler is not None
+
+    with (
+        set_runtime_identity(
+            user_id="user-1",
+            session_id="chat-1",
+            provider="xai",
+            provider_model="grok-4.3-latest",
+        ),
+        actor_timezone_scope("Asia/Hong_Kong"),
+    ):
+        await handler(
+            {
+                "action": "create",
+                "name": "Recent spending",
+                "instruction": "Review recent spending.",
+                "triggers": schedule_trigger(
+                    {
+                        "kind": "cron",
+                        "expression": "0 9 * * *",
+                        "timezone": "Asia/Hong_Kong",
+                    }
+                ),
+                "enabled_tool_names": ["ledger_recent_spending_read"],
+            }
+        )
+
+    kwargs = service.create_automation.await_args.kwargs
+    assert kwargs["execution_config"]["enabled_tool_names"] == [
+        "ledger_transactions_query"
+    ]
+    assert kwargs["grants"] == ()
+
+
+@pytest.mark.asyncio
 async def test_memory_append_uses_current_attempt_identity_only() -> None:
     service = AsyncMock()
     service.stage_memory_update.return_value.id = UUID(
@@ -155,3 +232,90 @@ async def test_memory_append_uses_current_attempt_identity_only() -> None:
         bullets=["Reconciled the cash-flow forecast."],
     )
     assert set(memory.input_schema["properties"]) == {"bullets"}
+
+
+@pytest.mark.asyncio
+async def test_query_list_is_bounded_and_preserves_full_detail_lookup() -> None:
+    now = datetime(2026, 7, 10, tzinfo=timezone.utc)
+    automations = [
+        Automation(
+            id=UUID(int=index + 1),
+            user_id="user-1",
+            name=f"Automation {index:02d}",
+            instruction=f"Complete private instruction {index}.",
+            status=AutomationStatus.ACTIVE,
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+            version=1,
+            created_at=now,
+            updated_at=now,
+        )
+        for index in range(25)
+    ]
+    service = AsyncMock()
+    service.list_automations.return_value = automations
+    service.get_automation.return_value = automations[0]
+    query, _manage, _memory = _defs(service)
+    handler = query.custom_handler
+    assert handler is not None
+
+    with set_runtime_identity(user_id="user-1", session_id="chat-1"):
+        first = await handler({"action": "list"})
+        second = await handler(
+            {"action": "list", "cursor": first["next_cursor"]}
+        )
+        detail = await handler(
+            {"action": "get", "automation_id": str(automations[0].id)}
+        )
+
+    assert len(first["automations"]) == 20
+    assert first["total"] == 25
+    assert first["has_more"] is True
+    assert all("instruction" not in item for item in first["automations"])
+    assert len(second["automations"]) == 5
+    assert second["has_more"] is False
+    assert detail["automation"]["instruction"] == "Complete private instruction 0."
+
+    with (
+        set_runtime_identity(user_id="user-1", session_id="chat-1"),
+        pytest.raises(ValueError, match="unchanged opaque cursor"),
+    ):
+        await handler(
+            {
+                "action": "list",
+                "query": "different scope",
+                "cursor": first["next_cursor"],
+            }
+        )
+
+
+@pytest.mark.asyncio
+async def test_query_memory_pages_preserve_the_complete_document() -> None:
+    content = "".join(str(index % 10) for index in range(13_001))
+    service = AsyncMock()
+    service.get_memory.return_value = content
+    query, _manage, _memory = _defs(service)
+    handler = query.custom_handler
+    assert handler is not None
+    arguments = {
+        "action": "memory",
+        "automation_id": "00000000-0000-0000-0000-000000000654",
+        "max_chars": 5_000,
+    }
+
+    pages: list[str] = []
+    with set_runtime_identity(user_id="user-1", session_id="chat-1"):
+        result = await handler(arguments)
+        pages.append(result["content"])
+        while result["next_cursor"] is not None:
+            result = await handler(
+                {**arguments, "cursor": result["next_cursor"]}
+            )
+            pages.append(result["content"])
+
+    assert "".join(reversed(pages)) == content

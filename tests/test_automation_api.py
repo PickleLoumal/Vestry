@@ -94,6 +94,7 @@ def test_create_automation_uses_authenticated_owner_and_validates_response() -> 
     assert response.status_code == 201
     assert response.json()["id"] == str(automation_id)
     assert response.json()["triggers"]["root"]["kind"] == "schedule"
+    assert response.json()["trigger_summary"]
     assert all("session" not in key for key in response.json())
     assert service.create_automation.await_args.kwargs["user_id"] == str(user_id)
     assert (
@@ -123,7 +124,32 @@ def test_automation_router_exposes_crud_actions_and_review_contract() -> None:
     assert "post" in paths["/automations/{automation_id}/resume"]
     assert "get" in paths["/automations/{automation_id}/runs"]
     assert "get" in paths["/automation-runs"]
+    assert "get" in paths["/automation-runs/unread-count"]
     assert "post" in paths["/automation-runs/{run_id}/mark-reviewed"]
+
+
+def test_unread_count_uses_the_compact_session_read_contract() -> None:
+    user_id = UUID("00000000-0000-0000-0000-000000000321")
+    service = AsyncMock()
+    service.count_unread_review_runs.return_value = 4
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=user_id,
+        username="owner",
+        display_name=None,
+        avatar_url=None,
+        is_admin=False,
+    )
+    app.dependency_overrides[get_automation_service] = lambda: service
+
+    response = TestClient(app).get("/automation-runs/unread-count")
+
+    assert response.status_code == 200
+    assert response.json() == {"count": 4}
+    service.count_unread_review_runs.assert_awaited_once_with(
+        user_id=str(user_id)
+    )
 
 
 def test_run_now_wakes_the_resident_scheduler_after_enqueue() -> None:
@@ -319,4 +345,18 @@ def test_tool_catalog_projects_domain_capabilities_without_internal_controls() -
             }
         ],
         "total": 1,
+    }
+
+    inferred = TestClient(app).post(
+        "/automations/grants/infer",
+        json={
+            "instruction": "Read current net worth.",
+            "enabled_tool_names": ["get_net_worth"],
+        },
+    )
+
+    assert inferred.status_code == 200
+    assert inferred.json() == {
+        "grants": [],
+        "requires_confirmation": True,
     }

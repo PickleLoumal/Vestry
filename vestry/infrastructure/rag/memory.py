@@ -620,6 +620,11 @@ class MemoryService:
             ON rag_session_meta (user_id, updated_at DESC)
             WHERE is_pinned = TRUE AND archived_at IS NULL
         """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_session_meta_automation_owner
+            ON rag_session_meta (user_id, session_id)
+            WHERE source_kind = 'automation' AND archived_at IS NULL
+        """)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_tool_continuations (

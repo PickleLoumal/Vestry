@@ -7,6 +7,7 @@ from vestry.automation.triggers import (
     compile_trigger_description,
     compute_next_schedule_match,
     describe_trigger_expression,
+    trigger_history_requirements,
     validate_trigger_expression,
 )
 
@@ -104,3 +105,55 @@ def test_trigger_compiler_builds_transaction_event_and_human_preview() -> None:
         "value": "Apple",
     }
     assert "Apple" in describe_trigger_expression(expression)
+
+
+def test_trigger_history_requirements_skip_history_for_current_event_compare() -> None:
+    expression = compile_trigger_description(
+        "当出现 Apple transaction 之后运行",
+        timezone="Asia/Hong_Kong",
+    )
+
+    requirements = trigger_history_requirements(expression)
+
+    assert requirements.event_types == frozenset({"ledger.transaction.created"})
+    assert requirements.lookback_seconds == 0
+    assert requirements.requires_history is False
+
+
+def test_trigger_history_requirements_use_largest_group_or_aggregate_window() -> None:
+    expression = validate_trigger_expression(
+        {
+            "version": 1,
+            "root": {
+                "op": "and",
+                "window_seconds": 604800,
+                "children": [
+                    {
+                        "kind": "schedule",
+                        "schedule": {
+                            "kind": "cron",
+                            "expression": "0 3 * * *",
+                            "timezone": "Asia/Hong_Kong",
+                        },
+                    },
+                    {
+                        "kind": "event",
+                        "event_type": "ledger.transaction.created",
+                        "condition": {
+                            "op": "aggregate",
+                            "function": "count",
+                            "window_seconds": 86400,
+                            "operator": "gte",
+                            "value": 3,
+                        },
+                    },
+                ],
+            },
+        }
+    )
+
+    requirements = trigger_history_requirements(expression)
+
+    assert requirements.event_types == frozenset({"ledger.transaction.created"})
+    assert requirements.lookback_seconds == 604800
+    assert requirements.requires_history is True

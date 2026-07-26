@@ -139,3 +139,35 @@ class PostgresSessionReadStateRepository:
                 _ATTENTION_EVENTS,
             )
         return _state_from_row(row) if row is not None else None
+
+    async def count_unread_automation_sessions(self, *, user_id: str) -> int:
+        async with self._memory._connection() as conn:
+            count = await conn.fetchval(
+                """
+                WITH latest_attention AS (
+                    SELECT e.session_id, MAX(e.global_seq) AS global_seq
+                    FROM chat_run_events AS e
+                    JOIN rag_session_meta AS meta
+                     ON meta.session_id = e.session_id
+                     AND meta.user_id = $1
+                     AND meta.source_kind = 'automation'
+                     AND meta.archived_at IS NULL
+                    WHERE e.user_id = $1
+                      AND e.item_kind = 'emitted_event'
+                      AND e.event->>'event' = ANY($2::text[])
+                    GROUP BY e.session_id
+                )
+                SELECT COUNT(*)
+                FROM latest_attention AS latest
+                LEFT JOIN chat_session_read_cursors AS cursor
+                  ON cursor.session_id = latest.session_id
+                 AND cursor.user_id = $1
+                WHERE latest.global_seq > COALESCE(
+                    cursor.last_read_global_seq,
+                    0
+                )
+                """,
+                user_id,
+                _ATTENTION_EVENTS,
+            )
+        return int(count or 0)

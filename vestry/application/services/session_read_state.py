@@ -33,6 +33,8 @@ class SessionReadStateRepository(Protocol):
         through_global_seq: int | None = None,
     ) -> SessionReadState | None: ...
 
+    async def count_unread_automation_sessions(self, *, user_id: str) -> int: ...
+
 
 class SessionReadStateService:
     """Own the monotonic read cursor for user-visible session activity."""
@@ -68,4 +70,9 @@ class SessionReadStateService:
             session_id,
             user_id=user_id,
             through_global_seq=through_global_seq,
+        )
+
+    async def count_unread_automation_sessions(self, *, user_id: str) -> int:
+        return await self._repository.count_unread_automation_sessions(
+            user_id=user_id
         )

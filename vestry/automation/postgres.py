@@ -33,6 +33,7 @@ from vestry.automation.triggers import (
     DEFAULT_COALESCE_SECONDS,
     compute_next_schedule_match,
     iter_event_nodes,
+    trigger_history_requirements,
 )
 
 if TYPE_CHECKING:
@@ -88,6 +89,17 @@ def _serialize_evidence_observations(
         [item.model_dump(mode="json") for item in observations],
         ensure_ascii=False,
         separators=(",", ":"),
+    )
+
+
+def _event_from_row(row: Any) -> AutomationDomainEvent:
+    return AutomationDomainEvent(
+        id=row["id"],
+        user_id=str(row["user_id"]),
+        event_type=str(row["event_type"]),
+        source_ref=str(row["source_ref"]),
+        occurred_at=row["occurred_at"],
+        payload=_json_object(row["payload"]),
     )
 
 
@@ -354,53 +366,77 @@ class PostgresAutomationStore:
             )
             if inserted is None:
                 return []
-            history_rows = await conn.fetch(
-                """
-                SELECT id, user_id, event_type, source_ref, occurred_at, payload
-                FROM memory.automation_events
-                WHERE user_id = $1
-                  AND occurred_at >= $2::timestamptz - interval '30 days'
-                  AND occurred_at <= $2::timestamptz
-                ORDER BY occurred_at ASC, id ASC
-                """,
-                event.user_id,
-                event.occurred_at,
-            )
-            history = [
-                AutomationDomainEvent(
-                    id=row["id"],
-                    user_id=str(row["user_id"]),
-                    event_type=str(row["event_type"]),
-                    source_ref=str(row["source_ref"]),
-                    occurred_at=row["occurred_at"],
-                    payload=_json_object(row["payload"]),
-                )
-                for row in history_rows
-            ]
             rows = await conn.fetch(
                 """
-                SELECT * FROM memory.automations
-                WHERE user_id = $1 AND status = 'active'
+                SELECT *
+                FROM memory.automations
+                WHERE user_id = $1
+                  AND status = 'active'
+                  AND jsonb_path_exists(
+                      triggers,
+                      '$.** ? (@.kind == "event" && @.event_type == $event_type)',
+                      jsonb_build_object('event_type', to_jsonb($2::text))
+                  )
                 ORDER BY id ASC
                 FOR UPDATE SKIP LOCKED
                 """,
                 event.user_id,
+                event.event_type,
             )
-            for row in rows:
-                automation = _automation_from_row(row)
-                if not any(
-                    node.get("event_type") == event.event_type
-                    for node in iter_event_nodes(automation.triggers)
-                ):
-                    continue
+            automations = [_automation_from_row(row) for row in rows]
+            requirements_by_id = {
+                automation.id: trigger_history_requirements(automation.triggers)
+                for automation in automations
+            }
+            lookback_seconds = max(
+                (item.lookback_seconds for item in requirements_by_id.values()),
+                default=0,
+            )
+            if lookback_seconds > 0:
+                event_types = sorted(
+                    {
+                        event_type
+                        for item in requirements_by_id.values()
+                        for event_type in item.event_types
+                    }
+                )
+                history_rows = await conn.fetch(
+                    """
+                    SELECT id, user_id, event_type, source_ref, occurred_at, payload
+                    FROM memory.automation_events
+                    WHERE user_id = $1
+                      AND event_type = ANY($2::text[])
+                      AND occurred_at >= $3::timestamptz
+                          - make_interval(secs => $4)
+                      AND occurred_at <= $3::timestamptz
+                    ORDER BY occurred_at ASC, id ASC
+                    """,
+                    event.user_id,
+                    event_types,
+                    event.occurred_at,
+                    lookback_seconds,
+                )
+                history = [_event_from_row(row) for row in history_rows]
+            else:
+                history = [event]
+
+            for automation in automations:
+                requirements = requirements_by_id[automation.id]
+                history_floor = max(
+                    event.occurred_at
+                    - timedelta(seconds=requirements.lookback_seconds),
+                    automation.event_cursor_at
+                    or automation.created_at
+                    or event.occurred_at,
+                )
                 # Definition updates (including pause/resume) establish a new
                 # event cursor. Events observed while paused stay in the
                 # generic log but cannot satisfy this Automation after resume.
                 eligible_history = [
                     candidate
                     for candidate in history
-                    if candidate.occurred_at
-                    >= (automation.event_cursor_at or automation.created_at)
+                    if candidate.event_type in requirements.event_types
+                    and candidate.occurred_at >= history_floor
                 ]
                 matched = match_trigger_expression(
                     automation.triggers,
@@ -687,8 +723,73 @@ class PostgresAutomationStore:
                 user_id,
                 limit,
             )
-            for row in rows:
-                automation = _automation_from_row(row)
+            automations = [_automation_from_row(row) for row in rows]
+            requirements_by_id = {
+                automation.id: trigger_history_requirements(automation.triggers)
+                for automation in automations
+            }
+            history_by_user: dict[str, list[AutomationDomainEvent]] = {}
+            for owner in dict.fromkeys(
+                automation.user_id
+                for automation in automations
+                if iter_event_nodes(automation.triggers)
+            ):
+                owner_automations = [
+                    automation
+                    for automation in automations
+                    if automation.user_id == owner
+                    and automation.next_run_at is not None
+                    and iter_event_nodes(automation.triggers)
+                ]
+                event_types = sorted(
+                    {
+                        event_type
+                        for automation in owner_automations
+                        for event_type in requirements_by_id[
+                            automation.id
+                        ].event_types
+                    }
+                )
+                floors = [
+                    max(
+                        automation.next_run_at
+                        - timedelta(
+                            seconds=requirements_by_id[
+                                automation.id
+                            ].lookback_seconds
+                        ),
+                        automation.event_cursor_at
+                        or automation.created_at
+                        or automation.next_run_at,
+                    )
+                    for automation in owner_automations
+                ]
+                ceilings = [
+                    automation.next_run_at for automation in owner_automations
+                ]
+                if not event_types or not floors or not ceilings:
+                    history_by_user[owner] = []
+                    continue
+                event_rows = await conn.fetch(
+                    """
+                    SELECT id, user_id, event_type, source_ref, occurred_at, payload
+                    FROM memory.automation_events
+                    WHERE user_id = $1
+                      AND event_type = ANY($2::text[])
+                      AND occurred_at >= $3::timestamptz
+                      AND occurred_at <= $4::timestamptz
+                    ORDER BY occurred_at ASC, id ASC
+                    """,
+                    owner,
+                    event_types,
+                    min(floors),
+                    max(ceilings),
+                )
+                history_by_user[owner] = [
+                    _event_from_row(event_row) for event_row in event_rows
+                ]
+
+            for automation in automations:
                 scheduled_for = automation.next_run_at
                 if scheduled_for is None:
                     continue
@@ -698,32 +799,19 @@ class PostgresAutomationStore:
                     reporting_total=Decimal(),
                 )
                 if iter_event_nodes(automation.triggers):
-                    event_rows = await conn.fetch(
-                        """
-                        SELECT id, user_id, event_type, source_ref, occurred_at, payload
-                        FROM memory.automation_events
-                        WHERE user_id = $1
-                          AND occurred_at >= GREATEST(
-                              $2::timestamptz - interval '30 days',
-                              $3::timestamptz
-                          )
-                          AND occurred_at <= $2::timestamptz
-                        ORDER BY occurred_at ASC, id ASC
-                        """,
-                        automation.user_id,
-                        scheduled_for,
-                        automation.event_cursor_at or automation.created_at,
+                    requirements = requirements_by_id[automation.id]
+                    floor = max(
+                        scheduled_for
+                        - timedelta(seconds=requirements.lookback_seconds),
+                        automation.event_cursor_at
+                        or automation.created_at
+                        or scheduled_for,
                     )
                     history = [
-                        AutomationDomainEvent(
-                            id=event_row["id"],
-                            user_id=str(event_row["user_id"]),
-                            event_type=str(event_row["event_type"]),
-                            source_ref=str(event_row["source_ref"]),
-                            occurred_at=event_row["occurred_at"],
-                            payload=_json_object(event_row["payload"]),
-                        )
-                        for event_row in event_rows
+                        candidate
+                        for candidate in history_by_user.get(automation.user_id, ())
+                        if candidate.event_type in requirements.event_types
+                        and floor <= candidate.occurred_at <= scheduled_for
                     ]
                     schedule_match = match_schedule_trigger_expression(
                         automation.triggers,
@@ -860,7 +948,7 @@ class PostgresAutomationStore:
             )
             candidate = await conn.fetchrow(
                 """
-                SELECT queued.*
+                SELECT queued.*, definition.name AS automation_name
                 FROM memory.automation_runs AS queued
                 JOIN memory.automations AS definition
                   ON definition.id = queued.automation_id
@@ -942,6 +1030,7 @@ class PostgresAutomationStore:
         return ClaimedAutomationRun(
             run=_run_from_row(run_row),
             attempt=_attempt_from_row(attempt_row),
+            automation_name=str(candidate["automation_name"]),
         )
 
     async def list_runnable_user_ids(
@@ -1528,6 +1617,20 @@ class PostgresAutomationStore:
                 else []
             )
         return _runs_with_attempts(rows, attempts)
+
+    async def count_unread_review_runs(self, *, user_id: str) -> int:
+        async with self._memory._connection() as conn:
+            count = await conn.fetchval(
+                """
+                SELECT COUNT(*)
+                FROM memory.automation_runs
+                WHERE user_id = $1
+                  AND status IN ('needs_approval', 'succeeded', 'failed')
+                  AND reviewed_at IS NULL
+                """,
+                user_id,
+            )
+        return int(count or 0)
 
     async def mark_run_reviewed(
         self,

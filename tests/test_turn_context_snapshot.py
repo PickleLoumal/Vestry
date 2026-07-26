@@ -398,6 +398,35 @@ def test_automation_web_search_adds_only_the_native_search_tools() -> None:
     )
 
 
+def test_automation_context_migrates_retired_capability_snapshot() -> None:
+    context = TurnContextSnapshot.from_chat_stream(
+        run_id="automation-attempt-legacy",
+        query="Review recent spending.",
+        session_id="automation-session-legacy",
+        provider="deepseek",
+        provider_model="deepseek-test",
+        actor="tenant-1",
+        extra_metadata={
+            "automation_id": "automation-legacy",
+            "automation_enabled_tool_names": ["ledger_recent_spending_read"],
+            "automation_grants": [
+                {
+                    "tool_name": "ledger_recent_spending_read",
+                    "actions": ["invoke"],
+                    "scope": {"user_id": "tenant-1"},
+                }
+            ],
+        },
+    )
+
+    request = context.tool_pool_request()
+
+    assert request.enabled_tool_names == frozenset(
+        {"automation_memory_append", "ledger_transactions_query"}
+    )
+    assert request.automation_grants[0]["tool_name"] == "ledger_transactions_query"
+
+
 def test_runtime_scope_exposes_provider_model_for_domain_tools() -> None:
     from vestry.orchestrator.runtime_context import (
         get_runtime_provider,

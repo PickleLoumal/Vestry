@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -34,10 +35,45 @@ EVENT_FIELDS = frozenset(
     }
 )
 COMPARE_OPERATORS = frozenset({"eq", "ne", "gt", "gte", "lt", "lte", "contains", "in"})
+_WEEKDAY_LABELS = (
+    "Sundays",
+    "Mondays",
+    "Tuesdays",
+    "Wednesdays",
+    "Thursdays",
+    "Fridays",
+    "Saturdays",
+)
+_MONTH_LABELS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
 
 
 class InvalidTriggerError(ValueError):
     """Raised when a trigger expression cannot be evaluated deterministically."""
+
+
+@dataclass(frozen=True, slots=True)
+class TriggerHistoryRequirements:
+    """Minimal persisted event history needed to evaluate one trigger."""
+
+    event_types: frozenset[str]
+    lookback_seconds: int
+
+    @property
+    def requires_history(self) -> bool:
+        return self.lookback_seconds > 0
 
 
 def schedule_trigger(schedule: dict[str, Any]) -> dict[str, Any]:
@@ -179,6 +215,39 @@ def iter_event_nodes(expression: dict[str, Any]) -> list[dict[str, Any]]:
     return events
 
 
+def trigger_history_requirements(
+    expression: dict[str, Any],
+) -> TriggerHistoryRequirements:
+    """Compile exact event types and lookback required by a validated trigger."""
+
+    validated = validate_trigger_expression(expression)
+    event_types: set[str] = set()
+    lookbacks: list[int] = []
+
+    def visit_condition(node: dict[str, Any]) -> None:
+        if node.get("op") == "aggregate":
+            lookbacks.append(int(node["window_seconds"]))
+        for child in node.get("children", []):
+            if isinstance(child, dict):
+                visit_condition(child)
+
+    def visit_trigger(node: dict[str, Any]) -> None:
+        if node.get("op") == "and":
+            lookbacks.append(int(node["window_seconds"]))
+        if node.get("kind") == "event":
+            event_types.add(str(node["event_type"]))
+            visit_condition(node["condition"])
+        for child in node.get("children", []):
+            if isinstance(child, dict):
+                visit_trigger(child)
+
+    visit_trigger(validated["root"])
+    return TriggerHistoryRequirements(
+        event_types=frozenset(event_types),
+        lookback_seconds=max(lookbacks, default=0),
+    )
+
+
 def apply_schedule_timezone(
     expression: dict[str, Any],
     *,
@@ -289,27 +358,112 @@ def compile_trigger_description(
 def describe_trigger_expression(expression: dict[str, Any]) -> str:
     validated = validate_trigger_expression(expression)
 
+    def describe_duration(seconds: int) -> str:
+        for unit_seconds, singular in (
+            (86_400, "day"),
+            (3_600, "hour"),
+            (60, "minute"),
+        ):
+            if seconds % unit_seconds == 0:
+                value = seconds // unit_seconds
+                suffix = "" if value == 1 else "s"
+                return f"{value} {singular}{suffix}"
+        return f"{seconds} seconds"
+
+    def describe_cron(expression: str) -> str:
+        fields = expression.split()
+        if len(fields) != 5:
+            return f"Custom schedule · {expression}"
+        minute, hour, day_of_month, month, day_of_week = fields
+        if (
+            minute.startswith("*/")
+            and minute[2:].isdigit()
+            and hour == day_of_month == month == "*"
+        ):
+            return f"Every {minute[2:]} minutes"
+        if (
+            hour == "*"
+            and minute.isdigit()
+            and day_of_month == month == "*"
+        ):
+            return f"Hourly at :{int(minute):02d}"
+        if not minute.isdigit() or not hour.isdigit():
+            return f"Custom schedule · {expression}"
+        minute_number = int(minute)
+        hour_number = int(hour)
+        if not 0 <= minute_number <= 59 or not 0 <= hour_number <= 23:
+            return f"Custom schedule · {expression}"
+        suffix = "AM" if hour_number < 12 else "PM"
+        clock_hour = hour_number % 12 or 12
+        clock = f"{clock_hour}:{minute_number:02d} {suffix}"
+        if day_of_month == month == "*":
+            if day_of_week == "*":
+                return f"Daily at {clock}"
+            if day_of_week == "1-5":
+                return f"Weekdays at {clock}"
+            if day_of_week in {"0,6", "6,0"}:
+                return f"Weekends at {clock}"
+            days: list[str] = []
+            for raw_day in day_of_week.split(","):
+                if not raw_day.isdigit():
+                    return f"Custom schedule · {expression}"
+                day = int(raw_day)
+                day = 0 if day == 7 else day
+                if not 0 <= day < len(_WEEKDAY_LABELS):
+                    return f"Custom schedule · {expression}"
+                days.append(_WEEKDAY_LABELS[day])
+            return f"{', '.join(days)} at {clock}"
+        if not day_of_month.isdigit() or day_of_week != "*":
+            return f"Custom schedule · {expression}"
+        if month == "*":
+            return f"Monthly on day {int(day_of_month)} at {clock}"
+        if not month.isdigit() or not 1 <= int(month) <= 12:
+            return f"Custom schedule · {expression}"
+        return (
+            f"Yearly on {_MONTH_LABELS[int(month) - 1]} "
+            f"{int(day_of_month)} at {clock}"
+        )
+
+    def describe_condition(node: dict[str, Any]) -> str:
+        op = node.get("op")
+        if op in {"and", "or"}:
+            joiner = " and " if op == "and" else " or "
+            return "(" + joiner.join(
+                describe_condition(child) for child in node["children"]
+            ) + ")"
+        field = str(node.get("field") or "").replace("_", " ")
+        operator = str(node["operator"]).replace("_", " ")
+        value = str(node.get("value"))
+        if op == "aggregate":
+            function = str(node["function"])
+            subject = f" of {field}" if field else ""
+            return (
+                f"{function}{subject} over "
+                f"{describe_duration(int(node['window_seconds']))} "
+                f"{operator} {value}"
+            )
+        return f"{field} {operator} {value}"
+
     def describe(node: dict[str, Any]) -> str:
         op = node.get("op")
         if op in {"and", "or"}:
             joiner = " AND " if op == "and" else " OR "
             body = joiner.join(describe(child) for child in node["children"])
             window = node.get("window_seconds")
-            return f"({body})" + (f" within {window}s" if window else "")
+            return f"({body})" + (
+                f" within {describe_duration(int(window))}" if window else ""
+            )
         if node.get("kind") == "schedule":
             schedule = node["schedule"]
             if schedule["kind"] == "once":
                 return f"Once at {schedule['run_at']} ({schedule['timezone']})"
-            return f"Cron {schedule['expression']} ({schedule['timezone']})"
-        condition = node["condition"]
-        if condition.get("op") == "compare":
-            detail = (
-                f"{condition['field']} {condition['operator']} "
-                f"{condition.get('value')!s}"
+            return (
+                f"{describe_cron(schedule['expression'])} "
+                f"({schedule['timezone']})"
             )
-        else:
-            detail = "matching event conditions"
-        return f"{node['event_type']}: {detail}"
+        event_label = str(node["event_type"]).removeprefix("ledger.").replace(".", " ")
+        condition = describe_condition(node["condition"])
+        return f"{event_label.capitalize()} when {condition}"
 
     return describe(validated["root"])
 
@@ -319,11 +473,13 @@ __all__ = [
     "EVENT_FIELDS",
     "EVENT_TYPES",
     "InvalidTriggerError",
+    "TriggerHistoryRequirements",
     "compile_trigger_description",
     "compute_next_schedule_match",
     "describe_trigger_expression",
     "iter_event_nodes",
     "iter_schedule_nodes",
     "schedule_trigger",
+    "trigger_history_requirements",
     "validate_trigger_expression",
 ]

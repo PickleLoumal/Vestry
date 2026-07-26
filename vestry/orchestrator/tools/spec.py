@@ -23,6 +23,7 @@ from vestry.application.services.quant_tool_contract import (
     quant_tool_output_schema,
     validate_quant_tool_result,
 )
+from vestry.automation.capabilities import legacy_aliases_for_capability
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
@@ -2119,6 +2120,7 @@ def _ledger_read_tool_def(
         description_builder=description,
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: True,
+            aliases=legacy_aliases_for_capability(name),
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),

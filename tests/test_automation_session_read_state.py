@@ -140,3 +140,23 @@ async def test_marking_an_automation_run_read_advances_the_same_session_cursor(
         user_id="user-1",
     )
     assert reviewed.reviewed_at is not None
+
+
+@pytest.mark.asyncio
+async def test_unread_count_uses_the_canonical_session_cursor_source() -> None:
+    store = AsyncMock()
+    session_read_service = AsyncMock()
+    session_read_service.count_unread_automation_sessions.return_value = 3
+    service = AutomationService(
+        store=store,
+        clock=lambda: NOW,
+        session_read_service=session_read_service,
+    )
+
+    count = await service.count_unread_review_runs(user_id="user-1")
+
+    assert count == 3
+    session_read_service.count_unread_automation_sessions.assert_awaited_once_with(
+        user_id="user-1"
+    )
+    store.count_unread_review_runs.assert_not_awaited()
