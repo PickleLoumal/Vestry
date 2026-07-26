@@ -56,7 +56,6 @@ class CreditCardProfileInput(BaseModel):
     credit_limit: float | None = Field(None, ge=0)
     statement_day: int | None = Field(None, ge=1, le=31)
     payment_due_day: int | None = Field(None, ge=1, le=31)
-    grace_period_days: int | None = Field(None, ge=0, le=90)
     autopay_mode: AutopayMode | None = Field(None)
     minimum_payment_rule: MinimumPaymentRule | None = Field(None)
     minimum_payment_fixed_amount: float | None = Field(None, ge=0)
@@ -157,6 +156,7 @@ class CreditCardStatementResponse(BaseModel):
     cash_paid_amount: float = 0
     effective_paid_amount: float = 0
     statement_credit_amount: float = 0
+    signed_remainder: float = 0
     remaining_due: float = 0
     settlement_remaining_due: float = 0
     payment_progress_label: str

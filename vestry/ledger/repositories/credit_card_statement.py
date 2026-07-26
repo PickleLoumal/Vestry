@@ -909,6 +909,13 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         today = as_of or ledger_business_date()
         cash_paid = self._money(row.cash_paid_amount, currency=currency)
         effective_paid = self._money(row.paid_amount, currency=currency)
+        signed_remainder = self._money(
+            row.previous_balance
+            + row.new_charges
+            - row.statement_credit_amount
+            - row.cash_paid_amount,
+            currency=currency,
+        )
         remaining_due = max(
             self._money(row.statement_balance, currency=currency) - cash_paid,
             Decimal("0"),
@@ -944,6 +951,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "cash_paid_amount": float(cash_paid),
             "effective_paid_amount": float(effective_paid),
             "statement_credit_amount": float(row.statement_credit_amount),
+            "signed_remainder": float(signed_remainder),
             "remaining_due": float(remaining_due),
             "settlement_remaining_due": float(reminder_projection.remaining_due),
             "payment_progress_label": progress.label,

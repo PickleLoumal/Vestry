@@ -30,7 +30,6 @@ _CREDIT_CARD_PROFILE_FIELDS = (
     "credit_limit",
     "statement_day",
     "payment_due_day",
-    "grace_period_days",
     "autopay_mode",
     "minimum_payment_rule",
     "minimum_payment_fixed_amount",

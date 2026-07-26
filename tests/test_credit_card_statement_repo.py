@@ -166,6 +166,7 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
     assert payload["statement_balance"] == 1500.0
     assert payload["cash_paid_amount"] == 500.0
     assert payload["statement_credit_amount"] == 50.0
+    assert payload["signed_remainder"] == 950.0
     assert payload["remaining_due"] == 1000.0
     assert payload["paid_amount"] == 500.0
     assert payload["payment_progress_label"] == "33% paid"

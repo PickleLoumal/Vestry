@@ -236,7 +236,6 @@ class CreditCardProfileModel(Base):
     credit_limit: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
     statement_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
     payment_due_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    grace_period_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     autopay_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
     minimum_payment_rule: Mapped[str | None] = mapped_column(String(64), nullable=True)
     minimum_payment_fixed_amount: Mapped[Decimal | None] = mapped_column(

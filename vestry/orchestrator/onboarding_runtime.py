@@ -359,11 +359,6 @@ _ACCOUNTS_DRAFT_SCHEMA = _draft_object_schema(
                                 "minimum": 1,
                                 "maximum": 31,
                             },
-                            "grace_period_days": {
-                                "type": "integer",
-                                "minimum": 0,
-                                "maximum": 90,
-                            },
                             "autopay_mode": {
                                 "type": "string",
                                 "enum": [
