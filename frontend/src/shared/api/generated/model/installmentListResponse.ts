@@ -7,9 +7,6 @@
  */
 import type { InstallmentResponse } from './installmentResponse'
 
-/**
- * List response for installments.
- */
 export interface InstallmentListResponse {
   items: InstallmentResponse[]
   total: number

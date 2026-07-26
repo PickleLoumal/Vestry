@@ -1382,7 +1382,9 @@
       }
     },
     {
-      "aliases": [],
+      "aliases": [
+        "ledger_recent_spending_read"
+      ],
       "catalog": {
         "contract_version": "1",
         "exposure": "direct",
@@ -1970,7 +1972,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:21a19c2098d2c0a3a0facee312b7ada9bcb07390d2ff86e8e713177263f8ba7f",
+        "schema_digest": "sha256:8f71ee07fd64f6317df747b6b8adad4bb3898e7800048f39d0e6b4c4275a5f02",
         "tool_ref": "onboarding_accounts_draft_update@1"
       },
       "display": {
@@ -2123,6 +2125,20 @@
                   "items": {
                     "additionalProperties": false,
                     "properties": {
+                      "amount": {
+                        "description": "Amount interpreted only by amount_basis.",
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      },
+                      "amount_basis": {
+                        "enum": [
+                          "repayment_total",
+                          "repayment_per_period",
+                          "principal_total",
+                          "principal_per_period"
+                        ],
+                        "type": "string"
+                      },
                       "credit_card_draft_id": {
                         "minLength": 1,
                         "type": "string"
@@ -2131,12 +2147,17 @@
                         "minLength": 1,
                         "type": "string"
                       },
-                      "fee_total": {
+                      "fee_amount": {
+                        "description": "Omit only when fee_basis is none.",
                         "minimum": 0,
                         "type": "number"
                       },
-                      "first_due_date": {
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "fee_basis": {
+                        "enum": [
+                          "none",
+                          "total",
+                          "per_period"
+                        ],
                         "type": "string"
                       },
                       "installments_paid": {
@@ -2160,27 +2181,21 @@
                         "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                         "type": "string"
                       },
-                      "original_purchase_amount": {
-                        "description": "Original purchase principal.",
-                        "exclusiveMinimum": 0,
-                        "type": "number"
-                      },
-                      "original_total_repayment_amount": {
-                        "description": "Full contractual repayment including all fees.",
-                        "exclusiveMinimum": 0,
-                        "type": "number"
+                      "start_date": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
                       }
                     },
                     "required": [
                       "draft_id",
                       "credit_card_draft_id",
                       "name",
-                      "original_total_repayment_amount",
-                      "original_purchase_amount",
-                      "fee_total",
+                      "amount_basis",
+                      "amount",
+                      "fee_basis",
                       "installments_total",
                       "installments_paid",
-                      "first_due_date",
+                      "start_date",
                       "next_due_date"
                     ],
                     "type": "object"
@@ -3489,7 +3504,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:4f8bc6896c1c76ca7e00cd395b1d4b2fa2d962df15b4bcacb1059bb72d0c90cc",
+        "schema_digest": "sha256:a9a0696042c316c8533ee49b2820e1e18a68cd5f2ba1d63f46a5f77af24e5ade",
         "tool_ref": "propose_installment@1"
       },
       "display": {
@@ -3523,12 +3538,26 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo this as installation in finance chat) that requires explicit user approval before execution. Support both manual plan creation and statement-level conversion. `total_amount` is contractual repayment (principal plus all fees); `original_amount` is principal. Manual setup needs `name`, `total_amount`, `currency`, `frequency`, `installments_total`, `installment_amount`, `start_date`, `account_id`, `category_id`, and `tags`. `start_date` is the first contractual due date, not a purchase or signing date. Do not default currency/frequency/category/tags; ask first. `next_due_date` is derived from the first due anchor, frequency, and paid count; do not ask the user for it. Statement conversion should carry `conversion_context` plus `settle_date` and `first_due_date`; `first_payment_date` is optional. Use bank-style preset tenors only: 3 / 6 / 12 / 24. When details are missing, use ask_user_question for every missing installment intake field, including name, computed amount/date options, and finite account/category/tag choices. For name, offer sensible title suggestions and rely on the UI custom input for free-form names. Never ask installment intake fields in a plain-text reply.",
+        "description": "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo this as installation in finance chat) that requires explicit user approval before execution. Support both manual plan creation and statement-level conversion. Always preserve the meaning of the user's amount with `amount_basis`: `repayment_total` means the amount already includes all fees; `repayment_per_period` means one ordinary payment already includes its fee; `principal_total` means total principal before fees; `principal_per_period` means principal in one ordinary period. `amount` is interpreted only according to that basis. Supply either `fee_basis=total` with the one total fee, or `fee_basis=per_period` with the one ordinary-period fee. Use `fee_basis=none` only when the contract has no fee. `fee_amount` is interpreted only by `fee_basis`. `regular_payment_amount` is optional and must only confirm an amount explicitly given by the user; Vestry derives it otherwise. Manual setup needs `name`, `amount_basis`, `amount`, `currency`, `frequency`, `installments_total`, `start_date`, `account_id`, `category_id`, and `tags`. `start_date` is the first contractual due date, not a purchase or signing date. Do not default currency/frequency/category/tags; ask first. `next_due_date` is derived from the first due anchor, frequency, and paid count; do not ask the user for it. Statement conversion is the same create action with `conversion_context`; `start_date` remains the first contractual due date and `first_payment_date` optionally records payment 1 atomically. Use bank-style preset tenors only: 3 / 6 / 12 / 24. When details are missing, use ask_user_question for every missing installment intake field, including name, computed amount/date options, and finite account/category/tag choices. For name, offer sensible title suggestions and rely on the UI custom input for free-form names. Never ask installment intake fields in a plain-text reply.",
         "name": "propose_installment",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "account_id": {
+              "type": "string"
+            },
+            "amount": {
+              "description": "User-stated amount interpreted by amount_basis.",
+              "type": "number"
+            },
+            "amount_basis": {
+              "description": "Accounting meaning of amount. repayment values already include fees.",
+              "enum": [
+                "repayment_total",
+                "repayment_per_period",
+                "principal_total",
+                "principal_per_period"
+              ],
               "type": "string"
             },
             "auto_post": {
@@ -3569,13 +3598,17 @@
               "description": "Derived by Vestry: true when an original source transaction or statement conversion already represents the principal.",
               "type": "boolean"
             },
-            "fee_per_period": {
+            "fee_amount": {
+              "description": "Required for total or per_period fee basis; omitted for none.",
               "type": "number"
             },
-            "fee_total": {
-              "type": "number"
-            },
-            "first_due_date": {
+            "fee_basis": {
+              "description": "Meaning of the one authoritative fee amount.",
+              "enum": [
+                "none",
+                "total",
+                "per_period"
+              ],
               "type": "string"
             },
             "first_payment_date": {
@@ -3589,9 +3622,6 @@
               ],
               "type": "string"
             },
-            "installment_amount": {
-              "type": "number"
-            },
             "installments_total": {
               "description": "Installment payment count. Must be one of the bank preset values: 3, 6, 12, 24.",
               "type": "integer"
@@ -3602,11 +3632,9 @@
             "notes": {
               "type": "string"
             },
-            "original_amount": {
+            "regular_payment_amount": {
+              "description": "Optional user-stated ordinary cash payment; used only as a consistency check.",
               "type": "number"
-            },
-            "settle_date": {
-              "type": "string"
             },
             "source_transaction_id": {
               "type": "string"
@@ -3619,18 +3647,17 @@
                 "type": "string"
               },
               "type": "array"
-            },
-            "total_amount": {
-              "type": "number"
             }
           },
           "required": [
             "name",
-            "total_amount",
+            "amount_basis",
+            "amount",
+            "fee_basis",
             "currency",
             "frequency",
             "installments_total",
-            "installment_amount",
+            "start_date",
             "account_id"
           ],
           "type": "object"

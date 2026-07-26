@@ -1646,7 +1646,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/installments/settle/preview": {
+    "/installments/preview": {
         parameters: {
             query?: never;
             header?: never;
@@ -1655,25 +1655,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview Installment Settle */
-        post: operations["preview_installment_settle_installments_settle_preview_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/installments/settle": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Settle Installment */
-        post: operations["settle_installment_installments_settle_post"];
+        /** Preview Installment */
+        post: operations["preview_installment_installments_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1690,8 +1673,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Installment */
-        delete: operations["delete_installment_installments__installment_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         /** Update Installment */
@@ -2424,6 +2406,23 @@ export interface paths {
         };
         /** List Automation Review Runs */
         get: operations["list_automation_review_runs_automation_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automation-runs/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count Unread Automation Runs */
+        get: operations["count_unread_automation_runs_automation_runs_unread_count_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4096,6 +4095,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Trigger Summary */
+            readonly trigger_summary: string;
         };
         /** AutomationRunListResponse */
         AutomationRunListResponse: {
@@ -4218,6 +4219,11 @@ export interface components {
             root: {
                 [key: string]: unknown;
             };
+        };
+        /** AutomationUnreadCountResponse */
+        AutomationUnreadCountResponse: {
+            /** Count */
+            count: number;
         };
         /** AutomationUpdateRequest */
         AutomationUpdateRequest: {
@@ -5266,8 +5272,6 @@ export interface components {
             statement_day?: number | null;
             /** Payment Due Day */
             payment_due_day?: number | null;
-            /** Grace Period Days */
-            grace_period_days?: number | null;
             /** Autopay Mode */
             autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
             /** Minimum Payment Rule */
@@ -5293,8 +5297,6 @@ export interface components {
             statement_day?: number | null;
             /** Payment Due Day */
             payment_due_day?: number | null;
-            /** Grace Period Days */
-            grace_period_days?: number | null;
             /** Autopay Mode */
             autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
             /** Minimum Payment Rule */
@@ -5462,6 +5464,11 @@ export interface components {
              * @default 0
              */
             statement_credit_amount: number;
+            /**
+             * Signed Remainder
+             * @default 0
+             */
+            signed_remainder: number;
             /**
              * Remaining Due
              * @default 0
@@ -5942,7 +5949,7 @@ export interface components {
             /** Path */
             path?: string[] | null;
             /** Type */
-            type?: ("income" | "expense") | null;
+            type?: ("expense" | "income") | null;
         };
         /**
          * CsvImportRowIssueResponse
@@ -7758,9 +7765,26 @@ export interface components {
             prior_window_total_income: number;
         };
         /**
-         * InstallmentAutoPostItem
-         * @description Single posted installment event.
+         * InstallmentAmountBasis
+         * @description Meaning of the user-supplied installment amount.
+         * @enum {string}
          */
+        InstallmentAmountBasis: "repayment_total" | "repayment_per_period" | "principal_total" | "principal_per_period";
+        /** InstallmentAutoPostFailure */
+        InstallmentAutoPostFailure: {
+            /** Installment Id */
+            installment_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "contract_invalid" | "posting_failed";
+            /** Message */
+            message: string;
+        };
+        /** InstallmentAutoPostItem */
         InstallmentAutoPostItem: {
             /** Installment Id */
             installment_id: string;
@@ -7781,56 +7805,61 @@ export interface components {
             /** Status */
             status: string;
         };
-        /**
-         * InstallmentAutoPostResponse
-         * @description Result of installment auto-post run.
-         */
+        /** InstallmentAutoPostResponse */
         InstallmentAutoPostResponse: {
             /** As Of */
             as_of: string;
+            /**
+             * Status
+             * @default available
+             * @enum {string}
+             */
+            status: "available" | "partial" | "unavailable";
             /** Posted Count */
             posted_count: number;
             /** Posted */
             posted: components["schemas"]["InstallmentAutoPostItem"][];
-        };
-        /**
-         * InstallmentConfirmationSnapshotResponse
-         * @description Persisted immutable confirmation snapshot.
-         */
-        InstallmentConfirmationSnapshotResponse: {
-            /** Id */
-            id: string;
-            /** Installment Id */
-            installment_id: string;
-            /** Snapshot */
-            snapshot: {
-                [key: string]: unknown;
-            };
-            /** Created At */
-            created_at?: string | null;
+            /**
+             * Failure Count
+             * @default 0
+             */
+            failure_count: number;
+            /** Failures */
+            failures?: components["schemas"]["InstallmentAutoPostFailure"][];
+            /**
+             * Batch Size
+             * @default 100
+             */
+            batch_size: number;
+            /**
+             * Has More
+             * @default false
+             */
+            has_more: boolean;
         };
         /**
          * InstallmentCreateRequest
-         * @description Request payload for creating an installment plan.
+         * @description Create exactly the contract returned by preview.
          */
         InstallmentCreateRequest: {
             /** Name */
             name: string;
+            amount_basis: components["schemas"]["InstallmentAmountBasis"];
+            /** Amount */
+            amount: number;
+            /** @default none */
+            fee_basis: components["schemas"]["InstallmentFeeBasis"];
+            /** Fee Amount */
+            fee_amount?: number | null;
             /**
-             * Total Amount
-             * @description Total repayment amount (principal + fees)
+             * Regular Payment Amount
+             * @description Optional assertion, never an independent accounting input
              */
-            total_amount: number;
-            /**
-             * Original Amount
-             * @description Original consumption amount before fees
-             */
-            original_amount?: number | null;
+            regular_payment_amount?: number | null;
             /** Currency */
             currency: string;
             /**
              * Frequency
-             * @default monthly
              * @enum {string}
              */
             frequency: "weekly" | "monthly" | "yearly";
@@ -7842,41 +7871,27 @@ export interface components {
              */
             installments_paid: number;
             /**
-             * Installment Amount
-             * @description Amount charged per period (principal + fee)
-             */
-            installment_amount: number;
-            /**
-             * Fee Total
-             * @description Total handling fee across all periods
-             */
-            fee_total?: number | null;
-            /**
-             * Fee Per Period
-             * @description Handling fee per period
-             */
-            fee_per_period?: number | null;
-            /**
              * Start Date
              * Format: date
              */
             start_date: string;
             /** Next Due Date */
             next_due_date?: string | null;
+            /** First Payment Date */
+            first_payment_date?: string | null;
             /** Account Id */
             account_id: string;
             /** Category Id */
             category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
             /** Tags */
             tags?: string[];
-            /**
-             * Source Transaction Id
-             * @description Original transaction that triggered conversion
-             */
-            source_transaction_id?: string | null;
+            /** @default manual */
+            origin: components["schemas"]["InstallmentOrigin"];
+            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
             /**
              * Auto Post
-             * @description Auto-post expense on due date
              * @default false
              */
             auto_post: boolean;
@@ -7892,23 +7907,16 @@ export interface components {
             exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
-            /** Onboarding Idempotency Key */
-            onboarding_idempotency_key?: string | null;
+            /** Idempotency Key */
+            idempotency_key: string;
         };
         /**
-         * InstallmentDeleteResponse
-         * @description Deletion response for installments.
+         * InstallmentFeeBasis
+         * @description Meaning of the one authoritative fee amount.
+         * @enum {string}
          */
-        InstallmentDeleteResponse: {
-            /** Success */
-            success: boolean;
-            /** Message */
-            message: string;
-        };
-        /**
-         * InstallmentListResponse
-         * @description List response for installments.
-         */
+        InstallmentFeeBasis: "none" | "total" | "per_period";
+        /** InstallmentListResponse */
         InstallmentListResponse: {
             /** Items */
             items: components["schemas"]["InstallmentResponse"][];
@@ -7916,42 +7924,189 @@ export interface components {
             total: number;
         };
         /**
-         * InstallmentPayRequest
-         * @description Request payload for paying an installment.
+         * InstallmentOrigin
+         * @enum {string}
          */
+        InstallmentOrigin: "manual" | "conversation" | "statement_conversion" | "onboarding" | "csv_import" | "legacy_import";
+        /** InstallmentPayRequest */
         InstallmentPayRequest: {
+            /** Expected Payment Number */
+            expected_payment_number: number;
+            /** Idempotency Key */
+            idempotency_key: string;
             /** Payment Date */
             payment_date?: string | null;
         };
-        /**
-         * InstallmentPayResponse
-         * @description Response for installment payment operation.
-         */
+        /** InstallmentPayResponse */
         InstallmentPayResponse: {
             /** Success */
             success: boolean;
+            /**
+             * Idempotent Replay
+             * @default false
+             */
+            idempotent_replay: boolean;
             installment?: components["schemas"]["InstallmentResponse"] | null;
             /** Message */
             message: string;
         };
         /**
-         * InstallmentResponse
-         * @description Installment response payload.
+         * InstallmentPreviewRequest
+         * @description Preview the authoritative contract and schedule without writing.
          */
+        InstallmentPreviewRequest: {
+            /** Name */
+            name: string;
+            amount_basis: components["schemas"]["InstallmentAmountBasis"];
+            /** Amount */
+            amount: number;
+            /** @default none */
+            fee_basis: components["schemas"]["InstallmentFeeBasis"];
+            /** Fee Amount */
+            fee_amount?: number | null;
+            /**
+             * Regular Payment Amount
+             * @description Optional assertion, never an independent accounting input
+             */
+            regular_payment_amount?: number | null;
+            /** Currency */
+            currency: string;
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
+            /** Installments Total */
+            installments_total: number;
+            /**
+             * Installments Paid
+             * @default 0
+             */
+            installments_paid: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /** Next Due Date */
+            next_due_date?: string | null;
+            /** First Payment Date */
+            first_payment_date?: string | null;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /** Tags */
+            tags?: string[];
+            /** @default manual */
+            origin: components["schemas"]["InstallmentOrigin"];
+            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
+            /**
+             * Auto Post
+             * @default false
+             */
+            auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** InstallmentPreviewResponse */
+        InstallmentPreviewResponse: {
+            summary: components["schemas"]["InstallmentPreviewSummary"];
+            /** Schedule */
+            schedule: components["schemas"]["InstallmentScheduleItem"][];
+        };
+        /** InstallmentPreviewSummary */
+        InstallmentPreviewSummary: {
+            /** Name */
+            name: string;
+            /** Currency */
+            currency: string;
+            /** Amount Basis */
+            amount_basis: string;
+            /** Amount */
+            amount: number;
+            /** Fee Basis */
+            fee_basis: string;
+            /** Fee Amount */
+            fee_amount?: number | null;
+            /** Repayment Total */
+            repayment_total: number;
+            /** Principal Total */
+            principal_total: number;
+            /** Fee Total */
+            fee_total: number;
+            /** Fee Per Period */
+            fee_per_period: number;
+            /** Regular Payment Amount */
+            regular_payment_amount: number;
+            /** Final Payment Amount */
+            final_payment_amount: number;
+            /** Installments Total */
+            installments_total: number;
+            /** Installments Paid */
+            installments_paid: number;
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
+            /** Start Date */
+            start_date: string;
+            /** Next Due Date */
+            next_due_date?: string | null;
+            /** First Payment Date */
+            first_payment_date?: string | null;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /** Origin */
+            origin: string;
+            /** Conversion Context */
+            conversion_context?: {
+                [key: string]: unknown;
+            } | null;
+            /** Auto Post */
+            auto_post: boolean;
+            /** Exclude From Budget */
+            exclude_from_budget: boolean;
+            /** Exclude From Ei */
+            exclude_from_ei: boolean;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** InstallmentResponse */
         InstallmentResponse: {
             /** Id */
             id: string;
             /** Name */
             name: string;
-            /** Total Amount */
-            total_amount: number;
-            /** Original Amount */
-            original_amount?: number | null;
+            /** Amount Basis */
+            amount_basis: string;
+            /** Amount */
+            amount: number;
+            /** Fee Basis */
+            fee_basis: string;
+            /** Fee Amount */
+            fee_amount?: number | null;
             /** Currency */
             currency: string;
             /**
              * Frequency
-             * @default monthly
              * @enum {string}
              */
             frequency: "weekly" | "monthly" | "yearly";
@@ -7959,18 +8114,22 @@ export interface components {
             installments_total: number;
             /** Installments Paid */
             installments_paid: number;
-            /** Installment Amount */
-            installment_amount: number;
-            /**
-             * Fee Total
-             * @default 0
-             */
+            /** Repayment Total */
+            repayment_total: number;
+            /** Principal Total */
+            principal_total: number | null;
+            /** Fee Total */
             fee_total: number;
-            /**
-             * Fee Per Period
-             * @default 0
-             */
+            /** Fee Per Period */
             fee_per_period: number;
+            /** Regular Payment Amount */
+            regular_payment_amount: number;
+            /** Final Payment Amount */
+            final_payment_amount: number | null;
+            /** Paid Amount */
+            paid_amount: number;
+            /** Remaining Amount */
+            remaining_amount: number;
             /** Start Date */
             start_date: string;
             /** Next Due Date */
@@ -7983,263 +8142,69 @@ export interface components {
             tags?: string[];
             /** Source Transaction Id */
             source_transaction_id?: string | null;
+            /** Origin */
+            origin: string;
+            /** Origin Metadata */
+            origin_metadata?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Progress Basis
+             * @enum {string}
+             */
+            progress_basis: "posted_transactions" | "historical_reported";
+            /** Contract Version */
+            contract_version: number;
             /**
              * Status
-             * @default active
-             */
-            status: string;
-            /**
-             * Auto Post
-             * @default false
-             */
-            auto_post: boolean;
-            /**
-             * Exclude From Budget
-             * @default false
-             */
-            exclude_from_budget: boolean;
-            /**
-             * Exclude From Ei
-             * @default false
-             */
-            exclude_from_ei: boolean;
-            /** Notes */
-            notes?: string | null;
-            /** Transaction Id */
-            transaction_id?: string | null;
-            /** Payment Date */
-            payment_date?: string | null;
-        };
-        /**
-         * InstallmentSettlePreviewRequest
-         * @description Request payload for previewing an installment setup.
-         */
-        InstallmentSettlePreviewRequest: {
-            /** Name */
-            name: string;
-            /** Total Amount */
-            total_amount: number;
-            /** Original Amount */
-            original_amount?: number | null;
-            /** Currency */
-            currency: string;
-            /**
-             * Frequency
-             * @default monthly
              * @enum {string}
              */
-            frequency: "weekly" | "monthly" | "yearly";
-            /** Installments Total */
-            installments_total: number;
-            /** Installment Amount */
-            installment_amount: number;
-            /** Fee Total */
-            fee_total?: number | null;
-            /** Fee Per Period */
-            fee_per_period?: number | null;
-            /**
-             * Settle Date
-             * Format: date
-             */
-            settle_date: string;
-            /**
-             * First Due Date
-             * Format: date
-             */
-            first_due_date: string;
-            /** First Payment Date */
-            first_payment_date?: string | null;
-            /** Account Id */
-            account_id: string;
-            /** Category Id */
-            category_id?: string | null;
-            /** Source Transaction Id */
-            source_transaction_id?: string | null;
-            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
-            /**
-             * Auto Post
-             * @default false
-             */
+            status: "active" | "completed" | "cancelled" | "needs_repair";
+            /** Repair Reason */
+            repair_reason?: string | null;
+            /** Auto Post */
             auto_post: boolean;
-            /**
-             * Exclude From Budget
-             * @default false
-             */
+            /** Exclude From Budget */
             exclude_from_budget: boolean;
-            /**
-             * Exclude From Ei
-             * @default false
-             */
+            /** Exclude From Ei */
             exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
-        };
-        /**
-         * InstallmentSettlePreviewResponse
-         * @description Preview payload returned before final installment creation.
-         */
-        InstallmentSettlePreviewResponse: {
-            summary: components["schemas"]["InstallmentSettleSummary"];
-            /** Timeline */
-            timeline: components["schemas"]["InstallmentTimelineItem"][];
-            /** Record First Payment */
-            record_first_payment: boolean;
-            /** Installments Paid After Settle */
-            installments_paid_after_settle: number;
-            /** Next Due Date */
-            next_due_date?: string | null;
-        };
-        /**
-         * InstallmentSettleRequest
-         * @description Request payload for confirming an installment setup.
-         */
-        InstallmentSettleRequest: {
-            /** Name */
-            name: string;
-            /** Total Amount */
-            total_amount: number;
-            /** Original Amount */
-            original_amount?: number | null;
-            /** Currency */
-            currency: string;
-            /**
-             * Frequency
-             * @default monthly
-             * @enum {string}
-             */
-            frequency: "weekly" | "monthly" | "yearly";
-            /** Installments Total */
-            installments_total: number;
-            /** Installment Amount */
-            installment_amount: number;
-            /** Fee Total */
-            fee_total?: number | null;
-            /** Fee Per Period */
-            fee_per_period?: number | null;
-            /**
-             * Settle Date
-             * Format: date
-             */
-            settle_date: string;
-            /**
-             * First Due Date
-             * Format: date
-             */
-            first_due_date: string;
-            /** First Payment Date */
-            first_payment_date?: string | null;
-            /** Account Id */
-            account_id: string;
-            /** Category Id */
-            category_id?: string | null;
-            /** Source Transaction Id */
-            source_transaction_id?: string | null;
-            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
-            /**
-             * Auto Post
-             * @default false
-             */
-            auto_post: boolean;
-            /**
-             * Exclude From Budget
-             * @default false
-             */
-            exclude_from_budget: boolean;
-            /**
-             * Exclude From Ei
-             * @default false
-             */
-            exclude_from_ei: boolean;
-            /** Notes */
-            notes?: string | null;
-        };
-        /**
-         * InstallmentSettleResponse
-         * @description Result of the confirmed installment settle flow.
-         */
-        InstallmentSettleResponse: {
-            installment: components["schemas"]["InstallmentResponse"];
-            /** Record First Payment */
-            record_first_payment: boolean;
             /** Adjustment Transaction Id */
             adjustment_transaction_id?: string | null;
             /** First Payment Transaction Id */
             first_payment_transaction_id?: string | null;
-            confirmation: components["schemas"]["InstallmentConfirmationSnapshotResponse"];
+            /** Transaction Id */
+            transaction_id?: string | null;
+            /** Payment Date */
+            payment_date?: string | null;
+            /** Payment Amount */
+            payment_amount?: number | null;
         };
-        /**
-         * InstallmentSettleSummary
-         * @description Display-friendly summary for preview and confirmation.
-         */
-        InstallmentSettleSummary: {
-            /** Name */
-            name: string;
-            /** Account Id */
-            account_id: string;
-            /** Category Id */
-            category_id?: string | null;
+        /** InstallmentScheduleItem */
+        InstallmentScheduleItem: {
+            /** Sequence */
+            sequence: number;
+            /** Due Date */
+            due_date: string;
+            /** Total */
+            total: number;
+            /** Principal */
+            principal: number;
+            /** Fee */
+            fee: number;
             /** Currency */
             currency: string;
-            /** Total Amount */
-            total_amount: number;
-            /** Installments Total */
-            installments_total: number;
-            /** Installment Amount */
-            installment_amount: number;
             /**
-             * Fee Total
-             * @default 0
-             */
-            fee_total: number;
-            /**
-             * Fee Per Period
-             * @default 0
-             */
-            fee_per_period: number;
-            /**
-             * Frequency
+             * Progress
              * @enum {string}
              */
-            frequency: "weekly" | "monthly" | "yearly";
-            /** Settle Date */
-            settle_date: string;
-            /** First Due Date */
-            first_due_date: string;
-            /** First Payment Date */
-            first_payment_date?: string | null;
-            /** Record First Payment */
-            record_first_payment: boolean;
-            /** Next Due Date */
-            next_due_date?: string | null;
-            /** Conversion Context */
-            conversion_context?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Auto Post
-             * @default false
-             */
-            auto_post: boolean;
-            /**
-             * Exclude From Budget
-             * @default false
-             */
-            exclude_from_budget: boolean;
-            /**
-             * Exclude From Ei
-             * @default false
-             */
-            exclude_from_ei: boolean;
-            /** Notes */
-            notes?: string | null;
+            progress: "scheduled" | "record_on_create" | "historical_reported";
         };
-        /**
-         * InstallmentStatementConversionContextRequest
-         * @description Optional metadata describing a statement-level conversion.
-         */
+        /** InstallmentStatementConversionContextRequest */
         InstallmentStatementConversionContextRequest: {
             /** Statement Amount */
-            statement_amount?: number | null;
+            statement_amount: number;
             /** Statement Period Start */
             statement_period_start?: string | null;
             /** Statement Period End */
@@ -8247,29 +8212,7 @@ export interface components {
             /** Statement Note */
             statement_note?: string | null;
         };
-        /**
-         * InstallmentTimelineItem
-         * @description Single projected installment event for preview/confirmation.
-         */
-        InstallmentTimelineItem: {
-            /** Sequence */
-            sequence: number;
-            /** Due Date */
-            due_date: string;
-            /** Amount */
-            amount: number;
-            /** Currency */
-            currency: string;
-            /**
-             * Recorded At Settle
-             * @default false
-             */
-            recorded_at_settle: boolean;
-        };
-        /**
-         * InstallmentUpdateRequest
-         * @description Mutable operating metadata for an immutable installment contract.
-         */
+        /** InstallmentUpdateRequest */
         InstallmentUpdateRequest: {
             /** Name */
             name?: string | null;
@@ -15592,7 +15535,7 @@ export interface operations {
             };
         };
     };
-    preview_installment_settle_installments_settle_preview_post: {
+    preview_installment_installments_preview_post: {
         parameters: {
             query?: never;
             header?: {
@@ -15605,7 +15548,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InstallmentSettlePreviewRequest"];
+                "application/json": components["schemas"]["InstallmentPreviewRequest"];
             };
         };
         responses: {
@@ -15615,80 +15558,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InstallmentSettlePreviewResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    settle_installment_installments_settle_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InstallmentSettleRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InstallmentSettleResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_installment_installments__installment_id__delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                /** @description Installment ID */
-                installment_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InstallmentDeleteResponse"];
+                    "application/json": components["schemas"]["InstallmentPreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -15784,7 +15654,9 @@ export interface operations {
     };
     run_installment_auto_post_installments_auto_post_post: {
         parameters: {
-            query?: never;
+            query?: {
+                batch_size?: number;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -17368,6 +17240,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AutomationRunListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    count_unread_automation_runs_automation_runs_unread_count_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationUnreadCountResponse"];
                 };
             };
             /** @description Validation Error */

@@ -29,6 +29,7 @@ import type {
   AutomationRunListResponse,
   AutomationRunResponse,
   AutomationToolCatalogResponse,
+  AutomationUnreadCountResponse,
   AutomationUpdateRequest,
   GrantInferenceRequest,
   GrantInferenceResponse,
@@ -2093,6 +2094,176 @@ export function useListAutomationReviewRunsAutomationRunsGet<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getListAutomationReviewRunsAutomationRunsGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Count Unread Automation Runs
+ */
+export type countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse200 = {
+  data: AutomationUnreadCountResponse
+  status: 200
+}
+
+export type countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type countUnreadAutomationRunsAutomationRunsUnreadCountGetResponseSuccess =
+  countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse200 & {
+    headers: Headers
+  }
+export type countUnreadAutomationRunsAutomationRunsUnreadCountGetResponseError =
+  countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse422 & {
+    headers: Headers
+  }
+
+export type countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse =
+  | countUnreadAutomationRunsAutomationRunsUnreadCountGetResponseSuccess
+  | countUnreadAutomationRunsAutomationRunsUnreadCountGetResponseError
+
+export const getCountUnreadAutomationRunsAutomationRunsUnreadCountGetUrl = () => {
+  return `/automation-runs/unread-count`
+}
+
+export const countUnreadAutomationRunsAutomationRunsUnreadCountGet = async (
+  options?: RequestInit
+): Promise<countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse> => {
+  return customFetch<countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse>(
+    getCountUnreadAutomationRunsAutomationRunsUnreadCountGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getCountUnreadAutomationRunsAutomationRunsUnreadCountGetQueryKey = () => {
+  return [`/automation-runs/unread-count`] as const
+}
+
+export const getCountUnreadAutomationRunsAutomationRunsUnreadCountGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getCountUnreadAutomationRunsAutomationRunsUnreadCountGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>
+  > = ({ signal }) => countUnreadAutomationRunsAutomationRunsUnreadCountGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type CountUnreadAutomationRunsAutomationRunsUnreadCountGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>
+>
+export type CountUnreadAutomationRunsAutomationRunsUnreadCountGetQueryError = HTTPValidationError
+
+export function useCountUnreadAutomationRunsAutomationRunsUnreadCountGet<
+  TData = Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+          TError,
+          Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useCountUnreadAutomationRunsAutomationRunsUnreadCountGet<
+  TData = Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+          TError,
+          Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useCountUnreadAutomationRunsAutomationRunsUnreadCountGet<
+  TData = Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Count Unread Automation Runs
+ */
+
+export function useCountUnreadAutomationRunsAutomationRunsUnreadCountGet<
+  TData = Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getCountUnreadAutomationRunsAutomationRunsUnreadCountGetQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>

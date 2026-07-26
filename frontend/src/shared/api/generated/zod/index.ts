@@ -189,6 +189,9 @@ export const getAiUsageAiUsageGetResponseTotalsGlmCreditMicrocreditsMin = 0
 export const getAiUsageAiUsageGetResponseTotalsVoyageCreditMicrocreditsDefault = 0
 export const getAiUsageAiUsageGetResponseTotalsVoyageCreditMicrocreditsMin = 0
 
+export const getAiUsageAiUsageGetResponseTotalsDeepseekCreditMicrocreditsDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsDeepseekCreditMicrocreditsMin = 0
+
 export const getAiUsageAiUsageGetResponseDailyItemRequestsDefault = 0
 export const getAiUsageAiUsageGetResponseDailyItemRequestsMin = 0
 
@@ -218,6 +221,9 @@ export const getAiUsageAiUsageGetResponseDailyItemGlmCreditMicrocreditsMin = 0
 
 export const getAiUsageAiUsageGetResponseDailyItemVoyageCreditMicrocreditsDefault = 0
 export const getAiUsageAiUsageGetResponseDailyItemVoyageCreditMicrocreditsMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemDeepseekCreditMicrocreditsDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemDeepseekCreditMicrocreditsMin = 0
 
 export const getAiUsageAiUsageGetResponseRecentItemInputTokensDefault = 0
 export const getAiUsageAiUsageGetResponseRecentItemInputTokensMin = 0
@@ -280,6 +286,10 @@ export const getAiUsageAiUsageGetResponse = zod.object({
       .number()
       .min(getAiUsageAiUsageGetResponseTotalsVoyageCreditMicrocreditsMin)
       .optional(),
+    deepseek_credit_microcredits: zod
+      .number()
+      .min(getAiUsageAiUsageGetResponseTotalsDeepseekCreditMicrocreditsMin)
+      .optional(),
   }),
   daily: zod.array(
     zod.object({
@@ -319,6 +329,10 @@ export const getAiUsageAiUsageGetResponse = zod.object({
       voyage_credit_microcredits: zod
         .number()
         .min(getAiUsageAiUsageGetResponseDailyItemVoyageCreditMicrocreditsMin)
+        .optional(),
+      deepseek_credit_microcredits: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseDailyItemDeepseekCreditMicrocreditsMin)
         .optional(),
       date: zod.string(),
     })
@@ -1920,7 +1934,7 @@ export const importProviderStatementAdminCreditBillingStatementsPostBodyLinesIte
 export const importProviderStatementAdminCreditBillingStatementsPostBodyCurrencyDefault = 'USD'
 
 export const importProviderStatementAdminCreditBillingStatementsPostBody = zod.object({
-  provider: zod.enum(['glm', 'voyage']),
+  provider: zod.enum(['deepseek', 'glm', 'voyage']),
   provider_account_id: zod
     .union([
       zod
@@ -2030,7 +2044,7 @@ export const importProviderStatementAdminCreditBillingStatementsPostResponseLine
 
 export const importProviderStatementAdminCreditBillingStatementsPostResponse = zod.object({
   id: zod.string().uuid(),
-  provider: zod.enum(['glm', 'voyage']),
+  provider: zod.enum(['deepseek', 'glm', 'voyage']),
   provider_account_id: zod.string(),
   billing_timezone: zod.string(),
   period_start: zod.string().date(),
@@ -2086,7 +2100,7 @@ export const importProviderStatementAdminCreditBillingStatementsPostResponse = z
  * @summary Get Provider Reconciliation
  */
 export const getProviderReconciliationAdminCreditBillingReconciliationGetQueryParams = zod.object({
-  provider: zod.enum(['glm', 'voyage']),
+  provider: zod.enum(['deepseek', 'glm', 'voyage']),
   period_start: zod.string().date(),
   period_end: zod.string().date(),
   provider_account_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -2140,7 +2154,7 @@ export const getProviderReconciliationAdminCreditBillingReconciliationGetRespons
 export const getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemLinesItemNetCostUsdTicksMin = 0
 
 export const getProviderReconciliationAdminCreditBillingReconciliationGetResponse = zod.object({
-  provider: zod.enum(['glm', 'voyage']),
+  provider: zod.enum(['deepseek', 'glm', 'voyage']),
   provider_account_id: zod.string(),
   billing_timezone: zod.string(),
   period_start: zod.string().date(),
@@ -3738,9 +3752,6 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCa
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardGracePeriodDaysMinOne = 0
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardGracePeriodDaysMaxOne = 90
-
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMinOne = 0
@@ -3832,19 +3843,6 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                     .min(1)
                     .max(
                       getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPaymentDueDayMaxOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
-              grace_period_days: zod
-                .union([
-                  zod
-                    .number()
-                    .min(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardGracePeriodDaysMinOne
-                    )
-                    .max(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardGracePeriodDaysMaxOne
                     ),
                   zod.null(),
                 ])
@@ -4094,6 +4092,7 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetHeader = zod.
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCashPaidAmountDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseEffectivePaidAmountDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseStatementCreditAmountDefault = 0
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseSignedRemainderDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseRemainingDueDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseSettlementRemainingDueDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin = 0
@@ -4123,6 +4122,7 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   cash_paid_amount: zod.number().optional(),
   effective_paid_amount: zod.number().optional(),
   statement_credit_amount: zod.number().optional(),
+  signed_remainder: zod.number().optional(),
   remaining_due: zod.number().optional(),
   settlement_remaining_due: zod.number().optional(),
   payment_progress_label: zod.string(),
@@ -4233,6 +4233,7 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCashPaidAmountDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementEffectivePaidAmountDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementStatementCreditAmountDefault = 0
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementSignedRemainderDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementRemainingDueDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementSettlementRemainingDueDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin = 0
@@ -4264,6 +4265,7 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       cash_paid_amount: zod.number().optional(),
       effective_paid_amount: zod.number().optional(),
       statement_credit_amount: zod.number().optional(),
+      signed_remainder: zod.number().optional(),
       remaining_due: zod.number().optional(),
       settlement_remaining_due: zod.number().optional(),
       payment_progress_label: zod.string(),
@@ -4357,6 +4359,7 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCashPaidAmountDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseEffectivePaidAmountDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseStatementCreditAmountDefault = 0
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSignedRemainderDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseRemainingDueDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSettlementRemainingDueDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMin = 0
@@ -4387,6 +4390,7 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     cash_paid_amount: zod.number().optional(),
     effective_paid_amount: zod.number().optional(),
     statement_credit_amount: zod.number().optional(),
+    signed_remainder: zod.number().optional(),
     remaining_due: zod.number().optional(),
     settlement_remaining_due: zod.number().optional(),
     payment_progress_label: zod.string(),
@@ -4479,6 +4483,7 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCashPaidAmountDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseEffectivePaidAmountDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseStatementCreditAmountDefault = 0
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSignedRemainderDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseRemainingDueDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSettlementRemainingDueDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMin = 0
@@ -4509,6 +4514,7 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     cash_paid_amount: zod.number().optional(),
     effective_paid_amount: zod.number().optional(),
     statement_credit_amount: zod.number().optional(),
+    signed_remainder: zod.number().optional(),
     remaining_due: zod.number().optional(),
     settlement_remaining_due: zod.number().optional(),
     payment_progress_label: zod.string(),
@@ -4593,9 +4599,6 @@ export const getAccountAccountsAccountIdGetResponseCreditCardStatementDayMaxOne 
 
 export const getAccountAccountsAccountIdGetResponseCreditCardPaymentDueDayMaxOne = 31
 
-export const getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMinOne = 0
-export const getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMaxOne = 90
-
 export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountMinOne = 0
 
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMinOne = 0
@@ -4669,15 +4672,6 @@ export const getAccountAccountsAccountIdGetResponse = zod
                 .number()
                 .min(1)
                 .max(getAccountAccountsAccountIdGetResponseCreditCardPaymentDueDayMaxOne),
-              zod.null(),
-            ])
-            .optional(),
-          grace_period_days: zod
-            .union([
-              zod
-                .number()
-                .min(getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMinOne)
-                .max(getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMaxOne),
               zod.null(),
             ])
             .optional(),
@@ -4789,9 +4783,6 @@ export const updateAccountAccountsAccountIdPutBodyCreditCardStatementDayMaxOne =
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardPaymentDueDayMaxOne = 31
 
-export const updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMinOne = 0
-export const updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMaxOne = 90
-
 export const updateAccountAccountsAccountIdPutBodyCreditCardMinimumPaymentFixedAmountMinOne = 0
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardAprMinOne = 0
@@ -4854,15 +4845,6 @@ export const updateAccountAccountsAccountIdPutBody = zod
               zod.null(),
             ])
             .optional(),
-          grace_period_days: zod
-            .union([
-              zod
-                .number()
-                .min(updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMinOne)
-                .max(updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMaxOne),
-              zod.null(),
-            ])
-            .optional(),
           autopay_mode: zod
             .union([
               zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
@@ -4912,9 +4894,6 @@ export const updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLim
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardPaymentDueDayMaxOne = 31
-
-export const updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeriodDaysMinOne = 0
-export const updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeriodDaysMaxOne = 90
 
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
 
@@ -5007,19 +4986,6 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                         .min(1)
                         .max(
                           updateAccountAccountsAccountIdPutResponseAccountCreditCardPaymentDueDayMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  grace_period_days: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(
-                          updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeriodDaysMinOne
-                        )
-                        .max(
-                          updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeriodDaysMaxOne
                         ),
                       zod.null(),
                     ])
@@ -5183,9 +5149,6 @@ export const createAccountAccountsPostBodyCreditCardStatementDayMaxOne = 31
 
 export const createAccountAccountsPostBodyCreditCardPaymentDueDayMaxOne = 31
 
-export const createAccountAccountsPostBodyCreditCardGracePeriodDaysMinOne = 0
-export const createAccountAccountsPostBodyCreditCardGracePeriodDaysMaxOne = 90
-
 export const createAccountAccountsPostBodyCreditCardMinimumPaymentFixedAmountMinOne = 0
 
 export const createAccountAccountsPostBodyCreditCardAprMinOne = 0
@@ -5243,15 +5206,6 @@ export const createAccountAccountsPostBody = zod
           payment_due_day: zod
             .union([
               zod.number().min(1).max(createAccountAccountsPostBodyCreditCardPaymentDueDayMaxOne),
-              zod.null(),
-            ])
-            .optional(),
-          grace_period_days: zod
-            .union([
-              zod
-                .number()
-                .min(createAccountAccountsPostBodyCreditCardGracePeriodDaysMinOne)
-                .max(createAccountAccountsPostBodyCreditCardGracePeriodDaysMaxOne),
               zod.null(),
             ])
             .optional(),
@@ -5316,9 +5270,6 @@ export const createAccountAccountsPostResponseAccountCreditCardCreditLimitMinOne
 export const createAccountAccountsPostResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const createAccountAccountsPostResponseAccountCreditCardPaymentDueDayMaxOne = 31
-
-export const createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMinOne = 0
-export const createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMaxOne = 90
 
 export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
 
@@ -5404,19 +5355,6 @@ export const createAccountAccountsPostResponse = zod
                         .number()
                         .min(1)
                         .max(createAccountAccountsPostResponseAccountCreditCardPaymentDueDayMaxOne),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  grace_period_days: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(
-                          createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMinOne
-                        )
-                        .max(
-                          createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMaxOne
-                        ),
                       zod.null(),
                     ])
                     .optional(),
@@ -8858,53 +8796,52 @@ export const listInstallmentsInstallmentsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listInstallmentsInstallmentsGetResponseItemsItemFrequencyDefault = 'monthly'
-export const listInstallmentsInstallmentsGetResponseItemsItemFeeTotalDefault = 0
-export const listInstallmentsInstallmentsGetResponseItemsItemFeePerPeriodDefault = 0
-export const listInstallmentsInstallmentsGetResponseItemsItemStatusDefault = 'active'
-export const listInstallmentsInstallmentsGetResponseItemsItemAutoPostDefault = false
-export const listInstallmentsInstallmentsGetResponseItemsItemExcludeFromBudgetDefault = false
-export const listInstallmentsInstallmentsGetResponseItemsItemExcludeFromEiDefault = false
-
-export const listInstallmentsInstallmentsGetResponse = zod
-  .object({
-    items: zod.array(
-      zod
-        .object({
-          id: zod.string(),
-          name: zod.string(),
-          total_amount: zod.number(),
-          original_amount: zod.union([zod.number(), zod.null()]).optional(),
-          currency: zod.string(),
-          frequency: zod
-            .enum(['weekly', 'monthly', 'yearly'])
-            .default(listInstallmentsInstallmentsGetResponseItemsItemFrequencyDefault),
-          installments_total: zod.number(),
-          installments_paid: zod.number(),
-          installment_amount: zod.number(),
-          fee_total: zod.number().optional(),
-          fee_per_period: zod.number().optional(),
-          start_date: zod.string(),
-          next_due_date: zod.union([zod.string(), zod.null()]).optional(),
-          account_id: zod.string(),
-          category_id: zod.union([zod.string(), zod.null()]).optional(),
-          tags: zod.array(zod.string()).optional(),
-          source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-          status: zod
-            .string()
-            .default(listInstallmentsInstallmentsGetResponseItemsItemStatusDefault),
-          auto_post: zod.boolean().optional(),
-          exclude_from_budget: zod.boolean().optional(),
-          exclude_from_ei: zod.boolean().optional(),
-          notes: zod.union([zod.string(), zod.null()]).optional(),
-          transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-          payment_date: zod.union([zod.string(), zod.null()]).optional(),
-        })
-        .describe('Installment response payload.')
-    ),
-    total: zod.number(),
-  })
-  .describe('List response for installments.')
+export const listInstallmentsInstallmentsGetResponse = zod.object({
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      amount_basis: zod.string(),
+      amount: zod.number(),
+      fee_basis: zod.string(),
+      fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+      currency: zod.string(),
+      frequency: zod.enum(['weekly', 'monthly', 'yearly']),
+      installments_total: zod.number(),
+      installments_paid: zod.number(),
+      repayment_total: zod.number(),
+      principal_total: zod.union([zod.number(), zod.null()]),
+      fee_total: zod.number(),
+      fee_per_period: zod.number(),
+      regular_payment_amount: zod.number(),
+      final_payment_amount: zod.union([zod.number(), zod.null()]),
+      paid_amount: zod.number(),
+      remaining_amount: zod.number(),
+      start_date: zod.string(),
+      next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+      account_id: zod.string(),
+      category_id: zod.union([zod.string(), zod.null()]).optional(),
+      tags: zod.array(zod.string()).optional(),
+      source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+      origin: zod.string(),
+      origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
+      progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
+      contract_version: zod.number(),
+      status: zod.enum(['active', 'completed', 'cancelled', 'needs_repair']),
+      repair_reason: zod.union([zod.string(), zod.null()]).optional(),
+      auto_post: zod.boolean(),
+      exclude_from_budget: zod.boolean(),
+      exclude_from_ei: zod.boolean(),
+      notes: zod.union([zod.string(), zod.null()]).optional(),
+      adjustment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+      first_payment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+      payment_date: zod.union([zod.string(), zod.null()]).optional(),
+      payment_amount: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  total: zod.number(),
+})
 
 /**
  * @summary Create Installment
@@ -8915,380 +8852,258 @@ export const createInstallmentInstallmentsPostHeader = zod.object({
 
 export const createInstallmentInstallmentsPostBodyNameMax = 255
 
+export const createInstallmentInstallmentsPostBodyFeeAmountMinOne = 0
+
 export const createInstallmentInstallmentsPostBodyCurrencyMin = 3
 export const createInstallmentInstallmentsPostBodyCurrencyMax = 3
-
-export const createInstallmentInstallmentsPostBodyFrequencyDefault = 'monthly'
-export const createInstallmentInstallmentsPostBodyInstallmentsTotalMax = 600
 
 export const createInstallmentInstallmentsPostBodyInstallmentsPaidDefault = 0
 export const createInstallmentInstallmentsPostBodyInstallmentsPaidMin = 0
 
-export const createInstallmentInstallmentsPostBodyFeeTotalMinOne = 0
-
-export const createInstallmentInstallmentsPostBodyFeePerPeriodMinOne = 0
-
 export const createInstallmentInstallmentsPostBodyAutoPostDefault = false
 export const createInstallmentInstallmentsPostBodyExcludeFromBudgetDefault = false
 export const createInstallmentInstallmentsPostBodyExcludeFromEiDefault = false
-export const createInstallmentInstallmentsPostBodyOnboardingIdempotencyKeyMaxOne = 255
+export const createInstallmentInstallmentsPostBodyIdempotencyKeyMin = 8
+export const createInstallmentInstallmentsPostBodyIdempotencyKeyMax = 255
 
 export const createInstallmentInstallmentsPostBody = zod
   .object({
     name: zod.string().min(1).max(createInstallmentInstallmentsPostBodyNameMax),
-    total_amount: zod.number().describe('Total repayment amount (principal + fees)'),
-    original_amount: zod
+    amount_basis: zod
+      .enum(['repayment_total', 'repayment_per_period', 'principal_total', 'principal_per_period'])
+      .describe('Meaning of the user-supplied installment amount.'),
+    amount: zod.number(),
+    fee_basis: zod
+      .enum(['none', 'total', 'per_period'])
+      .optional()
+      .describe('Meaning of the one authoritative fee amount.'),
+    fee_amount: zod
+      .union([zod.number().min(createInstallmentInstallmentsPostBodyFeeAmountMinOne), zod.null()])
+      .optional(),
+    regular_payment_amount: zod
       .union([zod.number(), zod.null()])
       .optional()
-      .describe('Original consumption amount before fees'),
+      .describe('Optional assertion, never an independent accounting input'),
     currency: zod
       .string()
       .min(createInstallmentInstallmentsPostBodyCurrencyMin)
       .max(createInstallmentInstallmentsPostBodyCurrencyMax),
-    frequency: zod
-      .enum(['weekly', 'monthly', 'yearly'])
-      .default(createInstallmentInstallmentsPostBodyFrequencyDefault),
-    installments_total: zod.number().max(createInstallmentInstallmentsPostBodyInstallmentsTotalMax),
+    frequency: zod.enum(['weekly', 'monthly', 'yearly']),
+    installments_total: zod.number(),
     installments_paid: zod
       .number()
       .min(createInstallmentInstallmentsPostBodyInstallmentsPaidMin)
       .optional(),
-    installment_amount: zod.number().describe('Amount charged per period (principal + fee)'),
-    fee_total: zod
-      .union([zod.number().min(createInstallmentInstallmentsPostBodyFeeTotalMinOne), zod.null()])
-      .optional()
-      .describe('Total handling fee across all periods'),
-    fee_per_period: zod
-      .union([
-        zod.number().min(createInstallmentInstallmentsPostBodyFeePerPeriodMinOne),
-        zod.null(),
-      ])
-      .optional()
-      .describe('Handling fee per period'),
     start_date: zod.string().date(),
     next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
+    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     tags: zod.array(zod.string()).optional(),
-    source_transaction_id: zod
-      .union([zod.string(), zod.null()])
-      .optional()
-      .describe('Original transaction that triggered conversion'),
-    auto_post: zod.boolean().optional().describe('Auto-post expense on due date'),
-    exclude_from_budget: zod.boolean().optional(),
-    exclude_from_ei: zod.boolean().optional(),
-    notes: zod.union([zod.string(), zod.null()]).optional(),
-    onboarding_idempotency_key: zod
+    origin: zod
+      .enum([
+        'manual',
+        'conversation',
+        'statement_conversion',
+        'onboarding',
+        'csv_import',
+        'legacy_import',
+      ])
+      .optional(),
+    conversion_context: zod
       .union([
-        zod.string().max(createInstallmentInstallmentsPostBodyOnboardingIdempotencyKeyMaxOne),
+        zod.object({
+          statement_amount: zod.number(),
+          statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
+          statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
+          statement_note: zod.union([zod.string(), zod.null()]).optional(),
+        }),
         zod.null(),
       ])
       .optional(),
+    auto_post: zod.boolean().optional(),
+    exclude_from_budget: zod.boolean().optional(),
+    exclude_from_ei: zod.boolean().optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+    idempotency_key: zod
+      .string()
+      .min(createInstallmentInstallmentsPostBodyIdempotencyKeyMin)
+      .max(createInstallmentInstallmentsPostBodyIdempotencyKeyMax),
   })
-  .describe('Request payload for creating an installment plan.')
+  .describe('Create exactly the contract returned by preview.')
 
-export const createInstallmentInstallmentsPostResponseFrequencyDefault = 'monthly'
-export const createInstallmentInstallmentsPostResponseFeeTotalDefault = 0
-export const createInstallmentInstallmentsPostResponseFeePerPeriodDefault = 0
-export const createInstallmentInstallmentsPostResponseStatusDefault = 'active'
-export const createInstallmentInstallmentsPostResponseAutoPostDefault = false
-export const createInstallmentInstallmentsPostResponseExcludeFromBudgetDefault = false
-export const createInstallmentInstallmentsPostResponseExcludeFromEiDefault = false
+export const createInstallmentInstallmentsPostResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  amount_basis: zod.string(),
+  amount: zod.number(),
+  fee_basis: zod.string(),
+  fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+  currency: zod.string(),
+  frequency: zod.enum(['weekly', 'monthly', 'yearly']),
+  installments_total: zod.number(),
+  installments_paid: zod.number(),
+  repayment_total: zod.number(),
+  principal_total: zod.union([zod.number(), zod.null()]),
+  fee_total: zod.number(),
+  fee_per_period: zod.number(),
+  regular_payment_amount: zod.number(),
+  final_payment_amount: zod.union([zod.number(), zod.null()]),
+  paid_amount: zod.number(),
+  remaining_amount: zod.number(),
+  start_date: zod.string(),
+  next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+  account_id: zod.string(),
+  category_id: zod.union([zod.string(), zod.null()]).optional(),
+  tags: zod.array(zod.string()).optional(),
+  source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  origin: zod.string(),
+  origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
+  progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
+  contract_version: zod.number(),
+  status: zod.enum(['active', 'completed', 'cancelled', 'needs_repair']),
+  repair_reason: zod.union([zod.string(), zod.null()]).optional(),
+  auto_post: zod.boolean(),
+  exclude_from_budget: zod.boolean(),
+  exclude_from_ei: zod.boolean(),
+  notes: zod.union([zod.string(), zod.null()]).optional(),
+  adjustment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  first_payment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  payment_date: zod.union([zod.string(), zod.null()]).optional(),
+  payment_amount: zod.union([zod.number(), zod.null()]).optional(),
+})
 
-export const createInstallmentInstallmentsPostResponse = zod
+/**
+ * @summary Preview Installment
+ */
+export const previewInstallmentInstallmentsPreviewPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const previewInstallmentInstallmentsPreviewPostBodyNameMax = 255
+
+export const previewInstallmentInstallmentsPreviewPostBodyFeeAmountMinOne = 0
+
+export const previewInstallmentInstallmentsPreviewPostBodyCurrencyMin = 3
+export const previewInstallmentInstallmentsPreviewPostBodyCurrencyMax = 3
+
+export const previewInstallmentInstallmentsPreviewPostBodyInstallmentsPaidDefault = 0
+export const previewInstallmentInstallmentsPreviewPostBodyInstallmentsPaidMin = 0
+
+export const previewInstallmentInstallmentsPreviewPostBodyAutoPostDefault = false
+export const previewInstallmentInstallmentsPreviewPostBodyExcludeFromBudgetDefault = false
+export const previewInstallmentInstallmentsPreviewPostBodyExcludeFromEiDefault = false
+
+export const previewInstallmentInstallmentsPreviewPostBody = zod
   .object({
-    id: zod.string(),
+    name: zod.string().min(1).max(previewInstallmentInstallmentsPreviewPostBodyNameMax),
+    amount_basis: zod
+      .enum(['repayment_total', 'repayment_per_period', 'principal_total', 'principal_per_period'])
+      .describe('Meaning of the user-supplied installment amount.'),
+    amount: zod.number(),
+    fee_basis: zod
+      .enum(['none', 'total', 'per_period'])
+      .optional()
+      .describe('Meaning of the one authoritative fee amount.'),
+    fee_amount: zod
+      .union([
+        zod.number().min(previewInstallmentInstallmentsPreviewPostBodyFeeAmountMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    regular_payment_amount: zod
+      .union([zod.number(), zod.null()])
+      .optional()
+      .describe('Optional assertion, never an independent accounting input'),
+    currency: zod
+      .string()
+      .min(previewInstallmentInstallmentsPreviewPostBodyCurrencyMin)
+      .max(previewInstallmentInstallmentsPreviewPostBodyCurrencyMax),
+    frequency: zod.enum(['weekly', 'monthly', 'yearly']),
+    installments_total: zod.number(),
+    installments_paid: zod
+      .number()
+      .min(previewInstallmentInstallmentsPreviewPostBodyInstallmentsPaidMin)
+      .optional(),
+    start_date: zod.string().date(),
+    next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    account_id: zod.string(),
+    category_id: zod.union([zod.string(), zod.null()]).optional(),
+    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    tags: zod.array(zod.string()).optional(),
+    origin: zod
+      .enum([
+        'manual',
+        'conversation',
+        'statement_conversion',
+        'onboarding',
+        'csv_import',
+        'legacy_import',
+      ])
+      .optional(),
+    conversion_context: zod
+      .union([
+        zod.object({
+          statement_amount: zod.number(),
+          statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
+          statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
+          statement_note: zod.union([zod.string(), zod.null()]).optional(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    auto_post: zod.boolean().optional(),
+    exclude_from_budget: zod.boolean().optional(),
+    exclude_from_ei: zod.boolean().optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Preview the authoritative contract and schedule without writing.')
+
+export const previewInstallmentInstallmentsPreviewPostResponse = zod.object({
+  summary: zod.object({
     name: zod.string(),
-    total_amount: zod.number(),
-    original_amount: zod.union([zod.number(), zod.null()]).optional(),
     currency: zod.string(),
-    frequency: zod
-      .enum(['weekly', 'monthly', 'yearly'])
-      .default(createInstallmentInstallmentsPostResponseFrequencyDefault),
+    amount_basis: zod.string(),
+    amount: zod.number(),
+    fee_basis: zod.string(),
+    fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+    repayment_total: zod.number(),
+    principal_total: zod.number(),
+    fee_total: zod.number(),
+    fee_per_period: zod.number(),
+    regular_payment_amount: zod.number(),
+    final_payment_amount: zod.number(),
     installments_total: zod.number(),
     installments_paid: zod.number(),
-    installment_amount: zod.number(),
-    fee_total: zod.number().optional(),
-    fee_per_period: zod.number().optional(),
+    frequency: zod.enum(['weekly', 'monthly', 'yearly']),
     start_date: zod.string(),
     next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+    first_payment_date: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
-    tags: zod.array(zod.string()).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-    status: zod.string().default(createInstallmentInstallmentsPostResponseStatusDefault),
-    auto_post: zod.boolean().optional(),
-    exclude_from_budget: zod.boolean().optional(),
-    exclude_from_ei: zod.boolean().optional(),
+    origin: zod.string(),
+    conversion_context: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
+    auto_post: zod.boolean(),
+    exclude_from_budget: zod.boolean(),
+    exclude_from_ei: zod.boolean(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
-    transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-    payment_date: zod.union([zod.string(), zod.null()]).optional(),
-  })
-  .describe('Installment response payload.')
-
-/**
- * @summary Preview Installment Settle
- */
-export const previewInstallmentSettleInstallmentsSettlePreviewPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  schedule: zod.array(
+    zod.object({
+      sequence: zod.number(),
+      due_date: zod.string(),
+      total: zod.number(),
+      principal: zod.number(),
+      fee: zod.number(),
+      currency: zod.string(),
+      progress: zod.enum(['scheduled', 'record_on_create', 'historical_reported']),
+    })
+  ),
 })
-
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyNameMax = 255
-
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyMin = 3
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyMax = 3
-
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyFrequencyDefault = 'monthly'
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyInstallmentsTotalMax = 600
-
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyFeeTotalMinOne = 0
-
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyFeePerPeriodMinOne = 0
-
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyAutoPostDefault = false
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyExcludeFromBudgetDefault = false
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyExcludeFromEiDefault = false
-
-export const previewInstallmentSettleInstallmentsSettlePreviewPostBody = zod
-  .object({
-    name: zod.string().min(1).max(previewInstallmentSettleInstallmentsSettlePreviewPostBodyNameMax),
-    total_amount: zod.number(),
-    original_amount: zod.union([zod.number(), zod.null()]).optional(),
-    currency: zod
-      .string()
-      .min(previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyMin)
-      .max(previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyMax),
-    frequency: zod
-      .enum(['weekly', 'monthly', 'yearly'])
-      .default(previewInstallmentSettleInstallmentsSettlePreviewPostBodyFrequencyDefault),
-    installments_total: zod
-      .number()
-      .max(previewInstallmentSettleInstallmentsSettlePreviewPostBodyInstallmentsTotalMax),
-    installment_amount: zod.number(),
-    fee_total: zod
-      .union([
-        zod.number().min(previewInstallmentSettleInstallmentsSettlePreviewPostBodyFeeTotalMinOne),
-        zod.null(),
-      ])
-      .optional(),
-    fee_per_period: zod
-      .union([
-        zod
-          .number()
-          .min(previewInstallmentSettleInstallmentsSettlePreviewPostBodyFeePerPeriodMinOne),
-        zod.null(),
-      ])
-      .optional(),
-    settle_date: zod.string().date(),
-    first_due_date: zod.string().date(),
-    first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    account_id: zod.string(),
-    category_id: zod.union([zod.string(), zod.null()]).optional(),
-    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-    conversion_context: zod
-      .union([
-        zod
-          .object({
-            statement_amount: zod.union([zod.number(), zod.null()]).optional(),
-            statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
-            statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
-            statement_note: zod.union([zod.string(), zod.null()]).optional(),
-          })
-          .describe('Optional metadata describing a statement-level conversion.'),
-        zod.null(),
-      ])
-      .optional(),
-    auto_post: zod.boolean().optional(),
-    exclude_from_budget: zod.boolean().optional(),
-    exclude_from_ei: zod.boolean().optional(),
-    notes: zod.union([zod.string(), zod.null()]).optional(),
-  })
-  .describe('Request payload for previewing an installment setup.')
-
-export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryFeeTotalDefault = 0
-export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryFeePerPeriodDefault = 0
-export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryAutoPostDefault = false
-export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryExcludeFromBudgetDefault = false
-export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryExcludeFromEiDefault = false
-export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseTimelineItemRecordedAtSettleDefault = false
-
-export const previewInstallmentSettleInstallmentsSettlePreviewPostResponse = zod
-  .object({
-    summary: zod
-      .object({
-        name: zod.string(),
-        account_id: zod.string(),
-        category_id: zod.union([zod.string(), zod.null()]).optional(),
-        currency: zod.string(),
-        total_amount: zod.number(),
-        installments_total: zod.number(),
-        installment_amount: zod.number(),
-        fee_total: zod.number().optional(),
-        fee_per_period: zod.number().optional(),
-        frequency: zod.enum(['weekly', 'monthly', 'yearly']),
-        settle_date: zod.string(),
-        first_due_date: zod.string(),
-        first_payment_date: zod.union([zod.string(), zod.null()]).optional(),
-        record_first_payment: zod.boolean(),
-        next_due_date: zod.union([zod.string(), zod.null()]).optional(),
-        conversion_context: zod
-          .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-          .optional(),
-        auto_post: zod.boolean().optional(),
-        exclude_from_budget: zod.boolean().optional(),
-        exclude_from_ei: zod.boolean().optional(),
-        notes: zod.union([zod.string(), zod.null()]).optional(),
-      })
-      .describe('Display-friendly summary for preview and confirmation.'),
-    timeline: zod.array(
-      zod
-        .object({
-          sequence: zod.number(),
-          due_date: zod.string(),
-          amount: zod.number(),
-          currency: zod.string(),
-          recorded_at_settle: zod.boolean().optional(),
-        })
-        .describe('Single projected installment event for preview/confirmation.')
-    ),
-    record_first_payment: zod.boolean(),
-    installments_paid_after_settle: zod.number(),
-    next_due_date: zod.union([zod.string(), zod.null()]).optional(),
-  })
-  .describe('Preview payload returned before final installment creation.')
-
-/**
- * @summary Settle Installment
- */
-export const settleInstallmentInstallmentsSettlePostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const settleInstallmentInstallmentsSettlePostBodyNameMax = 255
-
-export const settleInstallmentInstallmentsSettlePostBodyCurrencyMin = 3
-export const settleInstallmentInstallmentsSettlePostBodyCurrencyMax = 3
-
-export const settleInstallmentInstallmentsSettlePostBodyFrequencyDefault = 'monthly'
-export const settleInstallmentInstallmentsSettlePostBodyInstallmentsTotalMax = 600
-
-export const settleInstallmentInstallmentsSettlePostBodyFeeTotalMinOne = 0
-
-export const settleInstallmentInstallmentsSettlePostBodyFeePerPeriodMinOne = 0
-
-export const settleInstallmentInstallmentsSettlePostBodyAutoPostDefault = false
-export const settleInstallmentInstallmentsSettlePostBodyExcludeFromBudgetDefault = false
-export const settleInstallmentInstallmentsSettlePostBodyExcludeFromEiDefault = false
-
-export const settleInstallmentInstallmentsSettlePostBody = zod
-  .object({
-    name: zod.string().min(1).max(settleInstallmentInstallmentsSettlePostBodyNameMax),
-    total_amount: zod.number(),
-    original_amount: zod.union([zod.number(), zod.null()]).optional(),
-    currency: zod
-      .string()
-      .min(settleInstallmentInstallmentsSettlePostBodyCurrencyMin)
-      .max(settleInstallmentInstallmentsSettlePostBodyCurrencyMax),
-    frequency: zod
-      .enum(['weekly', 'monthly', 'yearly'])
-      .default(settleInstallmentInstallmentsSettlePostBodyFrequencyDefault),
-    installments_total: zod
-      .number()
-      .max(settleInstallmentInstallmentsSettlePostBodyInstallmentsTotalMax),
-    installment_amount: zod.number(),
-    fee_total: zod
-      .union([
-        zod.number().min(settleInstallmentInstallmentsSettlePostBodyFeeTotalMinOne),
-        zod.null(),
-      ])
-      .optional(),
-    fee_per_period: zod
-      .union([
-        zod.number().min(settleInstallmentInstallmentsSettlePostBodyFeePerPeriodMinOne),
-        zod.null(),
-      ])
-      .optional(),
-    settle_date: zod.string().date(),
-    first_due_date: zod.string().date(),
-    first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    account_id: zod.string(),
-    category_id: zod.union([zod.string(), zod.null()]).optional(),
-    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-    conversion_context: zod
-      .union([
-        zod
-          .object({
-            statement_amount: zod.union([zod.number(), zod.null()]).optional(),
-            statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
-            statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
-            statement_note: zod.union([zod.string(), zod.null()]).optional(),
-          })
-          .describe('Optional metadata describing a statement-level conversion.'),
-        zod.null(),
-      ])
-      .optional(),
-    auto_post: zod.boolean().optional(),
-    exclude_from_budget: zod.boolean().optional(),
-    exclude_from_ei: zod.boolean().optional(),
-    notes: zod.union([zod.string(), zod.null()]).optional(),
-  })
-  .describe('Request payload for confirming an installment setup.')
-
-export const settleInstallmentInstallmentsSettlePostResponseInstallmentFrequencyDefault = 'monthly'
-export const settleInstallmentInstallmentsSettlePostResponseInstallmentFeeTotalDefault = 0
-export const settleInstallmentInstallmentsSettlePostResponseInstallmentFeePerPeriodDefault = 0
-export const settleInstallmentInstallmentsSettlePostResponseInstallmentStatusDefault = 'active'
-export const settleInstallmentInstallmentsSettlePostResponseInstallmentAutoPostDefault = false
-export const settleInstallmentInstallmentsSettlePostResponseInstallmentExcludeFromBudgetDefault = false
-export const settleInstallmentInstallmentsSettlePostResponseInstallmentExcludeFromEiDefault = false
-
-export const settleInstallmentInstallmentsSettlePostResponse = zod
-  .object({
-    installment: zod
-      .object({
-        id: zod.string(),
-        name: zod.string(),
-        total_amount: zod.number(),
-        original_amount: zod.union([zod.number(), zod.null()]).optional(),
-        currency: zod.string(),
-        frequency: zod
-          .enum(['weekly', 'monthly', 'yearly'])
-          .default(settleInstallmentInstallmentsSettlePostResponseInstallmentFrequencyDefault),
-        installments_total: zod.number(),
-        installments_paid: zod.number(),
-        installment_amount: zod.number(),
-        fee_total: zod.number().optional(),
-        fee_per_period: zod.number().optional(),
-        start_date: zod.string(),
-        next_due_date: zod.union([zod.string(), zod.null()]).optional(),
-        account_id: zod.string(),
-        category_id: zod.union([zod.string(), zod.null()]).optional(),
-        tags: zod.array(zod.string()).optional(),
-        source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-        status: zod
-          .string()
-          .default(settleInstallmentInstallmentsSettlePostResponseInstallmentStatusDefault),
-        auto_post: zod.boolean().optional(),
-        exclude_from_budget: zod.boolean().optional(),
-        exclude_from_ei: zod.boolean().optional(),
-        notes: zod.union([zod.string(), zod.null()]).optional(),
-        transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-        payment_date: zod.union([zod.string(), zod.null()]).optional(),
-      })
-      .describe('Installment response payload.'),
-    record_first_payment: zod.boolean(),
-    adjustment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-    first_payment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-    confirmation: zod
-      .object({
-        id: zod.string(),
-        installment_id: zod.string(),
-        snapshot: zod.record(zod.string(), zod.unknown()),
-        created_at: zod.union([zod.string(), zod.null()]).optional(),
-      })
-      .describe('Persisted immutable confirmation snapshot.'),
-  })
-  .describe('Result of the confirmed installment settle flow.')
 
 /**
  * @summary Update Installment
@@ -9303,77 +9118,58 @@ export const updateInstallmentInstallmentsInstallmentIdPatchHeader = zod.object(
 
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyNameMaxOne = 255
 
-export const updateInstallmentInstallmentsInstallmentIdPatchBody = zod
-  .object({
-    name: zod
-      .union([
-        zod.string().min(1).max(updateInstallmentInstallmentsInstallmentIdPatchBodyNameMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    auto_post: zod.union([zod.boolean(), zod.null()]).optional(),
-    notes: zod.union([zod.string(), zod.null()]).optional(),
-  })
-  .describe('Mutable operating metadata for an immutable installment contract.')
-
-export const updateInstallmentInstallmentsInstallmentIdPatchResponseFrequencyDefault = 'monthly'
-export const updateInstallmentInstallmentsInstallmentIdPatchResponseFeeTotalDefault = 0
-export const updateInstallmentInstallmentsInstallmentIdPatchResponseFeePerPeriodDefault = 0
-export const updateInstallmentInstallmentsInstallmentIdPatchResponseStatusDefault = 'active'
-export const updateInstallmentInstallmentsInstallmentIdPatchResponseAutoPostDefault = false
-export const updateInstallmentInstallmentsInstallmentIdPatchResponseExcludeFromBudgetDefault = false
-export const updateInstallmentInstallmentsInstallmentIdPatchResponseExcludeFromEiDefault = false
-
-export const updateInstallmentInstallmentsInstallmentIdPatchResponse = zod
-  .object({
-    id: zod.string(),
-    name: zod.string(),
-    total_amount: zod.number(),
-    original_amount: zod.union([zod.number(), zod.null()]).optional(),
-    currency: zod.string(),
-    frequency: zod
-      .enum(['weekly', 'monthly', 'yearly'])
-      .default(updateInstallmentInstallmentsInstallmentIdPatchResponseFrequencyDefault),
-    installments_total: zod.number(),
-    installments_paid: zod.number(),
-    installment_amount: zod.number(),
-    fee_total: zod.number().optional(),
-    fee_per_period: zod.number().optional(),
-    start_date: zod.string(),
-    next_due_date: zod.union([zod.string(), zod.null()]).optional(),
-    account_id: zod.string(),
-    category_id: zod.union([zod.string(), zod.null()]).optional(),
-    tags: zod.array(zod.string()).optional(),
-    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-    status: zod
-      .string()
-      .default(updateInstallmentInstallmentsInstallmentIdPatchResponseStatusDefault),
-    auto_post: zod.boolean().optional(),
-    exclude_from_budget: zod.boolean().optional(),
-    exclude_from_ei: zod.boolean().optional(),
-    notes: zod.union([zod.string(), zod.null()]).optional(),
-    transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-    payment_date: zod.union([zod.string(), zod.null()]).optional(),
-  })
-  .describe('Installment response payload.')
-
-/**
- * @summary Delete Installment
- */
-export const deleteInstallmentInstallmentsInstallmentIdDeleteParams = zod.object({
-  installment_id: zod.string().describe('Installment ID'),
+export const updateInstallmentInstallmentsInstallmentIdPatchBody = zod.object({
+  name: zod
+    .union([
+      zod.string().min(1).max(updateInstallmentInstallmentsInstallmentIdPatchBodyNameMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  auto_post: zod.union([zod.boolean(), zod.null()]).optional(),
+  notes: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const deleteInstallmentInstallmentsInstallmentIdDeleteHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
+export const updateInstallmentInstallmentsInstallmentIdPatchResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  amount_basis: zod.string(),
+  amount: zod.number(),
+  fee_basis: zod.string(),
+  fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+  currency: zod.string(),
+  frequency: zod.enum(['weekly', 'monthly', 'yearly']),
+  installments_total: zod.number(),
+  installments_paid: zod.number(),
+  repayment_total: zod.number(),
+  principal_total: zod.union([zod.number(), zod.null()]),
+  fee_total: zod.number(),
+  fee_per_period: zod.number(),
+  regular_payment_amount: zod.number(),
+  final_payment_amount: zod.union([zod.number(), zod.null()]),
+  paid_amount: zod.number(),
+  remaining_amount: zod.number(),
+  start_date: zod.string(),
+  next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+  account_id: zod.string(),
+  category_id: zod.union([zod.string(), zod.null()]).optional(),
+  tags: zod.array(zod.string()).optional(),
+  source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  origin: zod.string(),
+  origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
+  progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
+  contract_version: zod.number(),
+  status: zod.enum(['active', 'completed', 'cancelled', 'needs_repair']),
+  repair_reason: zod.union([zod.string(), zod.null()]).optional(),
+  auto_post: zod.boolean(),
+  exclude_from_budget: zod.boolean(),
+  exclude_from_ei: zod.boolean(),
+  notes: zod.union([zod.string(), zod.null()]).optional(),
+  adjustment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  first_payment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  payment_date: zod.union([zod.string(), zod.null()]).optional(),
+  payment_amount: zod.union([zod.number(), zod.null()]).optional(),
 })
-
-export const deleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod
-  .object({
-    success: zod.boolean(),
-    message: zod.string(),
-  })
-  .describe('Deletion response for installments.')
 
 /**
  * @summary Pay Installment
@@ -9386,98 +9182,130 @@ export const payInstallmentInstallmentsInstallmentIdPayPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const payInstallmentInstallmentsInstallmentIdPayPostBody = zod
-  .object({
-    payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
-  })
-  .describe('Request payload for paying an installment.')
+export const payInstallmentInstallmentsInstallmentIdPayPostBodyIdempotencyKeyMin = 8
+export const payInstallmentInstallmentsInstallmentIdPayPostBodyIdempotencyKeyMax = 255
 
-export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFrequencyDefault =
-  'monthly'
-export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFeeTotalDefault = 0
-export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFeePerPeriodDefault = 0
-export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentStatusDefault =
-  'active'
-export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentAutoPostDefault = false
-export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentExcludeFromBudgetDefault = false
-export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentExcludeFromEiDefault = false
+export const payInstallmentInstallmentsInstallmentIdPayPostBody = zod.object({
+  expected_payment_number: zod.number(),
+  idempotency_key: zod
+    .string()
+    .min(payInstallmentInstallmentsInstallmentIdPayPostBodyIdempotencyKeyMin)
+    .max(payInstallmentInstallmentsInstallmentIdPayPostBodyIdempotencyKeyMax),
+  payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+})
 
-export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
-  .object({
-    success: zod.boolean(),
-    installment: zod
-      .union([
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            total_amount: zod.number(),
-            original_amount: zod.union([zod.number(), zod.null()]).optional(),
-            currency: zod.string(),
-            frequency: zod
-              .enum(['weekly', 'monthly', 'yearly'])
-              .default(
-                payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFrequencyDefault
-              ),
-            installments_total: zod.number(),
-            installments_paid: zod.number(),
-            installment_amount: zod.number(),
-            fee_total: zod.number().optional(),
-            fee_per_period: zod.number().optional(),
-            start_date: zod.string(),
-            next_due_date: zod.union([zod.string(), zod.null()]).optional(),
-            account_id: zod.string(),
-            category_id: zod.union([zod.string(), zod.null()]).optional(),
-            tags: zod.array(zod.string()).optional(),
-            source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-            status: zod
-              .string()
-              .default(
-                payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentStatusDefault
-              ),
-            auto_post: zod.boolean().optional(),
-            exclude_from_budget: zod.boolean().optional(),
-            exclude_from_ei: zod.boolean().optional(),
-            notes: zod.union([zod.string(), zod.null()]).optional(),
-            transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-            payment_date: zod.union([zod.string(), zod.null()]).optional(),
-          })
-          .describe('Installment response payload.'),
-        zod.null(),
-      ])
-      .optional(),
-    message: zod.string(),
-  })
-  .describe('Response for installment payment operation.')
+export const payInstallmentInstallmentsInstallmentIdPayPostResponseIdempotentReplayDefault = false
+
+export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod.object({
+  success: zod.boolean(),
+  idempotent_replay: zod.boolean().optional(),
+  installment: zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        amount_basis: zod.string(),
+        amount: zod.number(),
+        fee_basis: zod.string(),
+        fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+        currency: zod.string(),
+        frequency: zod.enum(['weekly', 'monthly', 'yearly']),
+        installments_total: zod.number(),
+        installments_paid: zod.number(),
+        repayment_total: zod.number(),
+        principal_total: zod.union([zod.number(), zod.null()]),
+        fee_total: zod.number(),
+        fee_per_period: zod.number(),
+        regular_payment_amount: zod.number(),
+        final_payment_amount: zod.union([zod.number(), zod.null()]),
+        paid_amount: zod.number(),
+        remaining_amount: zod.number(),
+        start_date: zod.string(),
+        next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+        account_id: zod.string(),
+        category_id: zod.union([zod.string(), zod.null()]).optional(),
+        tags: zod.array(zod.string()).optional(),
+        source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+        origin: zod.string(),
+        origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
+        progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
+        contract_version: zod.number(),
+        status: zod.enum(['active', 'completed', 'cancelled', 'needs_repair']),
+        repair_reason: zod.union([zod.string(), zod.null()]).optional(),
+        auto_post: zod.boolean(),
+        exclude_from_budget: zod.boolean(),
+        exclude_from_ei: zod.boolean(),
+        notes: zod.union([zod.string(), zod.null()]).optional(),
+        adjustment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+        first_payment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+        transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+        payment_date: zod.union([zod.string(), zod.null()]).optional(),
+        payment_amount: zod.union([zod.number(), zod.null()]).optional(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  message: zod.string(),
+})
 
 /**
  * @summary Run Installment Auto Post
  */
+export const runInstallmentAutoPostInstallmentsAutoPostPostQueryBatchSizeDefault = 100
+export const runInstallmentAutoPostInstallmentsAutoPostPostQueryBatchSizeMax = 500
+
+export const runInstallmentAutoPostInstallmentsAutoPostPostQueryParams = zod.object({
+  batch_size: zod
+    .number()
+    .min(1)
+    .max(runInstallmentAutoPostInstallmentsAutoPostPostQueryBatchSizeMax)
+    .default(runInstallmentAutoPostInstallmentsAutoPostPostQueryBatchSizeDefault),
+})
+
 export const runInstallmentAutoPostInstallmentsAutoPostPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const runInstallmentAutoPostInstallmentsAutoPostPostResponse = zod
-  .object({
-    as_of: zod.string(),
-    posted_count: zod.number(),
-    posted: zod.array(
-      zod
-        .object({
-          installment_id: zod.string(),
-          transaction_id: zod.string(),
-          name: zod.string(),
-          amount: zod.number(),
-          currency: zod.string(),
-          payment_number: zod.number(),
-          posted_date: zod.string(),
-          next_due_date: zod.union([zod.string(), zod.null()]).optional(),
-          status: zod.string(),
-        })
-        .describe('Single posted installment event.')
-    ),
-  })
-  .describe('Result of installment auto-post run.')
+export const runInstallmentAutoPostInstallmentsAutoPostPostResponseStatusDefault = 'available'
+export const runInstallmentAutoPostInstallmentsAutoPostPostResponseFailureCountDefault = 0
+export const runInstallmentAutoPostInstallmentsAutoPostPostResponseBatchSizeDefault = 100
+export const runInstallmentAutoPostInstallmentsAutoPostPostResponseHasMoreDefault = false
+
+export const runInstallmentAutoPostInstallmentsAutoPostPostResponse = zod.object({
+  as_of: zod.string(),
+  status: zod
+    .enum(['available', 'partial', 'unavailable'])
+    .default(runInstallmentAutoPostInstallmentsAutoPostPostResponseStatusDefault),
+  posted_count: zod.number(),
+  posted: zod.array(
+    zod.object({
+      installment_id: zod.string(),
+      transaction_id: zod.string(),
+      name: zod.string(),
+      amount: zod.number(),
+      currency: zod.string(),
+      payment_number: zod.number(),
+      posted_date: zod.string(),
+      next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+      status: zod.string(),
+    })
+  ),
+  failure_count: zod.number().optional(),
+  failures: zod
+    .array(
+      zod.object({
+        installment_id: zod.string(),
+        name: zod.string(),
+        code: zod.enum(['contract_invalid', 'posting_failed']),
+        message: zod.string(),
+      })
+    )
+    .optional(),
+  batch_size: zod
+    .number()
+    .default(runInstallmentAutoPostInstallmentsAutoPostPostResponseBatchSizeDefault),
+  has_more: zod.boolean().optional(),
+})
 
 /**
  * Run Quant deep scan analysis directly.
@@ -11933,6 +11761,7 @@ export const listAutomationsAutomationsGetResponse = zod.object({
       pause_reason: zod.union([zod.string(), zod.null()]),
       created_at: zod.string().datetime({}),
       updated_at: zod.string().datetime({}),
+      trigger_summary: zod.string(),
     })
   ),
   total: zod.number(),
@@ -12081,6 +11910,7 @@ export const getAutomationAutomationsAutomationIdGetResponse = zod.object({
   pause_reason: zod.union([zod.string(), zod.null()]),
   created_at: zod.string().datetime({}),
   updated_at: zod.string().datetime({}),
+  trigger_summary: zod.string(),
 })
 
 /**
@@ -12244,6 +12074,7 @@ export const updateAutomationAutomationsAutomationIdPatchResponse = zod.object({
   pause_reason: zod.union([zod.string(), zod.null()]),
   created_at: zod.string().datetime({}),
   updated_at: zod.string().datetime({}),
+  trigger_summary: zod.string(),
 })
 
 /**
@@ -12377,6 +12208,7 @@ export const pauseAutomationAutomationsAutomationIdPausePostResponse = zod.objec
   pause_reason: zod.union([zod.string(), zod.null()]),
   created_at: zod.string().datetime({}),
   updated_at: zod.string().datetime({}),
+  trigger_summary: zod.string(),
 })
 
 /**
@@ -12456,6 +12288,7 @@ export const resumeAutomationAutomationsAutomationIdResumePostResponse = zod.obj
   pause_reason: zod.union([zod.string(), zod.null()]),
   created_at: zod.string().datetime({}),
   updated_at: zod.string().datetime({}),
+  trigger_summary: zod.string(),
 })
 
 /**
@@ -12792,6 +12625,19 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
     })
   ),
   total: zod.number(),
+})
+
+/**
+ * @summary Count Unread Automation Runs
+ */
+export const countUnreadAutomationRunsAutomationRunsUnreadCountGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const countUnreadAutomationRunsAutomationRunsUnreadCountGetResponseCountMin = 0
+
+export const countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse = zod.object({
+  count: zod.number().min(countUnreadAutomationRunsAutomationRunsUnreadCountGetResponseCountMin),
 })
 
 /**
@@ -14434,7 +14280,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
           name: zod.string(),
           path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-          type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
+          type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
         }),
         zod.null(),
       ]),
@@ -14443,7 +14289,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
           name: zod.string(),
           path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-          type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
+          type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
         }),
         zod.null(),
       ]),
@@ -14452,7 +14298,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
           name: zod.string(),
           path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-          type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
+          type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
         }),
         zod.null(),
       ]),
@@ -14625,7 +14471,7 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
       id: zod.union([zod.string(), zod.null()]).optional(),
       name: zod.string(),
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-      type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
+      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
     }),
     zod.null(),
   ]),
@@ -14634,7 +14480,7 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
       id: zod.union([zod.string(), zod.null()]).optional(),
       name: zod.string(),
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-      type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
+      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
     }),
     zod.null(),
   ]),
@@ -14643,7 +14489,7 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
       id: zod.union([zod.string(), zod.null()]).optional(),
       name: zod.string(),
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-      type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
+      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
     }),
     zod.null(),
   ]),

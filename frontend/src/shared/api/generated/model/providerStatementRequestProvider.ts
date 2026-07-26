@@ -11,6 +11,7 @@ export type ProviderStatementRequestProvider =
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const ProviderStatementRequestProvider = {
+  deepseek: 'deepseek',
   glm: 'glm',
   voyage: 'voyage',
 } as const

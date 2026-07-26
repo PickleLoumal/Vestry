@@ -25,17 +25,15 @@ import type {
   HTTPValidationError,
   InstallmentAutoPostResponse,
   InstallmentCreateRequest,
-  InstallmentDeleteResponse,
   InstallmentListResponse,
   InstallmentPayRequest,
   InstallmentPayResponse,
+  InstallmentPreviewRequest,
+  InstallmentPreviewResponse,
   InstallmentResponse,
-  InstallmentSettlePreviewRequest,
-  InstallmentSettlePreviewResponse,
-  InstallmentSettleRequest,
-  InstallmentSettleResponse,
   InstallmentUpdateRequest,
   ListInstallmentsInstallmentsGetParams,
+  RunInstallmentAutoPostInstallmentsAutoPostPostParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -324,67 +322,67 @@ export const useCreateInstallmentInstallmentsPost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * @summary Preview Installment Settle
+ * @summary Preview Installment
  */
-export type previewInstallmentSettleInstallmentsSettlePreviewPostResponse200 = {
-  data: InstallmentSettlePreviewResponse
+export type previewInstallmentInstallmentsPreviewPostResponse200 = {
+  data: InstallmentPreviewResponse
   status: 200
 }
 
-export type previewInstallmentSettleInstallmentsSettlePreviewPostResponse422 = {
+export type previewInstallmentInstallmentsPreviewPostResponse422 = {
   data: HTTPValidationError
   status: 422
 }
 
-export type previewInstallmentSettleInstallmentsSettlePreviewPostResponseSuccess =
-  previewInstallmentSettleInstallmentsSettlePreviewPostResponse200 & {
+export type previewInstallmentInstallmentsPreviewPostResponseSuccess =
+  previewInstallmentInstallmentsPreviewPostResponse200 & {
     headers: Headers
   }
-export type previewInstallmentSettleInstallmentsSettlePreviewPostResponseError =
-  previewInstallmentSettleInstallmentsSettlePreviewPostResponse422 & {
+export type previewInstallmentInstallmentsPreviewPostResponseError =
+  previewInstallmentInstallmentsPreviewPostResponse422 & {
     headers: Headers
   }
 
-export type previewInstallmentSettleInstallmentsSettlePreviewPostResponse =
-  | previewInstallmentSettleInstallmentsSettlePreviewPostResponseSuccess
-  | previewInstallmentSettleInstallmentsSettlePreviewPostResponseError
+export type previewInstallmentInstallmentsPreviewPostResponse =
+  | previewInstallmentInstallmentsPreviewPostResponseSuccess
+  | previewInstallmentInstallmentsPreviewPostResponseError
 
-export const getPreviewInstallmentSettleInstallmentsSettlePreviewPostUrl = () => {
-  return `/installments/settle/preview`
+export const getPreviewInstallmentInstallmentsPreviewPostUrl = () => {
+  return `/installments/preview`
 }
 
-export const previewInstallmentSettleInstallmentsSettlePreviewPost = async (
-  installmentSettlePreviewRequest: InstallmentSettlePreviewRequest,
+export const previewInstallmentInstallmentsPreviewPost = async (
+  installmentPreviewRequest: InstallmentPreviewRequest,
   options?: RequestInit
-): Promise<previewInstallmentSettleInstallmentsSettlePreviewPostResponse> => {
-  return customFetch<previewInstallmentSettleInstallmentsSettlePreviewPostResponse>(
-    getPreviewInstallmentSettleInstallmentsSettlePreviewPostUrl(),
+): Promise<previewInstallmentInstallmentsPreviewPostResponse> => {
+  return customFetch<previewInstallmentInstallmentsPreviewPostResponse>(
+    getPreviewInstallmentInstallmentsPreviewPostUrl(),
     {
       ...options,
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(installmentSettlePreviewRequest),
+      body: JSON.stringify(installmentPreviewRequest),
     }
   )
 }
 
-export const getPreviewInstallmentSettleInstallmentsSettlePreviewPostMutationOptions = <
+export const getPreviewInstallmentInstallmentsPreviewPostMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>,
+    Awaited<ReturnType<typeof previewInstallmentInstallmentsPreviewPost>>,
     TError,
-    { data: InstallmentSettlePreviewRequest },
+    { data: InstallmentPreviewRequest },
     TContext
   >
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>,
+  Awaited<ReturnType<typeof previewInstallmentInstallmentsPreviewPost>>,
   TError,
-  { data: InstallmentSettlePreviewRequest },
+  { data: InstallmentPreviewRequest },
   TContext
 > => {
-  const mutationKey = ['previewInstallmentSettleInstallmentsSettlePreviewPost']
+  const mutationKey = ['previewInstallmentInstallmentsPreviewPost']
   const { mutation: mutationOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -392,160 +390,46 @@ export const getPreviewInstallmentSettleInstallmentsSettlePreviewPostMutationOpt
     : { mutation: { mutationKey } }
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>,
-    { data: InstallmentSettlePreviewRequest }
+    Awaited<ReturnType<typeof previewInstallmentInstallmentsPreviewPost>>,
+    { data: InstallmentPreviewRequest }
   > = (props) => {
     const { data } = props ?? {}
 
-    return previewInstallmentSettleInstallmentsSettlePreviewPost(data)
+    return previewInstallmentInstallmentsPreviewPost(data)
   }
 
   return { mutationFn, ...mutationOptions }
 }
 
-export type PreviewInstallmentSettleInstallmentsSettlePreviewPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>
+export type PreviewInstallmentInstallmentsPreviewPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewInstallmentInstallmentsPreviewPost>>
 >
-export type PreviewInstallmentSettleInstallmentsSettlePreviewPostMutationBody =
-  InstallmentSettlePreviewRequest
-export type PreviewInstallmentSettleInstallmentsSettlePreviewPostMutationError = HTTPValidationError
+export type PreviewInstallmentInstallmentsPreviewPostMutationBody = InstallmentPreviewRequest
+export type PreviewInstallmentInstallmentsPreviewPostMutationError = HTTPValidationError
 
 /**
- * @summary Preview Installment Settle
+ * @summary Preview Installment
  */
-export const usePreviewInstallmentSettleInstallmentsSettlePreviewPost = <
+export const usePreviewInstallmentInstallmentsPreviewPost = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>,
+      Awaited<ReturnType<typeof previewInstallmentInstallmentsPreviewPost>>,
       TError,
-      { data: InstallmentSettlePreviewRequest },
+      { data: InstallmentPreviewRequest },
       TContext
     >
   },
   queryClient?: QueryClient
 ): UseMutationResult<
-  Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>,
+  Awaited<ReturnType<typeof previewInstallmentInstallmentsPreviewPost>>,
   TError,
-  { data: InstallmentSettlePreviewRequest },
+  { data: InstallmentPreviewRequest },
   TContext
 > => {
-  const mutationOptions =
-    getPreviewInstallmentSettleInstallmentsSettlePreviewPostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
- * @summary Settle Installment
- */
-export type settleInstallmentInstallmentsSettlePostResponse200 = {
-  data: InstallmentSettleResponse
-  status: 200
-}
-
-export type settleInstallmentInstallmentsSettlePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type settleInstallmentInstallmentsSettlePostResponseSuccess =
-  settleInstallmentInstallmentsSettlePostResponse200 & {
-    headers: Headers
-  }
-export type settleInstallmentInstallmentsSettlePostResponseError =
-  settleInstallmentInstallmentsSettlePostResponse422 & {
-    headers: Headers
-  }
-
-export type settleInstallmentInstallmentsSettlePostResponse =
-  | settleInstallmentInstallmentsSettlePostResponseSuccess
-  | settleInstallmentInstallmentsSettlePostResponseError
-
-export const getSettleInstallmentInstallmentsSettlePostUrl = () => {
-  return `/installments/settle`
-}
-
-export const settleInstallmentInstallmentsSettlePost = async (
-  installmentSettleRequest: InstallmentSettleRequest,
-  options?: RequestInit
-): Promise<settleInstallmentInstallmentsSettlePostResponse> => {
-  return customFetch<settleInstallmentInstallmentsSettlePostResponse>(
-    getSettleInstallmentInstallmentsSettlePostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(installmentSettleRequest),
-    }
-  )
-}
-
-export const getSettleInstallmentInstallmentsSettlePostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>,
-    TError,
-    { data: InstallmentSettleRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>,
-  TError,
-  { data: InstallmentSettleRequest },
-  TContext
-> => {
-  const mutationKey = ['settleInstallmentInstallmentsSettlePost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>,
-    { data: InstallmentSettleRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return settleInstallmentInstallmentsSettlePost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type SettleInstallmentInstallmentsSettlePostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>
->
-export type SettleInstallmentInstallmentsSettlePostMutationBody = InstallmentSettleRequest
-export type SettleInstallmentInstallmentsSettlePostMutationError = HTTPValidationError
-
-/**
- * @summary Settle Installment
- */
-export const useSettleInstallmentInstallmentsSettlePost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>,
-      TError,
-      { data: InstallmentSettleRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>,
-  TError,
-  { data: InstallmentSettleRequest },
-  TContext
-> => {
-  const mutationOptions = getSettleInstallmentInstallmentsSettlePostMutationOptions(options)
+  const mutationOptions = getPreviewInstallmentInstallmentsPreviewPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
@@ -659,117 +543,6 @@ export const useUpdateInstallmentInstallmentsInstallmentIdPatch = <
   TContext
 > => {
   const mutationOptions = getUpdateInstallmentInstallmentsInstallmentIdPatchMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
- * @summary Delete Installment
- */
-export type deleteInstallmentInstallmentsInstallmentIdDeleteResponse200 = {
-  data: InstallmentDeleteResponse
-  status: 200
-}
-
-export type deleteInstallmentInstallmentsInstallmentIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteInstallmentInstallmentsInstallmentIdDeleteResponseSuccess =
-  deleteInstallmentInstallmentsInstallmentIdDeleteResponse200 & {
-    headers: Headers
-  }
-export type deleteInstallmentInstallmentsInstallmentIdDeleteResponseError =
-  deleteInstallmentInstallmentsInstallmentIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteInstallmentInstallmentsInstallmentIdDeleteResponse =
-  | deleteInstallmentInstallmentsInstallmentIdDeleteResponseSuccess
-  | deleteInstallmentInstallmentsInstallmentIdDeleteResponseError
-
-export const getDeleteInstallmentInstallmentsInstallmentIdDeleteUrl = (installmentId: string) => {
-  return `/installments/${installmentId}`
-}
-
-export const deleteInstallmentInstallmentsInstallmentIdDelete = async (
-  installmentId: string,
-  options?: RequestInit
-): Promise<deleteInstallmentInstallmentsInstallmentIdDeleteResponse> => {
-  return customFetch<deleteInstallmentInstallmentsInstallmentIdDeleteResponse>(
-    getDeleteInstallmentInstallmentsInstallmentIdDeleteUrl(installmentId),
-    {
-      ...options,
-      method: 'DELETE',
-    }
-  )
-}
-
-export const getDeleteInstallmentInstallmentsInstallmentIdDeleteMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-    TError,
-    { installmentId: string },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-  TError,
-  { installmentId: string },
-  TContext
-> => {
-  const mutationKey = ['deleteInstallmentInstallmentsInstallmentIdDelete']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-    { installmentId: string }
-  > = (props) => {
-    const { installmentId } = props ?? {}
-
-    return deleteInstallmentInstallmentsInstallmentIdDelete(installmentId)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type DeleteInstallmentInstallmentsInstallmentIdDeleteMutationResult = NonNullable<
-  Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>
->
-
-export type DeleteInstallmentInstallmentsInstallmentIdDeleteMutationError = HTTPValidationError
-
-/**
- * @summary Delete Installment
- */
-export const useDeleteInstallmentInstallmentsInstallmentIdDelete = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-      TError,
-      { installmentId: string },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-  TError,
-  { installmentId: string },
-  TContext
-> => {
-  const mutationOptions =
-    getDeleteInstallmentInstallmentsInstallmentIdDeleteMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
@@ -912,15 +685,30 @@ export type runInstallmentAutoPostInstallmentsAutoPostPostResponse =
   | runInstallmentAutoPostInstallmentsAutoPostPostResponseSuccess
   | runInstallmentAutoPostInstallmentsAutoPostPostResponseError
 
-export const getRunInstallmentAutoPostInstallmentsAutoPostPostUrl = () => {
-  return `/installments/auto-post`
+export const getRunInstallmentAutoPostInstallmentsAutoPostPostUrl = (
+  params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/installments/auto-post?${stringifiedParams}`
+    : `/installments/auto-post`
 }
 
 export const runInstallmentAutoPostInstallmentsAutoPostPost = async (
+  params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams,
   options?: RequestInit
 ): Promise<runInstallmentAutoPostInstallmentsAutoPostPostResponse> => {
   return customFetch<runInstallmentAutoPostInstallmentsAutoPostPostResponse>(
-    getRunInstallmentAutoPostInstallmentsAutoPostPostUrl(),
+    getRunInstallmentAutoPostInstallmentsAutoPostPostUrl(params),
     {
       ...options,
       method: 'POST',
@@ -935,13 +723,13 @@ export const getRunInstallmentAutoPostInstallmentsAutoPostPostMutationOptions = 
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
     TError,
-    void,
+    { params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
   TError,
-  void,
+  { params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams },
   TContext
 > => {
   const mutationKey = ['runInstallmentAutoPostInstallmentsAutoPostPost']
@@ -953,9 +741,11 @@ export const getRunInstallmentAutoPostInstallmentsAutoPostPostMutationOptions = 
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
-    void
-  > = () => {
-    return runInstallmentAutoPostInstallmentsAutoPostPost()
+    { params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams }
+  > = (props) => {
+    const { params } = props ?? {}
+
+    return runInstallmentAutoPostInstallmentsAutoPostPost(params)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -978,7 +768,7 @@ export const useRunInstallmentAutoPostInstallmentsAutoPostPost = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
       TError,
-      void,
+      { params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams },
       TContext
     >
   },
@@ -986,7 +776,7 @@ export const useRunInstallmentAutoPostInstallmentsAutoPostPost = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
   TError,
-  void,
+  { params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams },
   TContext
 > => {
   const mutationOptions = getRunInstallmentAutoPostInstallmentsAutoPostPostMutationOptions(options)

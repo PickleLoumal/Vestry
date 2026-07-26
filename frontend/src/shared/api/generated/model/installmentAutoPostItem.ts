@@ -7,9 +7,6 @@
  */
 import type { InstallmentAutoPostItemNextDueDate } from './installmentAutoPostItemNextDueDate'
 
-/**
- * Single posted installment event.
- */
 export interface InstallmentAutoPostItem {
   installment_id: string
   transaction_id: string

@@ -9,7 +9,6 @@ import type { CreditCardProfileResponseIssuer } from './creditCardProfileRespons
 import type { CreditCardProfileResponseCreditLimit } from './creditCardProfileResponseCreditLimit'
 import type { CreditCardProfileResponseStatementDay } from './creditCardProfileResponseStatementDay'
 import type { CreditCardProfileResponsePaymentDueDay } from './creditCardProfileResponsePaymentDueDay'
-import type { CreditCardProfileResponseGracePeriodDays } from './creditCardProfileResponseGracePeriodDays'
 import type { CreditCardProfileResponseAutopayMode } from './creditCardProfileResponseAutopayMode'
 import type { CreditCardProfileResponseMinimumPaymentRule } from './creditCardProfileResponseMinimumPaymentRule'
 import type { CreditCardProfileResponseMinimumPaymentFixedAmount } from './creditCardProfileResponseMinimumPaymentFixedAmount'
@@ -31,7 +30,6 @@ export interface CreditCardProfileResponse {
   credit_limit?: CreditCardProfileResponseCreditLimit
   statement_day?: CreditCardProfileResponseStatementDay
   payment_due_day?: CreditCardProfileResponsePaymentDueDay
-  grace_period_days?: CreditCardProfileResponseGracePeriodDays
   autopay_mode?: CreditCardProfileResponseAutopayMode
   minimum_payment_rule?: CreditCardProfileResponseMinimumPaymentRule
   minimum_payment_fixed_amount?: CreditCardProfileResponseMinimumPaymentFixedAmount

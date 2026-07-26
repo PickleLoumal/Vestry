@@ -7,11 +7,9 @@
  */
 import type { InstallmentPayResponseInstallment } from './installmentPayResponseInstallment'
 
-/**
- * Response for installment payment operation.
- */
 export interface InstallmentPayResponse {
   success: boolean
+  idempotent_replay?: boolean
   installment?: InstallmentPayResponseInstallment
   message: string
 }
