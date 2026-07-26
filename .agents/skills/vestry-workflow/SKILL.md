@@ -247,6 +247,23 @@ Small metadata labels may keep existing uppercase styling only when they are
 not acting as a title and the current task does not touch that copy. Do not add
 new uppercase styling for title-like UI text.
 
+## Frontend Form Copy and Scrolling
+
+In create/edit forms, do not add helper copy that merely restates a field label,
+describes an implementation detail, narrates what the backend derives, or
+repeats behavior already evident from the control. Keep helper or status text
+only when it communicates a blocking prerequisite, validation error, destructive
+consequence, materially ambiguous accounting meaning, or live loading/error
+state. Prefer a quiet label-and-control row for self-explanatory switches. Do
+not add generic section headings such as `Contract`, `Schedule and fee`, or
+`Posting` when the adjacent field labels already provide the hierarchy; match
+the Add account form and use compact spacing to group those fields.
+
+Scrollable workspace forms and dialogs must keep wheel, trackpad, touch, and
+keyboard scrolling functional while hiding the visual scrollbar by default.
+Use the shared `scrollbar-hide` utility on the actual overflow container; do not
+disable overflow or clip reachable form content.
+
 ## Frontend Inline Underlines
 
 For inline numeric or fact-like values that need a subtle underline affordance, reuse the `FactSpan` underline language:
