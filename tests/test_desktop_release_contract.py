@@ -223,6 +223,7 @@ def test_release_workflow_caches_only_the_locked_desktop_runtime_layer() -> None
     assert "desktop/requirements-release-test.lock" in workflow
     assert 'release_test_site="${RUNNER_TEMP}/vestry-release-test-site"' in workflow
     assert '--target "$release_test_site"' in workflow
+    assert 'VESTRY_PG_BIN="$PWD/desktop/resources/pg/bin"' in workflow
     assert 'PYTHONPATH="$release_test_site"' in workflow
 
 
