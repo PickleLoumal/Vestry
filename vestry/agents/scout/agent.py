@@ -26,13 +26,12 @@ from langfuse import observe
 
 from vestry.config import settings
 from vestry.logging import get_logger
-from vestry.runtime.provider_credentials import resolve_provider_api_key
 from vestry.orchestrator.models import ScoutDirectives
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 from vestry.utils.tracing import get_tracer, trace_span
 
 from .cache import TTLCache
 from .llm import AsyncLLMClient, IntelligenceSynthesizer
-from .memory import ScoutMemory
 from .models import (
     IntelligencePayload,
     MarketDataSnapshot,
@@ -41,17 +40,19 @@ from .models import (
     SearchResult,
     Signal,
 )
-from .sources import (
-    AsyncMarketDataClient,
-    DuckDuckGoSearchClient,
-    GeminiSearchClient,
-    XAISearchClient,
-)
 
 if TYPE_CHECKING:
     from typing import Literal
 
     from vestry.domain.interfaces.clients import AgentSearchResultDTO
+
+    from .memory import ScoutMemory
+    from .sources import (
+        AsyncMarketDataClient,
+        DuckDuckGoSearchClient,
+        GeminiSearchClient,
+        XAISearchClient,
+    )
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
@@ -97,8 +98,8 @@ class ScoutAgent:
                            default search factory based on settings.
         """
         self.cache = TTLCache(ttl_seconds=cache_ttl_seconds)
-        self.memory = ScoutMemory()
-        self.market = AsyncMarketDataClient()
+        self._memory: ScoutMemory | None = None
+        self._market: AsyncMarketDataClient | None = None
         # Client is rebuilt per synthesis from ModelSlot.SCOUT so actor
         # preferences apply even when this agent is a long-lived singleton.
         self.synthesizer = IntelligenceSynthesizer(AsyncLLMClient())
@@ -108,6 +109,44 @@ class ScoutAgent:
         self._gemini_client: GeminiSearchClient | None = None
         self._xai_client: XAISearchClient | None = None
         self._ddg_client: DuckDuckGoSearchClient | None = None
+
+    @property
+    def memory(self) -> ScoutMemory:
+        if self._memory is None:
+            from .memory import ScoutMemory
+
+            self._memory = ScoutMemory()
+        return self._memory
+
+    @memory.setter
+    def memory(self, value: ScoutMemory) -> None:
+        self._memory = value
+
+    @property
+    def market(self) -> AsyncMarketDataClient:
+        if self._market is None:
+            from .sources import AsyncMarketDataClient
+
+            self._market = AsyncMarketDataClient()
+        return self._market
+
+    @market.setter
+    def market(self, value: AsyncMarketDataClient) -> None:
+        self._market = value
+
+    def _duckduckgo_client(self) -> DuckDuckGoSearchClient:
+        if self._ddg_client is None:
+            from .sources import DuckDuckGoSearchClient
+
+            self._ddg_client = DuckDuckGoSearchClient()
+        return self._ddg_client
+
+    def _xai_search_client(self) -> XAISearchClient:
+        if self._xai_client is None:
+            from .sources import XAISearchClient
+
+            self._xai_client = XAISearchClient()
+        return self._xai_client
 
     @property
     def web_search(self) -> SearchClientProtocol:
@@ -126,6 +165,8 @@ class ScoutAgent:
             "gemini", deployment_fallback=settings.gemini_api_key
         ):
             if self._gemini_client is None:
+                from .sources import GeminiSearchClient
+
                 self._gemini_client = GeminiSearchClient()
                 logger.info("ScoutAgent: Using Gemini Google Search grounding")
             return self._gemini_client
@@ -138,17 +179,15 @@ class ScoutAgent:
             )
         ):
             if self._xai_client is None:
-                self._xai_client = XAISearchClient()
                 logger.info("ScoutAgent: Using x.ai Agent Tools for search")
-            return self._xai_client
+            return self._xai_search_client()
 
         if self._ddg_client is None:
-            self._ddg_client = DuckDuckGoSearchClient()
             logger.info(
                 "ScoutAgent: Using DuckDuckGo for search",
                 llm_provider=settings.llm_provider,
             )
-        return self._ddg_client
+        return self._duckduckgo_client()
 
     def _search_provider_name(self, client: SearchClientProtocol) -> str:
         provider_name = getattr(client, "provider_name", None)
@@ -547,9 +586,10 @@ class ScoutAgent:
                 )
                 if on_event:
                     on_event("scout", "Trying DuckDuckGo fallback", "tools", None)
-                if self._ddg_client is None:
-                    self._ddg_client = DuckDuckGoSearchClient()
-                result = await self._ddg_client.search([topic], depth="basic")
+                result = await self._duckduckgo_client().search(
+                    [topic],
+                    depth="basic",
+                )
 
             search_time = time.time() - start
             logger.info(
@@ -597,9 +637,10 @@ class ScoutAgent:
 
             # Fallback to DuckDuckGo
             try:
-                if self._ddg_client is None:
-                    self._ddg_client = DuckDuckGoSearchClient()
-                result = await self._ddg_client.search([topic], depth="basic")
+                result = await self._duckduckgo_client().search(
+                    [topic],
+                    depth="basic",
+                )
                 fallback_time = time.time() - start
                 logger.info(
                     "scout_search_fallback_succeeded",
@@ -676,8 +717,7 @@ class ScoutAgent:
             )
 
         # Ensure XAI client is available
-        if self._xai_client is None:
-            self._xai_client = XAISearchClient()
+        xai_client = self._xai_search_client()
 
         try:
             # Build combined query with X focus
@@ -686,7 +726,7 @@ class ScoutAgent:
                 query = f"{topic} (X/Twitter focus: {x_focus})"
 
             # Use search_with_social for combined results
-            result = await self._xai_client.search_with_social(
+            result = await xai_client.search_with_social(
                 queries=[query],
                 include_x=True,
                 depth="basic",
@@ -1088,7 +1128,10 @@ class ScoutAgent:
         COST NOTE: Agentic mode can use significantly more tokens and make
         multiple tool calls. Use with caution and set appropriate max_turns.
         """
-        from vestry.infrastructure.clients.xai_agent import AgentProgress, XAIAgentClient
+        from vestry.infrastructure.clients.xai_agent import (
+            AgentProgress,
+            XAIAgentClient,
+        )
         from vestry.utils.citations import (
             citations_to_dict,
             get_citation_metadata,

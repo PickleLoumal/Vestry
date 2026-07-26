@@ -12,10 +12,12 @@ async function loadScript(name) {
 
 test('macOS signing discovers only Mach-O code with bounded inspection', async () => {
   const {
+    createConcurrentCodesignExecutor,
     discoverSignTargets,
     isMachOMagic,
     mapWithConcurrency,
     requireInspectionConcurrency,
+    requireSigningConcurrency,
   } = require('../scripts/sign-macos.cjs')
   let activeTasks = 0
   let maximumActiveTasks = 0
@@ -36,6 +38,10 @@ test('macOS signing discovers only Mach-O code with bounded inspection', async (
   assert.equal(requireInspectionConcurrency('16'), 16)
   assert.throws(() => requireInspectionConcurrency('0'), /between 1 and 256/)
   assert.throws(() => requireInspectionConcurrency('257'), /between 1 and 256/)
+  assert.equal(requireSigningConcurrency(undefined), 4)
+  assert.equal(requireSigningConcurrency('8'), 8)
+  assert.throws(() => requireSigningConcurrency('0'), /between 1 and 8/)
+  assert.throws(() => requireSigningConcurrency('9'), /between 1 and 8/)
 
   assert.equal(isMachOMagic(Buffer.from('cffaedfe', 'hex')), true)
   assert.equal(isMachOMagic(Buffer.from('cafebabe', 'hex')), true)
@@ -62,6 +68,77 @@ test('macOS signing discovers only Mach-O code with bounded inspection', async (
     new Set(scan.targets),
     new Set([executable, library, framework])
   )
+})
+
+test('macOS signing runs independent leaf binaries concurrently before bundles', async () => {
+  const { createConcurrentCodesignExecutor } = require('../scripts/sign-macos.cjs')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-sign-parallel-'))
+  const bundle = path.join(directory, 'Runtime.framework')
+  fs.mkdirSync(bundle)
+  const leaves = Array.from({ length: 7 }, (_, index) => {
+    const file = path.join(bundle, `leaf-${index}.dylib`)
+    fs.writeFileSync(file, 'native')
+    return file
+  })
+  let active = 0
+  let maximumActive = 0
+  const completed = []
+  const fakeExec = async (_command, args) => {
+    const target = args.at(-1)
+    active += 1
+    maximumActive = Math.max(maximumActive, active)
+    await new Promise((resolve) => setTimeout(resolve, 3))
+    active -= 1
+    completed.push(target)
+    return ''
+  }
+  const execute = createConcurrentCodesignExecutor(fakeExec, {
+    concurrency: 3,
+  })
+
+  for (const leaf of leaves) {
+    await execute('codesign', ['--sign', 'identity', '--force', leaf])
+  }
+  assert.deepEqual(completed, [])
+
+  await execute('codesign', ['--sign', 'identity', '--force', bundle])
+
+  assert.equal(maximumActive, 3)
+  assert.deepEqual(new Set(completed.slice(0, -1)), new Set(leaves))
+  assert.equal(completed.at(-1), bundle)
+})
+
+test('macOS signing never seals a bundle after a leaf signature fails', async () => {
+  const { createConcurrentCodesignExecutor } = require('../scripts/sign-macos.cjs')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-sign-failure-'))
+  const bundle = path.join(directory, 'Runtime.framework')
+  fs.mkdirSync(bundle)
+  const leaves = Array.from({ length: 4 }, (_, index) => {
+    const file = path.join(bundle, `leaf-${index}.dylib`)
+    fs.writeFileSync(file, 'native')
+    return file
+  })
+  const attempted = []
+  const fakeExec = async (_command, args) => {
+    const target = args.at(-1)
+    attempted.push(target)
+    if (target === leaves[1]) throw new Error('leaf signature failed')
+    return ''
+  }
+  const execute = createConcurrentCodesignExecutor(fakeExec, {
+    concurrency: 2,
+  })
+
+  for (const leaf of leaves) {
+    await execute('codesign', ['--sign', 'identity', '--force', leaf])
+  }
+
+  await assert.rejects(
+    execute('codesign', ['--sign', 'identity', '--force', bundle]),
+    /leaf signature failed/
+  )
+  assert.deepEqual(new Set(attempted), new Set(leaves))
+  assert.equal(attempted.includes(bundle), false)
 })
 
 test('release version synchronization updates every derived version', async () => {

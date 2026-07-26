@@ -35,29 +35,81 @@ Note:
     Prompt management (previously here) has moved to `vestry.prompts`.
 """
 
-from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
-from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
-from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
-from vestry.infrastructure.clients.llm import AsyncLLMClient
-from vestry.infrastructure.clients.market import MarketDataClient
-from vestry.infrastructure.clients.xai_agent import (
-    AgentProgress,
-    AgentResult,
-    XAIAgentClient,
-    XAISearchResult,
-    XAIToolCall,
-)
-from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
-from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
+from __future__ import annotations
+
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from vestry.infrastructure.clients.deepseek_responses import (
+        DeepSeekResponsesClient,
+    )
+    from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
+    from vestry.infrastructure.clients.llm import AsyncLLMClient
+    from vestry.infrastructure.clients.market import MarketDataClient
+    from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
+    from vestry.infrastructure.clients.xai_agent import (
+        AgentProgress,
+        AgentResult,
+        XAIAgentClient,
+        XAISearchResult,
+        XAIToolCall,
+    )
+    from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
+    from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
+
+_EXPORTS = {
+    "AgentProgress": ("vestry.infrastructure.clients.xai_agent", "AgentProgress"),
+    "AgentResult": ("vestry.infrastructure.clients.xai_agent", "AgentResult"),
+    "AsyncLLMClient": ("vestry.infrastructure.clients.llm", "AsyncLLMClient"),
+    "DeepSeekResponsesClient": (
+        "vestry.infrastructure.clients.deepseek_responses",
+        "DeepSeekResponsesClient",
+    ),
+    "GLMResponsesClient": (
+        "vestry.infrastructure.clients.glm_responses",
+        "GLMResponsesClient",
+    ),
+    "MarketDataClient": ("vestry.infrastructure.clients.market", "MarketDataClient"),
+    "QwenResponsesClient": (
+        "vestry.infrastructure.clients.qwen_responses",
+        "QwenResponsesClient",
+    ),
+    "XAIAgentClient": ("vestry.infrastructure.clients.xai_agent", "XAIAgentClient"),
+    "XAIResponsesClient": (
+        "vestry.infrastructure.clients.xai_responses",
+        "XAIResponsesClient",
+    ),
+    "XAISDKResponsesClient": (
+        "vestry.infrastructure.clients.xai_sdk_responses",
+        "XAISDKResponsesClient",
+    ),
+    "XAISearchResult": ("vestry.infrastructure.clients.xai_agent", "XAISearchResult"),
+    "XAIToolCall": ("vestry.infrastructure.clients.xai_agent", "XAIToolCall"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(name)
+    module_name, attribute_name = target
+    value = getattr(import_module(module_name), attribute_name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted((*globals(), *_EXPORTS))
 
 __all__ = [
     "AgentProgress",
     "AgentResult",
     "AsyncLLMClient",
     "DeepSeekResponsesClient",
-    "QwenResponsesClient",
     "GLMResponsesClient",
     "MarketDataClient",
+    "QwenResponsesClient",
     # x.ai Agent Tools
     "XAIAgentClient",
     "XAIResponsesClient",

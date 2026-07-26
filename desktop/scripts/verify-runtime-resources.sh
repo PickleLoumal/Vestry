@@ -30,6 +30,13 @@ test -x "$PYTHON" || {
   echo "bundled Python is missing or not executable: $PYTHON" >&2
   exit 1
 }
+test -x "$RESOURCES/python/bin/ruff" || {
+  echo "OpenBB runtime helper is missing or not executable: $RESOURCES/python/bin/ruff" >&2
+  exit 1
+}
+"$RESOURCES/python/bin/ruff" --version >/dev/null
+PYTHON_SITE_PACKAGES="$("$PYTHON" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+PYTHON_STDLIB="$("$PYTHON" -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')"
 test -d "$RESOURCES/backend/vestry" || {
   echo "bundled Vestry backend is missing: $RESOURCES/backend/vestry" >&2
   exit 1
@@ -38,6 +45,71 @@ test -f "$RESOURCES/.dylibs/libpq.5.dylib" || {
   echo "pgembed loader dependency is missing: $RESOURCES/.dylibs/libpq.5.dylib" >&2
   exit 1
 }
+test ! -d "$PYTHON_SITE_PACKAGES/pgembed/pginstall" || {
+  echo "packaged PostgreSQL is duplicated inside site-packages/pgembed" >&2
+  exit 1
+}
+test ! -d "$PYTHON_SITE_PACKAGES/pgembed/.dylibs" || {
+  echo "packaged PostgreSQL loader libraries are duplicated inside pgembed" >&2
+  exit 1
+}
+test ! -e "$RESOURCES/pg/lib/postgresql/pg_search.dylib" || {
+  echo "unused pg_search extension was left in packaged PostgreSQL" >&2
+  exit 1
+}
+test ! -e "$RESOURCES/pg/lib/postgresql/pg_duckdb.dylib" || {
+  echo "unused pg_duckdb extension was left in packaged PostgreSQL" >&2
+  exit 1
+}
+test -f "$RESOURCES/pg/lib/postgresql/vector.dylib" || {
+  echo "required pgvector extension is missing" >&2
+  exit 1
+}
+dev_only_packages=(
+  polyfactory
+  pytest
+  pytest-asyncio
+  mkdocs
+  mkdocstrings
+  mkdocstrings-python
+  pydeps
+  pyvis
+)
+for package in "${dev_only_packages[@]}"; do
+  if "$PYTHON" -m pip show "$package" >/dev/null 2>&1; then
+    echo "development-only package was included in desktop runtime: $package" >&2
+    exit 1
+  fi
+done
+"$PYTHON" -m pip check
+
+if find "$PYTHON_SITE_PACKAGES" -type d \
+  \( -name tests -o -name test \) -print -quit | grep -q .; then
+  echo "third-party test tree remains in desktop runtime" >&2
+  exit 1
+fi
+non_runtime_assets=(
+  "$RESOURCES/python/share/jupyter"
+  "$RESOURCES/python/include"
+  "$RESOURCES/python/bin/idle3"
+  "$RESOURCES/python/bin/idle3.12"
+  "$PYTHON_STDLIB/idlelib"
+  "$PYTHON_STDLIB/tkinter"
+  "$RESOURCES/python/lib/tcl9"
+  "$RESOURCES/python/lib/tcl9.0"
+  "$RESOURCES/python/lib/tk9.0"
+)
+for asset in "${non_runtime_assets[@]}"; do
+  if test -e "$asset"; then
+    echo "non-runtime Python asset remains: $asset" >&2
+    exit 1
+  fi
+done
+if find "$PYTHON_STDLIB/lib-dynload" -maxdepth 1 -type f \
+  -name '_tkinter*.so' -print -quit | grep -q .; then
+  echo "non-runtime Python asset remains: _tkinter extension" >&2
+  exit 1
+fi
 
 SMOKE_HOME="$(mktemp -d "${TMPDIR:-/tmp}/vestry-pg-resources.XXXXXX")"
 cleanup() {
@@ -48,6 +120,43 @@ cleanup() {
   rm -rf "$SMOKE_HOME"
 }
 trap cleanup EXIT
+
+mkdir -p \
+  "$SMOKE_HOME/cache/matplotlib" \
+  "$SMOKE_HOME/cache/xdg" \
+  "$SMOKE_HOME/cache/numba" \
+  "$SMOKE_HOME/cache/joblib"
+PYTHONPATH="$RESOURCES/backend" \
+VESTRY_SCOUT_MEMORY_ROOT="$SMOKE_HOME/scout-memory" \
+MPLCONFIGDIR="$SMOKE_HOME/cache/matplotlib" \
+MPLBACKEND=Agg \
+XDG_CACHE_HOME="$SMOKE_HOME/cache/xdg" \
+NUMBA_CACHE_DIR="$SMOKE_HOME/cache/numba" \
+JOBLIB_TEMP_FOLDER="$SMOKE_HOME/cache/joblib" \
+"$PYTHON" - <<'PY'
+import matplotlib
+
+from vestry.agents.quant.agent import QuantAgent
+from vestry.agents.scout.memory import ScoutMemory
+
+if matplotlib.get_backend().lower() != "agg":
+    raise RuntimeError(f"desktop matplotlib backend is not headless: {matplotlib.get_backend()}")
+
+agent = QuantAgent()
+for engine_name in (
+    "scoring_engine",
+    "valuation_engine",
+    "market_data_engine",
+    "risk_model_engine",
+    "cashflow_engine",
+):
+    if getattr(agent, engine_name) is None:
+        raise RuntimeError(f"failed to initialize {engine_name}")
+
+memory = ScoutMemory()
+if memory.count() != 0:
+    raise RuntimeError("fresh Scout memory is not empty")
+PY
 
 PYTHONPATH="$RESOURCES/backend" \
 VESTRY_PG_BIN="$PG_BIN" \

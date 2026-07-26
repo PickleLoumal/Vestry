@@ -21,7 +21,7 @@ import time
 from datetime import date
 from decimal import Decimal
 from difflib import SequenceMatcher
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langfuse import observe
 
@@ -30,15 +30,6 @@ from vestry.agents.quant.analytics import (
     calculate_rebalancing,
     detect_monthly_anomalies,
     detect_primary_currency,
-)
-
-# Professional financial engines (ALL calculations go here)
-from vestry.agents.quant.engines import (
-    CashFlowEngine,
-    MarketDataEngine,
-    RiskModelEngine,
-    ScoringEngine,
-    ValuationEngine,
 )
 from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis, RunwayState
 from vestry.agents.quant.models import (
@@ -67,6 +58,13 @@ from vestry.ledger.transaction_duplicates import (
 from vestry.logging import get_logger
 from vestry.orchestrator.models import QuantDirectives
 from vestry.orchestrator.runtime_context import get_runtime_user_id
+
+if TYPE_CHECKING:
+    from vestry.agents.quant.engines.cashflow import CashFlowEngine
+    from vestry.agents.quant.engines.market_data import MarketDataEngine
+    from vestry.agents.quant.engines.risk_model import RiskModelEngine
+    from vestry.agents.quant.engines.scoring import ScoringEngine
+    from vestry.agents.quant.engines.valuation import ValuationEngine
 
 logger = get_logger(__name__)
 
@@ -197,15 +195,78 @@ class QuantAgent:
         ] = {}
         self._historical_drawdown_tasks: dict[tuple[Any, ...], asyncio.Task[None]] = {}
 
-        # Initialize professional financial engines
-        # Note: MarketDataEngine requires Scout's AsyncMarketDataClient
-        # For now, initialize without it (engines will use fallback modes)
-        # Engines can be injected later via dependency injection if needed
-        self.market_data_engine = MarketDataEngine(scout_sources=None)
-        self.valuation_engine = ValuationEngine()
-        self.risk_model_engine = RiskModelEngine(market_data=self.market_data_engine)
-        self.cashflow_engine = CashFlowEngine(market_data=self.market_data_engine)
-        self.scoring_engine = ScoringEngine()
+        # Professional engines are materialized by the public properties below.
+        # This preserves dependency injection while keeping optional numerical
+        # stacks off the ordinary desktop and API startup path.
+        self._market_data_engine: MarketDataEngine | None = None
+        self._valuation_engine: ValuationEngine | None = None
+        self._risk_model_engine: RiskModelEngine | None = None
+        self._cashflow_engine: CashFlowEngine | None = None
+        self._scoring_engine: ScoringEngine | None = None
+
+    @property
+    def market_data_engine(self) -> MarketDataEngine:
+        if self._market_data_engine is None:
+            from vestry.agents.quant.engines.market_data import MarketDataEngine
+
+            self._market_data_engine = MarketDataEngine(scout_sources=None)
+        return self._market_data_engine
+
+    @market_data_engine.setter
+    def market_data_engine(self, value: MarketDataEngine) -> None:
+        self._market_data_engine = value
+
+    @property
+    def valuation_engine(self) -> ValuationEngine:
+        if self._valuation_engine is None:
+            from vestry.agents.quant.engines.valuation import ValuationEngine
+
+            self._valuation_engine = ValuationEngine()
+        return self._valuation_engine
+
+    @valuation_engine.setter
+    def valuation_engine(self, value: ValuationEngine) -> None:
+        self._valuation_engine = value
+
+    @property
+    def risk_model_engine(self) -> RiskModelEngine:
+        if self._risk_model_engine is None:
+            from vestry.agents.quant.engines.risk_model import RiskModelEngine
+
+            self._risk_model_engine = RiskModelEngine(
+                market_data=self.market_data_engine
+            )
+        return self._risk_model_engine
+
+    @risk_model_engine.setter
+    def risk_model_engine(self, value: RiskModelEngine) -> None:
+        self._risk_model_engine = value
+
+    @property
+    def cashflow_engine(self) -> CashFlowEngine:
+        if self._cashflow_engine is None:
+            from vestry.agents.quant.engines.cashflow import CashFlowEngine
+
+            self._cashflow_engine = CashFlowEngine(
+                market_data=self.market_data_engine
+            )
+        return self._cashflow_engine
+
+    @cashflow_engine.setter
+    def cashflow_engine(self, value: CashFlowEngine) -> None:
+        self._cashflow_engine = value
+
+    @property
+    def scoring_engine(self) -> ScoringEngine:
+        if self._scoring_engine is None:
+            from vestry.agents.quant.engines.scoring import ScoringEngine
+
+            self._scoring_engine = ScoringEngine()
+        return self._scoring_engine
+
+    @scoring_engine.setter
+    def scoring_engine(self, value: ScoringEngine) -> None:
+        self._scoring_engine = value
 
     @property
     def sql_repo(self) -> LedgerAnalyticsRepository:
