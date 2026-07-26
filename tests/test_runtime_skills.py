@@ -130,8 +130,7 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     )
     assert (
         "including sums, differences, ratios, averages, rounding, conversions, "
-        "forecasts, and scenario outputs"
-        not in UNIFIED_AGENT_SYSTEM_PROMPT
+        "forecasts, and scenario outputs" not in UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert "Never present an unverified financial conclusion" not in (
         UNIFIED_AGENT_SYSTEM_PROMPT
@@ -292,6 +291,45 @@ async def test_skill_tool_loads_travel_budget() -> None:
     assert len(state.invoked_skills) == 1
     assert state.invoked_skills[0].get("skill_id") == "travel-budget"
     assert "allowed_tools" not in state.invoked_skills[0]
+
+
+@pytest.mark.asyncio
+async def test_skill_tool_duplicate_load_short_circuits_without_body() -> None:
+    """Reloading an active skill must not re-emit the full protocol body.
+
+    Regression: after context compaction the model reloaded the same skills,
+    each load re-injected the multi-KB SKILL.md, and the context re-inflated
+    into an unbounded compaction loop.
+    """
+
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        with skill_invocation_scope(actor="test-actor", memory_service=None):
+            first = await skill_tool_handler({"skill": "travel-budget", "args": ""})
+            second = await skill_tool_handler({"skill": "travel-budget", "args": ""})
+            records_after_duplicate = len(state.invoked_skills)
+            reloaded = await skill_tool_handler(
+                {"skill": "travel-budget", "args": "reload"}
+            )
+    finally:
+        reset_active_tool_runtime_state(token)
+
+    assert "protocol_markdown" in first
+
+    assert second.get("error") is not True
+    assert second.get("already_active") is True
+    assert "protocol_markdown" not in second
+    assert second.get("skill_id") == "travel-budget"
+    assert isinstance(second.get("skill_root"), str)
+    assert 'args="reload"' in second.get("note", "")
+    # The duplicate call must not append another invocation record.
+    assert records_after_duplicate == 1
+
+    # Explicit reload bypasses the guard for the post-compaction case.
+    assert reloaded.get("error") is not True
+    assert "protocol_markdown" in reloaded
+    assert len(state.invoked_skills) == 2
 
 
 @pytest.mark.asyncio

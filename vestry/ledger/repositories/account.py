@@ -212,15 +212,6 @@ def _normalize_day_of_month(value: Any) -> int | None:
     return day
 
 
-def _normalize_grace_period_days(value: Any) -> int | None:
-    if value is None or value == "":
-        return None
-    days = int(value)
-    if days < 0 or days > 90:
-        raise ValueError("grace_period_days must be between 0 and 90")
-    return days
-
-
 def _normalize_optional_uuid(value: Any) -> uuid.UUID | None:
     if value is None:
         return None
@@ -244,9 +235,6 @@ def _normalize_credit_card_payload(
         "credit_limit": payload.get("credit_limit"),
         "statement_day": _normalize_day_of_month(payload.get("statement_day")),
         "payment_due_day": _normalize_day_of_month(payload.get("payment_due_day")),
-        "grace_period_days": _normalize_grace_period_days(
-            payload.get("grace_period_days")
-        ),
         "autopay_mode": _normalize_autopay_mode(payload.get("autopay_mode")),
         "minimum_payment_rule": _normalize_minimum_payment_rule(
             payload.get("minimum_payment_rule")
@@ -1305,7 +1293,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "credit_limit": credit_limit,
             "statement_day": profile.statement_day if profile else None,
             "payment_due_day": profile.payment_due_day if profile else None,
-            "grace_period_days": profile.grace_period_days if profile else None,
             "autopay_mode": profile.autopay_mode if profile else None,
             "minimum_payment_rule": profile.minimum_payment_rule if profile else None,
             "minimum_payment_fixed_amount": (

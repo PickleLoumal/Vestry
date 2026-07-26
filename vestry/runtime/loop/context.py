@@ -8,6 +8,10 @@ from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
 from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.automation.capabilities import (
+    canonical_automation_capability_name,
+    normalize_automation_grants,
+)
 from vestry.ledger.business_date import (
     DEFAULT_LEDGER_TIMEZONE,
     actor_timezone_scope,
@@ -496,6 +500,12 @@ class TurnContextSnapshot:
         enabled_tool_names = _coerce_string_tuple(
             self.extra_metadata.get("automation_enabled_tool_names")
         )
+        enabled_tool_names = tuple(
+            dict.fromkeys(
+                canonical_automation_capability_name(name)
+                for name in enabled_tool_names
+            )
+        )
         if automation_id is not None:
             system_tool_names: list[str] = list(enabled_tool_names)
             system_tool_names.append(AUTOMATION_MEMORY_APPEND_TOOL_NAME)
@@ -506,7 +516,9 @@ class TurnContextSnapshot:
             enabled_tool_names = tuple(dict.fromkeys(system_tool_names))
         raw_grants = self.extra_metadata.get("automation_grants")
         grants = (
-            tuple(dict(item) for item in raw_grants if isinstance(item, Mapping))
+            normalize_automation_grants(
+                tuple(dict(item) for item in raw_grants if isinstance(item, Mapping))
+            )
             if isinstance(raw_grants, (list, tuple))
             else ()
         )

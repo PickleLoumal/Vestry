@@ -36,9 +36,13 @@ def test_installment_plans_skill_owns_intake_contract() -> None:
     assert "including a supposedly free-form `name`" in body
     assert "carry forward every previously confirmed installment field" in body
     assert "Do not ask the user to reconfirm account/category/frequency" in body
-    assert "total_amount" in body
+    assert "`amount_basis`" in body
+    assert "`repayment_total`" in body
+    assert "`principal_total`" in body
+    assert "`principal_per_period`" in body
+    assert "`fee_basis` chooses exactly one fee source of truth" in body
     assert "installments_total" in body
-    assert "installment_amount" in body
+    assert "`regular_payment_amount` is optional" in body
     assert "Do not ask the user for `next_due_date`" in body
     assert "`exclude_from_budget=true`" in body
     assert "independent background scheduler" in body

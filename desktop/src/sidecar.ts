@@ -23,6 +23,31 @@ import type { RuntimePaths } from './paths'
 export const DEFAULT_API_PORT = 8642
 export const DESKTOP_SIDECAR_PROTOCOL = 3
 
+export function desktopRuntimeEnvironment(
+  dataHome: string,
+  baseEnvironment: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv {
+  const cacheRoot = path.join(dataHome, 'cache')
+  const directories = {
+    VESTRY_AUTOMATION_ROOT: path.join(dataHome, 'automations'),
+    VESTRY_SCOUT_MEMORY_ROOT: path.join(dataHome, 'scout-memory'),
+    MPLCONFIGDIR: path.join(cacheRoot, 'matplotlib'),
+    XDG_CACHE_HOME: path.join(cacheRoot, 'xdg'),
+    NUMBA_CACHE_DIR: path.join(cacheRoot, 'numba'),
+    JOBLIB_TEMP_FOLDER: path.join(cacheRoot, 'joblib'),
+    PYTHONPYCACHEPREFIX: path.join(cacheRoot, 'pycache'),
+  }
+  for (const directory of Object.values(directories)) {
+    fs.mkdirSync(directory, { recursive: true })
+  }
+  return {
+    ...baseEnvironment,
+    ...directories,
+    VESTRY_DATA_HOME: dataHome,
+    MPLBACKEND: 'Agg',
+  }
+}
+
 const OPENAPI_METHODS = new Set([
   'get',
   'put',
@@ -233,11 +258,10 @@ export class SidecarManager {
     ]
 
     const env: NodeJS.ProcessEnv = {
-      ...process.env,
+      ...desktopRuntimeEnvironment(this.dataHome),
       ...secretsEnv,
       PYTHONPATH: this.paths.backendRoot,
       PYTHONUNBUFFERED: '1',
-      VESTRY_AUTOMATION_ROOT: path.join(this.dataHome, 'automations'),
     }
     if (this.paths.pgBinDir && fs.existsSync(this.paths.pgBinDir)) {
       env.VESTRY_PG_BIN = this.paths.pgBinDir
@@ -419,7 +443,7 @@ export class SidecarManager {
         {
           cwd: this.paths.backendRoot,
           env: {
-            ...process.env,
+            ...desktopRuntimeEnvironment(this.dataHome),
             PYTHONPATH: this.paths.backendRoot,
             ...(this.paths.pgBinDir ? { VESTRY_PG_BIN: this.paths.pgBinDir } : {}),
           },

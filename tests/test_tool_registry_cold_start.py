@@ -57,6 +57,70 @@ def test_quant_router_schema_import_does_not_load_financial_engines() -> None:
     assert result.returncode == 0, result.stderr or result.stdout
 
 
+def test_quant_agent_construction_defers_optional_financial_engines() -> None:
+    probe = dedent(
+        """
+        import sys
+
+        from vestry.agents.quant.agent import QuantAgent
+
+        QuantAgent()
+
+        for module_name in (
+            "vestry.agents.quant.engines.cashflow",
+            "vestry.agents.quant.engines.market_data",
+            "vestry.agents.quant.engines.risk_model",
+            "cashflower",
+            "openbb",
+            "riskfolio",
+            "matplotlib",
+        ):
+            assert module_name not in sys.modules, module_name
+        """
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr or result.stdout
+
+
+def test_scout_agent_construction_defers_local_memory_and_market_data() -> None:
+    probe = dedent(
+        """
+        import sys
+
+        from vestry.agents.scout.agent import ScoutAgent
+
+        ScoutAgent()
+
+        for module_name in (
+            "vestry.agents.scout.memory",
+            "vestry.agents.scout.sources",
+            "chromadb",
+            "openbb",
+            "yfinance",
+        ):
+            assert module_name not in sys.modules, module_name
+        """
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr or result.stdout
+
+
 def test_application_import_does_not_load_quant_financial_engines() -> None:
     probe = dedent(
         """

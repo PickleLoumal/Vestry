@@ -2194,9 +2194,16 @@ class AgentTurnExecutor:
                                 "Summarize completed work inside one active financial "
                                 "intent. Preserve decisions, assumptions, unresolved "
                                 "questions, tested alternatives, and the next analysis "
-                                "step. Do not rewrite or omit the user's goal. Do not "
-                                "copy tool payloads, invent quantities, or replace the "
-                                "canonical frontier/evidence state supplied separately."
+                                "step. Explicitly enumerate, by exact name: (a) tool "
+                                "calls already completed with a one-line outcome each, "
+                                "and (b) skills already loaded — these must not be "
+                                "repeated. Do not rewrite or omit the user's goal. Do "
+                                "not copy tool payloads, invent quantities, or replace "
+                                "the canonical frontier/evidence state supplied "
+                                "separately. Describe only what is present in the "
+                                "transcript; never attribute the work to a different "
+                                "user or invent currencies, dates, or profiles that do "
+                                "not appear in it."
                             ),
                         },
                         {"role": "user", "content": transcript},
@@ -2311,7 +2318,12 @@ class AgentTurnExecutor:
                     "content": (
                         "Summarize the conversation history for future turns. "
                         "Preserve user goals, constraints, decisions, and any "
-                        "financial context. Do not invent numbers."
+                        "financial context. Enumerate, by exact name, tool calls "
+                        "already completed (with a one-line outcome each) and "
+                        "skills already loaded, so future turns do not repeat "
+                        "them. Do not invent numbers. Describe only what is in "
+                        "the transcript; never attribute it to a different user "
+                        "or invent currencies, dates, or profiles."
                     ),
                 },
                 {"role": "user", "content": transcript},
@@ -2471,9 +2483,8 @@ class AgentTurnExecutor:
                     if isinstance(raw_name, str) and raw_name.strip()
                     else "Automation"
                 )
-                automation_memory = AutomationMemoryStore(
-                    root=get_settings().automation_root
-                ).read(
+                automation_memory = await asyncio.to_thread(
+                    AutomationMemoryStore(root=get_settings().automation_root).read,
                     automation_id=UUID(automation_id),
                     name=automation_name,
                 )

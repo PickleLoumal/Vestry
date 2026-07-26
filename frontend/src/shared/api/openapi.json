@@ -9176,13 +9176,13 @@
         }
       }
     },
-    "/installments/settle/preview": {
+    "/installments/preview": {
       "post": {
         "tags": [
           "Installments"
         ],
-        "summary": "Preview Installment Settle",
-        "operationId": "preview_installment_settle_installments_settle_preview_post",
+        "summary": "Preview Installment",
+        "operationId": "preview_installment_installments_preview_post",
         "parameters": [
           {
             "name": "authorization",
@@ -9222,7 +9222,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/InstallmentSettlePreviewRequest"
+                "$ref": "#/components/schemas/InstallmentPreviewRequest"
               }
             }
           }
@@ -9233,82 +9233,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InstallmentSettlePreviewResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/installments/settle": {
-      "post": {
-        "tags": [
-          "Installments"
-        ],
-        "summary": "Settle Installment",
-        "operationId": "settle_installment_installments_settle_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InstallmentSettleRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InstallmentSettleResponse"
+                  "$ref": "#/components/schemas/InstallmentPreviewResponse"
                 }
               }
             }
@@ -9395,80 +9320,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InstallmentResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Installments"
-        ],
-        "summary": "Delete Installment",
-        "operationId": "delete_installment_installments__installment_id__delete",
-        "parameters": [
-          {
-            "name": "installment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Installment ID",
-              "title": "Installment Id"
-            },
-            "description": "Installment ID"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InstallmentDeleteResponse"
                 }
               }
             }
@@ -9580,6 +9431,18 @@
         "summary": "Run Installment Auto Post",
         "operationId": "run_installment_auto_post_installments_auto_post_post",
         "parameters": [
+          {
+            "name": "batch_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Batch Size"
+            }
+          },
           {
             "name": "authorization",
             "in": "header",
@@ -12988,6 +12851,71 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AutomationRunListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/automation-runs/unread-count": {
+      "get": {
+        "tags": [
+          "Automations"
+        ],
+        "summary": "Count Unread Automation Runs",
+        "operationId": "count_unread_automation_runs_automation_runs_unread_count_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationUnreadCountResponse"
                 }
               }
             }
@@ -18816,6 +18744,11 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "trigger_summary": {
+            "type": "string",
+            "title": "Trigger Summary",
+            "readOnly": true
           }
         },
         "type": "object",
@@ -18833,7 +18766,8 @@
           "consecutive_failures",
           "pause_reason",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "trigger_summary"
         ],
         "title": "AutomationResponse"
       },
@@ -19130,6 +19064,20 @@
           "root"
         ],
         "title": "AutomationTriggerExpression"
+      },
+      "AutomationUnreadCountResponse": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count"
+        ],
+        "title": "AutomationUnreadCountResponse"
       },
       "AutomationUpdateRequest": {
         "properties": {
@@ -21633,19 +21581,6 @@
             ],
             "title": "Payment Due Day"
           },
-          "grace_period_days": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 90.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Grace Period Days"
-          },
           "autopay_mode": {
             "anyOf": [
               {
@@ -21797,19 +21732,6 @@
               }
             ],
             "title": "Payment Due Day"
-          },
-          "grace_period_days": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 90.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Grace Period Days"
           },
           "autopay_mode": {
             "anyOf": [
@@ -22263,6 +22185,11 @@
           "statement_credit_amount": {
             "type": "number",
             "title": "Statement Credit Amount",
+            "default": 0
+          },
+          "signed_remainder": {
+            "type": "number",
+            "title": "Signed Remainder",
             "default": 0
           },
           "remaining_due": {
@@ -23811,8 +23738,8 @@
               {
                 "type": "string",
                 "enum": [
-                  "income",
-                  "expense"
+                  "expense",
+                  "income"
                 ]
               },
               {
@@ -28705,6 +28632,49 @@
         "title": "IncomeOverviewOneMonth",
         "description": "Daily income series for the overview 1M tab (mirror of expense overview)."
       },
+      "InstallmentAmountBasis": {
+        "type": "string",
+        "enum": [
+          "repayment_total",
+          "repayment_per_period",
+          "principal_total",
+          "principal_per_period"
+        ],
+        "title": "InstallmentAmountBasis",
+        "description": "Meaning of the user-supplied installment amount."
+      },
+      "InstallmentAutoPostFailure": {
+        "properties": {
+          "installment_id": {
+            "type": "string",
+            "title": "Installment Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "contract_invalid",
+              "posting_failed"
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "installment_id",
+          "name",
+          "code",
+          "message"
+        ],
+        "title": "InstallmentAutoPostFailure"
+      },
       "InstallmentAutoPostItem": {
         "properties": {
           "installment_id": {
@@ -28762,14 +28732,23 @@
           "posted_date",
           "status"
         ],
-        "title": "InstallmentAutoPostItem",
-        "description": "Single posted installment event."
+        "title": "InstallmentAutoPostItem"
       },
       "InstallmentAutoPostResponse": {
         "properties": {
           "as_of": {
             "type": "string",
             "title": "As Of"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "unavailable"
+            ],
+            "title": "Status",
+            "default": "available"
           },
           "posted_count": {
             "type": "integer",
@@ -28781,6 +28760,28 @@
             },
             "type": "array",
             "title": "Posted"
+          },
+          "failure_count": {
+            "type": "integer",
+            "title": "Failure Count",
+            "default": 0
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/InstallmentAutoPostFailure"
+            },
+            "type": "array",
+            "title": "Failures"
+          },
+          "batch_size": {
+            "type": "integer",
+            "title": "Batch Size",
+            "default": 100
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More",
+            "default": false
           }
         },
         "type": "object",
@@ -28789,44 +28790,7 @@
           "posted_count",
           "posted"
         ],
-        "title": "InstallmentAutoPostResponse",
-        "description": "Result of installment auto-post run."
-      },
-      "InstallmentConfirmationSnapshotResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "installment_id": {
-            "type": "string",
-            "title": "Installment Id"
-          },
-          "snapshot": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Snapshot"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "installment_id",
-          "snapshot"
-        ],
-        "title": "InstallmentConfirmationSnapshotResponse",
-        "description": "Persisted immutable confirmation snapshot."
+        "title": "InstallmentAutoPostResponse"
       },
       "InstallmentCreateRequest": {
         "properties": {
@@ -28836,13 +28800,31 @@
             "minLength": 1,
             "title": "Name"
           },
-          "total_amount": {
+          "amount_basis": {
+            "$ref": "#/components/schemas/InstallmentAmountBasis"
+          },
+          "amount": {
             "type": "number",
             "exclusiveMinimum": 0.0,
-            "title": "Total Amount",
-            "description": "Total repayment amount (principal + fees)"
+            "title": "Amount"
           },
-          "original_amount": {
+          "fee_basis": {
+            "$ref": "#/components/schemas/InstallmentFeeBasis",
+            "default": "none"
+          },
+          "fee_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Amount"
+          },
+          "regular_payment_amount": {
             "anyOf": [
               {
                 "type": "number",
@@ -28852,8 +28834,8 @@
                 "type": "null"
               }
             ],
-            "title": "Original Amount",
-            "description": "Original consumption amount before fees"
+            "title": "Regular Payment Amount",
+            "description": "Optional assertion, never an independent accounting input"
           },
           "currency": {
             "type": "string",
@@ -28868,13 +28850,10 @@
               "monthly",
               "yearly"
             ],
-            "title": "Frequency",
-            "default": "monthly"
+            "title": "Frequency"
           },
           "installments_total": {
             "type": "integer",
-            "maximum": 600.0,
-            "exclusiveMinimum": 0.0,
             "title": "Installments Total"
           },
           "installments_paid": {
@@ -28882,38 +28861,6 @@
             "minimum": 0.0,
             "title": "Installments Paid",
             "default": 0
-          },
-          "installment_amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "Installment Amount",
-            "description": "Amount charged per period (principal + fee)"
-          },
-          "fee_total": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fee Total",
-            "description": "Total handling fee across all periods"
-          },
-          "fee_per_period": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fee Per Period",
-            "description": "Handling fee per period"
           },
           "start_date": {
             "type": "string",
@@ -28932,6 +28879,18 @@
             ],
             "title": "Next Due Date"
           },
+          "first_payment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Payment Date"
+          },
           "account_id": {
             "type": "string",
             "title": "Account Id"
@@ -28947,13 +28906,6 @@
             ],
             "title": "Category Id"
           },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Tags"
-          },
           "source_transaction_id": {
             "anyOf": [
               {
@@ -28963,13 +28915,32 @@
                 "type": "null"
               }
             ],
-            "title": "Source Transaction Id",
-            "description": "Original transaction that triggered conversion"
+            "title": "Source Transaction Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/InstallmentOrigin",
+            "default": "manual"
+          },
+          "conversion_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post",
-            "description": "Auto-post expense on due date",
             "default": false
           },
           "exclude_from_budget": {
@@ -28993,50 +28964,38 @@
             ],
             "title": "Notes"
           },
-          "onboarding_idempotency_key": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Onboarding Idempotency Key"
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name",
-          "total_amount",
+          "amount_basis",
+          "amount",
           "currency",
+          "frequency",
           "installments_total",
-          "installment_amount",
           "start_date",
-          "account_id"
+          "account_id",
+          "idempotency_key"
         ],
         "title": "InstallmentCreateRequest",
-        "description": "Request payload for creating an installment plan."
+        "description": "Create exactly the contract returned by preview."
       },
-      "InstallmentDeleteResponse": {
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "title": "Success"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          }
-        },
-        "type": "object",
-        "required": [
-          "success",
-          "message"
+      "InstallmentFeeBasis": {
+        "type": "string",
+        "enum": [
+          "none",
+          "total",
+          "per_period"
         ],
-        "title": "InstallmentDeleteResponse",
-        "description": "Deletion response for installments."
+        "title": "InstallmentFeeBasis",
+        "description": "Meaning of the one authoritative fee amount."
       },
       "InstallmentListResponse": {
         "properties": {
@@ -29057,11 +29016,33 @@
           "items",
           "total"
         ],
-        "title": "InstallmentListResponse",
-        "description": "List response for installments."
+        "title": "InstallmentListResponse"
+      },
+      "InstallmentOrigin": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "conversation",
+          "statement_conversion",
+          "onboarding",
+          "csv_import",
+          "legacy_import"
+        ],
+        "title": "InstallmentOrigin"
       },
       "InstallmentPayRequest": {
         "properties": {
+          "expected_payment_number": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Expected Payment Number"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          },
           "payment_date": {
             "anyOf": [
               {
@@ -29077,14 +29058,22 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "title": "InstallmentPayRequest",
-        "description": "Request payload for paying an installment."
+        "required": [
+          "expected_payment_number",
+          "idempotency_key"
+        ],
+        "title": "InstallmentPayRequest"
       },
       "InstallmentPayResponse": {
         "properties": {
           "success": {
             "type": "boolean",
             "title": "Success"
+          },
+          "idempotent_replay": {
+            "type": "boolean",
+            "title": "Idempotent Replay",
+            "default": false
           },
           "installment": {
             "anyOf": [
@@ -29106,8 +29095,406 @@
           "success",
           "message"
         ],
-        "title": "InstallmentPayResponse",
-        "description": "Response for installment payment operation."
+        "title": "InstallmentPayResponse"
+      },
+      "InstallmentPreviewRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "amount_basis": {
+            "$ref": "#/components/schemas/InstallmentAmountBasis"
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Amount"
+          },
+          "fee_basis": {
+            "$ref": "#/components/schemas/InstallmentFeeBasis",
+            "default": "none"
+          },
+          "fee_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Amount"
+          },
+          "regular_payment_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regular Payment Amount",
+            "description": "Optional assertion, never an independent accounting input"
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Frequency"
+          },
+          "installments_total": {
+            "type": "integer",
+            "title": "Installments Total"
+          },
+          "installments_paid": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Installments Paid",
+            "default": 0
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "next_due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Date"
+          },
+          "first_payment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Payment Date"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "source_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Transaction Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/InstallmentOrigin",
+            "default": "manual"
+          },
+          "conversion_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post",
+            "default": false
+          },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget",
+            "default": false
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei",
+            "default": false
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "amount_basis",
+          "amount",
+          "currency",
+          "frequency",
+          "installments_total",
+          "start_date",
+          "account_id"
+        ],
+        "title": "InstallmentPreviewRequest",
+        "description": "Preview the authoritative contract and schedule without writing."
+      },
+      "InstallmentPreviewResponse": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/InstallmentPreviewSummary"
+          },
+          "schedule": {
+            "items": {
+              "$ref": "#/components/schemas/InstallmentScheduleItem"
+            },
+            "type": "array",
+            "title": "Schedule"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "schedule"
+        ],
+        "title": "InstallmentPreviewResponse"
+      },
+      "InstallmentPreviewSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "amount_basis": {
+            "type": "string",
+            "title": "Amount Basis"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "fee_basis": {
+            "type": "string",
+            "title": "Fee Basis"
+          },
+          "fee_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Amount"
+          },
+          "repayment_total": {
+            "type": "number",
+            "title": "Repayment Total"
+          },
+          "principal_total": {
+            "type": "number",
+            "title": "Principal Total"
+          },
+          "fee_total": {
+            "type": "number",
+            "title": "Fee Total"
+          },
+          "fee_per_period": {
+            "type": "number",
+            "title": "Fee Per Period"
+          },
+          "regular_payment_amount": {
+            "type": "number",
+            "title": "Regular Payment Amount"
+          },
+          "final_payment_amount": {
+            "type": "number",
+            "title": "Final Payment Amount"
+          },
+          "installments_total": {
+            "type": "integer",
+            "title": "Installments Total"
+          },
+          "installments_paid": {
+            "type": "integer",
+            "title": "Installments Paid"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Frequency"
+          },
+          "start_date": {
+            "type": "string",
+            "title": "Start Date"
+          },
+          "next_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Date"
+          },
+          "first_payment_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Payment Date"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "source_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Transaction Id"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "conversion_context": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversion Context"
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post"
+          },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget"
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "currency",
+          "amount_basis",
+          "amount",
+          "fee_basis",
+          "repayment_total",
+          "principal_total",
+          "fee_total",
+          "fee_per_period",
+          "regular_payment_amount",
+          "final_payment_amount",
+          "installments_total",
+          "installments_paid",
+          "frequency",
+          "start_date",
+          "account_id",
+          "origin",
+          "auto_post",
+          "exclude_from_budget",
+          "exclude_from_ei"
+        ],
+        "title": "InstallmentPreviewSummary"
       },
       "InstallmentResponse": {
         "properties": {
@@ -29119,11 +29506,19 @@
             "type": "string",
             "title": "Name"
           },
-          "total_amount": {
-            "type": "number",
-            "title": "Total Amount"
+          "amount_basis": {
+            "type": "string",
+            "title": "Amount Basis"
           },
-          "original_amount": {
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "fee_basis": {
+            "type": "string",
+            "title": "Fee Basis"
+          },
+          "fee_amount": {
             "anyOf": [
               {
                 "type": "number"
@@ -29132,7 +29527,7 @@
                 "type": "null"
               }
             ],
-            "title": "Original Amount"
+            "title": "Fee Amount"
           },
           "currency": {
             "type": "string",
@@ -29145,8 +29540,7 @@
               "monthly",
               "yearly"
             ],
-            "title": "Frequency",
-            "default": "monthly"
+            "title": "Frequency"
           },
           "installments_total": {
             "type": "integer",
@@ -29156,19 +29550,51 @@
             "type": "integer",
             "title": "Installments Paid"
           },
-          "installment_amount": {
+          "repayment_total": {
             "type": "number",
-            "title": "Installment Amount"
+            "title": "Repayment Total"
+          },
+          "principal_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Total"
           },
           "fee_total": {
             "type": "number",
-            "title": "Fee Total",
-            "default": 0.0
+            "title": "Fee Total"
           },
           "fee_per_period": {
             "type": "number",
-            "title": "Fee Per Period",
-            "default": 0.0
+            "title": "Fee Per Period"
+          },
+          "regular_payment_amount": {
+            "type": "number",
+            "title": "Regular Payment Amount"
+          },
+          "final_payment_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Payment Amount"
+          },
+          "paid_amount": {
+            "type": "number",
+            "title": "Paid Amount"
+          },
+          "remaining_amount": {
+            "type": "number",
+            "title": "Remaining Amount"
           },
           "start_date": {
             "type": "string",
@@ -29218,178 +29644,38 @@
             ],
             "title": "Source Transaction Id"
           },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "origin_metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Origin Metadata"
+          },
+          "progress_basis": {
+            "type": "string",
+            "enum": [
+              "posted_transactions",
+              "historical_reported"
+            ],
+            "title": "Progress Basis"
+          },
+          "contract_version": {
+            "type": "integer",
+            "title": "Contract Version"
+          },
           "status": {
             "type": "string",
-            "title": "Status",
-            "default": "active"
-          },
-          "auto_post": {
-            "type": "boolean",
-            "title": "Auto Post",
-            "default": false
-          },
-          "exclude_from_budget": {
-            "type": "boolean",
-            "title": "Exclude From Budget",
-            "default": false
-          },
-          "exclude_from_ei": {
-            "type": "boolean",
-            "title": "Exclude From Ei",
-            "default": false
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "transaction_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Transaction Id"
-          },
-          "payment_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Payment Date"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "total_amount",
-          "currency",
-          "installments_total",
-          "installments_paid",
-          "installment_amount",
-          "start_date",
-          "account_id"
-        ],
-        "title": "InstallmentResponse",
-        "description": "Installment response payload."
-      },
-      "InstallmentSettlePreviewRequest": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Name"
-          },
-          "total_amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "Total Amount"
-          },
-          "original_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Original Amount"
-          },
-          "currency": {
-            "type": "string",
-            "maxLength": 3,
-            "minLength": 3,
-            "title": "Currency"
-          },
-          "frequency": {
-            "type": "string",
             "enum": [
-              "weekly",
-              "monthly",
-              "yearly"
+              "active",
+              "completed",
+              "cancelled",
+              "needs_repair"
             ],
-            "title": "Frequency",
-            "default": "monthly"
+            "title": "Status"
           },
-          "installments_total": {
-            "type": "integer",
-            "maximum": 600.0,
-            "exclusiveMinimum": 0.0,
-            "title": "Installments Total"
-          },
-          "installment_amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "Installment Amount"
-          },
-          "fee_total": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fee Total"
-          },
-          "fee_per_period": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fee Per Period"
-          },
-          "settle_date": {
-            "type": "string",
-            "format": "date",
-            "title": "Settle Date"
-          },
-          "first_due_date": {
-            "type": "string",
-            "format": "date",
-            "title": "First Due Date"
-          },
-          "first_payment_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Payment Date"
-          },
-          "account_id": {
-            "type": "string",
-            "title": "Account Id"
-          },
-          "category_id": {
+          "repair_reason": {
             "anyOf": [
               {
                 "type": "string"
@@ -29398,43 +29684,19 @@
                 "type": "null"
               }
             ],
-            "title": "Category Id"
-          },
-          "source_transaction_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Transaction Id"
-          },
-          "conversion_context": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "title": "Repair Reason"
           },
           "auto_post": {
             "type": "boolean",
-            "title": "Auto Post",
-            "default": false
+            "title": "Auto Post"
           },
           "exclude_from_budget": {
             "type": "boolean",
-            "title": "Exclude From Budget",
-            "default": false
+            "title": "Exclude From Budget"
           },
           "exclude_from_ei": {
             "type": "boolean",
-            "title": "Exclude From Ei",
-            "default": false
+            "title": "Exclude From Ei"
           },
           "notes": {
             "anyOf": [
@@ -29446,247 +29708,6 @@
               }
             ],
             "title": "Notes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "total_amount",
-          "currency",
-          "installments_total",
-          "installment_amount",
-          "settle_date",
-          "first_due_date",
-          "account_id"
-        ],
-        "title": "InstallmentSettlePreviewRequest",
-        "description": "Request payload for previewing an installment setup."
-      },
-      "InstallmentSettlePreviewResponse": {
-        "properties": {
-          "summary": {
-            "$ref": "#/components/schemas/InstallmentSettleSummary"
-          },
-          "timeline": {
-            "items": {
-              "$ref": "#/components/schemas/InstallmentTimelineItem"
-            },
-            "type": "array",
-            "title": "Timeline"
-          },
-          "record_first_payment": {
-            "type": "boolean",
-            "title": "Record First Payment"
-          },
-          "installments_paid_after_settle": {
-            "type": "integer",
-            "title": "Installments Paid After Settle"
-          },
-          "next_due_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Due Date"
-          }
-        },
-        "type": "object",
-        "required": [
-          "summary",
-          "timeline",
-          "record_first_payment",
-          "installments_paid_after_settle"
-        ],
-        "title": "InstallmentSettlePreviewResponse",
-        "description": "Preview payload returned before final installment creation."
-      },
-      "InstallmentSettleRequest": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Name"
-          },
-          "total_amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "Total Amount"
-          },
-          "original_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Original Amount"
-          },
-          "currency": {
-            "type": "string",
-            "maxLength": 3,
-            "minLength": 3,
-            "title": "Currency"
-          },
-          "frequency": {
-            "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "yearly"
-            ],
-            "title": "Frequency",
-            "default": "monthly"
-          },
-          "installments_total": {
-            "type": "integer",
-            "maximum": 600.0,
-            "exclusiveMinimum": 0.0,
-            "title": "Installments Total"
-          },
-          "installment_amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "Installment Amount"
-          },
-          "fee_total": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fee Total"
-          },
-          "fee_per_period": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fee Per Period"
-          },
-          "settle_date": {
-            "type": "string",
-            "format": "date",
-            "title": "Settle Date"
-          },
-          "first_due_date": {
-            "type": "string",
-            "format": "date",
-            "title": "First Due Date"
-          },
-          "first_payment_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Payment Date"
-          },
-          "account_id": {
-            "type": "string",
-            "title": "Account Id"
-          },
-          "category_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category Id"
-          },
-          "source_transaction_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Transaction Id"
-          },
-          "conversion_context": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "auto_post": {
-            "type": "boolean",
-            "title": "Auto Post",
-            "default": false
-          },
-          "exclude_from_budget": {
-            "type": "boolean",
-            "title": "Exclude From Budget",
-            "default": false
-          },
-          "exclude_from_ei": {
-            "type": "boolean",
-            "title": "Exclude From Ei",
-            "default": false
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "total_amount",
-          "currency",
-          "installments_total",
-          "installment_amount",
-          "settle_date",
-          "first_due_date",
-          "account_id"
-        ],
-        "title": "InstallmentSettleRequest",
-        "description": "Request payload for confirming an installment setup."
-      },
-      "InstallmentSettleResponse": {
-        "properties": {
-          "installment": {
-            "$ref": "#/components/schemas/InstallmentResponse"
-          },
-          "record_first_payment": {
-            "type": "boolean",
-            "title": "Record First Payment"
           },
           "adjustment_transaction_id": {
             "anyOf": [
@@ -29710,30 +29731,7 @@
             ],
             "title": "First Payment Transaction Id"
           },
-          "confirmation": {
-            "$ref": "#/components/schemas/InstallmentConfirmationSnapshotResponse"
-          }
-        },
-        "type": "object",
-        "required": [
-          "installment",
-          "record_first_payment",
-          "confirmation"
-        ],
-        "title": "InstallmentSettleResponse",
-        "description": "Result of the confirmed installment settle flow."
-      },
-      "InstallmentSettleSummary": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "account_id": {
-            "type": "string",
-            "title": "Account Id"
-          },
-          "category_id": {
+          "transaction_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -29742,144 +29740,115 @@
                 "type": "null"
               }
             ],
-            "title": "Category Id"
+            "title": "Transaction Id"
+          },
+          "payment_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Date"
+          },
+          "payment_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "amount_basis",
+          "amount",
+          "fee_basis",
+          "currency",
+          "frequency",
+          "installments_total",
+          "installments_paid",
+          "repayment_total",
+          "principal_total",
+          "fee_total",
+          "fee_per_period",
+          "regular_payment_amount",
+          "final_payment_amount",
+          "paid_amount",
+          "remaining_amount",
+          "start_date",
+          "account_id",
+          "origin",
+          "progress_basis",
+          "contract_version",
+          "status",
+          "auto_post",
+          "exclude_from_budget",
+          "exclude_from_ei"
+        ],
+        "title": "InstallmentResponse"
+      },
+      "InstallmentScheduleItem": {
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "title": "Sequence"
+          },
+          "due_date": {
+            "type": "string",
+            "title": "Due Date"
+          },
+          "total": {
+            "type": "number",
+            "title": "Total"
+          },
+          "principal": {
+            "type": "number",
+            "title": "Principal"
+          },
+          "fee": {
+            "type": "number",
+            "title": "Fee"
           },
           "currency": {
             "type": "string",
             "title": "Currency"
           },
-          "total_amount": {
-            "type": "number",
-            "title": "Total Amount"
-          },
-          "installments_total": {
-            "type": "integer",
-            "title": "Installments Total"
-          },
-          "installment_amount": {
-            "type": "number",
-            "title": "Installment Amount"
-          },
-          "fee_total": {
-            "type": "number",
-            "title": "Fee Total",
-            "default": 0.0
-          },
-          "fee_per_period": {
-            "type": "number",
-            "title": "Fee Per Period",
-            "default": 0.0
-          },
-          "frequency": {
+          "progress": {
             "type": "string",
             "enum": [
-              "weekly",
-              "monthly",
-              "yearly"
+              "scheduled",
+              "record_on_create",
+              "historical_reported"
             ],
-            "title": "Frequency"
-          },
-          "settle_date": {
-            "type": "string",
-            "title": "Settle Date"
-          },
-          "first_due_date": {
-            "type": "string",
-            "title": "First Due Date"
-          },
-          "first_payment_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Payment Date"
-          },
-          "record_first_payment": {
-            "type": "boolean",
-            "title": "Record First Payment"
-          },
-          "next_due_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Due Date"
-          },
-          "conversion_context": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Conversion Context"
-          },
-          "auto_post": {
-            "type": "boolean",
-            "title": "Auto Post",
-            "default": false
-          },
-          "exclude_from_budget": {
-            "type": "boolean",
-            "title": "Exclude From Budget",
-            "default": false
-          },
-          "exclude_from_ei": {
-            "type": "boolean",
-            "title": "Exclude From Ei",
-            "default": false
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
+            "title": "Progress"
           }
         },
         "type": "object",
         "required": [
-          "name",
-          "account_id",
+          "sequence",
+          "due_date",
+          "total",
+          "principal",
+          "fee",
           "currency",
-          "total_amount",
-          "installments_total",
-          "installment_amount",
-          "frequency",
-          "settle_date",
-          "first_due_date",
-          "record_first_payment"
+          "progress"
         ],
-        "title": "InstallmentSettleSummary",
-        "description": "Display-friendly summary for preview and confirmation."
+        "title": "InstallmentScheduleItem"
       },
       "InstallmentStatementConversionContextRequest": {
         "properties": {
           "statement_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "number",
+            "exclusiveMinimum": 0.0,
             "title": "Statement Amount"
           },
           "statement_period_start": {
@@ -29918,43 +29887,12 @@
             "title": "Statement Note"
           }
         },
-        "type": "object",
-        "title": "InstallmentStatementConversionContextRequest",
-        "description": "Optional metadata describing a statement-level conversion."
-      },
-      "InstallmentTimelineItem": {
-        "properties": {
-          "sequence": {
-            "type": "integer",
-            "title": "Sequence"
-          },
-          "due_date": {
-            "type": "string",
-            "title": "Due Date"
-          },
-          "amount": {
-            "type": "number",
-            "title": "Amount"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "recorded_at_settle": {
-            "type": "boolean",
-            "title": "Recorded At Settle",
-            "default": false
-          }
-        },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "sequence",
-          "due_date",
-          "amount",
-          "currency"
+          "statement_amount"
         ],
-        "title": "InstallmentTimelineItem",
-        "description": "Single projected installment event for preview/confirmation."
+        "title": "InstallmentStatementConversionContextRequest"
       },
       "InstallmentUpdateRequest": {
         "properties": {
@@ -29996,8 +29934,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "title": "InstallmentUpdateRequest",
-        "description": "Mutable operating metadata for an immutable installment contract."
+        "title": "InstallmentUpdateRequest"
       },
       "InteractionFeedbackRequest": {
         "properties": {

@@ -8,12 +8,30 @@ import calendar
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_DOWN, Decimal
+from enum import Enum
 
 from vestry.ledger.currencies import currency_quantum, quantize_currency_amount
 
 INSTALLMENT_TENOR_PRESETS: tuple[int, ...] = (3, 6, 12, 24)
 ALLOWED_INSTALLMENT_FREQUENCIES = frozenset({"weekly", "monthly", "yearly"})
 _ZERO = Decimal("0")
+
+
+class InstallmentAmountBasis(str, Enum):
+    """Meaning of the user-supplied installment amount."""
+
+    REPAYMENT_TOTAL = "repayment_total"
+    REPAYMENT_PER_PERIOD = "repayment_per_period"
+    PRINCIPAL_TOTAL = "principal_total"
+    PRINCIPAL_PER_PERIOD = "principal_per_period"
+
+
+class InstallmentFeeBasis(str, Enum):
+    """Meaning of the one authoritative fee amount."""
+
+    NONE = "none"
+    TOTAL = "total"
+    PER_PERIOD = "per_period"
 
 
 @dataclass(frozen=True)
@@ -29,6 +47,15 @@ class ValidatedInstallmentContract:
 
 @dataclass(frozen=True)
 class InstallmentPaymentAllocation:
+    total: Decimal
+    principal: Decimal
+    fee: Decimal
+
+
+@dataclass(frozen=True)
+class InstallmentScheduleEntry:
+    sequence: int
+    due_date: date
     total: Decimal
     principal: Decimal
     fee: Decimal
@@ -59,10 +86,11 @@ def _quantize_non_negative_money(
 
 
 def normalize_frequency(frequency: str | None) -> str:
-    normalized = (frequency or "monthly").strip().lower()
+    normalized = (frequency or "").strip().lower()
     if normalized in ALLOWED_INSTALLMENT_FREQUENCIES:
         return normalized
-    return "monthly"
+    allowed = ", ".join(sorted(ALLOWED_INSTALLMENT_FREQUENCIES))
+    raise ValueError(f"frequency must be one of: {allowed}")
 
 
 def validate_installment_tenor(installments_total: int) -> int:
@@ -128,6 +156,143 @@ def derive_fee_inputs(
         currency=currency,
     )
     return (total, per_period)
+
+
+def normalize_installment_terms(
+    *,
+    amount_basis: InstallmentAmountBasis | str,
+    amount: Decimal | float | int | str,
+    installments_total: int,
+    currency: str,
+    fee_basis: InstallmentFeeBasis | str,
+    fee_amount: Decimal | float | int | str | None = None,
+    regular_payment_amount: Decimal | float | int | str | None = None,
+) -> ValidatedInstallmentContract:
+    """Derive one canonical cash contract from an explicitly labelled amount.
+
+    ``repayment_total`` means the supplied amount already includes every fee.
+    ``principal_total`` means the supplied amount excludes fees.
+    ``principal_per_period`` means the supplied amount is principal for one
+    ordinary period. The final period absorbs any currency-rounding remainder.
+    """
+
+    try:
+        basis = InstallmentAmountBasis(amount_basis)
+    except ValueError as exc:
+        allowed = ", ".join(item.value for item in InstallmentAmountBasis)
+        raise ValueError(f"amount_basis must be one of: {allowed}") from exc
+
+    tenor = validate_installment_tenor(installments_total)
+    normalized_amount = quantize_money(amount, currency=currency)
+    if normalized_amount <= _ZERO:
+        raise ValueError("amount must be positive")
+
+    try:
+        normalized_fee_basis = InstallmentFeeBasis(fee_basis)
+    except ValueError as exc:
+        allowed = ", ".join(item.value for item in InstallmentFeeBasis)
+        raise ValueError(f"fee_basis must be one of: {allowed}") from exc
+
+    if normalized_fee_basis is InstallmentFeeBasis.NONE:
+        if fee_amount is not None and _decimal(fee_amount) != _ZERO:
+            raise ValueError("fee_amount must be omitted when fee_basis is none")
+        normalized_fee_total = _ZERO
+        normalized_fee_per_period = _ZERO
+    else:
+        if fee_amount is None:
+            raise ValueError("fee_amount is required when the installment has a fee")
+        normalized_fee_amount = _quantize_non_negative_money(
+            fee_amount,
+            field_name="fee_amount",
+            currency=currency,
+        )
+        if normalized_fee_basis is InstallmentFeeBasis.PER_PERIOD:
+            normalized_fee_per_period = normalized_fee_amount
+            normalized_fee_total = quantize_money(
+                normalized_fee_per_period * Decimal(tenor),
+                currency=currency,
+            )
+        else:
+            normalized_fee_total = normalized_fee_amount
+            normalized_fee_per_period = (
+                normalized_fee_total / Decimal(tenor)
+            ).quantize(
+                currency_quantum(currency),
+                rounding=ROUND_DOWN,
+            )
+
+    if basis is InstallmentAmountBasis.REPAYMENT_TOTAL:
+        repayment_total = normalized_amount
+        if normalized_fee_total >= repayment_total:
+            raise ValueError("fee_total must be less than repayment_total")
+        principal_total = quantize_money(
+            repayment_total - normalized_fee_total,
+            currency=currency,
+        )
+        computed_regular_payment = quantize_money(
+            repayment_total / Decimal(tenor),
+            currency=currency,
+        )
+    elif basis is InstallmentAmountBasis.REPAYMENT_PER_PERIOD:
+        computed_regular_payment = normalized_amount
+        repayment_total = quantize_money(
+            computed_regular_payment * Decimal(tenor),
+            currency=currency,
+        )
+        if normalized_fee_total >= repayment_total:
+            raise ValueError("fee_total must be less than repayment_total")
+        principal_total = quantize_money(
+            repayment_total - normalized_fee_total,
+            currency=currency,
+        )
+    elif basis is InstallmentAmountBasis.PRINCIPAL_TOTAL:
+        principal_total = normalized_amount
+        repayment_total = quantize_money(
+            principal_total + normalized_fee_total,
+            currency=currency,
+        )
+        computed_regular_payment = quantize_money(
+            repayment_total / Decimal(tenor),
+            currency=currency,
+        )
+    else:
+        principal_per_period = normalized_amount
+        principal_total = quantize_money(
+            principal_per_period * Decimal(tenor),
+            currency=currency,
+        )
+        repayment_total = quantize_money(
+            principal_total + normalized_fee_total,
+            currency=currency,
+        )
+        computed_regular_payment = quantize_money(
+            principal_per_period + normalized_fee_per_period,
+            currency=currency,
+        )
+
+    if regular_payment_amount is not None:
+        asserted_regular_payment = quantize_money(
+            regular_payment_amount,
+            currency=currency,
+        )
+        if asserted_regular_payment != computed_regular_payment:
+            raise ValueError(
+                "regular_payment_amount conflicts with the normalized contract"
+            )
+
+    return validate_installment_contract(
+        installments_total=tenor,
+        total_amount=repayment_total,
+        original_amount=principal_total,
+        installment_amount=computed_regular_payment,
+        fee_total=normalized_fee_total,
+        fee_per_period=(
+            normalized_fee_per_period
+            if normalized_fee_basis is InstallmentFeeBasis.PER_PERIOD
+            else None
+        ),
+        currency=currency,
+    )
 
 
 def validate_installment_contract(
@@ -400,3 +565,41 @@ def resolve_fee_amount_for_payment(
         return quantize_money(total - prior_total, currency=currency)
 
     return base_per_period
+
+
+def build_installment_schedule(
+    *,
+    contract: ValidatedInstallmentContract,
+    installments_total: int,
+    first_due_date: date,
+    frequency: str,
+    currency: str,
+) -> tuple[InstallmentScheduleEntry, ...]:
+    """Project the authoritative immutable schedule from one contract."""
+
+    tenor = validate_installment_tenor(installments_total)
+    schedule: list[InstallmentScheduleEntry] = []
+    for payment_number in range(1, tenor + 1):
+        allocation = resolve_installment_payment(
+            total_amount=contract.total_amount,
+            regular_amount=contract.installment_amount,
+            installments_total=tenor,
+            payment_number=payment_number,
+            fee_total=contract.fee_total,
+            fee_per_period=contract.fee_per_period,
+            currency=currency,
+        )
+        schedule.append(
+            InstallmentScheduleEntry(
+                sequence=payment_number,
+                due_date=scheduled_due_date(
+                    anchor_date=first_due_date,
+                    frequency=frequency,
+                    payment_number=payment_number,
+                ),
+                total=allocation.total,
+                principal=allocation.principal,
+                fee=allocation.fee,
+            )
+        )
+    return tuple(schedule)

@@ -18,8 +18,11 @@ from vestry.automation.triggers import (
     describe_trigger_expression,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
-from vestry.orchestrator.tool_contract import ToolDef
-from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
+from vestry.orchestrator.automation_capabilities import (
+    build_automation_capability_catalog,
+    project_automation_capabilities,
+)
+from vestry.orchestrator.tool_pool import ToolRegistry
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import (
     get_automation_service,
@@ -34,6 +37,7 @@ from vestry.presentation.schemas.automations import (
     AutomationRunResponse,
     AutomationToolCatalogItem,
     AutomationToolCatalogResponse,
+    AutomationUnreadCountResponse,
     AutomationUpdateRequest,
     GrantInferenceRequest,
     GrantInferenceResponse,
@@ -138,64 +142,24 @@ async def list_automations(
 )
 async def infer_automation_grants(
     request: GrantInferenceRequest,
+    registry: Annotated[ToolRegistry, Depends(get_tool_definition_registry)],
 ) -> GrantInferenceResponse:
     # Expand the explicitly selected capability names into a confirmation
     # draft. Persisting grants still requires the caller to send that confirmed
     # list in create/update, and runtime policy intersects the snapshot with
     # global denies and tool-level validation.
-    names = tuple(
-        dict.fromkeys(
-            name.strip()
-            for name in request.enabled_tool_names
-            if isinstance(name, str) and name.strip()
-        )
-    )
-    return GrantInferenceResponse(
-        grants=[
-            {"tool_name": name, "actions": ["invoke"], "scope": {}}
-            for name in names
-        ],
-        requires_confirmation=True,
-    )
-
-
-_INTERNAL_AUTOMATION_TOOL_NAMES = frozenset(
-    {"Skill", "tool_search", "tool_result_fetch"}
-)
-
-
-def _automation_tool_catalog_item(
-    tool_def: ToolDef,
-    *,
-    request: ToolPoolRequest,
-) -> AutomationToolCatalogItem:
-    description = tool_def.display.search_hint or tool_def.render_description(request)
-    capability_kind = tool_def.display.capability_kind
-    if capability_kind is None:
-        raise ValueError(f"tool {tool_def.name!r} is missing capability metadata")
     try:
-        is_read_only = bool(tool_def.semantics.is_read_only(request))
-    except Exception:
-        is_read_only = False
-    is_enabled = True
-    predicate = tool_def.semantics.is_enabled
-    if predicate is not None:
-        try:
-            is_enabled = bool(predicate(request))
-        except Exception:
-            is_enabled = False
-    return AutomationToolCatalogItem(
-        name=tool_def.name,
-        display_name=tool_def.display.user_facing_name or tool_def.name,
-        description=description,
-        group=tool_def.display.group,
-        capability_kind=capability_kind,
-        interaction_kind=tool_def.display.interaction_kind,
-        activity_surface=tool_def.display.activity_surface,
-        result_surface=tool_def.display.result_surface,
-        is_read_only=is_read_only,
-        requires_user_interaction=tool_def.semantics.requires_user_interaction,
-        is_executable=tool_def.custom_handler is not None and is_enabled,
+        grants = build_automation_capability_catalog(
+            registry.tool_defs
+        ).build_grants(
+            request.enabled_tool_names,
+            scope={},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return GrantInferenceResponse(
+        grants=list(grants),
+        requires_confirmation=True,
     )
 
 
@@ -207,14 +171,10 @@ async def get_automation_tools_catalog(
     registry: Annotated[ToolRegistry, Depends(get_tool_definition_registry)],
 ) -> AutomationToolCatalogResponse:
     """Return a safe, non-executing projection of Automation domain tools."""
-    request = ToolPoolRequest(route="/automations", mode="automation")
     items = [
-        _automation_tool_catalog_item(tool_def, request=request)
-        for tool_def in registry.tool_defs
-        if tool_def.name not in _INTERNAL_AUTOMATION_TOOL_NAMES
-        and not tool_def.is_native
+        AutomationToolCatalogItem.model_validate(item.model_payload())
+        for item in project_automation_capabilities(registry.tool_defs)
     ]
-    items.sort(key=lambda item: (item.group, item.display_name.lower(), item.name))
     return AutomationToolCatalogResponse(items=items, total=len(items))
 
 
@@ -439,6 +399,19 @@ async def list_automation_review_runs(
         )
     items = [AutomationRunResponse.model_validate(run) for run in runs]
     return AutomationRunListResponse(runs=items, total=len(items))
+
+
+@router.get(
+    "/automation-runs/unread-count",
+    response_model=AutomationUnreadCountResponse,
+)
+async def count_unread_automation_runs(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[AutomationService, Depends(_require_automation_service)],
+) -> AutomationUnreadCountResponse:
+    with ledger_owner_scope(current_user.actor):
+        count = await service.count_unread_review_runs(user_id=current_user.actor)
+    return AutomationUnreadCountResponse(count=count)
 
 
 @router.post(

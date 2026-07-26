@@ -11,6 +11,7 @@ vi.mock('@/contexts/UserAuthContext', () => ({
       username: 'demo',
       displayName: 'Vestry Demo',
       isAdmin: false,
+      timezone: 'Asia/Hong_Kong',
     },
     logout: vi.fn(),
     status: 'authenticated',
@@ -18,7 +19,11 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 }))
 
 vi.mock('@/features/automations/hooks', () => ({
-  useUnreadAutomationRuns: () => ({ data: [] }),
+  useUnreadAutomationRunCount: () => ({ data: 0, dataUpdatedAt: 0 }),
+}))
+
+vi.mock('@/hooks/useCuratedMemory', () => ({
+  useDreamProfileStatus: () => ({ data: null }),
 }))
 
 vi.mock('@/hooks/useLocalDateKey', () => ({
@@ -45,6 +50,11 @@ vi.mock('@/shared/api/runtime', async (importOriginal) => ({
 vi.mock('@/components/layout/AppLayoutSpendToolbar', () => ({
   // biome-ignore lint/style/useNamingConvention: mock keys must match module exports.
   AppLayoutSpendToolbar: () => null,
+}))
+
+vi.mock('@/components/dev/PerformanceMonitor', () => ({
+  // biome-ignore lint/style/useNamingConvention: mock keys must match module exports.
+  PerformanceMonitor: () => null,
 }))
 
 describe('AppLayout desktop sidebar peek', () => {

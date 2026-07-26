@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -20,6 +24,10 @@ from vestry.automation.triggers import (
     validate_trigger_expression,
 )
 from vestry.ledger.business_date import get_actor_timezone
+from vestry.orchestrator.automation_capabilities import (
+    build_automation_capability_catalog,
+    project_automation_capabilities,
+)
 from vestry.orchestrator.runtime_context import (
     get_runtime_automation_id,
     get_runtime_provider,
@@ -42,17 +50,10 @@ from vestry.runtime.skills.registry import get_skill_registry
 AUTOMATION_QUERY_TOOL_NAME = "automation_query"
 AUTOMATION_MANAGE_TOOL_NAME = "automation_manage"
 AUTOMATION_MEMORY_APPEND_TOOL_NAME = "automation_memory_append"
-
-_INTERNAL_TOOL_NAMES = frozenset(
-    {
-        AUTOMATION_QUERY_TOOL_NAME,
-        AUTOMATION_MANAGE_TOOL_NAME,
-        AUTOMATION_MEMORY_APPEND_TOOL_NAME,
-        "Skill",
-        "tool_search",
-        "tool_result_fetch",
-    }
-)
+_DEFAULT_QUERY_LIMIT = 20
+_MAX_QUERY_LIMIT = 100
+_DEFAULT_MEMORY_PAGE_CHARS = 12_000
+_MAX_MEMORY_PAGE_CHARS = 50_000
 
 
 def _require_user_id() -> str:
@@ -96,8 +97,120 @@ def _automation_payload(automation: Automation) -> dict[str, Any]:
     return _json_value(asdict(automation))
 
 
+def _automation_summary_payload(automation: Automation) -> dict[str, Any]:
+    return _json_value(
+        {
+            "id": automation.id,
+            "name": automation.name,
+            "status": automation.status,
+            "triggers": automation.triggers,
+            "next_run_at": automation.next_run_at,
+            "consecutive_failures": automation.consecutive_failures,
+            "pause_reason": automation.pause_reason,
+            "version": automation.version,
+            "created_at": automation.created_at,
+            "updated_at": automation.updated_at,
+        }
+    )
+
+
 def _run_payload(run: AutomationRun) -> dict[str, Any]:
     return _json_value(asdict(run))
+
+
+def _bounded_int(
+    value: object,
+    *,
+    default: int,
+    maximum: int,
+    field: str,
+) -> int:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise ValueError(f"{field} must be an integer")
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be an integer") from exc
+    if parsed < 1 or parsed > maximum:
+        raise ValueError(f"{field} must be between 1 and {maximum}")
+    return parsed
+
+
+def _pagination_scope(*parts: object) -> str:
+    serialized = json.dumps(
+        [_json_value(part) for part in parts],
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
+def _encode_cursor(*, offset: int, scope: str) -> str:
+    raw = json.dumps(
+        {"version": 1, "offset": offset, "scope": scope},
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _decode_cursor(value: object, *, scope: str) -> int:
+    cursor = str(value or "").strip()
+    if not cursor:
+        return 0
+    try:
+        padding = "=" * (-len(cursor) % 4)
+        raw = base64.b64decode(
+            cursor + padding,
+            altchars=b"-_",
+            validate=True,
+        )
+        payload = json.loads(raw.decode("utf-8"))
+        if (
+            not isinstance(payload, dict)
+            or payload.get("version") != 1
+            or payload.get("scope") != scope
+            or isinstance(payload.get("offset"), bool)
+        ):
+            raise ValueError
+        offset = int(payload["offset"])
+        if offset < 0:
+            raise ValueError
+        return offset
+    except (
+        binascii.Error,
+        KeyError,
+        TypeError,
+        UnicodeDecodeError,
+        ValueError,
+        json.JSONDecodeError,
+    ) as exc:
+        raise ValueError(
+            "cursor must be an unchanged opaque cursor returned by this query"
+        ) from exc
+
+
+def _page(
+    items: Sequence[Any],
+    *,
+    cursor: object,
+    limit: int,
+    scope: str,
+) -> tuple[list[Any], str | None]:
+    offset = _decode_cursor(cursor, scope=scope)
+    if offset > len(items):
+        raise ValueError("cursor is outside the current result set")
+    page = list(items[offset : offset + limit])
+    next_offset = offset + len(page)
+    next_cursor = (
+        _encode_cursor(offset=next_offset, scope=scope)
+        if next_offset < len(items)
+        else None
+    )
+    return page, next_cursor
 
 
 def _normal_name(value: str) -> str:
@@ -186,43 +299,84 @@ def make_automation_tool_defs(
         if action in {"list", "search"}:
             automations = await service.list_automations(user_id=user_id)
             query = str(arguments.get("query") or "").strip().casefold()
-            if action == "search" and query:
+            if query:
                 automations = [
                     item
                     for item in automations
                     if query in item.name.casefold()
                     or query in item.instruction.casefold()
                 ]
+            limit = _bounded_int(
+                arguments.get("limit"),
+                default=_DEFAULT_QUERY_LIMIT,
+                maximum=_MAX_QUERY_LIMIT,
+                field="limit",
+            )
+            scope = _pagination_scope(
+                "automations",
+                query,
+                [(item.id, item.version, item.updated_at) for item in automations],
+            )
+            page, next_cursor = _page(
+                automations,
+                cursor=arguments.get("cursor"),
+                limit=limit,
+                scope=scope,
+            )
             return {
-                "summary": f"Found {len(automations)} Automations.",
-                "automations": [_automation_payload(item) for item in automations],
+                "summary": (
+                    f"Showing {len(page)} of {len(automations)} matching Automations."
+                ),
+                "automations": [_automation_summary_payload(item) for item in page],
+                "total": len(automations),
+                "has_more": next_cursor is not None,
+                "next_cursor": next_cursor,
             }
         if action == "capabilities":
             request = ToolPoolRequest(route="/automations", mode="automation")
-            items: list[dict[str, Any]] = []
-            for tool_def in catalog_provider():
-                if tool_def.name in _INTERNAL_TOOL_NAMES or tool_def.is_native:
-                    continue
-                predicate = tool_def.semantics.is_enabled
-                enabled = predicate is None or bool(predicate(request))
-                items.append(
-                    {
-                        "name": tool_def.name,
-                        "display_name": tool_def.display.user_facing_name
-                        or tool_def.name,
-                        "description": tool_def.display.search_hint
-                        or tool_def.render_description(request),
-                        "group": tool_def.display.group,
-                        "is_read_only": bool(tool_def.semantics.is_read_only(request)),
-                        "requires_user_interaction": (
-                            tool_def.semantics.requires_user_interaction
-                        ),
-                        "is_executable": tool_def.custom_handler is not None
-                        and enabled,
-                    }
+            items = [
+                item.model_payload()
+                for item in project_automation_capabilities(
+                    catalog_provider(),
+                    request=request,
                 )
-            items.sort(key=lambda item: (item["group"], item["display_name"]))
-            return {"summary": f"Found {len(items)} capabilities.", "items": items}
+            ]
+            query = str(arguments.get("query") or "").strip().casefold()
+            if query:
+                items = [
+                    item
+                    for item in items
+                    if query
+                    in json.dumps(
+                        item,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                    ).casefold()
+                ]
+            limit = _bounded_int(
+                arguments.get("limit"),
+                default=_DEFAULT_QUERY_LIMIT,
+                maximum=_MAX_QUERY_LIMIT,
+                field="limit",
+            )
+            scope = _pagination_scope(
+                "capabilities",
+                query,
+                [(item.get("name"), item.get("tool_ref")) for item in items],
+            )
+            page, next_cursor = _page(
+                items,
+                cursor=arguments.get("cursor"),
+                limit=limit,
+                scope=scope,
+            )
+            return {
+                "summary": f"Showing {len(page)} of {len(items)} capabilities.",
+                "items": page,
+                "total": len(items),
+                "has_more": next_cursor is not None,
+                "next_cursor": next_cursor,
+            }
         if action == "skills":
             manifests = get_skill_registry().manifests_in_listing_order()
             items = [
@@ -233,7 +387,38 @@ def make_automation_tool_defs(
                 }
                 for manifest in manifests
             ]
-            return {"summary": f"Found {len(items)} skills.", "items": items}
+            query = str(arguments.get("query") or "").strip().casefold()
+            if query:
+                items = [
+                    item
+                    for item in items
+                    if query in item["name"].casefold()
+                    or query in item["description"].casefold()
+                ]
+            limit = _bounded_int(
+                arguments.get("limit"),
+                default=_DEFAULT_QUERY_LIMIT,
+                maximum=_MAX_QUERY_LIMIT,
+                field="limit",
+            )
+            scope = _pagination_scope(
+                "skills",
+                query,
+                [item["id"] for item in items],
+            )
+            page, next_cursor = _page(
+                items,
+                cursor=arguments.get("cursor"),
+                limit=limit,
+                scope=scope,
+            )
+            return {
+                "summary": f"Showing {len(page)} of {len(items)} skills.",
+                "items": page,
+                "total": len(items),
+                "has_more": next_cursor is not None,
+                "next_cursor": next_cursor,
+            }
 
         automation_id = _require_uuid(
             arguments.get("automation_id"), field="automation_id"
@@ -252,35 +437,77 @@ def make_automation_tool_defs(
                 user_id=user_id,
                 automation_id=automation_id,
             )
+            limit = _bounded_int(
+                arguments.get("limit"),
+                default=_DEFAULT_QUERY_LIMIT,
+                maximum=_MAX_QUERY_LIMIT,
+                field="limit",
+            )
+            scope = _pagination_scope(
+                "runs",
+                automation_id,
+                [(run.id, run.updated_at) for run in runs],
+            )
+            page, next_cursor = _page(
+                runs,
+                cursor=arguments.get("cursor"),
+                limit=limit,
+                scope=scope,
+            )
             return {
-                "summary": f"Found {len(runs)} runs.",
-                "runs": [_run_payload(run) for run in runs],
+                "summary": f"Showing {len(page)} of {len(runs)} runs.",
+                "runs": [_run_payload(run) for run in page],
+                "total": len(runs),
+                "has_more": next_cursor is not None,
+                "next_cursor": next_cursor,
             }
         if action == "memory":
             content = await service.get_memory(
                 user_id=user_id,
                 automation_id=automation_id,
             )
-            return {"summary": "Loaded Automation memory.", "content": content}
+            max_chars = _bounded_int(
+                arguments.get("max_chars"),
+                default=_DEFAULT_MEMORY_PAGE_CHARS,
+                maximum=_MAX_MEMORY_PAGE_CHARS,
+                field="max_chars",
+            )
+            scope = _pagination_scope("memory", automation_id, content)
+            consumed = _decode_cursor(arguments.get("cursor"), scope=scope)
+            if consumed > len(content):
+                raise ValueError("cursor is outside the current memory document")
+            end = len(content) - consumed
+            start = max(0, end - max_chars)
+            page = content[start:end]
+            next_cursor = (
+                _encode_cursor(offset=consumed + len(page), scope=scope)
+                if start > 0
+                else None
+            )
+            return {
+                "summary": (
+                    f"Loaded {len(page)} of {len(content)} Automation memory "
+                    "characters, "
+                    "newest page first."
+                ),
+                "content": page,
+                "total_chars": len(content),
+                "has_more": next_cursor is not None,
+                "next_cursor": next_cursor,
+            }
         raise ValueError(f"unsupported automation_query action: {action}")
 
-    def validate_capabilities(names: object) -> list[str]:
-        if not isinstance(names, list):
-            return []
-        available = {
-            tool_def.name: tool_def
-            for tool_def in catalog_provider()
-            if tool_def.name not in _INTERNAL_TOOL_NAMES
-            and not tool_def.is_native
-            and tool_def.custom_handler is not None
-        }
-        normalized = list(
-            dict.fromkeys(str(item).strip() for item in names if str(item).strip())
+    def normalize_capability_selection(
+        names: object,
+        *,
+        user_id: str,
+    ) -> tuple[list[str], tuple[dict[str, Any], ...]]:
+        return build_automation_capability_catalog(
+            catalog_provider()
+        ).normalize_selection(
+            names,
+            scope={"user_id": user_id},
         )
-        unknown = [name for name in normalized if name not in available]
-        if unknown:
-            raise ValueError(f"unknown Automation capabilities: {', '.join(unknown)}")
-        return normalized
 
     def validate_skills(values: object) -> list[str]:
         if not isinstance(values, list):
@@ -314,7 +541,10 @@ def make_automation_tool_defs(
                     "A similar Automation already exists. Ask whether to update "
                     f"or create a duplicate: {labels}"
                 )
-            enabled = validate_capabilities(arguments.get("enabled_tool_names"))
+            enabled, grants = normalize_capability_selection(
+                arguments.get("enabled_tool_names"),
+                user_id=user_id,
+            )
             skills = validate_skills(arguments.get("skill_ids"))
             execution_config = {
                 "provider": get_runtime_provider(),
@@ -326,14 +556,6 @@ def make_automation_tool_defs(
                 "skill_ids": skills,
                 "enabled_tool_names": enabled,
             }
-            grants = [
-                {
-                    "tool_name": tool_name,
-                    "actions": ["invoke"],
-                    "scope": {"user_id": user_id},
-                }
-                for tool_name in enabled
-            ]
             automation = await service.create_automation(
                 user_id=user_id,
                 name=name,
@@ -402,16 +624,12 @@ def make_automation_tool_defs(
                 if "skill_ids" in arguments:
                     config["skill_ids"] = validate_skills(arguments.get("skill_ids"))
                 if "enabled_tool_names" in arguments:
-                    enabled = validate_capabilities(arguments.get("enabled_tool_names"))
+                    enabled, grants = normalize_capability_selection(
+                        arguments.get("enabled_tool_names"),
+                        user_id=user_id,
+                    )
                     config["enabled_tool_names"] = enabled
-                    changes["grants"] = [
-                        {
-                            "tool_name": tool_name,
-                            "actions": ["invoke"],
-                            "scope": {"user_id": user_id},
-                        }
-                        for tool_name in enabled
-                    ]
+                    changes["grants"] = grants
                 changes["execution_config"] = config
             automation = await service.update_automation(
                 user_id=user_id,
@@ -497,7 +715,17 @@ def make_automation_tool_defs(
         "options": {"type": "object", "additionalProperties": True},
         "web_search": {"type": "boolean"},
         "skill_ids": {"type": "array", "items": {"type": "string"}},
-        "enabled_tool_names": {"type": "array", "items": {"type": "string"}},
+        "enabled_tool_names": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "The complete per-run capability boundary. First call "
+                "automation_query with action=capabilities, then include every "
+                "read, analysis, and action tool needed to satisfy the full "
+                "instruction. An Automation cannot add tools during a run; "
+                "replace this complete list whenever its outcome scope changes."
+            ),
+        },
         "allow_duplicate": {"type": "boolean"},
     }
     query = ToolDef(
@@ -509,7 +737,6 @@ def make_automation_tool_defs(
                     "type": "string",
                     "enum": [
                         "list",
-                        "search",
                         "get",
                         "runs",
                         "memory",
@@ -519,6 +746,26 @@ def make_automation_tool_defs(
                 },
                 "automation_id": {"type": "string"},
                 "query": {"type": "string"},
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": _MAX_QUERY_LIMIT,
+                    "default": _DEFAULT_QUERY_LIMIT,
+                },
+                "max_chars": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": _MAX_MEMORY_PAGE_CHARS,
+                    "default": _DEFAULT_MEMORY_PAGE_CHARS,
+                    "description": "Page size for action=memory only.",
+                },
+                "cursor": {
+                    "type": "string",
+                    "description": (
+                        "Opaque next_cursor from the previous call. Keep action, "
+                        "automation_id, and query unchanged."
+                    ),
+                },
             },
             "required": ["action"],
             "additionalProperties": False,
@@ -526,8 +773,10 @@ def make_automation_tool_defs(
         handler=query_handler,
         description_builder=(
             "Inspect the current user's Automations, their runs and attempt Chats, "
-            "memory.md, skills, or executable capability catalog. Query before "
-            "creating, updating, or deleting an Automation."
+            "memory.md, skills, or executable capability catalog. Use query to "
+            "filter list, skills, or capabilities. When has_more is true, continue "
+            "with the exact next_cursor and unchanged filters. Query before creating, "
+            "updating, or deleting an Automation."
         ),
         semantics=ToolSemanticsSpec(),
         permissions=ToolPermissionSpec(check_permissions=_chat_only_permission),
@@ -548,7 +797,9 @@ def make_automation_tool_defs(
         },
         handler=manage_handler,
         description_builder=(
-            "Create or manage an Automation after gathering every required detail. "
+            "Create or manage an Automation after gathering every required detail "
+            "and resolving its complete capability set with automation_query. The "
+            "enabled tool set is frozen for each run and cannot expand at runtime. "
             "All actions show a read-only confirmation card before execution."
         ),
         semantics=ToolSemanticsSpec(

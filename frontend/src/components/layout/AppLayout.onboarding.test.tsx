@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppLayout } from './AppLayout'
 
 vi.mock('@/contexts/UserAuthContext', () => ({
-  useUserAuth: () => ({ me: { id: 'user-1', isAdmin: false } }),
+  useUserAuth: () => ({
+    me: { id: 'user-1', isAdmin: false, timezone: 'Asia/Hong_Kong' },
+  }),
 }))
 
 vi.mock('@/contexts/AdminAuthContext', () => ({
@@ -12,7 +14,7 @@ vi.mock('@/contexts/AdminAuthContext', () => ({
 }))
 
 vi.mock('@/features/automations/hooks', () => ({
-  useUnreadAutomationRuns: () => ({ data: [] }),
+  useUnreadAutomationRunCount: () => ({ data: 0, dataUpdatedAt: 0 }),
 }))
 
 vi.mock('@/hooks/useLocalDateKey', () => ({

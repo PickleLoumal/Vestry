@@ -314,9 +314,7 @@ function onboardingFieldValues(state: OnboardingState): Record<string, string> {
   })
   installments.forEach((installment, index) => {
     values[`accounts.installments.${index}.name`] = textValue(installment.name)
-    values[`accounts.installments.${index}.total`] = textValue(
-      installment.original_total_repayment_amount
-    )
+    values[`accounts.installments.${index}.total`] = textValue(installment.amount)
     values[`accounts.installments.${index}.progress`] = `${textValue(
       installment.installments_paid
     )}/${textValue(installment.installments_total)}`
@@ -1850,7 +1848,7 @@ export function OnboardingProfileForm({
                           />
                           <MoneyField
                             label={labels.totalRepayment}
-                            value={installment.original_total_repayment_amount}
+                            value={installment.amount}
                             currency={
                               cardCurrencyByDraftId.get(
                                 textValue(installment.credit_card_draft_id)

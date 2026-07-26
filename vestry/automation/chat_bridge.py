@@ -47,9 +47,6 @@ def _event_error(event: dict[str, Any]) -> str | None:
 
 def build_automation_event_listener(
     service: AutomationLifecycleService,
-    *,
-    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-    lease_duration: timedelta = timedelta(minutes=5),
 ) -> Callable[[ChatRunEventRecord], Awaitable[None]]:
     """Return a lifecycle sink for persisted Automation Chat activity."""
 
@@ -88,13 +85,6 @@ def build_automation_event_listener(
                         chat_run_id=record.run_id,
                         event_type=lifecycle_event,
                         error=lifecycle_error,
-                    )
-                else:
-                    now = clock().astimezone(UTC)
-                    await service.touch_attempt(
-                        chat_run_id=record.run_id,
-                        now=now,
-                        lease_expires_at=now + lease_duration,
                     )
             if is_lifecycle_event and blocked_seq == record.global_seq:
                 blocked_lifecycle_seq.pop(record.run_id, None)

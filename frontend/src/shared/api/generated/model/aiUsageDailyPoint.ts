@@ -27,5 +27,7 @@ export interface AiUsageDailyPoint {
   glm_credit_microcredits?: number
   /** @minimum 0 */
   voyage_credit_microcredits?: number
+  /** @minimum 0 */
+  deepseek_credit_microcredits?: number
   date: string
 }

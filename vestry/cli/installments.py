@@ -9,12 +9,15 @@ from decimal import Decimal
 
 import typer
 
+from vestry.application.services.installments import (
+    InstallmentCommand,
+    InstallmentLifecycle,
+)
 from vestry.cli._runner import (
     DATE_TYPE,
     echo_json,
     fail,
     parse_decimal,
-    require_confirmation,
     run,
 )
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
@@ -42,56 +45,118 @@ def list_installments(
 @app.command("create")
 def create_installment(
     name: str = typer.Option(..., "--name", help="Installment plan name."),
-    total_amount: str = typer.Option(..., "--total-amount", help="Total amount."),
-    installments_total: int = typer.Option(
-        ..., "--installments-total", min=1, help="Total number of installments."
+    amount_basis: str = typer.Option(
+        ...,
+        "--amount-basis",
+        help=(
+            "Meaning of --amount: repayment_total, repayment_per_period, "
+            "principal_total, or principal_per_period."
+        ),
     ),
-    installment_amount: str = typer.Option(
-        ..., "--installment-amount", help="Per-installment amount."
+    amount: str = typer.Option(..., "--amount", help="Authoritative user amount."),
+    fee_basis: str = typer.Option(
+        "none",
+        "--fee-basis",
+        help="Meaning of --fee-amount: none, total, or per_period.",
+    ),
+    fee_amount: str | None = typer.Option(
+        None,
+        "--fee-amount",
+        help="The one fee amount described by --fee-basis.",
+    ),
+    installments_total: int = typer.Option(
+        ...,
+        "--installments-total",
+        help="Contract tenor (3, 6, 12, or 24).",
     ),
     start_date: date = typer.Option(
-        ..., "--start-date", click_type=DATE_TYPE, help="Start date (YYYY-MM-DD)."
+        ...,
+        "--start-date",
+        click_type=DATE_TYPE,
+        help="First contractual due date (YYYY-MM-DD).",
     ),
     account_id: str = typer.Option(..., "--account-id", help="Account ID."),
+    idempotency_key: str = typer.Option(
+        ...,
+        "--idempotency-key",
+        help="Stable 8-255 character request key for safe retries.",
+    ),
     ledger_id: str | None = typer.Option(
         None, "--ledger-id", help="Optional ledger ID."
     ),
     currency: str = typer.Option(..., "--currency", help="Currency code."),
-    next_due_date: date | None = typer.Option(
+    frequency: str = typer.Option(
+        "monthly",
+        "--frequency",
+        help="Payment frequency: weekly, monthly, or yearly.",
+    ),
+    first_payment_date: date | None = typer.Option(
         None,
-        "--next-due-date",
+        "--first-payment-date",
         click_type=DATE_TYPE,
-        help="Next due date (YYYY-MM-DD).",
+        help="Optionally post payment 1 atomically on this date.",
     ),
     category_id: str | None = typer.Option(
         None, "--category-id", help="Optional category ID."
     ),
+    source_transaction_id: str | None = typer.Option(
+        None,
+        "--source-transaction-id",
+        help="Optional source purchase/statement transaction ID.",
+    ),
+    tag: list[str] | None = typer.Option(
+        None,
+        "--tag",
+        help="Repeat for each installment tag.",
+    ),
+    auto_post: bool = typer.Option(
+        False,
+        "--auto-post/--no-auto-post",
+        help="Enable deterministic due-payment posting.",
+    ),
+    exclude_from_budget: bool = typer.Option(
+        False,
+        "--exclude-from-budget/--include-in-budget",
+    ),
+    exclude_from_ei: bool = typer.Option(
+        False,
+        "--exclude-from-ei/--include-in-ei",
+    ),
+    notes: str | None = typer.Option(None, "--notes"),
 ) -> None:
-    """Create an installment plan."""
-    total_amount_decimal = parse_decimal(
-        total_amount, field_name="total_amount"
-    ) or Decimal("0")
-    installment_amount_decimal = parse_decimal(
-        installment_amount, field_name="installment_amount"
-    ) or Decimal("0")
-    if total_amount_decimal <= 0:
-        fail("Total amount must be greater than 0.")
-    if installment_amount_decimal <= 0:
-        fail("Installment amount must be greater than 0.")
+    """Create one canonical installment contract."""
+    amount_decimal = parse_decimal(amount, field_name="amount") or Decimal("0")
+    parsed_fee = parse_decimal(fee_amount, field_name="fee_amount")
+    if amount_decimal <= 0:
+        fail("Amount must be greater than 0.")
 
     try:
+        command = InstallmentCommand.from_mapping(
+            {
+                "name": name,
+                "amount_basis": amount_basis,
+                "amount": amount_decimal,
+                "fee_basis": fee_basis,
+                "fee_amount": parsed_fee,
+                "currency": currency,
+                "frequency": frequency,
+                "installments_total": installments_total,
+                "start_date": start_date,
+                "first_payment_date": first_payment_date,
+                "account_id": account_id,
+                "category_id": category_id,
+                "source_transaction_id": source_transaction_id,
+                "tags": tag or [],
+                "origin": "manual",
+                "auto_post": auto_post,
+                "exclude_from_budget": exclude_from_budget,
+                "exclude_from_ei": exclude_from_ei,
+                "notes": notes,
+                "idempotency_key": idempotency_key,
+            }
+        )
         created = run(
-            _repo(ledger_id).create(
-                name=name,
-                total_amount=total_amount_decimal,
-                currency=currency,
-                installments_total=installments_total,
-                installment_amount=installment_amount_decimal,
-                start_date=start_date,
-                next_due_date=next_due_date,
-                account_id=account_id,
-                category_id=category_id,
-            )
+            InstallmentLifecycle(_repo(ledger_id)).create(command)
         )
         echo_json(created)
     except Exception as exc:
@@ -107,11 +172,16 @@ def pay_installment(
     payment_date: date | None = typer.Option(
         None, "--payment-date", click_type=DATE_TYPE, help="Payment date (YYYY-MM-DD)."
     ),
-    next_due_date: date | None = typer.Option(
-        None,
-        "--next-due-date",
-        click_type=DATE_TYPE,
-        help="Override next due date (YYYY-MM-DD).",
+    expected_payment_number: int = typer.Option(
+        ...,
+        "--expected-payment-number",
+        min=1,
+        help="The next unpaid payment number; rejects stale clients.",
+    ),
+    idempotency_key: str = typer.Option(
+        ...,
+        "--idempotency-key",
+        help="Stable 8-255 character request key for safe retries.",
     ),
 ) -> None:
     """Record one installment payment."""
@@ -119,8 +189,9 @@ def pay_installment(
         updated = run(
             _repo(ledger_id).pay(
                 installment_id=installment_id,
+                expected_payment_number=expected_payment_number,
+                idempotency_key=idempotency_key,
                 payment_date=payment_date,
-                next_due_date=next_due_date,
             )
         )
         if updated is None:
@@ -130,27 +201,3 @@ def pay_installment(
         raise
     except Exception as exc:
         fail("Failed to pay installment.", details=str(exc))
-
-
-@app.command("delete")
-def delete_installment(
-    installment_id: str = typer.Argument(..., help="Installment ID."),
-    ledger_id: str | None = typer.Option(
-        None, "--ledger-id", help="Optional ledger ID."
-    ),
-    yes: bool = typer.Option(
-        False, "--yes", help="Skip confirmation prompt for delete."
-    ),
-) -> None:
-    """Delete an installment plan."""
-    require_confirmation(yes=yes, action=f"Delete installment {installment_id}")
-
-    try:
-        deleted = run(_repo(ledger_id).delete(installment_id))
-        if not deleted:
-            fail("Installment not found.")
-        echo_json({"success": True, "message": "Installment deleted."})
-    except typer.Exit:
-        raise
-    except Exception as exc:
-        fail("Failed to delete installment.", details=str(exc))

@@ -143,7 +143,6 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
             "credit_limit": 50000,
             "statement_day": 12,
             "payment_due_day": 28,
-            "grace_period_days": 20,
             "autopay_mode": "statement_balance",
             "minimum_payment_rule": "fixed_amount",
             "minimum_payment_fixed_amount": 800,
@@ -374,7 +373,6 @@ def test_account_repo_serializes_credit_card_metrics() -> None:
         credit_limit=Decimal("5000.00"),
         statement_day=12,
         payment_due_day=28,
-        grace_period_days=20,
         autopay_mode="statement_balance",
         minimum_payment_rule="issuer_default",
     )
@@ -646,7 +644,6 @@ def test_account_repo_serializes_credit_card_metrics_for_negative_liability_bala
         credit_limit=Decimal("10000.00"),
         statement_day=12,
         payment_due_day=28,
-        grace_period_days=20,
         autopay_mode="statement_balance",
         minimum_payment_rule="fixed_amount",
         minimum_payment_fixed_amount=Decimal("500.00"),
@@ -680,7 +677,6 @@ def test_account_repo_treats_positive_credit_card_balance_as_card_credit() -> No
         credit_limit=Decimal("10000.00"),
         statement_day=12,
         payment_due_day=28,
-        grace_period_days=20,
         autopay_mode="statement_balance",
         minimum_payment_rule="issuer_default",
     )
@@ -712,7 +708,6 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
         credit_limit=Decimal("10000.00"),
         statement_day=16,
         payment_due_day=8,
-        grace_period_days=20,
         autopay_mode="statement_balance",
         minimum_payment_rule="issuer_default",
     )

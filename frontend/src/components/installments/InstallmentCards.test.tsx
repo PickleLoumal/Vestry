@@ -6,15 +6,31 @@ import { InstallmentCards } from './InstallmentCards'
 const INSTALLMENT: InstallmentResponse = {
   id: 'installment_1',
   name: 'Kyoto/2026',
-  total_amount: 360,
+  amount_basis: 'repayment_total',
+  amount: 360,
+  fee_basis: 'none',
   currency: 'HKD',
+  frequency: 'monthly',
   installments_total: 6,
   installments_paid: 2,
-  installment_amount: 60,
+  repayment_total: 360,
+  principal_total: 360,
+  fee_total: 0,
+  fee_per_period: 0,
+  regular_payment_amount: 60,
+  final_payment_amount: 60,
+  paid_amount: 120,
+  remaining_amount: 240,
   start_date: '2026-06-01',
   next_due_date: '2026-08-01',
   account_id: 'account_1',
+  origin: 'manual',
+  progress_basis: 'posted_transactions',
+  contract_version: 2,
   status: 'active',
+  auto_post: false,
+  exclude_from_budget: false,
+  exclude_from_ei: false,
 }
 
 describe('InstallmentCards', () => {
@@ -61,10 +77,14 @@ describe('InstallmentCards', () => {
         installments={[
           {
             ...INSTALLMENT,
-            total_amount: 3013.59,
+            amount: 3013.59,
+            repayment_total: 3013.59,
             installments_total: 6,
             installments_paid: 6,
-            installment_amount: 502.27,
+            regular_payment_amount: 502.27,
+            final_payment_amount: 502.24,
+            paid_amount: 3013.59,
+            remaining_amount: 0,
             status: 'completed',
           },
         ]}
@@ -84,10 +104,14 @@ describe('InstallmentCards', () => {
           {
             ...INSTALLMENT,
             currency: 'CLF',
-            total_amount: 1.0001,
+            amount: 1.0001,
+            repayment_total: 1.0001,
             installments_total: 3,
             installments_paid: 1,
-            installment_amount: 0.3334,
+            regular_payment_amount: 0.3334,
+            final_payment_amount: 0.3333,
+            paid_amount: 0.3334,
+            remaining_amount: 0.6667,
           },
         ]}
         accountNameById={new Map([['account_1', 'Card']])}

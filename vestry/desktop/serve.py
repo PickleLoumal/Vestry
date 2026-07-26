@@ -352,7 +352,21 @@ def _export_environment(
     rag_dsn: str | None,
 ) -> None:
     env = os.environ
+    cache_root = home / "cache"
+    runtime_directories = {
+        "VESTRY_USER_UPLOAD_ROOT": home / "uploads",
+        "VESTRY_AUTOMATION_ROOT": home / "automations",
+        "VESTRY_SCOUT_MEMORY_ROOT": home / "scout-memory",
+        "MPLCONFIGDIR": cache_root / "matplotlib",
+        "XDG_CACHE_HOME": cache_root / "xdg",
+        "NUMBA_CACHE_DIR": cache_root / "numba",
+        "JOBLIB_TEMP_FOLDER": cache_root / "joblib",
+    }
+    for directory in runtime_directories.values():
+        directory.mkdir(parents=True, exist_ok=True)
+
     env["VESTRY_RUNTIME_MODE"] = "local_app"
+    env.setdefault("VESTRY_DATA_HOME", str(home))
     if ledger_dsn:
         env["LEDGER_DB_LOCAL_DSN"] = ledger_dsn
     if rag_dsn:
@@ -362,8 +376,11 @@ def _export_environment(
         "VESTRY_PROVIDER_CREDENTIAL_KEY",
         _ensure_provider_credential_key(home),
     )
-    env.setdefault("VESTRY_USER_UPLOAD_ROOT", str(home / "uploads"))
-    env.setdefault("VESTRY_AUTOMATION_ROOT", str(home / "automations"))
+    for variable, directory in runtime_directories.items():
+        env.setdefault(variable, str(directory))
+    # The Python sidecar is headless. Explicitly selecting the non-interactive
+    # backend avoids probing or importing the bundled Tk GUI stack.
+    env.setdefault("MPLBACKEND", "Agg")
     # Desktop runs without Jaeger; silence the OTLP exporter by default.
     env.setdefault("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 
@@ -435,10 +452,10 @@ def install_desktop_startup_guard(app: Any) -> None:
 def create_desktop_app():
     """Create the API in the Uvicorn worker after the parent exports its env."""
     from vestry.desktop.spa import mount_spa
-    from vestry.presentation.app import create_app
 
     _init_sentry()
-    app = create_app()
+    from vestry.presentation.app import app
+
     install_desktop_startup_guard(app)
     if os.environ.get(_NO_SPA_ENV) != "1":
         static_root = Path(

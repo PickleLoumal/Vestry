@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-import inspect
-from collections.abc import Callable, Iterable, Mapping, Sequence
+import asyncio
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID, uuid4
 
+from vestry.automation.capabilities import (
+    AutomationCapabilityCatalog,
+)
 from vestry.automation.events import AutomationDomainEvent
 from vestry.automation.instruction import validate_automation_instruction
 from vestry.automation.memory_store import AutomationMemoryStore
@@ -22,10 +25,6 @@ from vestry.automation.models import (
     AutomationRunTrigger,
     AutomationStatus,
     ClaimedAutomationRun,
-)
-from vestry.automation.session_identity import (
-    automation_attempt_session_id,
-    automation_attempt_title,
 )
 from vestry.automation.triggers import (
     apply_schedule_timezone,
@@ -175,6 +174,8 @@ class AutomationStore(Protocol):
         unread_only: bool,
     ) -> list[AutomationRun]: ...
 
+    async def count_unread_review_runs(self, *, user_id: str) -> int: ...
+
     async def mark_run_reviewed(
         self,
         *,
@@ -197,24 +198,18 @@ class AutomationService:
         store: AutomationStore,
         clock: Callable[[], datetime] = _utc_now,
         id_factory: Callable[[], UUID] = uuid4,
-        session_registrar: Callable[..., Any] | None = None,
         session_read_service: SessionReadStateService | None = None,
         memory_store: AutomationMemoryStore | None = None,
-        capability_names_provider: Callable[[], Iterable[str]] = tuple,
+        capability_catalog_provider: Callable[
+            [], AutomationCapabilityCatalog
+        ] = AutomationCapabilityCatalog,
     ) -> None:
         self._store = store
         self._clock = clock
         self._id_factory = id_factory
-        self._session_registrar = session_registrar
         self._session_read_service = session_read_service
         self._memory_store = memory_store
-        self._capability_names_provider = capability_names_provider
-
-    @staticmethod
-    async def _resolve_user_timezone(user_id: str | None) -> str:
-        from vestry.application.services.profiles import ProfileService
-
-        return await ProfileService().get_timezone(user_id)
+        self._capability_catalog_provider = capability_catalog_provider
 
     async def _project_session_read_state(
         self,
@@ -268,12 +263,17 @@ class AutomationService:
             projected.append(replace(run, reviewed_at=reviewed_at))
         return projected
 
-    def _known_capability_names(self, config: Mapping[str, Any]) -> set[str]:
-        names = {str(name) for name in self._capability_names_provider()}
-        enabled = config.get("enabled_tool_names")
-        if isinstance(enabled, list):
-            names.update(str(name) for name in enabled)
-        return names
+    @staticmethod
+    def _normalize_execution_config(
+        execution_config: Mapping[str, Any],
+        *,
+        catalog: AutomationCapabilityCatalog,
+    ) -> dict[str, Any]:
+        config = dict(execution_config)
+        config["enabled_tool_names"] = catalog.normalize_enabled(
+            config.get("enabled_tool_names", [])
+        )
+        return config
 
     async def create_automation(
         self,
@@ -287,10 +287,14 @@ class AutomationService:
     ) -> Automation:
         owner = user_id.strip()
         normalized_name = name.strip()
-        config = dict(execution_config or {})
+        catalog = self._capability_catalog_provider()
         normalized_instruction = validate_automation_instruction(
             instruction,
-            capability_names=self._known_capability_names(config),
+            capability_names=catalog.instruction_names,
+        )
+        config = self._normalize_execution_config(
+            execution_config or {},
+            catalog=catalog,
         )
         if not owner:
             raise ValueError("user_id is required")
@@ -308,7 +312,10 @@ class AutomationService:
             status=AutomationStatus.ACTIVE,
             triggers=normalized_triggers,
             execution_config=config,
-            grants=tuple(dict(grant) for grant in grants),
+            grants=catalog.normalize_grants(
+                grants,
+                enabled_names=config["enabled_tool_names"],
+            ),
             next_run_at=next_run_at,
             event_cursor_at=now,
             created_at=now,
@@ -317,7 +324,8 @@ class AutomationService:
         created = await self._store.create_automation(automation)
         if self._memory_store is not None:
             try:
-                self._memory_store.ensure(
+                await asyncio.to_thread(
+                    self._memory_store.ensure,
                     automation_id=created.id,
                     name=created.name,
                 )
@@ -432,10 +440,14 @@ class AutomationService:
 
         name = str(changes.get("name", automation.name)).strip()
         config_value = changes.get("execution_config", automation.execution_config)
-        normalized_config = dict(config_value)
+        catalog = self._capability_catalog_provider()
+        normalized_config = self._normalize_execution_config(
+            config_value,
+            catalog=catalog,
+        )
         instruction = validate_automation_instruction(
             str(changes.get("instruction", automation.instruction)),
-            capability_names=self._known_capability_names(normalized_config),
+            capability_names=catalog.instruction_names,
         )
         if not name:
             raise ValueError("name is required")
@@ -447,7 +459,10 @@ class AutomationService:
                 instruction=instruction,
                 triggers=triggers,
                 execution_config=normalized_config,
-                grants=tuple(dict(grant) for grant in grants_value),
+                grants=catalog.normalize_grants(
+                    grants_value,
+                    enabled_names=normalized_config["enabled_tool_names"],
+                ),
                 next_run_at=next_run_at,
                 event_cursor_at=now,
                 version=automation.version + 1,
@@ -456,7 +471,11 @@ class AutomationService:
             cancel_queued=True,
         )
         if self._memory_store is not None and name != automation.name:
-            self._memory_store.rename(automation_id=updated.id, name=updated.name)
+            await asyncio.to_thread(
+                self._memory_store.rename,
+                automation_id=updated.id,
+                name=updated.name,
+            )
         return updated
 
     async def delete_automation(
@@ -470,18 +489,25 @@ class AutomationService:
             automation_id=automation_id,
         )
         now = self._clock().astimezone(timezone.utc)
-        if self._memory_store is not None:
-            self._memory_store.archive_deleted(
-                automation_id=automation.id,
-                name=automation.name,
-                occurred_at=now,
-            )
         deleted = await self._store.delete_automation(
             user_id=user_id,
             automation_id=automation_id,
         )
         if not deleted:
             raise AutomationNotFoundError(str(automation_id))
+        if self._memory_store is not None:
+            try:
+                await asyncio.to_thread(
+                    self._memory_store.archive_deleted,
+                    automation_id=automation.id,
+                    name=automation.name,
+                    occurred_at=now,
+                )
+            except Exception:
+                logger.exception(
+                    "automation_memory_archive_failed",
+                    automation_id=str(automation.id),
+                )
 
     async def get_memory(
         self,
@@ -495,7 +521,8 @@ class AutomationService:
         )
         if self._memory_store is None:
             raise AutomationConflictError("Automation memory is unavailable")
-        return self._memory_store.read(
+        return await asyncio.to_thread(
+            self._memory_store.read,
             automation_id=automation.id,
             name=automation.name,
         )
@@ -512,7 +539,8 @@ class AutomationService:
         )
         if self._memory_store is None:
             raise AutomationConflictError("Automation memory is unavailable")
-        return self._memory_store.reset(
+        return await asyncio.to_thread(
+            self._memory_store.reset,
             automation_id=automation.id,
             name=automation.name,
             occurred_at=self._clock().astimezone(timezone.utc),
@@ -578,46 +606,6 @@ class AutomationService:
                 updated_at=now,
             )
         )
-        if (
-            self._session_registrar is not None
-            and queued.status == AutomationRunStatus.QUEUED
-        ):
-            next_attempt_no = queued.attempt_count + 1
-            session_id = automation_attempt_session_id(
-                automation_id=automation.id,
-                run_id=queued.id,
-                attempt_no=next_attempt_no,
-            )
-            try:
-                registration = self._session_registrar(
-                    session_id,
-                    user_id=automation.user_id,
-                    title=automation_attempt_title(
-                        automation_name=automation.name,
-                        started_at=now,
-                        attempt_no=next_attempt_no,
-                        timezone=await self._resolve_user_timezone(
-                            automation.user_id
-                        ),
-                    ),
-                    source_kind="automation",
-                    automation_id=str(automation.id),
-                    automation_name=automation.name,
-                    automation_run_id=str(queued.id),
-                )
-                if inspect.isawaitable(registration):
-                    await registration
-            except Exception as exc:
-                logger.warning(
-                    "automation_session_registration_failed",
-                    automation_id=str(automation.id),
-                    run_id=str(queued.id),
-                    error=str(exc),
-                )
-                raise AutomationConflictError(
-                    "Automation run was queued but its Chat session could not "
-                    "be registered"
-                ) from exc
         return queued
 
     async def ingest_event(self, event: AutomationDomainEvent) -> list[AutomationRun]:
@@ -740,6 +728,13 @@ class AutomationService:
             return projected
         return [run for run in projected if run.reviewed_at is None]
 
+    async def count_unread_review_runs(self, *, user_id: str) -> int:
+        if self._session_read_service is not None:
+            return await self._session_read_service.count_unread_automation_sessions(
+                user_id=user_id
+            )
+        return await self._store.count_unread_review_runs(user_id=user_id)
+
     async def mark_run_reviewed(
         self,
         *,
@@ -806,7 +801,8 @@ class AutomationService:
             error = "Automation completed without the required memory update"
             if self._memory_store is not None:
                 try:
-                    self._memory_store.append_entry(
+                    await asyncio.to_thread(
+                        self._memory_store.append_entry,
                         automation_id=context.automation.id,
                         name=context.automation.name,
                         attempt_id=context.attempt.id,
@@ -833,7 +829,8 @@ class AutomationService:
         try:
             if self._memory_store is None:
                 raise RuntimeError("Automation memory is unavailable")
-            self._memory_store.append_entry(
+            await asyncio.to_thread(
+                self._memory_store.append_entry,
                 automation_id=context.automation.id,
                 name=context.automation.name,
                 attempt_id=context.attempt.id,
@@ -906,7 +903,8 @@ class AutomationService:
             }
         ):
             try:
-                self._memory_store.append_entry(
+                await asyncio.to_thread(
+                    self._memory_store.append_entry,
                     automation_id=context.automation.id,
                     name=context.automation.name,
                     attempt_id=context.attempt.id,

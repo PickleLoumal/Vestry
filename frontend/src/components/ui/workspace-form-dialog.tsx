@@ -20,7 +20,8 @@ export const WORKSPACE_FORM_OVERLAY_CLASS = 'bg-zinc-950/30 backdrop-blur-[1px]'
 export const workspaceFormControlClassName =
   'h-9 rounded-lg border-zinc-200 bg-white text-[13px] shadow-none focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200'
 
-export const workspaceFormLabelClassName = 'text-[13px] font-normal leading-5 text-zinc-800'
+export const workspaceFormLabelClassName =
+  '!w-fit text-[13px] font-normal leading-5 text-zinc-800'
 
 export const workspaceFormHelperClassName = 'text-[12px] leading-4 text-zinc-400'
 
@@ -38,7 +39,7 @@ export const workspaceAccountFormStyles = {
   title: 'text-[14px] font-medium tracking-[-0.02em] text-zinc-950',
   description: 'text-[13px] text-zinc-500',
   close: 'absolute right-4 top-4 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900',
-  body: 'min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-4 pt-0',
+  body: 'scrollbar-hide min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-4 pt-0',
   footer: 'shrink-0 flex-row items-center justify-end gap-2 px-5 py-3 sm:space-x-0',
 } as const
 

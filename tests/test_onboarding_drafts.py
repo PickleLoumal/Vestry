@@ -12,34 +12,36 @@ def test_installment_draft_separates_principal_fees_and_due_anchor() -> None:
         draft_id="installment-1",
         credit_card_draft_id="card-1",
         name="Camera plan",
-        original_total_repayment_amount=3099,
-        original_purchase_amount=3000,
-        fee_total=99,
+        amount_basis="principal_total",
+        amount=3000,
+        fee_basis="total",
+        fee_amount=99,
         installments_total=3,
         installments_paid=1,
-        first_due_date="2026-01-31",
+        start_date="2026-01-31",
         next_due_date="2026-02-28",
     )
 
-    payload = draft.to_application_payload()
+    payload = draft.to_application_payload(currency="HKD")
 
-    assert payload["original_purchase_amount"] == 3000
+    assert payload["principal_total"] == 3000
+    assert payload["repayment_total"] == 3099
     assert payload["fee_total"] == 99
-    assert payload["installment_amount"] == 1033
+    assert payload["regular_payment_amount"] == 1033
 
 
-def test_installment_draft_rejects_inconsistent_contract_total() -> None:
-    with pytest.raises(ValueError, match="principal plus fee"):
+def test_installment_draft_requires_one_fee_amount_for_fee_basis() -> None:
+    with pytest.raises(ValueError, match="fee_amount is required"):
         InstallmentDraft(
             draft_id="installment-1",
             credit_card_draft_id="card-1",
             name="Camera plan",
-            original_total_repayment_amount=3000,
-            original_purchase_amount=3000,
-            fee_total=99,
+            amount_basis="repayment_total",
+            amount=3000,
+            fee_basis="total",
             installments_total=3,
             installments_paid=0,
-            first_due_date="2026-01-31",
+            start_date="2026-01-31",
             next_due_date="2026-01-31",
         )
 

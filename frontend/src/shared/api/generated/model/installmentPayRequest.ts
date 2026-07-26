@@ -7,9 +7,13 @@
  */
 import type { InstallmentPayRequestPaymentDate } from './installmentPayRequestPaymentDate'
 
-/**
- * Request payload for paying an installment.
- */
 export interface InstallmentPayRequest {
+  /** */
+  expected_payment_number: number
+  /**
+   * @minLength 8
+   * @maxLength 255
+   */
+  idempotency_key: string
   payment_date?: InstallmentPayRequestPaymentDate
 }

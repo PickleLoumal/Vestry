@@ -47,6 +47,37 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             canonical=skill_id,
         )
 
+    state = get_active_tool_runtime_state()
+    # Idempotence guard: a skill already active this turn returns a short
+    # acknowledgement instead of the full protocol body. Without this, a
+    # model that re-plans after context compaction reloads the same skills,
+    # re-inflates the context, and triggers the next compaction — an
+    # unbounded loop. `args` containing "reload" bypasses the guard for the
+    # legitimate case where the protocol text was compacted out of context.
+    wants_reload = "reload" in args_str.lower()
+    if state is not None and skill_id in state.active_skills and not wants_reload:
+        logger.info(
+            "skill_already_active",
+            skill_id=skill_id,
+            args=args_str,
+        )
+        skill_dir = registry.skill_dir(skill_id)
+        return {
+            "summary": f"{_skill_label_for_user(skill_id)} skill is already loaded",
+            "skill_id": skill_id,
+            "active_skill_id": skill_id,
+            "display_name": manifest.display_name,
+            "skill_root": str(skill_dir) if skill_dir is not None else None,
+            "already_active": True,
+            "note": (
+                "This skill was already loaded in this turn; its protocol is "
+                "binding and does not need to be loaded again. Do not re-load "
+                "other already-active skills either. If the protocol text was "
+                "removed from context by compaction and you need to re-read "
+                'it, call Skill again with args="reload".'
+            ),
+        }
+
     ctx = get_skill_invocation_context()
     actor = ctx.actor if ctx is not None else "anonymous"
     memory = ctx.memory_service if ctx is not None else None
@@ -61,8 +92,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         return {
             "error": True,
             "summary": (
-                f"Skill {_skill_label_for_user(skill_id)} is disabled for this "
-                "account."
+                f"Skill {_skill_label_for_user(skill_id)} is disabled for this account."
             ),
         }
     activation_ctx = ctx.activation_context() if ctx is not None else None
@@ -86,8 +116,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         return {
             "error": True,
             "summary": (
-                f"Skill {_skill_label_for_user(skill_id)} has no readable "
-                "content."
+                f"Skill {_skill_label_for_user(skill_id)} has no readable content."
             ),
         }
     skill_dir = registry.skill_dir(skill_id)
@@ -100,7 +129,6 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         "invoked_at_ms": int(time.time() * 1000),
         "args": args_str,
     }
-    state = get_active_tool_runtime_state()
     if state is not None:
         state.record_invoked_skill(record)
 

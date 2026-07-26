@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -73,3 +74,31 @@ def test_memory_store_rename_reset_and_delete_archive(tmp_path) -> None:
     assert archived is not None
     assert (archived / "memory.md").read_text(encoding="utf-8") == reset
     assert not (tmp_path / str(AUTOMATION_ID)).exists()
+
+
+def test_memory_store_serializes_multiple_store_instances(tmp_path) -> None:
+    occurred_at = datetime(2026, 7, 10, 0, 4, 26, tzinfo=UTC)
+
+    def append(index: int) -> None:
+        AutomationMemoryStore(root=tmp_path).append_entry(
+            automation_id=AUTOMATION_ID,
+            name="Concurrent",
+            attempt_id=UUID(int=index + 1),
+            bullets=[f"Completed attempt {index}."],
+            occurred_at=occurred_at,
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        tuple(executor.map(append, range(20)))
+
+    content = AutomationMemoryStore(root=tmp_path).read(
+        automation_id=AUTOMATION_ID,
+        name="Concurrent",
+    )
+    assert content.count(f"## {_timestamp_for_test(occurred_at)}") == 20
+    for index in range(20):
+        assert f"- Completed attempt {index}." in content
+
+
+def _timestamp_for_test(value: datetime) -> str:
+    return value.isoformat(timespec="seconds").replace("+00:00", "Z")

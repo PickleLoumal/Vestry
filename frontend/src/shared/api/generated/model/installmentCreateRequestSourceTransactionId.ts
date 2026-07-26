@@ -6,7 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-/**
- * Original transaction that triggered conversion
- */
 export type InstallmentCreateRequestSourceTransactionId = string | null

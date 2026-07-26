@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
 import tempfile
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -63,20 +65,19 @@ class AutomationMemoryStore:
         return self.directory(automation_id) / "memory.md"
 
     def ensure(self, *, automation_id: UUID, name: str) -> str:
-        with self._lock:
-            path = self.memory_path(automation_id)
-            if not path.exists():
-                self._atomic_write(path, _title(name))
-            return path.read_text(encoding="utf-8")
+        with self._operation_lock(automation_id):
+            return self._ensure_unlocked(automation_id=automation_id, name=name)
 
     def read(self, *, automation_id: UUID, name: str) -> str:
-        return self.ensure(automation_id=automation_id, name=name)
+        return self.rename(automation_id=automation_id, name=name)
 
     def rename(self, *, automation_id: UUID, name: str) -> str:
-        with self._lock:
-            content = self.ensure(automation_id=automation_id, name=name)
+        with self._operation_lock(automation_id):
+            content = self._ensure_unlocked(automation_id=automation_id, name=name)
             lines = content.splitlines()
             replacement = _title(name).rstrip("\n")
+            if lines and lines[0] == replacement:
+                return content
             if lines:
                 lines[0] = replacement
                 updated = "\n".join(lines).rstrip() + "\n"
@@ -95,13 +96,13 @@ class AutomationMemoryStore:
         occurred_at: datetime,
     ) -> str:
         normalized = _normalize_bullets(bullets)
-        with self._lock:
+        with self._operation_lock(automation_id):
             directory = self.directory(automation_id)
             journal_dir = directory / ".journal"
             done_dir = directory / ".done"
             journal_path = journal_dir / f"{attempt_id}.json"
             done_path = done_dir / str(attempt_id)
-            content = self.ensure(automation_id=automation_id, name=name)
+            content = self._ensure_unlocked(automation_id=automation_id, name=name)
 
             if done_path.exists():
                 return content
@@ -132,9 +133,9 @@ class AutomationMemoryStore:
         name: str,
         occurred_at: datetime,
     ) -> str:
-        with self._lock:
+        with self._operation_lock(automation_id):
             directory = self.directory(automation_id)
-            current = self.ensure(automation_id=automation_id, name=name)
+            current = self._ensure_unlocked(automation_id=automation_id, name=name)
             history_dir = directory / "history"
             self._atomic_write(
                 history_dir / f"{_safe_timestamp(occurred_at)}.md",
@@ -154,10 +155,10 @@ class AutomationMemoryStore:
         name: str,
         occurred_at: datetime,
     ) -> Path | None:
-        with self._lock:
+        with self._operation_lock(automation_id):
             directory = self.directory(automation_id)
             if not directory.exists():
-                self.ensure(automation_id=automation_id, name=name)
+                self._ensure_unlocked(automation_id=automation_id, name=name)
             if not directory.exists():
                 return None
             destination = (
@@ -170,6 +171,25 @@ class AutomationMemoryStore:
             destination.parent.mkdir(parents=True, exist_ok=True)
             os.replace(directory, destination)
             return destination
+
+    def _ensure_unlocked(self, *, automation_id: UUID, name: str) -> str:
+        path = self.memory_path(automation_id)
+        if not path.exists():
+            self._atomic_write(path, _title(name))
+        return path.read_text(encoding="utf-8")
+
+    @contextmanager
+    def _operation_lock(self, automation_id: UUID) -> Iterator[None]:
+        """Serialize one Automation across threads, instances, and processes."""
+        with self._lock:
+            lock_path = self.root / ".locks" / f"{automation_id}.lock"
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            with lock_path.open("a+b") as handle:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     @staticmethod
     def _atomic_write(path: Path, content: str) -> None:

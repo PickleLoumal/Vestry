@@ -11,6 +11,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    computed_field,
     field_validator,
 )
 
@@ -23,7 +24,11 @@ from vestry.automation.models import (
     AutomationStatus,
 )
 from vestry.automation.schedules import InvalidScheduleError, compute_next_run_at
-from vestry.automation.triggers import InvalidTriggerError, validate_trigger_expression
+from vestry.automation.triggers import (
+    InvalidTriggerError,
+    describe_trigger_expression,
+    validate_trigger_expression,
+)
 
 
 class OnceAutomationSchedule(BaseModel):
@@ -153,6 +158,11 @@ class AutomationResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    @computed_field
+    @property
+    def trigger_summary(self) -> str:
+        return describe_trigger_expression(self.triggers.model_dump(mode="json"))
+
 
 class AutomationListResponse(BaseModel):
     automations: list[AutomationResponse]
@@ -201,6 +211,10 @@ class AutomationRunResponse(BaseModel):
 class AutomationRunListResponse(BaseModel):
     runs: list[AutomationRunResponse]
     total: int
+
+
+class AutomationUnreadCountResponse(BaseModel):
+    count: int = Field(ge=0)
 
 
 class AutomationMemoryResponse(BaseModel):

@@ -2,6 +2,14 @@ from __future__ import annotations
 
 import pytest
 
+from vestry.orchestrator.tool_runtime_context import (
+    reset_active_tool_runtime_state,
+    set_active_tool_runtime_state,
+)
+from vestry.orchestrator.tool_runtime_state import (
+    DiscoveredCapability,
+    ToolRuntimeState,
+)
 from vestry.runtime.loop.compaction import (
     ContextCompactionLimitError,
     ContextCompactionPolicy,
@@ -29,6 +37,55 @@ def test_build_compacted_history_keeps_recent_user_tail_and_summary() -> None:
     assert history[0].content == "recent budget question"
     assert history[-1].content.startswith("Conversation summary:")
     assert "financial anxiety" in history[-1].content
+
+
+def test_compacted_summary_carries_runtime_turn_state_digest() -> None:
+    """Loaded skills and discovered capabilities must survive compaction.
+
+    Regression: the LLM summary alone loses procedural state, so the model
+    reloads the same skills and reruns tool_search after every compaction,
+    re-inflating the context in an unbounded loop.
+    """
+
+    state = ToolRuntimeState(
+        discovered_capabilities={
+            "quant_deep_scan@1": DiscoveredCapability(
+                tool_ref="quant_deep_scan@1",
+                schema_digest="digest-a",
+                catalog_revision="rev-1",
+                discovered_at_turn=1,
+                source="tool_search",
+            ),
+        },
+        active_skills=["pf-financial-analyst", "dream-profile"],
+    )
+    token = set_active_tool_runtime_state(state)
+    try:
+        history = build_compacted_history(
+            [{"role": "user", "content": "年底财务预测"}],
+            summary_text="Forecast work in progress.",
+            max_user_message_tokens=40,
+            created_for_run_id="run-digest",
+        )
+    finally:
+        reset_active_tool_runtime_state(token)
+
+    summary = history[-1].content
+    assert summary.startswith("Conversation summary:")
+    assert "runtime-authoritative" in summary
+    assert "pf-financial-analyst, dream-profile" in summary
+    assert "quant_deep_scan@1" in summary
+    assert "do NOT run tool_search for them again" in summary
+
+
+def test_compacted_summary_has_no_digest_without_runtime_state() -> None:
+    history = build_compacted_history(
+        [{"role": "user", "content": "hello"}],
+        summary_text="Plain summary.",
+        max_user_message_tokens=40,
+        created_for_run_id="run-plain",
+    )
+    assert "runtime-authoritative" not in history[-1].content
 
 
 @pytest.mark.asyncio
@@ -162,8 +219,7 @@ async def test_large_tool_output_triggers_from_exact_provider_input() -> None:
     async def summarize(messages):
         summarized.append(messages)
         return (
-            "The ledger search found many rows; "
-            "the final answer retained the result."
+            "The ledger search found many rows; the final answer retained the result."
         )
 
     compactor = ContextCompactor(

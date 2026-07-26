@@ -145,11 +145,10 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                         "frequency": "monthly",
                         "installments_total": 12,
                         "installments_paid": 4,
-                        "installment_amount": "1000",
-                        "total_amount": "12000",
-                        "original_amount": "11400",
-                        "fee_total": "600",
-                        "fee_per_period": "50",
+                        "amount_basis": "principal_total",
+                        "amount": "11400",
+                        "fee_basis": "total",
+                        "fee_amount": "600",
                         "start_date": "2026-03-01",
                     },
                 },
@@ -173,9 +172,10 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
     assert calls[0][1]["auto_post"] is True
     assert calls[1][1]["installments_total"] == 12
     assert calls[1][1]["installments_paid"] == 4
-    assert calls[1][1]["original_amount"] == "11400"
-    assert calls[1][1]["fee_total"] == "600"
-    assert calls[1][1]["fee_per_period"] == "50"
+    assert calls[1][1]["amount_basis"] == "principal_total"
+    assert calls[1][1]["amount"] == "11400"
+    assert calls[1][1]["fee_basis"] == "total"
+    assert calls[1][1]["fee_amount"] == "600"
     assert calls[1][1]["start_date"] == "2026-03-01"
     assert calls[1][1]["tags"] == ["Fixed Expenses"]
     assert all(value[2] == f"csv-import:{import_id}" for value in calls)

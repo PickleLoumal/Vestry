@@ -264,22 +264,23 @@ def test_build_balance_update_payload_for_unpaired_update_row():
     assert "cookie_balance_update" not in (payload.get("tags") or [])
 
 
-def test_normalize_installment_overrides_preserves_zero_amount():
+def test_normalize_installment_overrides_preserves_zero_regular_payment():
     overrides = cookie_import._normalize_installment_overrides(
         {
             "Kyoto/2026": {
-                "original_amount": "6888.51",
-                "fee_total": "219.06",
+                "amount_basis": "principal_total",
+                "amount": "6888.51",
+                "fee_basis": "total",
+                "fee_amount": "219.06",
+                "currency": "HKD",
                 "installments_total": 6,
-                "settle_date": "2026-03-16",
-                "first_due_date": "2026-03-16",
-                "first_payment_date": "2026-03-16",
-                "installment_amount": 0,
+                "start_date": "2026-03-16",
+                "regular_payment_amount": 0,
             }
         }
     )
 
-    assert overrides["Kyoto/2026"].installment_amount == Decimal("0")
+    assert overrides["Kyoto/2026"].regular_payment_amount == Decimal("0")
 
 
 @pytest.mark.asyncio

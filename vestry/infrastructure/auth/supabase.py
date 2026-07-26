@@ -13,6 +13,13 @@ import jwt
 
 MAX_SUPABASE_JWT_LENGTH = 8192
 
+# PyJWT >= 2.10 rejects tokens whose ``iat`` is even one second in the future.
+# A freshly issued Supabase token used immediately (the desktop app and the
+# release smoke test both do this) then 401s whenever the verifying host's
+# clock trails Supabase's by any amount. 30s is the conventional allowance
+# and also applies to ``exp``/``nbf``.
+CLOCK_SKEW_LEEWAY_SECONDS = 30
+
 
 class SupabaseJwtError(ValueError):
     """Raised when a Supabase access token cannot be trusted."""
@@ -74,6 +81,7 @@ class SupabaseJwtVerifier:
                 algorithms=[alg],
                 audience=self._audience,
                 issuer=self._issuer,
+                leeway=CLOCK_SKEW_LEEWAY_SECONDS,
             )
         except jwt.InvalidAudienceError as exc:
             raise SupabaseJwtError("Invalid audience") from exc
@@ -81,8 +89,14 @@ class SupabaseJwtVerifier:
             raise SupabaseJwtError("Invalid issuer") from exc
         except jwt.ExpiredSignatureError as exc:
             raise SupabaseJwtError("Supabase JWT has expired") from exc
+        except jwt.ImmatureSignatureError as exc:
+            raise SupabaseJwtError(
+                "Supabase JWT is not yet valid (clock skew)"
+            ) from exc
         except jwt.InvalidTokenError as exc:
-            raise SupabaseJwtError("Invalid Supabase JWT") from exc
+            raise SupabaseJwtError(
+                f"Invalid Supabase JWT ({type(exc).__name__})"
+            ) from exc
 
         subject = payload.get("sub")
         if not isinstance(subject, str) or not subject:

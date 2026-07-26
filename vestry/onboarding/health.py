@@ -87,12 +87,8 @@ def build_initial_health_snapshot(
     installment_monthly = 0.0
     installment_remaining = 0.0
     for row in accounts.get("installments") or []:
-        total = float(row.get("original_total_repayment_amount") or 0)
-        count = max(int(row.get("installments_total") or 0), 0)
-        paid = min(max(int(row.get("installments_paid") or 0), 0), count)
-        monthly = total / count if count else 0
-        installment_monthly += monthly
-        installment_remaining += monthly * (count - paid)
+        installment_monthly += float(row.get("regular_payment_amount") or 0)
+        installment_remaining += float(row.get("remaining_amount") or 0)
 
     current_surplus = income - expenses
     current_savings_rate = current_surplus / income if income > 0 else None

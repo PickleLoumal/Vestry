@@ -88,6 +88,7 @@ def test_payment_service_response_wraps_statement_and_transaction() -> None:
         statement,
         {"id": "tx-1"},
         as_of=date(2026, 7, 20),
+        currency="HKD",
     )
 
     assert response["statement"]["id"] == str(statement.id)
@@ -110,6 +111,7 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
     remaining = remaining_statement_due(
         statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("1500.00"),
+        currency="HKD",
     )
 
     assert remaining == Decimal("500.00")
@@ -119,6 +121,7 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
         minimum_due=Decimal("800.00"),
         statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("1500.00"),
+        currency="HKD",
     ) == Decimal("500.00")
     assert resolve_payment_amount(
         mode="minimum",
@@ -126,6 +129,7 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
         minimum_due=Decimal("800.00"),
         statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("1500.00"),
+        currency="HKD",
     ) == Decimal("0.00")
     assert resolve_payment_amount(
         mode="custom",
@@ -133,17 +137,30 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
         minimum_due=Decimal("800.00"),
         statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("1500.00"),
+        currency="HKD",
     ) == Decimal("250.00")
     assert (
-        classify_payment(paid_amount=Decimal("250.00"), statement_balance=remaining)
+        classify_payment(
+            paid_amount=Decimal("250.00"),
+            statement_balance=remaining,
+            currency="HKD",
+        )
         == "under"
     )
     assert (
-        classify_payment(paid_amount=Decimal("500.00"), statement_balance=remaining)
+        classify_payment(
+            paid_amount=Decimal("500.00"),
+            statement_balance=remaining,
+            currency="HKD",
+        )
         == "exact"
     )
     assert (
-        classify_payment(paid_amount=Decimal("600.00"), statement_balance=remaining)
+        classify_payment(
+            paid_amount=Decimal("600.00"),
+            statement_balance=remaining,
+            currency="HKD",
+        )
         == "over"
     )
 
@@ -155,6 +172,7 @@ def test_minimum_payment_only_collects_unpaid_minimum_portion() -> None:
         minimum_due=Decimal("500.00"),
         statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("200.00"),
+        currency="HKD",
     ) == Decimal("300.00")
 
 
@@ -162,6 +180,7 @@ def test_payment_helpers_identify_already_paid_statement() -> None:
     remaining = remaining_statement_due(
         statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("2000.00"),
+        currency="HKD",
     )
 
     assert remaining == Decimal("0.00")
@@ -171,6 +190,7 @@ def test_payment_helpers_identify_already_paid_statement() -> None:
         minimum_due=Decimal("500.00"),
         statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("2000.00"),
+        currency="HKD",
     ) == Decimal("0.00")
 
 
@@ -207,16 +227,19 @@ def test_reconcile_target_preserves_unrelated_open_cycle_balance() -> None:
         current_balance=Decimal("500.00"),
         original_statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("3000.00"),
+        currency="HKD",
     ) == Decimal("-500.00")
     assert CreditCardPaymentService._reconcile_target_balance(
         current_balance=Decimal("-1000.00"),
         original_statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("1500.00"),
+        currency="HKD",
     ) == Decimal("-500.00")
     assert CreditCardPaymentService._reconcile_target_balance(
         current_balance=Decimal("1000.00"),
         original_statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("3000.00"),
+        currency="HKD",
     ) == Decimal("0.00")
 
 
@@ -227,6 +250,7 @@ def test_effective_paid_baseline_takes_max_of_inflows_and_explicit() -> None:
     assert CreditCardPaymentService._effective_paid_baseline(
         draft_paid=Decimal("300.00"),
         explicit_paid=Decimal("0.00"),
+        currency="HKD",
     ) == Decimal("300.00")
     # Closed statement paid late (transfer dated outside the cycle window, so it
     # is not date-allocated to the cycle) -> the explicit record must count so we
@@ -234,15 +258,18 @@ def test_effective_paid_baseline_takes_max_of_inflows_and_explicit() -> None:
     assert CreditCardPaymentService._effective_paid_baseline(
         draft_paid=Decimal("0.00"),
         explicit_paid=Decimal("500.00"),
+        currency="HKD",
     ) == Decimal("500.00")
     # An in-window payment is in both; max collapses the overlap (no double count).
     assert CreditCardPaymentService._effective_paid_baseline(
         draft_paid=Decimal("500.00"),
         explicit_paid=Decimal("500.00"),
+        currency="HKD",
     ) == Decimal("500.00")
     assert CreditCardPaymentService._effective_paid_baseline(
         draft_paid=None,
         explicit_paid=None,
+        currency="HKD",
     ) == Decimal("0.00")
 
 
@@ -266,6 +293,7 @@ def test_protect_reconciled_statement_from_derived_overwrite() -> None:
     CreditCardPaymentService._protect_reconciled_statement(
         statement,
         paid_amount=Decimal("3000.00"),
+        currency="HKD",
     )
 
     assert statement.statement_balance == Decimal("3000.00")

@@ -294,9 +294,17 @@ class TestScoutAgentWithXAI:
         from vestry.agents.scout.agent import ScoutAgent
         from vestry.agents.scout.sources import DuckDuckGoSearchClient
 
-        with patch("vestry.agents.scout.agent.settings") as mock_settings:
+        with (
+            patch("vestry.agents.scout.agent.settings") as mock_settings,
+            patch(
+                "vestry.agents.scout.agent.resolve_provider_api_key",
+                return_value=None,
+            ),
+        ):
             mock_settings.llm_provider = "xai"
             mock_settings.xai_api_key = None
+            mock_settings.grok_api_key = None
+            mock_settings.xai_search_enabled = True
 
             agent = ScoutAgent()
 
@@ -524,4 +532,3 @@ class TestFallbackChain:
             # Should have fallen back to DuckDuckGo
             assert len(results) == 1
             assert results[0].source == "duckduckgo"
-

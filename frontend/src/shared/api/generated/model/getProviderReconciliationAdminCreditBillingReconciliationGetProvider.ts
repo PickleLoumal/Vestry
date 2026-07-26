@@ -11,6 +11,7 @@ export type GetProviderReconciliationAdminCreditBillingReconciliationGetProvider
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const GetProviderReconciliationAdminCreditBillingReconciliationGetProvider = {
+  deepseek: 'deepseek',
   glm: 'glm',
   voyage: 'voyage',
 } as const

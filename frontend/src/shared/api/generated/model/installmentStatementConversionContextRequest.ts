@@ -5,16 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { InstallmentStatementConversionContextRequestStatementAmount } from './installmentStatementConversionContextRequestStatementAmount'
 import type { InstallmentStatementConversionContextRequestStatementPeriodStart } from './installmentStatementConversionContextRequestStatementPeriodStart'
 import type { InstallmentStatementConversionContextRequestStatementPeriodEnd } from './installmentStatementConversionContextRequestStatementPeriodEnd'
 import type { InstallmentStatementConversionContextRequestStatementNote } from './installmentStatementConversionContextRequestStatementNote'
 
-/**
- * Optional metadata describing a statement-level conversion.
- */
 export interface InstallmentStatementConversionContextRequest {
-  statement_amount?: InstallmentStatementConversionContextRequestStatementAmount
+  /** */
+  statement_amount: number
   statement_period_start?: InstallmentStatementConversionContextRequestStatementPeriodStart
   statement_period_end?: InstallmentStatementConversionContextRequestStatementPeriodEnd
   statement_note?: InstallmentStatementConversionContextRequestStatementNote

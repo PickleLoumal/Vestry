@@ -13,6 +13,20 @@ from vestry.agents.scout.agent import ScoutAgent
 from vestry.orchestrator.models import ScoutDirectives
 
 
+def make_scout_agent() -> ScoutAgent:
+    search_client = AsyncMock()
+    search_client.search = AsyncMock(return_value=[])
+    search_client.close = AsyncMock()
+    agent = ScoutAgent(search_client=search_client)
+    # Empty DuckDuckGo results are terminal; another fallback would be the same
+    # provider and would make a real network call in this cost-control test.
+    agent._ddg_client = search_client
+    agent.market = AsyncMock()
+    agent.market.snapshot = AsyncMock(return_value={})
+    agent.market.fetch_macro_data = AsyncMock(return_value={})
+    return agent
+
+
 class TestScoutCostControl:
     """
     Test that Scout Agent respects cost control flags.
@@ -27,12 +41,7 @@ class TestScoutCostControl:
 
         Cost Impact: Each search API call costs tokens/credits.
         """
-        agent = ScoutAgent()
-
-        # Mock the web search client
-        agent.web_search.search = AsyncMock(return_value=[])
-        agent.market.snapshot = AsyncMock(return_value={})
-        agent.market.fetch_macro_data = AsyncMock(return_value={})
+        agent = make_scout_agent()
 
         directives = ScoutDirectives(
             should_search=False,  # CRITICAL: This should prevent API call
@@ -55,11 +64,7 @@ class TestScoutCostControl:
 
         This ensures the flag works both ways.
         """
-        agent = ScoutAgent()
-
-        agent.web_search.search = AsyncMock(return_value=[])
-        agent.market.snapshot = AsyncMock(return_value={})
-        agent.market.fetch_macro_data = AsyncMock(return_value={})
+        agent = make_scout_agent()
 
         directives = ScoutDirectives(
             should_search=True,
@@ -82,11 +87,7 @@ class TestScoutCostControl:
 
         Cost Impact: Market data calls may have rate limits.
         """
-        agent = ScoutAgent()
-
-        agent.web_search.search = AsyncMock(return_value=[])
-        agent.market.snapshot = AsyncMock(return_value={})
-        agent.market.fetch_macro_data = AsyncMock(return_value={})
+        agent = make_scout_agent()
 
         directives = ScoutDirectives(
             should_search=False,
@@ -108,11 +109,7 @@ class TestScoutCostControl:
         """
         Test that providing tickers DOES call market data API.
         """
-        agent = ScoutAgent()
-
-        agent.web_search.search = AsyncMock(return_value=[])
-        agent.market.snapshot = AsyncMock(return_value={})
-        agent.market.fetch_macro_data = AsyncMock(return_value={})
+        agent = make_scout_agent()
 
         directives = ScoutDirectives(
             should_search=False,
@@ -133,11 +130,7 @@ class TestScoutCostControl:
         """
         Test that fetch_macro=False prevents macro data API call.
         """
-        agent = ScoutAgent()
-
-        agent.web_search.search = AsyncMock(return_value=[])
-        agent.market.snapshot = AsyncMock(return_value={})
-        agent.market.fetch_macro_data = AsyncMock(return_value={})
+        agent = make_scout_agent()
 
         directives = ScoutDirectives(
             should_search=False,
@@ -160,11 +153,7 @@ class TestScoutCostControl:
 
         This is the most cost-efficient path.
         """
-        agent = ScoutAgent()
-
-        agent.web_search.search = AsyncMock(return_value=[])
-        agent.market.snapshot = AsyncMock(return_value={})
-        agent.market.fetch_macro_data = AsyncMock(return_value={})
+        agent = make_scout_agent()
 
         directives = ScoutDirectives(
             should_search=False, search_topic="", target_tickers=[], fetch_macro=False
@@ -193,10 +182,7 @@ class TestScoutAPICallCounting:
         """
         Test that search is called exactly once, not multiple times.
         """
-        agent = ScoutAgent()
-
-        agent.web_search.search = AsyncMock(return_value=[])
-        agent.market.snapshot = AsyncMock(return_value={})
+        agent = make_scout_agent()
 
         directives = ScoutDirectives(
             should_search=True,
@@ -217,10 +203,7 @@ class TestScoutAPICallCounting:
         """
         Test that market snapshot is called exactly once.
         """
-        agent = ScoutAgent()
-
-        agent.web_search.search = AsyncMock(return_value=[])
-        agent.market.snapshot = AsyncMock(return_value={})
+        agent = make_scout_agent()
 
         directives = ScoutDirectives(
             should_search=False,

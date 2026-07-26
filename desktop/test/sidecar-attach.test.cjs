@@ -1,10 +1,14 @@
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
 const http = require('node:http')
+const os = require('node:os')
+const path = require('node:path')
 const test = require('node:test')
 
 const {
   SidecarManager,
   DEFAULT_API_PORT,
+  desktopRuntimeEnvironment,
   findAvailableLoopbackPort,
 } = require('../dist/sidecar.js')
 
@@ -62,6 +66,42 @@ test('tryAttach fails when nothing listens', async () => {
 
 test('DEFAULT_API_PORT stays on the Vite proxy contract', () => {
   assert.equal(DEFAULT_API_PORT, 8642)
+})
+
+test('desktop runtime keeps writable data and caches under dataHome', () => {
+  const dataHome = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-runtime-env-'))
+  const environment = desktopRuntimeEnvironment(dataHome, {
+    PRESERVED_VALUE: 'yes',
+  })
+
+  assert.equal(environment.PRESERVED_VALUE, 'yes')
+  assert.equal(environment.VESTRY_DATA_HOME, dataHome)
+  assert.equal(
+    environment.VESTRY_SCOUT_MEMORY_ROOT,
+    path.join(dataHome, 'scout-memory')
+  )
+  assert.equal(
+    environment.MPLCONFIGDIR,
+    path.join(dataHome, 'cache', 'matplotlib')
+  )
+  assert.equal(environment.MPLBACKEND, 'Agg')
+  assert.equal(
+    environment.PYTHONPYCACHEPREFIX,
+    path.join(dataHome, 'cache', 'pycache')
+  )
+  assert.equal(
+    environment.XDG_CACHE_HOME,
+    path.join(dataHome, 'cache', 'xdg')
+  )
+
+  for (const directory of [
+    environment.VESTRY_SCOUT_MEMORY_ROOT,
+    environment.MPLCONFIGDIR,
+    environment.PYTHONPYCACHEPREFIX,
+    environment.XDG_CACHE_HOME,
+  ]) {
+    assert.equal(fs.statSync(directory).isDirectory(), true)
+  }
 })
 
 test('findAvailableLoopbackPort returns a bindable ephemeral port', async () => {

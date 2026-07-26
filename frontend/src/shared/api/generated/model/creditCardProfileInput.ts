@@ -9,7 +9,6 @@ import type { CreditCardProfileInputIssuer } from './creditCardProfileInputIssue
 import type { CreditCardProfileInputCreditLimit } from './creditCardProfileInputCreditLimit'
 import type { CreditCardProfileInputStatementDay } from './creditCardProfileInputStatementDay'
 import type { CreditCardProfileInputPaymentDueDay } from './creditCardProfileInputPaymentDueDay'
-import type { CreditCardProfileInputGracePeriodDays } from './creditCardProfileInputGracePeriodDays'
 import type { CreditCardProfileInputAutopayMode } from './creditCardProfileInputAutopayMode'
 import type { CreditCardProfileInputMinimumPaymentRule } from './creditCardProfileInputMinimumPaymentRule'
 import type { CreditCardProfileInputMinimumPaymentFixedAmount } from './creditCardProfileInputMinimumPaymentFixedAmount'
@@ -23,7 +22,6 @@ export interface CreditCardProfileInput {
   credit_limit?: CreditCardProfileInputCreditLimit
   statement_day?: CreditCardProfileInputStatementDay
   payment_due_day?: CreditCardProfileInputPaymentDueDay
-  grace_period_days?: CreditCardProfileInputGracePeriodDays
   autopay_mode?: CreditCardProfileInputAutopayMode
   minimum_payment_rule?: CreditCardProfileInputMinimumPaymentRule
   minimum_payment_fixed_amount?: CreditCardProfileInputMinimumPaymentFixedAmount

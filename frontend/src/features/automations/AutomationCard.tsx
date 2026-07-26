@@ -19,7 +19,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link } from 'react-router'
-import type { Automation, AutomationSchedule, AutomationTriggerNode } from './types'
+import type { Automation } from './types'
 
 type AutomationCardProps = {
   automation: Automation
@@ -47,95 +47,6 @@ function formatDateTime(value: string | null, timezone: string) {
   } catch {
     return date.toLocaleString()
   }
-}
-
-function normalizeCronFields(expression: string) {
-  const rawFields = expression.trim().split(/\s+/)
-  return rawFields.length === 4 && rawFields[2] === '**'
-    ? [rawFields[0], rawFields[1], '*', '*', rawFields[3]]
-    : rawFields
-}
-
-function cronClock(hour: string, minute: string) {
-  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour)) return null
-  return new Intl.DateTimeFormat('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-    timeZone: 'UTC',
-  }).format(new Date(Date.UTC(2026, 0, 1, Number(hour), Number(minute))))
-}
-
-function weeklyCronLabel(dayOfWeek: string, clock: string) {
-  if (dayOfWeek === '*') return `Daily at ${clock}`
-  if (dayOfWeek === '1-5') return `Weekdays at ${clock}`
-  if (dayOfWeek === '0,6' || dayOfWeek === '6,0') return `Weekends at ${clock}`
-  const weekdays = [
-    'Sundays',
-    'Mondays',
-    'Tuesdays',
-    'Wednesdays',
-    'Thursdays',
-    'Fridays',
-    'Saturdays',
-  ]
-  const days = dayOfWeek
-    .split(',')
-    .map((day) => weekdays[Number(day) === 7 ? 0 : Number(day)])
-    .filter(Boolean)
-    .join(', ')
-  return days ? `${days} at ${clock}` : null
-}
-
-function calendarCronLabel(dayOfMonth: string, month: string, dayOfWeek: string, clock: string) {
-  if (!/^\d+$/.test(dayOfMonth) || dayOfWeek !== '*') return null
-  if (month === '*') return `Monthly on day ${dayOfMonth} at ${clock}`
-  if (!/^\d+$/.test(month)) return null
-  const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(
-    new Date(Date.UTC(2026, Number(month) - 1, 1))
-  )
-  return `Yearly on ${monthName} ${dayOfMonth} at ${clock}`
-}
-
-function cronLabel(expression: string) {
-  const fields = normalizeCronFields(expression)
-  if (fields.length !== 5) return `Custom schedule · ${expression}`
-  const [minute, hour, dayOfMonth, month, dayOfWeek] = fields
-
-  if (minute.startsWith('*/') && hour === '*' && dayOfMonth === '*' && month === '*') {
-    return `Every ${minute.slice(2)} minutes`
-  }
-  if (hour === '*' && /^\d+$/.test(minute) && dayOfMonth === '*' && month === '*') {
-    return `Hourly at :${minute.padStart(2, '0')}`
-  }
-  const clock = cronClock(hour, minute)
-  if (!clock) return `Custom schedule · ${expression}`
-  const label =
-    dayOfMonth === '*' && month === '*'
-      ? weeklyCronLabel(dayOfWeek, clock)
-      : calendarCronLabel(dayOfMonth, month, dayOfWeek, clock)
-  return label ?? `Custom schedule · ${expression}`
-}
-
-export function automationScheduleLabel(automation: Automation, timezone: string) {
-  const schedule = automationPrimarySchedule(automation)
-  if (!schedule) return 'Event triggered'
-  return schedule.kind === 'cron'
-    ? cronLabel(schedule.expression)
-    : `Once · ${formatDateTime(schedule.run_at, timezone)}`
-}
-
-function findSchedule(node: AutomationTriggerNode): AutomationSchedule | null {
-  if ('kind' in node) return node.kind === 'schedule' ? node.schedule : null
-  for (const child of node.children) {
-    const schedule = findSchedule(child)
-    if (schedule) return schedule
-  }
-  return null
-}
-
-export function automationPrimarySchedule(automation: Automation): AutomationSchedule | null {
-  return findSchedule(automation.triggers.root)
 }
 
 function statusMeta(automation: Automation) {
@@ -174,7 +85,8 @@ export function AutomationCard({
   onDelete,
 }: AutomationCardProps) {
   const status = statusMeta(automation)
-  const schedule = automationPrimarySchedule(automation)
+  const root = automation.triggers.root
+  const schedule = 'kind' in root && root.kind === 'schedule' ? root.schedule : null
   const timezone = useProfileTimezone()
   const isBusy = busyAction?.startsWith(`${automation.id}:`) ?? false
   const isRunnable = automation.status !== 'completed'
@@ -225,9 +137,7 @@ export function AutomationCard({
             strokeWidth={1.7}
             className="shrink-0 text-zinc-400"
           />
-          <span className="truncate font-medium text-zinc-700">
-            {automationScheduleLabel(automation, timezone)}
-          </span>
+          <span className="truncate font-medium text-zinc-700">{automation.trigger_summary}</span>
         </div>
         <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-zinc-50 px-2.5 py-2">
           <span className="size-1.5 shrink-0 rounded-full bg-zinc-300" aria-hidden />

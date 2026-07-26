@@ -167,6 +167,7 @@ type CreditCardStatement = {
   paid_amount: number
   cash_paid_amount?: number
   statement_credit_amount?: number
+  signed_remainder?: number
   remaining_due?: number
   payment_progress_label: string
   payment_progress_kind: PaymentProgressKind
@@ -634,10 +635,7 @@ function UtilizationProgressRing({ value }: { value: number }) {
   )
 }
 
-/**
- * Signed carry into the next cycle: (previous_balance + this-cycle spend) − paid.
- * Positive => still owing; negative => overpaid credit.
- */
+/** Backend-authored signed carry: positive owing, negative overpaid credit. */
 function statementCarryForward(
   statement: CreditCardStatement,
   currency: string
@@ -646,8 +644,7 @@ function statementCarryForward(
   magnitude: number
   kind: 'owing' | 'overpaid' | 'settled'
 } {
-  const billed = statement.previous_balance + statement.new_charges
-  const signed = billed - statement.paid_amount
+  const signed = statement.signed_remainder ?? 0
   if (Math.abs(signed) < currencyTolerance(currency)) {
     return { signed: 0, magnitude: 0, kind: 'settled' }
   }

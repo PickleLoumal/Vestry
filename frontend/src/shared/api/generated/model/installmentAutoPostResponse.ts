@@ -5,13 +5,17 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { InstallmentAutoPostResponseStatus } from './installmentAutoPostResponseStatus'
 import type { InstallmentAutoPostItem } from './installmentAutoPostItem'
+import type { InstallmentAutoPostFailure } from './installmentAutoPostFailure'
 
-/**
- * Result of installment auto-post run.
- */
 export interface InstallmentAutoPostResponse {
   as_of: string
+  status?: InstallmentAutoPostResponseStatus
   posted_count: number
   posted: InstallmentAutoPostItem[]
+  failure_count?: number
+  failures?: InstallmentAutoPostFailure[]
+  batch_size?: number
+  has_more?: boolean
 }

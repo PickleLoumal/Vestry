@@ -4,6 +4,7 @@ const fs = require('node:fs/promises')
 const path = require('node:path')
 
 const DEFAULT_INSPECTION_CONCURRENCY = 64
+const DEFAULT_SIGNING_CONCURRENCY = 4
 const MACH_O_MAGICS = new Set([
   'cafebabe', // universal (big endian)
   'bebafeca', // universal (little endian)
@@ -27,6 +28,23 @@ function requireInspectionConcurrency(rawValue) {
   if (!Number.isSafeInteger(concurrency) || concurrency > 256) {
     throw new Error(
       'VESTRY_MACHO_INSPECTION_CONCURRENCY must be an integer between 1 and 256'
+    )
+  }
+  return concurrency
+}
+
+function requireSigningConcurrency(rawValue) {
+  const value = rawValue ?? String(DEFAULT_SIGNING_CONCURRENCY)
+  if (!/^[1-9]\d*$/.test(value)) {
+    throw new Error(
+      'VESTRY_CODESIGN_CONCURRENCY must be an integer between 1 and 8'
+    )
+  }
+
+  const concurrency = Number(value)
+  if (!Number.isSafeInteger(concurrency) || concurrency > 8) {
+    throw new Error(
+      'VESTRY_CODESIGN_CONCURRENCY must be an integer between 1 and 8'
     )
   }
   return concurrency
@@ -120,14 +138,75 @@ async function discoverSignTargets(
   }
 }
 
+function createConcurrentCodesignExecutor(
+  execute,
+  {
+    concurrency = requireSigningConcurrency(process.env.VESTRY_CODESIGN_CONCURRENCY),
+  } = {}
+) {
+  let pendingLeaves = []
+
+  async function flushLeaves() {
+    if (pendingLeaves.length === 0) return
+    const batch = pendingLeaves
+    pendingLeaves = []
+    const startedAt = Date.now()
+    let firstError = null
+    await mapWithConcurrency(batch, concurrency, async ({ file, args, options }) => {
+      try {
+        await execute(file, args, options)
+      } catch (error) {
+        firstError ??= error
+      }
+    })
+    if (firstError) throw firstError
+    console.log(
+      [
+        'macOS leaf signing batch:',
+        `targets=${batch.length}`,
+        `concurrency=${concurrency}`,
+        `duration=${((Date.now() - startedAt) / 1000).toFixed(1)}s`,
+      ].join(' ')
+    )
+  }
+
+  return async (file, args, options = {}) => {
+    const isSigningCommand =
+      file === 'codesign' &&
+      Array.isArray(args) &&
+      args.includes('--sign') &&
+      !args.includes('--verify')
+    if (isSigningCommand) {
+      const target = args.at(-1)
+      if (typeof target === 'string') {
+        const stat = await fs.stat(target)
+        if (stat.isFile()) {
+          pendingLeaves.push({ file, args, options })
+          return ''
+        }
+      }
+    }
+
+    // A directory target is a framework/helper/app bundle. Its resource seal
+    // depends on every enclosed leaf signature, so finish the parallel leaf
+    // layer before preserving osx-sign's original inside-out bundle order.
+    await flushLeaves()
+    return execute(file, args, options)
+  }
+}
+
 async function sign(configuration) {
   const osxSignEntry = require.resolve('@electron/osx-sign')
   const osxSign = require(osxSignEntry)
   const osxSignUtil = require(path.join(path.dirname(osxSignEntry), 'util.js'))
   const originalWalkAsync = osxSignUtil.walkAsync
+  const originalExecFileAsync = osxSignUtil.execFileAsync
+  const signingStartedAt = Date.now()
+  let scanCompletedAt = null
 
   osxSignUtil.walkAsync = async (contentsPath) => {
     const result = await discoverSignTargets(contentsPath)
+    scanCompletedAt = Date.now()
     console.log(
       [
         'macOS sign scan:',
@@ -139,19 +218,33 @@ async function sign(configuration) {
     )
     return result.targets
   }
+  osxSignUtil.execFileAsync = createConcurrentCodesignExecutor(
+    originalExecFileAsync
+  )
 
   try {
     await osxSign.signAsync(configuration)
+    const completedAt = Date.now()
+    console.log(
+      [
+        'macOS signing complete:',
+        `codesign=${((completedAt - (scanCompletedAt ?? signingStartedAt)) / 1000).toFixed(1)}s`,
+        `total=${((completedAt - signingStartedAt) / 1000).toFixed(1)}s`,
+      ].join(' ')
+    )
   } finally {
     osxSignUtil.walkAsync = originalWalkAsync
+    osxSignUtil.execFileAsync = originalExecFileAsync
   }
 }
 
 module.exports = {
   collectBundleContents,
+  createConcurrentCodesignExecutor,
   discoverSignTargets,
   isMachOMagic,
   mapWithConcurrency,
   requireInspectionConcurrency,
+  requireSigningConcurrency,
   sign,
 }

@@ -5,18 +5,21 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { InstallmentCreateRequestOriginalAmount } from './installmentCreateRequestOriginalAmount'
+import type { InstallmentAmountBasis } from './installmentAmountBasis'
+import type { InstallmentFeeBasis } from './installmentFeeBasis'
+import type { InstallmentCreateRequestFeeAmount } from './installmentCreateRequestFeeAmount'
+import type { InstallmentCreateRequestRegularPaymentAmount } from './installmentCreateRequestRegularPaymentAmount'
 import type { InstallmentCreateRequestFrequency } from './installmentCreateRequestFrequency'
-import type { InstallmentCreateRequestFeeTotal } from './installmentCreateRequestFeeTotal'
-import type { InstallmentCreateRequestFeePerPeriod } from './installmentCreateRequestFeePerPeriod'
 import type { InstallmentCreateRequestNextDueDate } from './installmentCreateRequestNextDueDate'
+import type { InstallmentCreateRequestFirstPaymentDate } from './installmentCreateRequestFirstPaymentDate'
 import type { InstallmentCreateRequestCategoryId } from './installmentCreateRequestCategoryId'
 import type { InstallmentCreateRequestSourceTransactionId } from './installmentCreateRequestSourceTransactionId'
+import type { InstallmentOrigin } from './installmentOrigin'
+import type { InstallmentCreateRequestConversionContext } from './installmentCreateRequestConversionContext'
 import type { InstallmentCreateRequestNotes } from './installmentCreateRequestNotes'
-import type { InstallmentCreateRequestOnboardingIdempotencyKey } from './installmentCreateRequestOnboardingIdempotencyKey'
 
 /**
- * Request payload for creating an installment plan.
+ * Create exactly the contract returned by preview.
  */
 export interface InstallmentCreateRequest {
   /**
@@ -24,43 +27,38 @@ export interface InstallmentCreateRequest {
    * @maxLength 255
    */
   name: string
-  /**
-   * Total repayment amount (principal + fees)
-   */
-  total_amount: number
-  /** Original consumption amount before fees */
-  original_amount?: InstallmentCreateRequestOriginalAmount
+  amount_basis: InstallmentAmountBasis
+  /** */
+  amount: number
+  fee_basis?: InstallmentFeeBasis
+  fee_amount?: InstallmentCreateRequestFeeAmount
+  /** Optional assertion, never an independent accounting input */
+  regular_payment_amount?: InstallmentCreateRequestRegularPaymentAmount
   /**
    * @minLength 3
    * @maxLength 3
    */
   currency: string
-  frequency?: InstallmentCreateRequestFrequency
-  /**
-   * @maximum 600
-   */
+  frequency: InstallmentCreateRequestFrequency
   installments_total: number
   /** @minimum 0 */
   installments_paid?: number
-  /**
-   * Amount charged per period (principal + fee)
-   */
-  installment_amount: number
-  /** Total handling fee across all periods */
-  fee_total?: InstallmentCreateRequestFeeTotal
-  /** Handling fee per period */
-  fee_per_period?: InstallmentCreateRequestFeePerPeriod
   start_date: string
   next_due_date?: InstallmentCreateRequestNextDueDate
+  first_payment_date?: InstallmentCreateRequestFirstPaymentDate
   account_id: string
   category_id?: InstallmentCreateRequestCategoryId
-  tags?: string[]
-  /** Original transaction that triggered conversion */
   source_transaction_id?: InstallmentCreateRequestSourceTransactionId
-  /** Auto-post expense on due date */
+  tags?: string[]
+  origin?: InstallmentOrigin
+  conversion_context?: InstallmentCreateRequestConversionContext
   auto_post?: boolean
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean
   notes?: InstallmentCreateRequestNotes
-  onboarding_idempotency_key?: InstallmentCreateRequestOnboardingIdempotencyKey
+  /**
+   * @minLength 8
+   * @maxLength 255
+   */
+  idempotency_key: string
 }

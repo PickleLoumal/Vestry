@@ -4300,7 +4300,47 @@ async def test_installment_normalizer_treats_start_date_as_first_due_anchor(
 
 
 @pytest.mark.asyncio
-async def test_propose_installment_statement_conversion_uses_settle_action(
+async def test_installment_normalizer_preserves_principal_plus_period_fee_semantics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+
+    normalized = await ledger_tools._normalize_installment_payload(
+        {
+            "name": "2026年6月分期",
+            "amount_basis": "principal_total",
+            "amount": 2963.80,
+            "fee_basis": "per_period",
+            "fee_amount": 8.30,
+            "currency": "HKD",
+            "frequency": "monthly",
+            "installments_total": 6,
+            "start_date": "2026-06-18",
+            "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "category_id": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+            "tags": ["Fixed Expenses"],
+        }
+    )
+
+    assert normalized["amount_basis"] == "principal_total"
+    assert normalized["amount"] == 2963.80
+    assert normalized["fee_basis"] == "per_period"
+    assert normalized["fee_amount"] == 8.30
+    assert normalized["total_amount"] == 3013.60
+    assert normalized["original_amount"] == 2963.80
+    assert normalized["fee_total"] == 49.80
+    assert normalized["fee_per_period"] == 8.30
+    assert normalized["installment_amount"] == 502.27
+
+
+@pytest.mark.asyncio
+async def test_propose_installment_statement_conversion_uses_create_action(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
@@ -4328,16 +4368,16 @@ async def test_propose_installment_statement_conversion_uses_settle_action(
     result = await registry.custom_tool_handlers["propose_installment"](
         {
             "name": "March statement installment",
-            "total_amount": 3099,
-            "original_amount": 3000,
-            "fee_total": 99,
+            "amount_basis": "principal_total",
+            "amount": 3000,
+            "fee_basis": "total",
+            "fee_amount": 99,
             "currency": "HKD",
             "frequency": "monthly",
             "installments_total": 3,
-            "installment_amount": 1033,
+            "regular_payment_amount": 1033,
             "account_id": account_id,
-            "settle_date": "2026-04-14",
-            "first_due_date": "2026-04-10",
+            "start_date": "2026-04-10",
             "first_payment_date": "2026-04-14",
             "conversion_context": {
                 "statement_amount": 3000,
@@ -4353,8 +4393,10 @@ async def test_propose_installment_statement_conversion_uses_settle_action(
     )
 
     pg = result["proposal_group"]
-    assert pg["items"][0]["action_type"] == "settle_installment"
+    assert pg["kind"] == "create_installment"
+    assert pg["items"][0]["action_type"] == "create_installment"
     payload = pg["items"][0]["current_revision"]["payload"]
+    assert payload["origin"] == "statement_conversion"
     assert payload["conversion_context"]["statement_note"] == "March card statement"
     assert payload["exclude_from_budget"] is True
     assert payload["exclude_from_ei"] is True

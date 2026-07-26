@@ -1219,14 +1219,24 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
                 installments_paid = min(max(0, occurrences), installments_total - 1)
             default_details.update(
                 {
-                    "installment_amount": str(
+                    "amount_basis": "repayment_per_period",
+                    "amount": str(
                         value.get("payment_amount") or value.get("amount") or ""
                     ),
-                    "total_amount": "",
+                    "fee_basis": (
+                        "per_period"
+                        if value.get("fee_per_period") is not None
+                        else "total"
+                        if value.get("fee_total") is not None
+                        else "none"
+                    ),
+                    "fee_amount": (
+                        value.get("fee_per_period")
+                        if value.get("fee_per_period") is not None
+                        else value.get("fee_total")
+                    ),
                     "installments_total": installments_total,
                     "installments_paid": installments_paid,
-                    "fee_total": value.get("fee_total"),
-                    "fee_per_period": value.get("fee_per_period"),
                 }
             )
             if isinstance(evidence, Mapping) and evidence.get("first_date"):
@@ -1275,10 +1285,12 @@ def _with_recurring_readiness(
         "recurring_type": "Recurring type",
         "frequency": "Cadence",
         "billing_anchor_date": "Billing anchor",
-        "installment_amount": "Payment per period",
+        "amount_basis": "Amount basis",
+        "amount": "Installment amount",
+        "fee_basis": "Fee basis",
+        "fee_amount": "Fee amount",
         "installments_total": "Total installments",
         "installments_paid": "Already paid",
-        "total_amount": "Total repayment",
     }
     confirmed = {str(value) for value in candidate.get("confirmed_fields", [])}
     required = [str(value) for value in candidate.get("required_fields", [])]
@@ -1318,13 +1330,13 @@ def _recurring_review_issue_details(
         "billing_anchor_date": (
             "Confirm the billing date used for this recurring series."
         ),
-        "installment_amount": "Confirm the payment amount for each installment.",
+        "amount_basis": "Confirm whether the amount is repayment or principal, total or per period.",
+        "amount": "Confirm the installment amount.",
+        "fee_basis": "Confirm whether the fee is absent, total, or per period.",
+        "fee_amount": "Confirm the fee amount.",
         "installments_total": "Confirm the total number of installments.",
         "installments_paid": (
             "Confirm how many installments have already been paid."
-        ),
-        "total_amount": (
-            "Enter the total repayment amount; it could not be inferred reliably."
         ),
     }
     confirmed = {str(value) for value in candidate.get("confirmed_fields", [])}

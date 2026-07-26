@@ -2,7 +2,7 @@ import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import type { InstallmentResponse } from '@/shared/api/generated/model'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 
-import { currencyMinorUnits, roundCurrencyAmount } from './installmentPolicy'
+import { currencyMinorUnits } from './installmentPolicy'
 
 /* ─────────────────────── frequency / labels ─────────────────────── */
 
@@ -50,7 +50,7 @@ export function getFrequency(installment: InstallmentResponse): string {
 
 /** Per-period amount expressed as monthly equivalent. */
 export function normalizeMonthlyAmount(installment: InstallmentResponse): number {
-  const amount = installment.installment_amount
+  const amount = installment.regular_payment_amount
   switch (getFrequency(installment)) {
     case 'weekly':
       return amount * (52 / 12)
@@ -68,24 +68,11 @@ export function remainingPeriods(installment: InstallmentResponse): number {
 
 /** Outstanding face-value cash to be paid (per-period × remaining). */
 export function outstandingAmount(installment: InstallmentResponse): number {
-  if (remainingPeriods(installment) === 0) return 0
-  return Math.max(
-    roundCurrencyAmount(
-      installment.total_amount - installment.installments_paid * installment.installment_amount,
-      installment.currency
-    ),
-    0
-  )
+  return installment.remaining_amount
 }
 
 export function bookedAmount(installment: InstallmentResponse): number {
-  return Math.max(
-    roundCurrencyAmount(
-      installment.total_amount - outstandingAmount(installment),
-      installment.currency
-    ),
-    0
-  )
+  return installment.paid_amount
 }
 
 export function getProgressPercent(installment: InstallmentResponse): number {

@@ -36,6 +36,7 @@ def _access_token(
     issuer: str,
     audience: str = "authenticated",
     expires_at: int | None = None,
+    issued_at: int | None = None,
 ) -> str:
     now = int(time.time())
     return jwt.encode(
@@ -46,7 +47,7 @@ def _access_token(
             "role": "authenticated",
             "email": "j@example.test",
             "exp": expires_at if expires_at is not None else now + 300,
-            "iat": now - 5,
+            "iat": issued_at if issued_at is not None else now - 5,
         },
         private_key,
         algorithm="ES256",
@@ -115,7 +116,8 @@ async def test_supabase_jwt_verifier_rejects_oversized_token_before_parsing(
             "authenticated",
             "kid-1",
             None,
-            int(time.time()) - 30,
+            # Must exceed the clock-skew leeway to count as expired.
+            int(time.time()) - 120,
             "Supabase JWT has expired",
         ),
     ],
@@ -143,6 +145,54 @@ async def test_supabase_jwt_verifier_rejects_invalid_access_tokens(
     )
 
     with pytest.raises(SupabaseJwtError, match=expected):
+        await verifier.verify(token)
+
+
+@pytest.mark.asyncio
+async def test_supabase_jwt_verifier_tolerates_small_clock_skew_on_iat() -> None:
+    """Regression: release smoke 401ed when the CI runner clock trailed Supabase.
+
+    PyJWT >= 2.10 validates ``iat``; a freshly issued token used immediately
+    has ``iat`` "in the future" on a host whose clock runs a few seconds slow.
+    """
+
+    issuer = "https://project-ref.supabase.co/auth/v1"
+    key = _ec_private_key()
+    user_id = str(uuid4())
+    token = _access_token(
+        key,
+        kid="kid-1",
+        subject=user_id,
+        issuer=issuer,
+        issued_at=int(time.time()) + 10,
+    )
+    verifier = SupabaseJwtVerifier(
+        supabase_url="https://project-ref.supabase.co",
+        jwks_fetcher=lambda: {"keys": [_public_jwk(key, kid="kid-1")]},
+    )
+
+    claims = await verifier.verify(token)
+
+    assert claims.subject == user_id
+
+
+@pytest.mark.asyncio
+async def test_supabase_jwt_verifier_rejects_iat_beyond_leeway() -> None:
+    issuer = "https://project-ref.supabase.co/auth/v1"
+    key = _ec_private_key()
+    token = _access_token(
+        key,
+        kid="kid-1",
+        subject=str(uuid4()),
+        issuer=issuer,
+        issued_at=int(time.time()) + 120,
+    )
+    verifier = SupabaseJwtVerifier(
+        supabase_url="https://project-ref.supabase.co",
+        jwks_fetcher=lambda: {"keys": [_public_jwk(key, kid="kid-1")]},
+    )
+
+    with pytest.raises(SupabaseJwtError, match="not yet valid"):
         await verifier.verify(token)
 
 

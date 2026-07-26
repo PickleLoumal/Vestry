@@ -61,6 +61,7 @@ def test_current_open_cycle_advances_on_exact_closing_date() -> None:
 
 def test_build_statement_drafts_starts_new_schedule_after_preserved_closing() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=28,
         payment_due_day=25,
         opening_owed=Decimal("400.00"),
@@ -98,15 +99,15 @@ def test_enumerate_closed_cycles_returns_only_cycles_closed_on_or_before_as_of()
 def test_compute_minimum_payment_unset_rule_defaults_to_full_remaining() -> None:
     # No rule => issuer_default => full remaining (NOT min(balance, fixed)),
     # matching the frontend null -> issuer_default normalization.
-    assert compute_minimum_payment(Decimal("900.00"), Decimal("500.00")) == Decimal(
-        "900.00"
-    )
-    assert compute_minimum_payment(Decimal("300.00"), Decimal("500.00")) == Decimal(
-        "300.00"
-    )
-    assert compute_minimum_payment(Decimal("0.00"), Decimal("500.00")) == Decimal(
-        "0.00"
-    )
+    assert compute_minimum_payment(
+        Decimal("900.00"), Decimal("500.00"), currency="HKD"
+    ) == Decimal("900.00")
+    assert compute_minimum_payment(
+        Decimal("300.00"), Decimal("500.00"), currency="HKD"
+    ) == Decimal("300.00")
+    assert compute_minimum_payment(
+        Decimal("0.00"), Decimal("500.00"), currency="HKD"
+    ) == Decimal("0.00")
 
 
 def test_compute_minimum_payment_issuer_default_pays_full_remaining() -> None:
@@ -115,11 +116,13 @@ def test_compute_minimum_payment_issuer_default_pays_full_remaining() -> None:
         Decimal("900.00"),
         Decimal("0.00"),
         minimum_payment_rule="issuer_default",
+        currency="HKD",
     ) == Decimal("900.00")
     assert compute_minimum_payment(
         Decimal("900.00"),
         Decimal("500.00"),
         minimum_payment_rule="issuer_default",
+        currency="HKD",
     ) == Decimal("900.00")
 
 
@@ -128,11 +131,13 @@ def test_compute_minimum_payment_fixed_amount_caps_at_remaining() -> None:
         Decimal("900.00"),
         Decimal("500.00"),
         minimum_payment_rule="fixed_amount",
+        currency="HKD",
     ) == Decimal("500.00")
     assert compute_minimum_payment(
         Decimal("300.00"),
         Decimal("500.00"),
         minimum_payment_rule="fixed_amount",
+        currency="HKD",
     ) == Decimal("300.00")
 
 
@@ -142,18 +147,21 @@ def test_resolve_payment_amount_modes() -> None:
         custom_amount=None,
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
+        currency="HKD",
     ) == Decimal("500.00")
     assert resolve_payment_amount(
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
+        currency="HKD",
     ) == Decimal("2000.00")
     assert resolve_payment_amount(
         mode="custom",
         custom_amount=Decimal("1234.5"),
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
+        currency="HKD",
     ) == Decimal("1234.50")
 
 
@@ -222,6 +230,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
     assert remaining_statement_due(
         statement_balance=Decimal("2000"),
         paid_amount=Decimal("1700"),
+        currency="HKD",
     ) == Decimal("300.00")
     assert resolve_payment_amount(
         mode="full",
@@ -229,6 +238,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
         paid_amount=Decimal("1700"),
+        currency="HKD",
     ) == Decimal("300.00")
     assert resolve_payment_amount(
         mode="minimum",
@@ -236,6 +246,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
         paid_amount=Decimal("1700"),
+        currency="HKD",
     ) == Decimal("0.00")
     assert resolve_payment_amount(
         mode="custom",
@@ -243,6 +254,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
         paid_amount=Decimal("1700"),
+        currency="HKD",
     ) == Decimal("250.00")
     assert resolve_payment_amount(
         mode="full",
@@ -250,6 +262,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
         paid_amount=Decimal("2000"),
+        currency="HKD",
     ) == Decimal("0.00")
 
 
@@ -258,6 +271,7 @@ def test_classify_payment_over_exact_under() -> None:
         classify_payment(
             paid_amount=Decimal("2000"),
             statement_balance=Decimal("2000"),
+            currency="HKD",
         )
         == "exact"
     )
@@ -265,6 +279,7 @@ def test_classify_payment_over_exact_under() -> None:
         classify_payment(
             paid_amount=Decimal("3000"),
             statement_balance=Decimal("2000"),
+            currency="HKD",
         )
         == "over"
     )
@@ -272,6 +287,7 @@ def test_classify_payment_over_exact_under() -> None:
         classify_payment(
             paid_amount=Decimal("1500"),
             statement_balance=Decimal("2000"),
+            currency="HKD",
         )
         == "under"
     )
@@ -281,16 +297,19 @@ def test_payment_progress_label_reports_overpaid_percent() -> None:
     overpaid = payment_progress(
         paid_amount=Decimal("4558.67"),
         statement_balance=Decimal("2524.38"),
+        currency="HKD",
     )
     paid = payment_progress(
         paid_amount=Decimal("1500.00"),
         statement_balance=Decimal("2000.00"),
+        currency="HKD",
     )
 
     assert (
         payment_progress_label(
             paid_amount=Decimal("4558.67"),
             statement_balance=Decimal("2524.38"),
+            currency="HKD",
         )
         == "81% overpaid"
     )
@@ -302,6 +321,7 @@ def test_payment_progress_label_reports_overpaid_percent() -> None:
         payment_progress_label(
             paid_amount=Decimal("1500.00"),
             statement_balance=Decimal("2000.00"),
+            currency="HKD",
         )
         == "75% paid"
     )
@@ -313,6 +333,7 @@ def test_payment_progress_label_reports_overpaid_percent() -> None:
 
 def test_build_statement_drafts_issuer_default_minimum_is_full_remaining() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=16,
         payment_due_day=8,
         opening_owed=Decimal("1000.00"),
@@ -330,6 +351,7 @@ def test_build_statement_drafts_issuer_default_minimum_is_full_remaining() -> No
 
 def test_build_statement_drafts_carries_unpaid_principal_forward() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=16,
         payment_due_day=8,
         opening_owed=Decimal("1000.00"),
@@ -364,6 +386,7 @@ def test_build_statement_drafts_carries_unpaid_principal_forward() -> None:
 
 def test_build_statement_drafts_can_disable_positive_debt_carry_forward() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=16,
         payment_due_day=8,
         opening_owed=Decimal("1000.00"),
@@ -397,6 +420,7 @@ def test_build_statement_drafts_can_disable_positive_debt_carry_forward() -> Non
 
 def test_build_statement_drafts_separates_cash_payments_and_statement_credits() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=14,
         payment_due_day=8,
         opening_owed=Decimal("0.00"),
@@ -454,6 +478,7 @@ def test_build_statement_drafts_separates_cash_payments_and_statement_credits() 
 
 def test_installment_reclassification_is_not_reported_as_cash_payment() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=14,
         payment_due_day=8,
         opening_owed=Decimal("3000.00"),
@@ -483,6 +508,7 @@ def test_installment_reclassification_is_not_reported_as_cash_payment() -> None:
 
 def test_build_statement_drafts_carries_overpayment_credit_forward() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=16,
         payment_due_day=8,
         opening_owed=Decimal("1000.00"),
@@ -527,6 +553,7 @@ def test_build_statement_drafts_carries_overpayment_credit_forward() -> None:
 
 def test_build_statement_drafts_can_disable_overpaid_credit_carry_forward() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=16,
         payment_due_day=8,
         opening_owed=Decimal("1000.00"),
@@ -567,6 +594,7 @@ def test_build_statement_drafts_can_disable_overpaid_credit_carry_forward() -> N
 
 def test_build_statement_drafts_applies_post_closing_payment_to_previous() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=16,
         payment_due_day=8,
         opening_owed=Decimal("0.00"),
@@ -618,6 +646,7 @@ def test_build_statement_drafts_applies_post_closing_payment_to_previous() -> No
 
 def test_build_statement_drafts_late_payment_settles_carried_prior_statement() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=1,
         payment_due_day=25,
         opening_owed=Decimal("0.00"),
@@ -682,6 +711,7 @@ def test_build_statement_drafts_late_payment_settles_carried_prior_statement() -
 
 def test_build_statement_drafts_manual_close_moves_payment_to_next_cycle() -> None:
     base_kwargs = {
+        "currency": "HKD",
         "statement_day": 14,
         "payment_due_day": 8,
         "opening_owed": Decimal("0.00"),
@@ -736,6 +766,7 @@ def test_build_statement_drafts_manual_close_moves_payment_to_next_cycle() -> No
 
 def test_build_statement_drafts_manual_close_moves_later_charge_to_next_cycle() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=14,
         payment_due_day=8,
         opening_owed=Decimal("0.00"),
@@ -776,6 +807,7 @@ def test_build_statement_drafts_manual_close_moves_later_charge_to_next_cycle() 
 
 def test_build_statement_drafts_manual_close_of_open_cycle_opens_next_cycle() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=14,
         payment_due_day=8,
         opening_owed=Decimal("0.00"),
@@ -820,6 +852,7 @@ def test_build_statement_drafts_charge_in_grace_window_belongs_to_next_cycle() -
     # A purchase dated in [closing, due] is billed by the NEXT cycle, not the
     # one that just closed (spec: billed after grace).
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=16,
         payment_due_day=8,
         opening_owed=Decimal("0.00"),
@@ -850,6 +883,7 @@ def test_build_statement_drafts_charge_in_grace_window_belongs_to_next_cycle() -
 
 def test_merchant_credit_is_not_called_cash_paid() -> None:
     drafts = build_statement_drafts(
+        currency="HKD",
         statement_day=16,
         payment_due_day=8,
         opening_owed=Decimal("0.00"),

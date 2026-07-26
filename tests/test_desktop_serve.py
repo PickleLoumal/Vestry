@@ -6,6 +6,7 @@ import inspect
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 from fastapi import FastAPI
@@ -152,6 +153,10 @@ class TestExportEnvironment:
             "RAG_DB_LOCAL_DSN",
             "VESTRY_SESSION_SECRET",
             "VESTRY_USER_UPLOAD_ROOT",
+            "VESTRY_SCOUT_MEMORY_ROOT",
+            "MPLCONFIGDIR",
+            "MPLBACKEND",
+            "XDG_CACHE_HOME",
         ):
             monkeypatch.delenv(var, raising=False)
 
@@ -167,6 +172,15 @@ class TestExportEnvironment:
         assert os.environ["RAG_DB_LOCAL_DSN"].endswith("/vestry_rag")
         assert os.environ["VESTRY_SESSION_SECRET"]
         assert os.environ["VESTRY_USER_UPLOAD_ROOT"] == str(tmp_path / "uploads")
+        assert os.environ["VESTRY_SCOUT_MEMORY_ROOT"] == str(
+            tmp_path / "scout-memory"
+        )
+        assert os.environ["MPLCONFIGDIR"] == str(tmp_path / "cache" / "matplotlib")
+        assert os.environ["MPLBACKEND"] == "Agg"
+        assert os.environ["XDG_CACHE_HOME"] == str(tmp_path / "cache" / "xdg")
+        assert (tmp_path / "scout-memory").is_dir()
+        assert (tmp_path / "cache" / "matplotlib").is_dir()
+        assert (tmp_path / "cache" / "xdg").is_dir()
 
 
 def test_desktop_startup_guard_rejects_requests_without_cookie(
@@ -194,6 +208,22 @@ def test_desktop_startup_guard_rejects_requests_without_cookie(
         ).status_code
         == 200
     )
+
+
+def test_desktop_app_factory_reuses_the_module_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The desktop factory must not build the full FastAPI graph twice."""
+    application = FastAPI()
+    presentation_app = ModuleType("vestry.presentation.app")
+    presentation_app.app = application
+
+    monkeypatch.setitem(sys.modules, "vestry.presentation.app", presentation_app)
+    monkeypatch.setattr(serve, "_init_sentry", lambda: None)
+    monkeypatch.setenv("VESTRY_DESKTOP_STARTUP_TOKEN", "desktop-secret")
+    monkeypatch.setenv(serve._NO_SPA_ENV, "1")
+
+    assert serve.create_desktop_app() is application
 
 
 def test_failed_migration_restores_pre_migration_snapshot(

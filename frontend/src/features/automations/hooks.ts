@@ -9,12 +9,12 @@ import {
   deleteAutomation,
   getAutomation,
   getAutomationMemory,
+  getUnreadAutomationRunCount,
   inferAutomationGrants,
   listAutomationRuns,
   listAutomationSkills,
   listAutomationToolCapabilities,
   listAutomations,
-  listUnreadAutomationRuns,
   markAutomationRunReviewed,
   pauseAutomation,
   resetAutomationMemory,
@@ -30,7 +30,7 @@ export const automationKeys = {
   detail: (id: string) => [...automationKeys.all, 'detail', id] as const,
   runs: (id: string) => [...automationKeys.all, 'runs', id] as const,
   memory: (id: string) => [...automationKeys.all, 'memory', id] as const,
-  unreadRuns: () => [...automationKeys.all, 'runs', 'unread'] as const,
+  unreadRunCount: () => [...automationKeys.all, 'runs', 'unread-count'] as const,
   skills: () => [...automationKeys.all, 'skills'] as const,
   tools: () => [...automationKeys.all, 'tools'] as const,
 }
@@ -38,7 +38,7 @@ export const automationKeys = {
 async function invalidateAutomationData(queryClient: ReturnType<typeof useQueryClient>) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: automationKeys.list() }),
-    queryClient.invalidateQueries({ queryKey: automationKeys.unreadRuns() }),
+    queryClient.invalidateQueries({ queryKey: automationKeys.unreadRunCount() }),
   ])
 }
 
@@ -57,7 +57,7 @@ export function useAutomations() {
     queryKey: automationKeys.list(),
     queryFn: listAutomations,
     staleTime: 10_000,
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 }
 
@@ -79,7 +79,13 @@ export function useAutomationRuns(automationId: string) {
     queryKey: automationKeys.runs(automationId),
     queryFn: () => listAutomationRuns(automationId),
     enabled: Boolean(automationId),
-    refetchInterval: 15_000,
+    refetchInterval: (query) => {
+      const runs = query.state.data
+      if (runs?.some((run) => run.status === 'queued' || run.status === 'running')) {
+        return 5_000
+      }
+      return runs?.some((run) => run.status === 'needs_approval') ? 15_000 : 60_000
+    },
   })
 }
 
@@ -100,17 +106,17 @@ export function useResetAutomationMemory() {
   })
 }
 
-export function useUnreadAutomationRuns(options?: { refetchInterval?: number | false }) {
+export function useUnreadAutomationRunCount(options?: { refetchInterval?: number | false }) {
   const queryClient = useQueryClient()
   const query = useQuery({
-    queryKey: automationKeys.unreadRuns(),
-    queryFn: listUnreadAutomationRuns,
+    queryKey: automationKeys.unreadRunCount(),
+    queryFn: getUnreadAutomationRunCount,
     staleTime: 5_000,
-    refetchInterval: options?.refetchInterval ?? 15_000,
+    refetchInterval: options?.refetchInterval ?? 30_000,
   })
   useEffect(() => {
     const refreshUnreadRuns = () => {
-      void queryClient.invalidateQueries({ queryKey: automationKeys.unreadRuns() })
+      void queryClient.invalidateQueries({ queryKey: automationKeys.unreadRunCount() })
     }
     window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, refreshUnreadRuns)
     return () => {

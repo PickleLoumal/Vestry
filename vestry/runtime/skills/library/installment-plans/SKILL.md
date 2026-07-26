@@ -34,19 +34,20 @@ Operational protocol for turning an installment intent into one safe `propose_in
 Distinguish **manual plan creation** from **statement-level conversion**:
 
 - **Manual plan creation** — the user is recording a purchase or contract that is repaid in installments (merchant plan, card purchase installment, personal contract).
-- **Statement-level conversion** — the user converts an existing card statement (or part of it) into installments. Capture the statement principal as `conversion_context.statement_amount`; an optional statement date range and note may add context but cannot replace the amount. Then collect `settle_date` and `first_due_date` (plus `first_payment_date` when the first charge should post immediately).
+- **Statement-level conversion** — this is the same create lifecycle with `origin=statement_conversion`, not a separate settle action. Capture the statement principal as `conversion_context.statement_amount`; an optional statement date range and note may add context but cannot replace the amount. `start_date` is always the first contractual due date; add `first_payment_date` only when payment 1 should be posted atomically during creation.
 
 ## Required fields (manual setup)
 
 Manual setup needs all of the following before any proposal:
 
 - `name`
-- contractual `total_amount`
+- `amount_basis`: exactly one of `repayment_total`, `repayment_per_period`, `principal_total`, or `principal_per_period`
+- `amount`, interpreted only according to `amount_basis`
 - `currency`
 - `frequency`
 - `installments_total`
-- regular `installment_amount`
-- `fee_total` or `fee_per_period` when applicable
+- `fee_basis`: `none`, `total`, or `per_period`
+- `fee_amount` when `fee_basis` is `total` or `per_period`
 - first contractual due date as `start_date`
 - `account_id`
 - `category_id`
@@ -56,8 +57,13 @@ If any required field is missing, collect it professionally before calling the t
 
 ## Field semantics and arithmetic
 
-- `original_amount` is the purchase principal; `total_amount` is always the complete contractual cash repayment, so it must equal `original_amount + fee_total`.
-- The regular installment is the currency-rounded `total_amount / installments_total`; the final period absorbs only the minor-unit rounding remainder.
+- `repayment_total` means the user's amount already includes every installment fee. Subtract the derived total fee to obtain principal; never add the fee again.
+- `repayment_per_period` means the user's amount is one ordinary cash payment including its fee. Multiply it by the tenor to obtain total repayment, then subtract total fees for principal.
+- `principal_total` means the user's amount is total principal before fees. Add `fee_total` or `installments_total * fee_per_period` to obtain total repayment.
+- `principal_per_period` means the user's amount is principal in one ordinary period. Multiply it by the tenor, then add either the total fee or the per-period fee across the tenor.
+- `fee_basis` chooses exactly one fee source of truth. `total` means `fee_amount` is the full contractual fee and the final period may absorb its minor-unit remainder; `per_period` means total fee is exactly `fee_amount * installments_total`; `none` means there is no fee.
+- `regular_payment_amount` is optional. Send it only when the user explicitly supplied an ordinary cash payment amount; Vestry uses it as a consistency check, not as another source of truth.
+- Vestry derives canonical principal, total fee, total repayment, and the ordinary cash payment. The final period absorbs only the minor-unit rounding remainder.
 - If the user gives a purchase/signing date instead of the first due date, collect `first_due_date` separately rather than reusing it as `start_date`.
 - When a source transaction or statement conversion already represents the purchase, Vestry enforces `exclude_from_budget=true` and `exclude_from_ei=true` for later principal payments to prevent double counting. An unlinked manual plan keeps scheduled payments in budget and expense/income reporting. Finance fees remain separately recognized expenses.
 - `auto_post=true` makes due periods eligible when the user runs installment auto-post. Do not describe it as an independent background scheduler.

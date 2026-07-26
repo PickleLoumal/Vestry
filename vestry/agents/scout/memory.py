@@ -6,8 +6,10 @@ Implements Semantic Search & RAG capabilities.
 
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import chromadb
@@ -23,11 +25,16 @@ class MemoryItem(BaseModel):
 
 
 class ScoutMemory:
-    def __init__(self, persist_path: str = "./data/chroma_db"):
+    def __init__(self, persist_path: str | Path | None = None):
         """
         Initialize local ChromaDB client.
         """
-        self.client = chromadb.PersistentClient(path=persist_path)
+        configured_path = persist_path or os.environ.get(
+            "VESTRY_SCOUT_MEMORY_ROOT",
+            "./data/chroma_db",
+        )
+        resolved_path = Path(configured_path).expanduser()
+        self.client = chromadb.PersistentClient(path=str(resolved_path))
 
         # Create or get collection
         self.collection = self.client.get_or_create_collection(

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OnboardingGate } from './OnboardingGate'
 import {
   OnboardingPage,
@@ -173,8 +173,13 @@ function renderPage() {
 describe('OnboardingPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubEnv('VITE_ONBOARDING_ENABLED', 'true')
     vi.mocked(onboardingApi.getState).mockResolvedValue(profileState(false))
     vi.mocked(onboardingApi.saveWelcome).mockResolvedValue(profileState(true))
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   it('allows the scaled canvas to pan far enough to reveal its right edge beside chat', () => {

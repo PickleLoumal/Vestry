@@ -5,17 +5,17 @@ import {
   FREQUENCY_ORDER,
   InstallmentCards,
   InstallmentConfirmationSheet,
+  InstallmentCreateForm,
   InstallmentEditDialog,
-  InstallmentSettleForm,
-  type InstallmentSettlePreviewData,
-  type InstallmentSettleRequestInput,
+  type InstallmentPreviewData,
+  type InstallmentPreviewInput,
   InstallmentStatRail,
   daysUntil,
   getFrequency,
+  useCreateInstallment,
   useInstallments,
-  usePreviewInstallmentSettle,
+  usePreviewInstallment,
   useRunInstallmentAutoPost,
-  useSettleInstallment,
   useUpdateInstallment,
 } from '@/components/installments'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
@@ -150,20 +150,25 @@ export function InstallmentsPage() {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [isSheetOpen, setIsSheetOpen] = useState(false)
   const [filter, setFilter] = useState<FilterMode>('active')
-  const [draftRequest, setDraftRequest] = useState<InstallmentSettleRequestInput | null>(null)
-  const [previewData, setPreviewData] = useState<InstallmentSettlePreviewData | null>(null)
+  const [draftRequest, setDraftRequest] = useState<InstallmentPreviewInput | null>(null)
+  const [previewData, setPreviewData] = useState<InstallmentPreviewData | null>(null)
+  const [createIdempotencyKey, setCreateIdempotencyKey] = useState<string | null>(null)
   const [editingInstallment, setEditingInstallment] = useState<InstallmentResponse | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const { data, isLoading, isError } = useInstallments(false)
-  const { data: accountsRes } = useListAccountsAccountsGet()
+  const {
+    data: accountsRes,
+    isLoading: accountsLoading,
+    isError: accountsError,
+  } = useListAccountsAccountsGet()
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
     useReportingCurrency()
   const pageLoading = isLoading || reportingCurrencyLoading || !reportingCurrency
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
-  const previewInstallment = usePreviewInstallmentSettle()
-  const settleInstallment = useSettleInstallment()
+  const previewInstallment = usePreviewInstallment()
+  const createInstallment = useCreateInstallment()
   const updateInstallment = useUpdateInstallment()
   const runAutoPost = useRunInstallmentAutoPost()
 
@@ -220,6 +225,7 @@ export function InstallmentsPage() {
     setActionError(null)
     setDraftRequest(null)
     setPreviewData(null)
+    setCreateIdempotencyKey(null)
     setIsSheetOpen(false)
     setIsFormOpen(true)
   }
@@ -229,14 +235,16 @@ export function InstallmentsPage() {
     setIsSheetOpen(false)
     setDraftRequest(null)
     setPreviewData(null)
+    setCreateIdempotencyKey(null)
   }
 
-  const handlePreview = async (request: InstallmentSettleRequestInput) => {
+  const handlePreview = async (request: InstallmentPreviewInput) => {
     try {
       setActionError(null)
       const preview = await previewInstallment.mutateAsync(request)
       setDraftRequest(request)
       setPreviewData(preview)
+      setCreateIdempotencyKey(`ui:installment:${crypto.randomUUID()}`)
       setIsFormOpen(false)
       setIsSheetOpen(true)
     } catch {
@@ -245,13 +253,16 @@ export function InstallmentsPage() {
   }
 
   const handleConfirm = async () => {
-    if (!draftRequest) return
+    if (!draftRequest || !createIdempotencyKey) return
     try {
       setActionError(null)
-      await settleInstallment.mutateAsync(draftRequest)
+      await createInstallment.mutateAsync({
+        ...draftRequest,
+        idempotency_key: createIdempotencyKey,
+      })
       closeFlow()
     } catch {
-      setActionError('Failed to confirm settlement. Please try again.')
+      setActionError('Failed to create the installment. Retrying is safe.')
     }
   }
 
@@ -322,7 +333,7 @@ export function InstallmentsPage() {
           className="shrink-0 text-zinc-500"
           aria-hidden
         />
-        Settle installment
+        Create installment
       </Button>
     </>
   )
@@ -358,7 +369,7 @@ export function InstallmentsPage() {
               <div className="flex max-w-sm flex-col gap-1.5">
                 <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No installments yet</p>
                 <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
-                  Convert a card statement into a staged payment plan.
+                  Track a purchase or convert a card statement into scheduled payments.
                 </p>
               </div>
               <Button
@@ -375,7 +386,7 @@ export function InstallmentsPage() {
                   className="shrink-0 text-zinc-500"
                   aria-hidden
                 />
-                Settle installment
+                Create installment
               </Button>
             </output>
           ) : (
@@ -454,7 +465,7 @@ export function InstallmentsPage() {
                         group.items,
                         reportingCurrency,
                         fxRates,
-                        (plan) => plan.installment_amount,
+                        (plan) => plan.regular_payment_amount,
                         (plan) => plan.currency
                       )
 
@@ -500,9 +511,11 @@ export function InstallmentsPage() {
         </main>
       </div>
 
-      <InstallmentSettleForm
+      <InstallmentCreateForm
         open={isFormOpen}
         accounts={accounts}
+        accountsLoading={accountsLoading}
+        accountsError={accountsError}
         categories={categories}
         initialValue={draftRequest}
         isPreviewPending={previewInstallment.isPending}
@@ -518,7 +531,7 @@ export function InstallmentsPage() {
         accountLabel={previewAccountLabel}
         categoryLabel={previewCategoryLabel}
         submitError={isSheetOpen ? actionError : null}
-        isSubmitting={settleInstallment.isPending}
+        isSubmitting={createInstallment.isPending}
         onBack={() => {
           setIsSheetOpen(false)
           setIsFormOpen(true)
@@ -537,6 +550,7 @@ export function InstallmentsPage() {
         open={editingInstallment !== null}
         installment={editingInstallment}
         isSubmitting={updateInstallment.isPending}
+        submitError={editingInstallment ? actionError : null}
         onOpenChange={(open) => {
           if (!open) {
             setEditingInstallment(null)

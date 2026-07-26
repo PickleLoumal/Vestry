@@ -644,17 +644,23 @@ def get_automation_service():
     from vestry.automation.service import AutomationService
     from vestry.config import get_settings
 
+    def capability_catalog():
+        from vestry.orchestrator.automation_capabilities import (
+            build_automation_capability_catalog,
+        )
+
+        return build_automation_capability_catalog(
+            get_tool_definition_registry().tool_defs
+        )
+
     memory = get_memory_service()
     if memory is None:
         return None
     return AutomationService(
         store=PostgresAutomationStore(memory=memory),
-        session_registrar=memory.register_session,
         session_read_service=get_session_read_state_service(),
         memory_store=AutomationMemoryStore(root=get_settings().automation_root),
-        capability_names_provider=lambda: (
-            tool.name for tool in get_tool_definition_registry().tool_defs
-        ),
+        capability_catalog_provider=capability_catalog,
     )
 
 

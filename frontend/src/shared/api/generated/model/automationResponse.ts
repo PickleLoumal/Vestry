@@ -27,4 +27,5 @@ export interface AutomationResponse {
   pause_reason: AutomationResponsePauseReason
   created_at: string
   updated_at: string
+  readonly trigger_summary: string
 }

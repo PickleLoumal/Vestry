@@ -1,9 +1,8 @@
 import { Button } from '@/components/ui/Button'
-import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
-import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import {
   Delete02Icon,
@@ -16,7 +15,6 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useMemo, useState } from 'react'
-import { automationScheduleLabel } from './AutomationCard'
 import type { Automation, AutomationStatus } from './types'
 
 type RosterFilter = 'all' | 'active' | 'paused'
@@ -183,7 +181,6 @@ function AutomationRosterRow({
   onSelect,
   ...actionProps
 }: AutomationRosterRowProps) {
-  const profileTimezone = useProfileTimezone()
   const nextRun = relativeNextRun(automation.next_run_at)
   return (
     <div
@@ -207,7 +204,7 @@ function AutomationRosterRow({
             {automation.name}
           </span>
           <span className="mt-0.5 block truncate text-[12px] leading-4 text-zinc-400">
-            {automationScheduleLabel(automation, profileTimezone)}
+            {automation.trigger_summary}
             {nextRun && automation.status === 'active' ? ` · Next run ${nextRun}` : ''}
           </span>
         </span>

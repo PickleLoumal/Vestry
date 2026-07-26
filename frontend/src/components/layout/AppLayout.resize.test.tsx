@@ -5,12 +5,22 @@ import { AppLayout } from './AppLayout'
 
 vi.mock('@/contexts/UserAuthContext', () => ({
   useUserAuth: () => ({
-    me: { id: 'user-1', username: 'jiajun', displayName: 'JIAJUN', isAdmin: false },
+    me: {
+      id: 'user-1',
+      username: 'jiajun',
+      displayName: 'JIAJUN',
+      isAdmin: false,
+      timezone: 'Asia/Hong_Kong',
+    },
   }),
 }))
 
 vi.mock('@/features/automations/hooks', () => ({
-  useUnreadAutomationRuns: () => ({ data: [] }),
+  useUnreadAutomationRunCount: () => ({ data: 0, dataUpdatedAt: 0 }),
+}))
+
+vi.mock('@/hooks/useCuratedMemory', () => ({
+  useDreamProfileStatus: () => ({ data: null }),
 }))
 
 vi.mock('@/hooks/useLocalDateKey', () => ({
@@ -34,6 +44,10 @@ vi.mock('@/shared/api/runtime', async (importOriginal) => ({
 
 vi.mock('@/components/layout/AppLayoutSpendToolbar', () => ({
   AppLayoutSpendToolbar: () => null,
+}))
+
+vi.mock('@/components/dev/PerformanceMonitor', () => ({
+  PerformanceMonitor: () => null,
 }))
 
 let routeRenderCount = 0

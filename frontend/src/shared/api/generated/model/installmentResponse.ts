@@ -5,41 +5,62 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { InstallmentResponseOriginalAmount } from './installmentResponseOriginalAmount'
+import type { InstallmentResponseFeeAmount } from './installmentResponseFeeAmount'
 import type { InstallmentResponseFrequency } from './installmentResponseFrequency'
+import type { InstallmentResponsePrincipalTotal } from './installmentResponsePrincipalTotal'
+import type { InstallmentResponseFinalPaymentAmount } from './installmentResponseFinalPaymentAmount'
 import type { InstallmentResponseNextDueDate } from './installmentResponseNextDueDate'
 import type { InstallmentResponseCategoryId } from './installmentResponseCategoryId'
 import type { InstallmentResponseSourceTransactionId } from './installmentResponseSourceTransactionId'
+import type { InstallmentResponseOriginMetadata } from './installmentResponseOriginMetadata'
+import type { InstallmentResponseProgressBasis } from './installmentResponseProgressBasis'
+import type { InstallmentResponseStatus } from './installmentResponseStatus'
+import type { InstallmentResponseRepairReason } from './installmentResponseRepairReason'
 import type { InstallmentResponseNotes } from './installmentResponseNotes'
+import type { InstallmentResponseAdjustmentTransactionId } from './installmentResponseAdjustmentTransactionId'
+import type { InstallmentResponseFirstPaymentTransactionId } from './installmentResponseFirstPaymentTransactionId'
 import type { InstallmentResponseTransactionId } from './installmentResponseTransactionId'
 import type { InstallmentResponsePaymentDate } from './installmentResponsePaymentDate'
+import type { InstallmentResponsePaymentAmount } from './installmentResponsePaymentAmount'
 
-/**
- * Installment response payload.
- */
 export interface InstallmentResponse {
   id: string
   name: string
-  total_amount: number
-  original_amount?: InstallmentResponseOriginalAmount
+  amount_basis: string
+  amount: number
+  fee_basis: string
+  fee_amount?: InstallmentResponseFeeAmount
   currency: string
-  frequency?: InstallmentResponseFrequency
+  frequency: InstallmentResponseFrequency
   installments_total: number
   installments_paid: number
-  installment_amount: number
-  fee_total?: number
-  fee_per_period?: number
+  repayment_total: number
+  principal_total: InstallmentResponsePrincipalTotal
+  fee_total: number
+  fee_per_period: number
+  regular_payment_amount: number
+  final_payment_amount: InstallmentResponseFinalPaymentAmount
+  paid_amount: number
+  remaining_amount: number
   start_date: string
   next_due_date?: InstallmentResponseNextDueDate
   account_id: string
   category_id?: InstallmentResponseCategoryId
   tags?: string[]
   source_transaction_id?: InstallmentResponseSourceTransactionId
-  status?: string
-  auto_post?: boolean
-  exclude_from_budget?: boolean
-  exclude_from_ei?: boolean
+  origin: string
+  origin_metadata?: InstallmentResponseOriginMetadata
+  progress_basis: InstallmentResponseProgressBasis
+  contract_version: number
+  status: InstallmentResponseStatus
+  repair_reason?: InstallmentResponseRepairReason
+  auto_post: boolean
+  exclude_from_budget: boolean
+  exclude_from_ei: boolean
   notes?: InstallmentResponseNotes
+  adjustment_transaction_id?: InstallmentResponseAdjustmentTransactionId
+  first_payment_transaction_id?: InstallmentResponseFirstPaymentTransactionId
   transaction_id?: InstallmentResponseTransactionId
   payment_date?: InstallmentResponsePaymentDate
+  payment_amount?: InstallmentResponsePaymentAmount
 }

@@ -75,7 +75,7 @@ async def test_tool_error_is_activity_until_the_chat_reports_terminal_status() -
     await listener(record)
 
     service.handle_chat_runtime_event.assert_not_awaited()
-    service.touch_attempt.assert_awaited_once()
+    service.touch_attempt.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -103,17 +103,13 @@ async def test_normal_chat_event_does_not_touch_automation_store() -> None:
 
 
 @pytest.mark.asyncio
-async def test_persisted_automation_activity_renews_the_attempt_lease() -> None:
+async def test_persisted_activity_leaves_lease_to_the_dedicated_heartbeat() -> None:
     service = SimpleNamespace(
         handle_chat_runtime_event=AsyncMock(),
         touch_attempt=AsyncMock(return_value=True),
     )
     now = datetime(2026, 7, 10, 0, 2, tzinfo=UTC)
-    listener = build_automation_event_listener(
-        service,
-        clock=lambda: now,
-        lease_duration=timedelta(minutes=5),
-    )
+    listener = build_automation_event_listener(service)
     record = ChatRunEventRecord(
         global_seq=2,
         run_id="automation-attempt:attempt-1",
@@ -127,11 +123,7 @@ async def test_persisted_automation_activity_renews_the_attempt_lease() -> None:
 
     await listener(record)
 
-    service.touch_attempt.assert_awaited_once_with(
-        chat_run_id=record.run_id,
-        now=now,
-        lease_expires_at=now + timedelta(minutes=5),
-    )
+    service.touch_attempt.assert_not_awaited()
     service.handle_chat_runtime_event.assert_not_awaited()
 
 

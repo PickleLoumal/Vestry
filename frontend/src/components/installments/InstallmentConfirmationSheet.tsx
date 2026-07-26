@@ -9,28 +9,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 
-import type { InstallmentSettlePreviewData, InstallmentSettleRequestInput } from './api'
-import { currencyMinorUnits, deriveFeeAllocationPreview } from './installmentPolicy'
+import type { InstallmentPreviewData, InstallmentPreviewInput } from './api'
+import { currencyMinorUnits } from './installmentPolicy'
 
 function formatMoney(amount: number, currency: string): string {
-  const fractionDigits = currencyMinorUnits(currency)
+  const digits = currencyMinorUnits(currency)
   return new Intl.NumberFormat('en-HK', {
     style: 'currency',
     currency,
     currencyDisplay: 'narrowSymbol',
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   }).format(amount)
 }
 
-function formatDateLabel(value?: string | null): string {
+function formatDate(value?: string | null): string {
   if (!value) return '—'
   const parsed = new Date(`${value}T00:00:00`)
   if (Number.isNaN(parsed.getTime())) return value
-
   return new Intl.DateTimeFormat('en-HK', {
     year: 'numeric',
     month: 'short',
@@ -38,31 +36,19 @@ function formatDateLabel(value?: string | null): string {
   }).format(parsed)
 }
 
-function formatFrequencyLabel(value?: string | null): string {
-  if (value === 'weekly') return 'Weekly'
-  if (value === 'yearly') return 'Yearly'
-  return 'Monthly'
-}
-
-function SummaryRow({
-  label,
-  value,
-}: {
-  label: string
-  value: string
-}) {
+function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-6 border-b border-zinc-100 py-3 last:border-b-0">
       <span className="text-[11px] font-medium tracking-tight text-zinc-500">{label}</span>
-      <span className="max-w-[60%] text-right text-sm text-zinc-900">{value}</span>
+      <span className="max-w-[62%] text-right text-sm text-zinc-900">{value}</span>
     </div>
   )
 }
 
 interface InstallmentConfirmationSheetProps {
   open: boolean
-  preview: InstallmentSettlePreviewData | null
-  draft: InstallmentSettleRequestInput | null
+  preview: InstallmentPreviewData | null
+  draft: InstallmentPreviewInput | null
   accountLabel?: string
   categoryLabel?: string
   submitError?: string | null
@@ -85,27 +71,17 @@ export function InstallmentConfirmationSheet({
   onOpenChange,
 }: InstallmentConfirmationSheetProps) {
   if (!preview || !draft) return null
-
-  const summary = preview.summary
-  const feeMode =
-    draft.fee_total != null ? 'fee_total' : draft.fee_per_period != null ? 'fee_per_period' : 'none'
-  const feePreview = deriveFeeAllocationPreview({
-    feeMode,
-    installmentsTotal: summary.installments_total,
-    feeTotal: String(summary.fee_total ?? ''),
-    feePerPeriod: String(summary.fee_per_period ?? ''),
-    currency: summary.currency,
-  })
-  const headlineTone = preview.record_first_payment
-    ? 'The first period will be posted immediately at settle.'
-    : 'This action only creates the installment setup. The first charge stays pending.'
+  const { summary, schedule } = preview
+  const recordsFirstPayment = Boolean(summary.first_payment_date)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[94vh] max-w-5xl overflow-y-auto border-0 bg-transparent p-0 shadow-none font-sans tracking-[-0.01em]">
         <DialogHeader className="sr-only">
-          <DialogTitle>Installment confirmation sheet</DialogTitle>
-          <DialogDescription>Review the settlement snapshot before confirming.</DialogDescription>
+          <DialogTitle>Installment contract preview</DialogTitle>
+          <DialogDescription>
+            Review the backend-derived accounting contract before creation.
+          </DialogDescription>
         </DialogHeader>
 
         <Card className="bg-white shadow-none">
@@ -113,27 +89,17 @@ export function InstallmentConfirmationSheet({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="max-w-3xl space-y-3">
                 <CardTitle className="text-3xl font-semibold tracking-tight text-zinc-900">
-                  Confirmation sheet
+                  Contract preview
                 </CardTitle>
                 <p className="text-sm text-zinc-500">
-                  Check the posting decision, fee treatment, and schedule before creating the
-                  installment contract.
+                  These figures come from the backend contract and are the values that will be
+                  persisted.
                 </p>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="border-zinc-200 bg-white text-zinc-600">
-                  Immutable snapshot
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className={
-                    preview.record_first_payment
-                      ? 'border-zinc-900 bg-zinc-900 text-white'
-                      : 'border-zinc-200 bg-zinc-50 text-zinc-600'
-                  }
-                >
-                  {preview.record_first_payment ? 'Setup + first payment' : 'Setup only'}
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="outline">Contract v2</Badge>
+                <Badge variant="outline">
+                  {recordsFirstPayment ? 'Create + payment 1' : 'Create only'}
                 </Badge>
               </div>
             </div>
@@ -141,192 +107,127 @@ export function InstallmentConfirmationSheet({
 
           <CardContent className="space-y-8">
             {submitError && (
-              <Alert variant="destructive" className="border-red-200 bg-red-50 text-red-700">
-                <AlertTitle>Unable to confirm</AlertTitle>
+              <Alert variant="destructive">
+                <AlertTitle>Unable to create</AlertTitle>
                 <AlertDescription>{submitError}</AlertDescription>
               </Alert>
             )}
 
             <Alert className="border-zinc-200 bg-zinc-50 text-zinc-900">
-              <AlertTitle className="text-zinc-900">Settlement decision</AlertTitle>
-              <AlertDescription className="text-zinc-600">{headlineTone}</AlertDescription>
-            </Alert>
-
-            <Alert className="border-zinc-200 bg-white text-zinc-900">
-              <AlertTitle className="text-zinc-900">Analytics policy</AlertTitle>
+              <AlertTitle>Amount interpretation</AlertTitle>
               <AlertDescription className="text-zinc-600">
-                The original purchase remains counted. Balance adjustments and future principal
-                charges are excluded; finance fees remain separately recognized expenses.
+                {summary.amount_basis === 'repayment_total'
+                  ? 'The supplied amount is the final repayment total and already includes every fee.'
+                  : summary.amount_basis === 'principal_total'
+                    ? 'The supplied amount is total principal; fees are added to derive repayment.'
+                    : summary.amount_basis === 'repayment_per_period'
+                      ? 'The supplied amount is one cash payment with fees included.'
+                      : 'The supplied amount is one period of principal; fees are added separately.'}
               </AlertDescription>
             </Alert>
 
-            <div className="grid gap-4 md:grid-cols-4">
-              <div className="rounded-2xl border border-zinc-100 p-4">
-                <p className="text-[11px] font-medium tracking-tight text-zinc-500">Total</p>
-                <p className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-                  {formatMoney(summary.total_amount, summary.currency)}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-100 p-4">
-                <p className="text-[11px] font-medium tracking-tight text-zinc-500">Per period</p>
-                <p className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-                  {formatMoney(summary.installment_amount, summary.currency)}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-100 p-4">
-                <p className="text-[11px] font-medium tracking-tight text-zinc-500">
-                  Installments paid after settle
-                </p>
-                <p className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-                  {preview.installments_paid_after_settle} / {summary.installments_total}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-100 p-4">
-                <p className="text-[11px] font-medium tracking-tight text-zinc-500">
-                  Next due date
-                </p>
-                <p className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900">
-                  {formatDateLabel(preview.next_due_date ?? summary.next_due_date)}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr]">
-              <section className="space-y-4">
-                <div className="space-y-1">
-                  <h3 className="text-lg font-semibold tracking-tight text-zinc-900">Snapshot</h3>
-                  <p className="text-sm text-zinc-500">
-                    These values are frozen into the confirmation record when you confirm.
+            <div className="grid gap-4 md:grid-cols-5">
+              {[
+                ['Repayment', summary.repayment_total],
+                ['Principal', summary.principal_total],
+                ['Total fee', summary.fee_total],
+                ['Regular payment', summary.regular_payment_amount],
+                ['Final payment', summary.final_payment_amount],
+              ].map(([label, amount]) => (
+                <div key={String(label)} className="rounded-2xl border border-zinc-100 p-4">
+                  <p className="text-[11px] font-medium text-zinc-500">{label}</p>
+                  <p className="mt-2 text-xl font-semibold text-zinc-900 tabular-nums">
+                    {formatMoney(Number(amount), summary.currency)}
                   </p>
                 </div>
+              ))}
+            </div>
 
+            <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr]">
+              <section className="space-y-4">
+                <div>
+                  <h3 className="text-lg font-semibold text-zinc-900">Contract</h3>
+                  <p className="text-sm text-zinc-500">Source semantics and posting policy.</p>
+                </div>
                 <div className="rounded-2xl border border-zinc-100 px-5">
                   <SummaryRow label="Name" value={summary.name} />
                   <SummaryRow label="Account" value={accountLabel ?? summary.account_id} />
                   <SummaryRow label="Category" value={categoryLabel ?? 'Uncategorized'} />
-                  <SummaryRow label="Frequency" value={formatFrequencyLabel(summary.frequency)} />
+                  <SummaryRow label="Origin" value={summary.origin.replaceAll('_', ' ')} />
                   <SummaryRow label="Tenor" value={`${summary.installments_total} periods`} />
-                  <SummaryRow label="Settle date" value={formatDateLabel(summary.settle_date)} />
+                  <SummaryRow label="First due" value={formatDate(summary.start_date)} />
+                  <SummaryRow label="Next due" value={formatDate(summary.next_due_date)} />
                   <SummaryRow
-                    label="First due date"
-                    value={formatDateLabel(summary.first_due_date)}
+                    label="Record payment 1"
+                    value={formatDate(summary.first_payment_date)}
                   />
                   <SummaryRow
-                    label="First payment date"
-                    value={formatDateLabel(summary.first_payment_date)}
-                  />
-                  <SummaryRow
-                    label="Auto post"
-                    value={summary.auto_post ? 'Enabled' : 'Disabled'}
-                  />
-                  <SummaryRow
-                    label="Fee mode"
+                    label="Fee input"
                     value={
-                      feeMode === 'fee_total'
-                        ? 'Total fee input'
-                        : feeMode === 'fee_per_period'
-                          ? 'Per-period fee input'
-                          : 'No fee'
+                      summary.fee_basis === 'none'
+                        ? 'No fee'
+                        : `${summary.fee_basis.replace('_', ' ')} · ${formatMoney(
+                            Number(summary.fee_amount),
+                            summary.currency
+                          )}`
                     }
                   />
+                  <SummaryRow label="Auto post" value={summary.auto_post ? 'Enabled' : 'Disabled'} />
                   <SummaryRow
-                    label="Derived fee per period"
-                    value={formatMoney(feePreview.derivedFeePerPeriod, summary.currency)}
-                  />
-                  <SummaryRow
-                    label="Last period fee"
-                    value={formatMoney(feePreview.lastPeriodFee, summary.currency)}
-                  />
-                  <SummaryRow
-                    label="Future principal excluded"
-                    value={summary.exclude_from_budget || summary.exclude_from_ei ? 'Yes' : 'No'}
-                  />
-                  <SummaryRow
-                    label="Source transaction"
-                    value={draft.source_transaction_id ?? '—'}
-                  />
-                  <SummaryRow
-                    label="Statement amount"
+                    label="Statement principal"
                     value={
                       summary.conversion_context?.statement_amount != null
-                        ? formatMoney(summary.conversion_context.statement_amount, summary.currency)
+                        ? formatMoney(
+                            Number(summary.conversion_context.statement_amount),
+                            summary.currency
+                          )
                         : '—'
                     }
-                  />
-                  <SummaryRow
-                    label="Statement period"
-                    value={
-                      summary.conversion_context?.statement_period_start ||
-                      summary.conversion_context?.statement_period_end
-                        ? `${formatDateLabel(summary.conversion_context?.statement_period_start)} to ${formatDateLabel(summary.conversion_context?.statement_period_end)}`
-                        : '—'
-                    }
-                  />
-                  <SummaryRow
-                    label="Statement note"
-                    value={summary.conversion_context?.statement_note ?? '—'}
                   />
                   <SummaryRow label="Notes" value={summary.notes ?? '—'} />
                 </div>
               </section>
 
               <section className="space-y-4">
-                <div className="space-y-1">
-                  <h3 className="text-lg font-semibold tracking-tight text-zinc-900">Timeline</h3>
+                <div>
+                  <h3 className="text-lg font-semibold text-zinc-900">Authoritative schedule</h3>
                   <p className="text-sm text-zinc-500">
-                    Preview of the installment cadence and the fee-bearing charge schedule the
-                    backend will create.
+                    Principal and fee are shown separately; the final period absorbs rounding.
                   </p>
                 </div>
-
-                <div className="rounded-2xl border border-zinc-100 p-4">
-                  <div className="space-y-3">
-                    {preview.timeline.map((entry, index) => (
-                      <div
-                        key={`${entry.sequence}-${entry.due_date}`}
-                        className="rounded-xl bg-zinc-50 p-4"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-semibold text-zinc-900">
-                                Period {entry.sequence}
-                              </span>
-                              {entry.recorded_at_settle && (
-                                <Badge
-                                  variant="outline"
-                                  className="border-zinc-200 bg-white text-zinc-600"
-                                >
-                                  Recorded at settle
-                                </Badge>
-                              )}
-                            </div>
-                            <p className="text-sm text-zinc-500">
-                              Due {formatDateLabel(entry.due_date)}
-                            </p>
-                          </div>
-
-                          <p className="text-base font-semibold text-zinc-900 tabular-nums">
-                            {formatMoney(entry.amount, entry.currency)}
-                          </p>
-                        </div>
-
-                        {index < preview.timeline.length - 1 && (
-                          <Separator className="mt-4 bg-zinc-100" />
-                        )}
+                <div className="space-y-2 rounded-2xl border border-zinc-100 p-4">
+                  {schedule.map((entry) => (
+                    <div
+                      key={entry.sequence}
+                      className="grid grid-cols-[auto_1fr_auto] items-center gap-4 rounded-xl bg-zinc-50 p-4"
+                    >
+                      <Badge variant="outline">{entry.sequence}</Badge>
+                      <div>
+                        <p className="text-sm font-medium text-zinc-900">
+                          {formatDate(entry.due_date)}
+                        </p>
+                        <p className="text-xs text-zinc-500">
+                          Principal {formatMoney(entry.principal, entry.currency)} · Fee{' '}
+                          {formatMoney(entry.fee, entry.currency)}
+                        </p>
                       </div>
-                    ))}
-                  </div>
+                      <div className="text-right">
+                        <p className="font-semibold text-zinc-900 tabular-nums">
+                          {formatMoney(entry.total, entry.currency)}
+                        </p>
+                        <p className="text-xs text-zinc-500">
+                          {entry.progress.replaceAll('_', ' ')}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </section>
             </div>
           </CardContent>
 
           <CardFooter className="justify-end gap-3 pt-2">
-            <Button type="button" variant="ghost" onClick={onBack} className="shadow-none">
+            <Button type="button" variant="ghost" onClick={onBack}>
               Back
             </Button>
             <Button
@@ -334,15 +235,14 @@ export function InstallmentConfirmationSheet({
               onClick={onConfirm}
               disabled={isSubmitting}
               aria-busy={isSubmitting}
-              className="shadow-none"
             >
               {isSubmitting ? (
                 <>
                   <Spinner data-icon="inline-start" className="text-primary-foreground" />
-                  Confirming...
+                  Creating…
                 </>
               ) : (
-                'Confirm settlement'
+                'Create installment'
               )}
             </Button>
           </CardFooter>

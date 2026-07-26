@@ -23,7 +23,7 @@ vi.mock('@/hooks/useCuratedMemory', () => ({
 }))
 
 vi.mock('@/features/automations/hooks', () => ({
-  useUnreadAutomationRuns: () => ({ data: [], dataUpdatedAt: 0 }),
+  useUnreadAutomationRunCount: () => ({ data: 0, dataUpdatedAt: 0 }),
 }))
 
 vi.mock('@/hooks/useLocalDateKey', () => ({
@@ -147,7 +147,7 @@ describe('AppLayout chat session navigation', () => {
     expect(tagSectionHeading).toHaveClass('mb-1')
 
     const popover = screen.getByText('Group').closest('[data-state="open"]')
-    expect(popover).toHaveClass('w-[174px]', 'rounded-[14px]', 'px-3', 'py-2.5')
+    expect(popover).toHaveClass('w-[174px]', 'rounded-[14px]', 'px-3', 'pt-2', 'pb-1')
     const separators = popover?.querySelectorAll('.h-px') ?? []
     expect(separators).toHaveLength(2)
     for (const separator of separators) {
@@ -158,19 +158,19 @@ describe('AppLayout chat session navigation', () => {
       '-mx-2',
       'h-7',
       'w-[calc(100%+1rem)]',
-      'rounded-[8px]',
+      'rounded-[10px]',
       'px-2',
       'text-[13px]'
     )
     const selectedDateCheck = selectedDate.querySelector('svg')
-    expect(selectedDate.firstElementChild).toHaveClass('w-5')
+    expect(selectedDateCheck?.parentElement).toHaveClass('w-3.5')
     expect(selectedDateCheck).toHaveAttribute('width', '14')
     expect(selectedDateCheck).toHaveAttribute('height', '14')
     expect(selectedDateCheck?.querySelector('path')).toHaveAttribute(
       'd',
       'M2 8.5L6.25 13.25L15.5 3.25'
     )
-    expect(selectedDate.firstElementChild).toContainElement(selectedDateCheck)
+    expect(selectedDateCheck?.parentElement).toContainElement(selectedDateCheck)
 
     fireEvent.click(screen.getByRole('button', { name: 'None' }))
     expect(controls).toHaveAttribute('aria-expanded', 'false')

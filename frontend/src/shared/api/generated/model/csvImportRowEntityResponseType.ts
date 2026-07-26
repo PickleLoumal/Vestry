@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type CsvImportRowEntityResponseType = 'income' | 'expense' | null
+export type CsvImportRowEntityResponseType = 'expense' | 'income' | null

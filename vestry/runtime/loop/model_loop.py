@@ -1093,7 +1093,7 @@ class ModelToolLoop:
             )
         else:
             tool_pool = assemble_tool_pool(
-                ToolRegistry(tool_defs=self._tool_registry.tool_defs),
+                self._capability_registry,
                 self._resolved_request_ctx(),
             )
             resolved_tools = list(tool_pool.rendered_tools)
@@ -1317,9 +1317,10 @@ class ModelToolLoop:
                 "error_code": "evidence_alias_is_not_tool_result_reference",
                 "summary": (
                     "Tool result fetch rejected an evidence alias. Evidence aliases "
-                    "(e_...) bind answer facts and cannot be fetched. Use only a tr_... "
-                    "id from a prior tool_result_reference payload; for transaction "
-                    "pages, call ledger_transactions_query with pagination.next_cursor."
+                    "(e_...) bind answer facts and cannot be fetched. Use only a "
+                    "tr_... id from a prior tool_result_reference payload; for "
+                    "transaction pages, call ledger_transactions_query with "
+                    "pagination.next_cursor."
                 ),
                 "reference_id": reference_id,
             }

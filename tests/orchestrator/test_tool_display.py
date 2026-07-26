@@ -12,7 +12,11 @@ from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 def _tool_def(*, display: ToolDisplaySpec) -> ToolDef:
     return ToolDef(
         name="example_tool",
-        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
         handler=None,
         description_builder="Example tool.",
         display=display,
@@ -46,6 +50,44 @@ def test_build_tool_result_display_omits_invalid_artifact_reference_kind() -> No
         "summary": "Cached deep scan",
         "fetch_tool_name": "tool_result_fetch",
     }
+
+
+def test_unknown_tool_resolution_error_stays_renderable() -> None:
+    call_display = build_tool_call_display(
+        None,
+        tool_name="retired_tool",
+        arguments={},
+    )
+    result_display = build_tool_result_display(
+        None,
+        tool_name="retired_tool",
+        summary="Unknown tool 'retired_tool'.",
+        output={
+            "error": True,
+            "kind": "tool_invocation_resolution_error",
+            "code": "unknown_tool",
+        },
+        status="error",
+    )
+
+    assert call_display == {
+        "schema_version": 2,
+        "user_facing_name": "retired_tool",
+        "group": "runtime",
+        "capability_kind": "command",
+        "interaction_kind": "none",
+        "activity_surface": "work",
+        "result_surface": "work",
+        "collapse_kind": "default",
+        "result_kind": "text",
+        "transparent_wrapper": False,
+        "render_grouped": False,
+        "state": "running",
+        "label": "Calling retired_tool",
+    }
+    assert result_display["state"] == "error"
+    assert result_display["label"] == "Unknown tool 'retired_tool'."
+    assert result_display["capability_kind"] == "command"
 
 
 def test_build_tool_call_display_skill_uses_skill_id_in_row_title() -> None:
@@ -92,7 +134,7 @@ def test_tool_display_exposes_typed_activity_and_interaction_ownership() -> None
     assert display["result_surface"] == "answer_body"
 
 
-def test_build_tool_result_display_skill_success_uses_manifest_title_and_omits_label() -> None:
+def test_skill_success_display_uses_manifest_title_and_omits_label() -> None:
     display = build_tool_result_display(
         _tool_def(
             display=ToolDisplaySpec(

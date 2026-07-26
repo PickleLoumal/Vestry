@@ -87,6 +87,10 @@ class AutomationEventOutboxModel(Base):
     attempt_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -236,7 +240,6 @@ class CreditCardProfileModel(Base):
     credit_limit: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
     statement_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
     payment_due_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    grace_period_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     autopay_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
     minimum_payment_rule: Mapped[str | None] = mapped_column(String(64), nullable=True)
     minimum_payment_fixed_amount: Mapped[Decimal | None] = mapped_column(
@@ -1068,12 +1071,14 @@ class InstallmentModel(Base):
     __tablename__ = "installments"
     __table_args__ = (
         CheckConstraint(
-            "total_amount > 0 AND original_amount > 0 "
-            "AND installment_amount > 0 AND COALESCE(fee_total, 0) >= 0 "
-            "AND COALESCE(fee_per_period, 0) >= 0",
+            "total_amount > 0 AND installment_amount > 0 "
+            "AND (status = 'needs_repair' OR "
+            "(original_amount > 0 AND COALESCE(fee_total, 0) >= 0 "
+            "AND COALESCE(fee_per_period, 0) >= 0))",
             name="ck_installments_amounts_valid",
         ),
         CheckConstraint(
+            "status = 'needs_repair' OR "
             "total_amount = original_amount + COALESCE(fee_total, 0)",
             name="ck_installments_contract_total",
         ),
@@ -1087,7 +1092,7 @@ class InstallmentModel(Base):
             name="ck_installments_frequency_valid",
         ),
         CheckConstraint(
-            "status IN ('active', 'completed', 'cancelled')",
+            "status IN ('active', 'completed', 'cancelled', 'needs_repair')",
             name="ck_installments_status_valid",
         ),
         CheckConstraint(
@@ -1095,15 +1100,43 @@ class InstallmentModel(Base):
             "AND next_due_date IS NOT NULL) OR "
             "(status = 'completed' AND installments_paid = installments_total "
             "AND next_due_date IS NULL) OR "
-            "(status = 'cancelled' AND next_due_date IS NULL)",
+            "(status = 'cancelled' AND next_due_date IS NULL) OR "
+            "(status = 'needs_repair' AND installments_paid < installments_total "
+            "AND next_due_date IS NOT NULL)",
             name="ck_installments_status_progress_consistent",
         ),
+        CheckConstraint(
+            "amount_basis IN ('repayment_total', 'repayment_per_period', "
+            "'principal_total', 'principal_per_period', 'legacy_unclassified')",
+            name="ck_installments_amount_basis_valid",
+        ),
+        CheckConstraint(
+            "fee_basis IN ('none', 'total', 'per_period', 'legacy_unclassified')",
+            name="ck_installments_fee_basis_valid",
+        ),
+        CheckConstraint(
+            "origin IN ('manual', 'conversation', 'statement_conversion', "
+            "'onboarding', 'csv_import', 'legacy_import')",
+            name="ck_installments_origin_valid",
+        ),
+        CheckConstraint(
+            "progress_basis IN ('posted_transactions', 'historical_reported')",
+            name="ck_installments_progress_basis_valid",
+        ),
+        CheckConstraint(
+            "contract_version >= 2",
+            name="ck_installments_contract_version_valid",
+        ),
+        CheckConstraint(
+            "idempotency_key IS NULL OR btrim(idempotency_key) <> ''",
+            name="ck_installments_idempotency_key_not_blank",
+        ),
         Index(
-            "ux_installments_ledger_onboarding_idempotency",
+            "ux_installments_ledger_idempotency",
             "ledger_id",
-            "onboarding_idempotency_key",
+            "idempotency_key",
             unique=True,
-            postgresql_where=text("onboarding_idempotency_key IS NOT NULL"),
+            postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
     )
 
@@ -1131,6 +1164,23 @@ class InstallmentModel(Base):
     )
     fee_per_period: Mapped[Decimal | None] = mapped_column(
         Numeric(24, 4), nullable=True, default=Decimal("0")
+    )
+    amount_basis: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="repayment_total"
+    )
+    input_amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    fee_basis: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="none"
+    )
+    fee_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
+    contract_version: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    repair_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    origin: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="manual"
+    )
+    origin_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    progress_basis: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="posted_transactions"
     )
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     next_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -1163,8 +1213,59 @@ class InstallmentModel(Base):
         default=False,
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    onboarding_idempotency_key: Mapped[str | None] = mapped_column(
+    idempotency_key: Mapped[str | None] = mapped_column(
         String(255), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class InstallmentPaymentRequestModel(Base):
+    """Request-level idempotency record for one installment payment."""
+
+    __tablename__ = "installment_payment_requests"
+    __table_args__ = (
+        UniqueConstraint(
+            "ledger_id",
+            "idempotency_key",
+            name="uq_installment_payment_requests_ledger_key",
+        ),
+        UniqueConstraint(
+            "installment_id",
+            "payment_number",
+            name="uq_installment_payment_requests_plan_number",
+        ),
+        CheckConstraint(
+            "payment_number > 0 AND btrim(idempotency_key) <> ''",
+            name="ck_installment_payment_requests_valid",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    installment_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("installments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    payment_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    payment_date: Mapped[date] = mapped_column(Date, nullable=False)
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="RESTRICT"),
+        nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

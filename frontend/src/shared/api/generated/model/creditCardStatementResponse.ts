@@ -40,6 +40,7 @@ export interface CreditCardStatementResponse {
   cash_paid_amount?: number
   effective_paid_amount?: number
   statement_credit_amount?: number
+  signed_remainder?: number
   remaining_due?: number
   settlement_remaining_due?: number
   payment_progress_label: string

@@ -115,6 +115,16 @@ jobs:
             frontend/package-lock.json
             desktop/package-lock.json
 
+      - name: Cache deterministic desktop runtime
+        id: desktop-runtime-cache
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            desktop/resources/python
+            desktop/resources/pg
+            desktop/resources/.dylibs
+          key: vestry-desktop-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/requirements-runtime.lock', 'desktop/scripts/prepare-resources.sh') }}
+
       - name: Validate application version against release tag
         shell: bash
         env:
@@ -234,6 +244,7 @@ jobs:
           echo "VITE_BUILD_SHA=${GITHUB_SHA}" >> "$GITHUB_ENV"
 
       - name: Assemble sidecar and upload renderer source maps
+        shell: bash
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
@@ -243,13 +254,28 @@ jobs:
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           VITE_SENTRY_ENVIRONMENT: ${{ env.RELEASE_CHANNEL == 'stable' && 'production' || 'beta' }}
           VITE_BETA_COHORT: ${{ env.RELEASE_CHANNEL == 'stable' && 'stable' || 'invited-beta' }}
-        run: npm run prepare:resources --prefix desktop
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.desktop-runtime-cache.outputs.cache-hit }}" == "true" ]]; then
+            npm run prepare:resources --prefix desktop -- --skip-python
+          else
+            npm run prepare:resources --prefix desktop
+          fi
 
       - name: Validate bundled Python runtime and desktop contracts
         run: |
           bash desktop/scripts/verify-runtime-resources.sh
           desktop/resources/python/bin/python3 -m pip check
-          desktop/resources/python/bin/python3 -m pytest -q \
+          release_test_site="${RUNNER_TEMP}/vestry-release-test-site"
+          desktop/resources/python/bin/python3 -m pip install \
+            --disable-pip-version-check \
+            --require-hashes \
+            --only-binary=:all: \
+            --no-deps \
+            --target "$release_test_site" \
+            -r desktop/requirements-release-test.lock
+          PYTHONPATH="$release_test_site" \
+            desktop/resources/python/bin/python3 -m pytest -q \
             tests/test_ai_usage.py \
             tests/test_desktop_backups.py \
             tests/test_desktop_serve.py \
@@ -267,6 +293,7 @@ jobs:
 
       - name: Upload Electron source maps, sign, notarize, and package
         env:
+          VESTRY_CODESIGN_CONCURRENCY: "4"
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_DESKTOP_PROJECT }}
@@ -316,6 +343,8 @@ jobs:
           fi
           codesign --verify --deep --strict "desktop/release/mac-arm64/Vestry.app"
           xcrun stapler validate "desktop/release/mac-arm64/Vestry.app"
+          spctl --assess --type execute --verbose=2 \
+            "desktop/release/mac-arm64/Vestry.app"
           packaged_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
             "desktop/release/mac-arm64/Vestry.app/Contents/Info.plist")"
           test "$packaged_version" = "$RELEASE_VERSION"

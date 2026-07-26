@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -97,6 +98,67 @@ async def test_scheduler_wake_interrupts_the_idle_poll_wait() -> None:
 
 
 @pytest.mark.asyncio
+async def test_scheduler_drains_ready_work_before_entering_idle_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop = asyncio.Event()
+    scheduler = AutomationScheduler(
+        service=object(),  # type: ignore[arg-type]
+        dispatcher=object(),  # type: ignore[arg-type]
+        worker_id="worker-1",
+        poll_interval_seconds=60,
+    )
+    calls = 0
+
+    async def run_once(*, relay_events: bool = True):
+        nonlocal calls
+        assert relay_events is (calls == 0)
+        calls += 1
+        if calls <= 2:
+            return object()
+        stop.set()
+        return None
+
+    monkeypatch.setattr(scheduler, "run_once", run_once)
+
+    await asyncio.wait_for(scheduler.run_forever(stop=stop), timeout=1)
+
+    assert calls == 3
+
+
+@pytest.mark.asyncio
+async def test_scheduler_relays_events_once_while_draining_ready_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop = asyncio.Event()
+    relay = AsyncMock(return_value=0)
+    scheduler = AutomationScheduler(
+        service=object(),  # type: ignore[arg-type]
+        dispatcher=object(),  # type: ignore[arg-type]
+        worker_id="worker-1",
+        poll_interval_seconds=60,
+        event_relay=relay,
+    )
+    dispatches = 0
+
+    async def dispatch_once(*, relay_events: bool = True):
+        nonlocal dispatches
+        if relay_events:
+            await relay()
+        dispatches += 1
+        if dispatches <= 2:
+            return object()
+        stop.set()
+        return None
+
+    monkeypatch.setattr(scheduler, "run_once", dispatch_once)
+
+    await asyncio.wait_for(scheduler.run_forever(stop=stop), timeout=1)
+
+    relay.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_global_scheduler_discovers_owner_before_scoped_claims() -> None:
     calls: list[tuple[str, str | None]] = []
 
@@ -142,15 +204,9 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
 ) -> None:
     _memory, store, user_id = automation_db
     now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
-    registered_sessions: list[dict[str, object]] = []
-
-    async def register_session(session_id: str, **metadata: object) -> None:
-        registered_sessions.append({"session_id": session_id, **metadata})
-
     service = AutomationService(
         store=store,
         clock=lambda: now,
-        session_registrar=register_session,
     )
     with ledger_owner_scope(user_id):
         automation = await service.create_automation(
@@ -184,18 +240,6 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
         run_id=queued.id,
         attempt_no=1,
     )
-    assert registered_sessions == [
-        {
-            "session_id": expected_session_id,
-            "user_id": user_id,
-            "title": "Daily review · 2026-07-10 08:00 HKT · Attempt 1",
-            "source_kind": "automation",
-            "automation_id": str(automation.id),
-            "automation_name": "Daily review",
-            "automation_run_id": str(queued.id),
-        }
-    ]
-
     dispatched: list[AutomationDispatchRequest] = []
 
     async def dispatch(request: AutomationDispatchRequest) -> bool:
@@ -214,6 +258,7 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
 
     assert request is dispatched[0]
     assert request.automation_id == automation.id
+    assert request.automation_name == "Daily review"
     assert request.automation_run_id == queued.id
     assert request.chat_run_id == f"automation-attempt:{request.attempt_id}"
     assert request.session_id == expected_session_id

@@ -9,9 +9,6 @@ import type { InstallmentUpdateRequestName } from './installmentUpdateRequestNam
 import type { InstallmentUpdateRequestAutoPost } from './installmentUpdateRequestAutoPost'
 import type { InstallmentUpdateRequestNotes } from './installmentUpdateRequestNotes'
 
-/**
- * Mutable operating metadata for an immutable installment contract.
- */
 export interface InstallmentUpdateRequest {
   name?: InstallmentUpdateRequestName
   auto_post?: InstallmentUpdateRequestAutoPost

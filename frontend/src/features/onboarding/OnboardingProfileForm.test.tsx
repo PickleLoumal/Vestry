@@ -264,12 +264,16 @@ describe('OnboardingProfileForm', () => {
                 {
                   name: 'Laptop',
                   credit_card_draft_id: 'card-visa',
-                  original_total_repayment_amount: 12_000,
+                  amount_basis: 'repayment_total',
+                  amount: 12_000,
+                  fee_basis: 'none',
                 },
                 {
                   name: 'Phone',
                   credit_card_draft_id: 'card-mastercard',
-                  original_total_repayment_amount: 1200,
+                  amount_basis: 'repayment_total',
+                  amount: 1200,
+                  fee_basis: 'none',
                 },
               ],
               has_subscriptions: true,

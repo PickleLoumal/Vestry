@@ -67,6 +67,7 @@ class AutomationScheduler:
         lease_duration: timedelta = timedelta(minutes=5),
         poll_interval_seconds: float = 5.0,
         event_relay: Callable[[], Awaitable[int]] | None = None,
+        max_dispatches_per_cycle: int = 32,
     ) -> None:
         self._service = service
         self._dispatcher = dispatcher
@@ -76,15 +77,20 @@ class AutomationScheduler:
         self._lease_duration = lease_duration
         self._poll_interval_seconds = max(0.1, poll_interval_seconds)
         self._event_relay = event_relay
-        self._wake_queue: asyncio.Queue[None] = asyncio.Queue()
+        self._max_dispatches_per_cycle = max(1, max_dispatches_per_cycle)
+        self._wake_event = asyncio.Event()
 
     def wake(self) -> None:
         """Interrupt the idle wait after an HTTP request enqueues manual work."""
-        self._wake_queue.put_nowait(None)
+        self._wake_event.set()
 
-    async def run_once(self) -> AutomationDispatchRequest | None:
+    async def run_once(
+        self,
+        *,
+        relay_events: bool = True,
+    ) -> AutomationDispatchRequest | None:
         now = self._clock().astimezone(timezone.utc)
-        if self._event_relay is not None:
+        if relay_events and self._event_relay is not None:
             await self._event_relay()
         if self._user_id is not None:
             owners = [self._user_id]
@@ -113,12 +119,6 @@ class AutomationScheduler:
         if claimed is None:
             return None
 
-        with ledger_owner_scope(claimed.run.user_id):
-            automation = await self._service.get_automation(
-                user_id=claimed.run.user_id,
-                automation_id=claimed.run.automation_id,
-            )
-
         config = claimed.run.config_snapshot
         raw_options = config.get("options")
         options = expand_automation_provider_options(
@@ -130,7 +130,7 @@ class AutomationScheduler:
         )
         request = AutomationDispatchRequest(
             automation_id=claimed.run.automation_id,
-            automation_name=automation.name,
+            automation_name=claimed.automation_name,
             attempt_no=claimed.attempt.attempt_no,
             started_at=claimed.attempt.started_at,
             automation_run_id=claimed.run.id,
@@ -182,8 +182,16 @@ class AutomationScheduler:
 
     async def run_forever(self, *, stop: asyncio.Event) -> None:
         while not stop.is_set():
+            self._wake_event.clear()
+            dispatched = 0
             try:
-                await self.run_once()
+                while dispatched < self._max_dispatches_per_cycle:
+                    request = await self.run_once(relay_events=dispatched == 0)
+                    if request is None:
+                        break
+                    dispatched += 1
+                    if stop.is_set():
+                        break
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -194,8 +202,11 @@ class AutomationScheduler:
                 )
             if stop.is_set():
                 break
+            if dispatched == self._max_dispatches_per_cycle:
+                await asyncio.sleep(0)
+                continue
             stop_task = asyncio.create_task(stop.wait())
-            wake_task = asyncio.create_task(self._wake_queue.get())
+            wake_task = asyncio.create_task(self._wake_event.wait())
             done, pending = await asyncio.wait(
                 {stop_task, wake_task},
                 timeout=self._poll_interval_seconds,

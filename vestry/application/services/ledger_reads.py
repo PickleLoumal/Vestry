@@ -10,7 +10,10 @@ from difflib import SequenceMatcher
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from vestry.application.services.installment_policy import scheduled_due_date
+from vestry.application.services.installment_policy import (
+    scheduled_due_date,
+    scheduled_installment_amount,
+)
 from vestry.application.services.ledger_transaction_query_contract import (
     LedgerTransactionQueryArgumentError,
     decode_ledger_transaction_cursor,
@@ -1089,6 +1092,20 @@ class LedgerReadService:
         installments_paid = min(installments_paid, installments_total)
         occurrences: list[dict[str, Any]] = []
         frequency = str(row.get("frequency") or "monthly")
+        regular_amount = Decimal(
+            str(
+                row.get("regular_payment_amount")
+                or row.get("installment_amount")
+                or 0
+            )
+        )
+        repayment_total_value = row.get("repayment_total") or row.get("total_amount")
+        repayment_total = (
+            Decimal(str(repayment_total_value))
+            if repayment_total_value is not None
+            else regular_amount * Decimal(installments_total)
+        )
+        currency = str(row.get("currency") or "")
         for payment_number in range(1, installments_total + 1):
             due_date = scheduled_due_date(
                 anchor_date=first_due_date,
@@ -1113,8 +1130,14 @@ class LedgerReadService:
                             )
                         ),
                         name=str(row.get("name") or "Installment"),
-                        amount=row.get("installment_amount"),
-                        currency=row.get("currency"),
+                        amount=scheduled_installment_amount(
+                            total_amount=repayment_total,
+                            regular_amount=regular_amount,
+                            installments_total=installments_total,
+                            payment_number=payment_number,
+                            currency=currency,
+                        ),
+                        currency=currency,
                         account_id=row.get("account_id"),
                         category_id=row.get("category_id"),
                         tags=row.get("tags"),

@@ -142,7 +142,8 @@ def test_health_snapshot_does_not_double_count_card_installments() -> None:
             ],
             "installments": [
                 {
-                    "original_total_repayment_amount": 1200,
+                    "regular_payment_amount": 100,
+                    "remaining_amount": 1000,
                     "installments_total": 12,
                     "installments_paid": 2,
                 }

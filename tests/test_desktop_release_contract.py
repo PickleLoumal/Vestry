@@ -76,6 +76,7 @@ def test_all_desktop_packaging_uses_precise_bounded_macho_discovery() -> None:
     assert "isMachOMagic(magic)" in signer
     assert "osxSign.signAsync(configuration)" in signer
     assert "macOS sign scan:" in signer
+    assert "macOS signing complete:" in signer
     assert "-name '*.pyc'" in prepare
     assert "-name '*.pyo'" in prepare
 
@@ -118,6 +119,12 @@ def test_python_standalone_uses_upstream_macos_architecture_names() -> None:
 
 def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    runtime_input = (
+        ROOT / "desktop/requirements-runtime.in"
+    ).read_text(encoding="utf-8")
+    runtime_lock = (
+        ROOT / "desktop/requirements-runtime.lock"
+    ).read_text(encoding="utf-8")
     prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
         encoding="utf-8"
     )
@@ -130,9 +137,52 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     ).read_text(encoding="utf-8")
 
     assert "pgembed==0.2.0" in requirements
+    assert "pgembed==0.2.0" in runtime_input
+    assert "openbb>=4.0.0" in runtime_input
+    assert "pgembed==0.2.0" in runtime_lock
+    assert "--hash=sha256:" in runtime_lock
+    assert 'DESKTOP_RUNTIME_LOCK="$DESKTOP_DIR/requirements-runtime.lock"' in prepare
+    assert '"$DESKTOP_RUNTIME_LOCK"' in prepare
+    assert "--require-hashes" in prepare
+    assert "--only-binary=:all:" in prepare
+    assert "--no-deps" in prepare
+    assert "DESKTOP_DEV_REQUIREMENTS_PATTERN=" not in prepare
+    assert 'grep -Ev "$DESKTOP_DEV_REQUIREMENTS_PATTERN"' not in prepare
     assert 'PG_DYLIB_ROOT="$PG_PACKAGE_ROOT/.dylibs"' in prepare
     assert 'rsync -a "$PG_DYLIB_ROOT/" "$RESOURCES/.dylibs/"' in prepare
+    assert 'rm -rf "$PG_ROOT" "$PG_DYLIB_ROOT"' in prepare
+    assert "pg_duckdb*.dylib" in prepare
+    assert "pg_search*.dylib" in prepare
+    assert "pg_textsearch*.dylib" in prepare
+    assert "vectorscale*.dylib" in prepare
+    assert '"$RESOURCES/pg/include"' in prepare
+    assert "-name '*.a' -delete" in prepare
     assert '"$RESOURCES/pg/bin/initdb" --version' in prepare
+    assert "pruning non-runtime Python assets" in prepare
+    assert "-name tests -o -name test" in prepare
+    assert '"$RESOURCES/python/share/jupyter"' in prepare
+    assert '"$RESOURCES/python/include"' in prepare
+    assert '"$RESOURCES/python/bin/ruff"' not in prepare
+    assert '"$PYTHON_STDLIB/idlelib"' in prepare
+    assert '"$PYTHON_STDLIB/tkinter"' in prepare
+    assert '"$RESOURCES/python/lib/tcl9.0"' in prepare
+    assert '"$RESOURCES/python/lib/tk9.0"' in prepare
+    assert 'test ! -d "$PYTHON_SITE_PACKAGES/pgembed/pginstall"' in runtime_verifier
+    assert 'test ! -d "$PYTHON_SITE_PACKAGES/pgembed/.dylibs"' in runtime_verifier
+    assert (
+        'test ! -e "$RESOURCES/pg/lib/postgresql/pg_search.dylib"'
+        in runtime_verifier
+    )
+    assert (
+        'test ! -e "$RESOURCES/pg/lib/postgresql/pg_duckdb.dylib"'
+        in runtime_verifier
+    )
+    assert "dev_only_packages=(" in runtime_verifier
+    assert '"$PYTHON" -m pip show "$package"' in runtime_verifier
+    assert '"$PYTHON" -m pip check' in runtime_verifier
+    assert '"$RESOURCES/python/bin/ruff" --version' in runtime_verifier
+    assert "third-party test tree remains in desktop runtime" in runtime_verifier
+    assert "non-runtime Python asset remains" in runtime_verifier
     assert "from: resources/.dylibs\n    to: .dylibs" in builder
     for tool in (
         "initdb",
@@ -149,6 +199,31 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert workflow.index("verify-runtime-resources.sh") < workflow.index(
         "Upload Electron source maps, sign, notarize, and package"
     )
+
+
+def test_release_workflow_caches_only_the_locked_desktop_runtime_layer() -> None:
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "Cache deterministic desktop runtime" in workflow
+    assert (
+        "actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5"
+        in workflow
+    )
+    assert "desktop/requirements-runtime.lock" in workflow
+    assert "desktop/scripts/prepare-resources.sh" in workflow
+    assert "desktop/resources/python" in workflow
+    assert "desktop/resources/pg" in workflow
+    assert "desktop/resources/.dylibs" in workflow
+    assert "steps.desktop-runtime-cache.outputs.cache-hit" in workflow
+    assert "--skip-python" in workflow
+    assert workflow.count("spctl --assess --type execute --verbose=2") == 2
+    assert 'VESTRY_CODESIGN_CONCURRENCY: "4"' in workflow
+    assert "desktop/requirements-release-test.lock" in workflow
+    assert 'release_test_site="${RUNNER_TEMP}/vestry-release-test-site"' in workflow
+    assert '--target "$release_test_site"' in workflow
+    assert 'PYTHONPATH="$release_test_site"' in workflow
 
 
 def test_desktop_main_validates_ipc_senders_and_denies_permissions() -> None:
