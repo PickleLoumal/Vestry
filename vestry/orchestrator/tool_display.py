@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from vestry.orchestrator.tool_contract import ToolDef
+from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME, USER_HIDDEN_SKILL_IDS
 
 
@@ -67,10 +67,14 @@ def _base_payload(
     label: str | None,
     tag: str | None,
 ) -> dict[str, Any]:
-    display = tool_def.display if tool_def is not None else None
-    if display is None or display.capability_kind is None:
+    display = (
+        tool_def.display
+        if tool_def is not None
+        else ToolDisplaySpec(group="runtime", capability_kind="command")
+    )
+    if display.capability_kind is None:
         raise ValueError(f"tool {tool_name!r} is missing an explicit capability_kind")
-    collapse_kind = display.collapse_kind if display is not None else "default"
+    collapse_kind = display.collapse_kind
     if tool_name == SKILL_TOOL_NAME:
         collapse_kind = "skill"
     payload: dict[str, Any] = {
@@ -82,9 +86,9 @@ def _base_payload(
         "activity_surface": display.activity_surface,
         "result_surface": display.result_surface,
         "collapse_kind": collapse_kind,
-        "result_kind": display.result_kind if display is not None else "text",
-        "transparent_wrapper": display.transparent_wrapper if display is not None else False,
-        "render_grouped": display.render_grouped if display is not None else False,
+        "result_kind": display.result_kind,
+        "transparent_wrapper": display.transparent_wrapper,
+        "render_grouped": display.render_grouped,
         "state": state,
     }
     if label is not None:
@@ -167,7 +171,7 @@ def build_tool_call_display(
 
 
 def _runtime_skill_friendly_title(output: Any) -> str | None:
-    """User-facing title for a successful `Skill` tool row (manifest display_name or skill id)."""
+    """User-facing title for a successful `Skill` tool row."""
     if not isinstance(output, Mapping) or output.get("error") is True:
         return None
     title = _normalized_string(output.get("display_name"))
@@ -207,7 +211,11 @@ def build_tool_result_display(
     label = _resolve_formatter(formatter, context) or _normalized_string(summary)
 
     skill_friendly: str | None = None
-    if tool_name == SKILL_TOOL_NAME and status == "success" and isinstance(output, Mapping):
+    if (
+        tool_name == SKILL_TOOL_NAME
+        and status == "success"
+        and isinstance(output, Mapping)
+    ):
         skill_friendly = _runtime_skill_friendly_title(output)
 
     if skill_friendly is not None:
@@ -224,7 +232,9 @@ def build_tool_result_display(
     )
     if skill_friendly is not None:
         payload["user_facing_name"] = skill_friendly
-    if tool_name == SKILL_TOOL_NAME and _is_user_hidden_skill_id(_skill_id_from_output(output)):
+    if tool_name == SKILL_TOOL_NAME and _is_user_hidden_skill_id(
+        _skill_id_from_output(output)
+    ):
         payload["hidden"] = True
     artifact_ref = _artifact_ref_payload(output)
     if artifact_ref is not None:

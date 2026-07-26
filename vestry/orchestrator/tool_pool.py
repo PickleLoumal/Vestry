@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import Any
 
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
@@ -27,6 +29,21 @@ class ToolPoolRequest:
 @dataclass(frozen=True, slots=True)
 class ToolRegistry:
     tool_defs: tuple[ToolDef, ...]
+    _by_name: Mapping[str, ToolDef] = field(
+        init=False,
+        repr=False,
+        compare=False,
+    )
+    _by_ref: Mapping[str, ToolDef] = field(
+        init=False,
+        repr=False,
+        compare=False,
+    )
+    _catalog_revision: str = field(
+        init=False,
+        repr=False,
+        compare=False,
+    )
 
     def __post_init__(self) -> None:
         names = [tool_def.name for tool_def in self.tool_defs]
@@ -41,6 +58,8 @@ class ToolRegistry:
             )
         aliases: dict[str, str] = {}
         canonical_names = set(names)
+        by_name = {tool_def.name: tool_def for tool_def in self.tool_defs}
+        by_ref = {tool_def.tool_ref: tool_def for tool_def in self.tool_defs}
         for tool_def in self.tool_defs:
             for alias in tool_def.semantics.aliases:
                 owner = aliases.get(alias)
@@ -49,21 +68,7 @@ class ToolRegistry:
                 ):
                     raise ValueError(f"capability alias {alias!r} is ambiguous")
                 aliases[alias] = tool_def.name
-
-    def get(self, name: str) -> ToolDef | None:
-        for tool_def in self.tool_defs:
-            if tool_def.matches_name(name):
-                return tool_def
-        return None
-
-    def resolve_ref(self, tool_ref: str) -> ToolDef | None:
-        for tool_def in self.tool_defs:
-            if tool_def.tool_ref == tool_ref:
-                return tool_def
-        return None
-
-    @property
-    def catalog_revision(self) -> str:
+                by_name[alias] = tool_def
         manifest = [
             {
                 "tool_ref": tool_def.tool_ref,
@@ -76,10 +81,28 @@ class ToolRegistry:
             }
             for tool_def in sorted(self.tool_defs, key=lambda item: item.tool_ref)
         ]
-        encoded = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode(
-            "utf-8"
+        encoded = json.dumps(
+            manifest,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        object.__setattr__(self, "_by_name", MappingProxyType(by_name))
+        object.__setattr__(self, "_by_ref", MappingProxyType(by_ref))
+        object.__setattr__(
+            self,
+            "_catalog_revision",
+            f"sha256:{hashlib.sha256(encoded).hexdigest()}",
         )
-        return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+    def get(self, name: str) -> ToolDef | None:
+        return self._by_name.get(name)
+
+    def resolve_ref(self, tool_ref: str) -> ToolDef | None:
+        return self._by_ref.get(tool_ref)
+
+    @property
+    def catalog_revision(self) -> str:
+        return self._catalog_revision
 
 
 @dataclass(frozen=True, slots=True)

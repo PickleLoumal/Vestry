@@ -7,8 +7,9 @@ output to canonical attribution evidence.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from vestry.agents.ledger.tools import (
@@ -99,18 +100,33 @@ class ResponseToolRegistry:
     custom_tool_handlers: dict[str, ToolHandler]
     tool_defs: tuple[ToolDef, ...] = ()
     request_ctx: ToolPoolRequest | None = None
+    _by_name: Mapping[str, ToolDef] = field(
+        init=False,
+        repr=False,
+        compare=False,
+    )
+    _by_ref: Mapping[str, ToolDef] = field(
+        init=False,
+        repr=False,
+        compare=False,
+    )
+
+    def __post_init__(self) -> None:
+        by_name: dict[str, ToolDef] = {}
+        by_ref: dict[str, ToolDef] = {}
+        for tool_def in self.tool_defs:
+            by_name.setdefault(tool_def.name, tool_def)
+            by_ref.setdefault(tool_def.tool_ref, tool_def)
+            for alias in tool_def.semantics.aliases:
+                by_name.setdefault(alias, tool_def)
+        object.__setattr__(self, "_by_name", MappingProxyType(by_name))
+        object.__setattr__(self, "_by_ref", MappingProxyType(by_ref))
 
     def get_tool_def(self, name: str) -> ToolDef | None:
-        for tool_def in self.tool_defs:
-            if tool_def.matches_name(name):
-                return tool_def
-        return None
+        return self._by_name.get(name)
 
     def get_tool_def_by_ref(self, tool_ref: str) -> ToolDef | None:
-        for tool_def in self.tool_defs:
-            if tool_def.tool_ref == tool_ref:
-                return tool_def
-        return None
+        return self._by_ref.get(tool_ref)
 
 
 def _all_custom_tool_handlers(registry: ToolRegistry) -> dict[str, ToolHandler]:
