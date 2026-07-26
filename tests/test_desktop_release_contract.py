@@ -91,6 +91,15 @@ def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> 
     assert "--exclude '*.map'" in prepare
     assert "identity: null" not in builder
     assert "notarize: true" in builder
+    notarizer = (ROOT / "desktop/scripts/notarize-macos.mjs").read_text(
+        encoding="utf-8"
+    )
+    assert "'notarytool'," in notarizer
+    assert "'submit'," in notarizer
+    assert "'--no-wait'," in notarizer
+    assert "'info'," in notarizer
+    assert "'stapler', 'staple'" in notarizer
+    assert "'stapler', 'validate'" in notarizer
     for fuse in (
         "runAsNode: false",
         "enableCookieEncryption: true",
@@ -197,7 +206,7 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert "postgres.ensure_running()" in runtime_verifier
     assert '"vector"' in runtime_verifier
     assert workflow.index("verify-runtime-resources.sh") < workflow.index(
-        "Upload Electron source maps, sign, notarize, and package"
+        "Build and sign macOS application"
     )
 
 
@@ -280,6 +289,22 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "npm run build --prefix desktop" in workflow
     assert "npm run sentry:sourcemaps --prefix desktop" in workflow
     assert "npm run electron-builder --prefix desktop --" in workflow
+    assert workflow.index("Build Electron and upload source maps") < workflow.index(
+        "Build and sign macOS application"
+    )
+    assert workflow.index("Build and sign macOS application") < workflow.index(
+        "Submit and monitor Apple notarization"
+    )
+    assert workflow.index("Submit and monitor Apple notarization") < workflow.index(
+        "Package notarized DMG and ZIP"
+    )
+    assert "--mac --arm64 --dir" in workflow
+    assert "--config.mac.notarize=false" in workflow
+    assert "node desktop/scripts/notarize-macos.mjs" in workflow
+    assert "--prepackaged release/mac-arm64/Vestry.app" in workflow
+    assert "VESTRY_NOTARIZATION_TIMEOUT_MINUTES" in workflow
+    assert "VESTRY_NOTARIZATION_POLL_SECONDS" in workflow
+    assert "desktop/release/notarization.json" in workflow
     assert "--publish never" in workflow
     assert "SENTRY_RENDERER_PROJECT" in workflow
     assert "SENTRY_DESKTOP_PROJECT" in workflow
