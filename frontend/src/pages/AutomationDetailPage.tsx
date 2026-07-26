@@ -12,17 +12,12 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
-  automationPrimarySchedule,
-  automationScheduleLabel,
-} from '@/features/automations/AutomationCard'
-import {
   AutomationCreateMenu,
   automationCreateAiPrefill,
 } from '@/features/automations/AutomationCreateMenu'
 import { AutomationFormDialog } from '@/features/automations/AutomationFormDialog'
 import { AutomationRoster } from '@/features/automations/AutomationRoster'
 import { AutomationModelRows } from '@/features/automations/ModelReasoningRows'
-import { compileAutomationTrigger } from '@/features/automations/api'
 import {
   useAutomation,
   useAutomationMemory,
@@ -120,22 +115,10 @@ export function AutomationDetailPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [memoryOpen, setMemoryOpen] = useState(true)
   const [instructionDraft, setInstructionDraft] = useState('')
-  const [triggerPreview, setTriggerPreview] = useState('')
 
   useEffect(() => {
     setInstructionDraft(automation.data?.instruction ?? '')
   }, [automation.data?.instruction])
-
-  useEffect(() => {
-    if (!automation.data) return
-    let cancelled = false
-    void compileAutomationTrigger({ triggers: automation.data.triggers }).then((result) => {
-      if (!cancelled) setTriggerPreview(result.preview)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [automation.data])
 
   if (automation.isLoading) {
     return <div className="flex-1 bg-white p-10 text-sm text-zinc-500">Loading automation…</div>
@@ -152,6 +135,7 @@ export function AutomationDetailPage() {
   }
 
   const item = automation.data
+  const triggerPreview = item.trigger_summary
   const performStatusAction = async (action: 'run' | 'pause' | 'resume') => {
     const actionMeta = {
       run: { mutate: runNow.mutateAsync, success: 'Run queued' },
@@ -216,7 +200,10 @@ export function AutomationDetailPage() {
     typeof configuredMode === 'string'
       ? getModelById(configuredMode).id
       : chatModelIdForEffort(provider, 'high')
-  const primarySchedule = automationPrimarySchedule(item)
+  const primarySchedule =
+    'kind' in item.triggers.root && item.triggers.root.kind === 'schedule'
+      ? item.triggers.root.schedule
+      : null
   const scheduleFields =
     primarySchedule?.kind === 'cron' ? cronParts(primarySchedule.expression) : null
 
@@ -513,9 +500,7 @@ export function AutomationDetailPage() {
                       '0 9 * * 1-5',
                       '0 20 * * 0',
                     ].includes(primarySchedule.expression) ? (
-                      <option value={primarySchedule.expression}>
-                        {automationScheduleLabel(item, profileTimezone)}
-                      </option>
+                      <option value={primarySchedule.expression}>{item.trigger_summary}</option>
                     ) : null}
                     {primarySchedule?.kind === 'once' ? (
                       <option value="once">One time</option>

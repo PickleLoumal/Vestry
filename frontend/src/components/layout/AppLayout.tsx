@@ -9,7 +9,7 @@ import {
   VestrySelectionMenuSeparator,
 } from '@/components/ui/vestry-selection-menu'
 import { useUserAuth } from '@/contexts/UserAuthContext'
-import { useUnreadAutomationRuns } from '@/features/automations/hooks'
+import { useUnreadAutomationRunCount } from '@/features/automations/hooks'
 import { useDreamProfileStatus } from '@/hooks/useCuratedMemory'
 import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
@@ -1007,8 +1007,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const isDesktopShell =
     isLocalAppMode() || (typeof window !== 'undefined' && Boolean(window.vestryDesktop))
   const titlebarGeometry = useElectronTitlebarGeometry(isDesktopShell)
-  const unreadAutomationRuns = useUnreadAutomationRuns()
-  const unreadAutomationRunCount = unreadAutomationRuns.data?.length ?? 0
+  const unreadAutomationRunCountQuery = useUnreadAutomationRunCount()
+  const unreadAutomationRunCount = unreadAutomationRunCountQuery.data ?? 0
   const sidebarSections = useMemo(
     () =>
       buildSidebarSections({
@@ -1454,7 +1454,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                       currentSessionId={activeSidebarSessionId}
                       refreshTrigger={
                         (chatSessionApi?.sessionRefreshTrigger ?? 0) +
-                        unreadAutomationRuns.dataUpdatedAt
+                        unreadAutomationRunCountQuery.dataUpdatedAt
                       }
                       ordinaryListCollapsed={chatListCollapsed}
                       ordinaryHeader={chatListHeader}

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { listAutomationRuns } from './api'
+import { getUnreadAutomationRunCount, listAutomationRuns } from './api'
 
 const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
 
@@ -100,5 +100,18 @@ describe('automation run evidence normalization', () => {
     await expect(listAutomationRuns('automation-1')).rejects.toThrow(
       'Automation run contains an invalid evidence derivation'
     )
+  })
+})
+
+describe('automation unread count', () => {
+  beforeEach(() => apiMocks.customFetch.mockReset())
+
+  it('reads the compact count response without hydrating run objects', async () => {
+    apiMocks.customFetch.mockResolvedValue({ count: 4 })
+
+    await expect(getUnreadAutomationRunCount()).resolves.toBe(4)
+    expect(apiMocks.customFetch).toHaveBeenCalledWith('/automation-runs/unread-count', {
+      method: 'GET',
+    })
   })
 })

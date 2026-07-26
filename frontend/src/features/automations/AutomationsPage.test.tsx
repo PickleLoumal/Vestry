@@ -5,9 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { automationScheduleLabel } from './AutomationCard'
 import { automationKeys } from './hooks'
-import type { Automation } from './types'
 
 vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: () => 'Asia/Hong_Kong',
@@ -26,6 +24,7 @@ const AUTOMATION = {
       schedule: { kind: 'cron', expression: '0 9 * * 1-5', timezone: 'Asia/Hong_Kong' },
     },
   },
+  trigger_summary: 'Weekdays at 9:00 AM',
   execution_config: {
     provider: 'xai',
     model: 'grok-4.3-latest',
@@ -78,6 +77,7 @@ const REVIEW_RUN = {
 
 let currentAutomationStatus: 'active' | 'paused' = 'active'
 let currentRunReviewedAt: string | null = null
+let currentAutomation: Record<string, unknown> = AUTOMATION
 
 function json(status: number, body?: unknown) {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -121,6 +121,7 @@ describe('AutomationsPage', () => {
   beforeEach(() => {
     currentAutomationStatus = 'active'
     currentRunReviewedAt = null
+    currentAutomation = AUTOMATION
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -128,12 +129,12 @@ describe('AutomationsPage', () => {
         const method = init?.method ?? 'GET'
         if (url.endsWith('/automations') && method === 'GET') {
           return json(200, {
-            automations: [{ ...AUTOMATION, status: currentAutomationStatus }],
+            automations: [{ ...currentAutomation, status: currentAutomationStatus }],
             total: 1,
           })
         }
         if (url.endsWith('/automations/automation-1') && method === 'GET') {
-          return json(200, { ...AUTOMATION, status: currentAutomationStatus })
+          return json(200, { ...currentAutomation, status: currentAutomationStatus })
         }
         if (url.endsWith('/automations/automation-1/memory') && method === 'GET') {
           return json(200, {
@@ -194,11 +195,11 @@ describe('AutomationsPage', () => {
         }
         if (url.endsWith('/pause') && method === 'POST') {
           currentAutomationStatus = 'paused'
-          return json(200, { ...AUTOMATION, status: 'paused' })
+          return json(200, { ...currentAutomation, status: 'paused' })
         }
         if (url.endsWith('/resume') && method === 'POST') {
           currentAutomationStatus = 'active'
-          return json(200, AUTOMATION)
+          return json(200, currentAutomation)
         }
         if (url.endsWith('/automation-1') && method === 'DELETE') return json(204)
         if (url.endsWith('/automations/grants/infer') && method === 'POST') {
@@ -212,27 +213,10 @@ describe('AutomationsPage', () => {
             requires_confirmation: true,
           })
         }
-        if (url.endsWith('/automations/triggers/compile') && method === 'POST') {
-          return json(200, {
-            triggers: {
-              version: 1,
-              root: {
-                kind: 'event',
-                event_type: 'ledger.transaction.created',
-                condition: {
-                  op: 'compare',
-                  field: 'description',
-                  operator: 'contains',
-                  value: 'Apple',
-                },
-                coalesce_seconds: 300,
-              },
-            },
-            preview: 'ledger.transaction.created: description contains Apple',
-          })
-        }
         if (url.endsWith('/automations') && method === 'POST') return json(201, AUTOMATION)
-        if (url.endsWith('/automation-1') && method === 'PATCH') return json(200, AUTOMATION)
+        if (url.endsWith('/automation-1') && method === 'PATCH') {
+          return json(200, currentAutomation)
+        }
         throw new Error(`Unhandled request: ${method} ${url}`)
       })
     )
@@ -240,39 +224,6 @@ describe('AutomationsPage', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
-  })
-
-  it('renders weekly cron schedules as human-readable copy', () => {
-    expect(
-      automationScheduleLabel(
-        {
-          ...AUTOMATION,
-          triggers: {
-            version: 1,
-            root: {
-              kind: 'schedule',
-              schedule: { kind: 'cron', expression: '0 20 * * 0', timezone: 'Asia/Hong_Kong' },
-            },
-          },
-        } as Automation,
-        'Asia/Hong_Kong'
-      )
-    ).toBe('Sundays at 8:00 PM')
-    expect(
-      automationScheduleLabel(
-        {
-          ...AUTOMATION,
-          triggers: {
-            version: 1,
-            root: {
-              kind: 'schedule',
-              schedule: { kind: 'cron', expression: '0 20 ** 0', timezone: 'Asia/Hong_Kong' },
-            },
-          },
-        } as Automation,
-        'Asia/Hong_Kong'
-      )
-    ).toBe('Sundays at 8:00 PM')
   })
 
   it('updates model settings inline from the connected Model/Effort menu', async () => {
@@ -303,9 +254,7 @@ describe('AutomationsPage', () => {
 
     expect(screen.queryByText('Loading automation…')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: AUTOMATION.name })).toBeInTheDocument()
-    expect(
-      await screen.findByText('ledger.transaction.created: description contains Apple')
-    ).toBeInTheDocument()
+    expect((await screen.findAllByText('Weekdays at 9:00 AM')).length).toBeGreaterThan(0)
   })
 
   it('renders Automation memory entries as a visible bulleted list', async () => {
@@ -516,6 +465,91 @@ describe('AutomationsPage', () => {
       },
       grants: [{ tool_name: 'ledger_read', actions: ['invoke'], scope: {} }],
     })
+  })
+
+  it('shows and preserves an advanced trigger while editing other settings', async () => {
+    const advancedTriggers = {
+      version: 1,
+      root: {
+        kind: 'event',
+        event_type: 'ledger.transaction.created',
+        condition: {
+          op: 'compare',
+          field: 'description',
+          operator: 'contains',
+          value: 'Apple',
+        },
+        coalesce_seconds: 300,
+      },
+    }
+    currentAutomation = {
+      ...AUTOMATION,
+      triggers: advancedTriggers,
+      trigger_summary: 'When a transaction description contains Apple',
+    }
+    renderPage()
+    await screen.findByTestId('automation-card-automation-1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Monday cash-flow brief' }))
+
+    expect(await screen.findByTestId('automation-advanced-trigger')).toHaveTextContent(
+      'When a transaction description contains Apple'
+    )
+    expect(screen.queryByTestId('automation-cron')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('automation-name'), {
+      target: { value: 'Updated event watch' },
+    })
+    fireEvent.click(screen.getByTestId('automation-save'))
+
+    await waitFor(() => {
+      const patchCall = vi
+        .mocked(fetch)
+        .mock.calls.find(
+          ([url, init]) =>
+            String(url).endsWith('/automations/automation-1') && init?.method === 'PATCH'
+        )
+      expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({
+        name: 'Updated event watch',
+        triggers: advancedTriggers,
+      })
+    })
+  })
+
+  it('does not expose schedule controls for a compound trigger', async () => {
+    currentAutomation = {
+      ...AUTOMATION,
+      trigger_summary: 'Weekdays at 9:00 AM after a matching transaction',
+      triggers: {
+        version: 1,
+        root: {
+          op: 'and',
+          window_seconds: 3600,
+          children: [
+            AUTOMATION.triggers.root,
+            {
+              kind: 'event',
+              event_type: 'ledger.transaction.created',
+              condition: {
+                op: 'compare',
+                field: 'description',
+                operator: 'contains',
+                value: 'Apple',
+              },
+              coalesce_seconds: 300,
+            },
+          ],
+        },
+      },
+    }
+
+    renderDetailPage()
+
+    expect(
+      await screen.findByText('Weekdays at 9:00 AM after a matching transaction')
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Repeat schedule')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Schedule time')).not.toBeInTheDocument()
   })
 
   it('creates a one-time schedule with an ISO run time and IANA timezone', async () => {

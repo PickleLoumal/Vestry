@@ -34,7 +34,6 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { automationPrimarySchedule } from './AutomationCard'
 import {
   useAutomationSkills,
   useAutomationToolCapabilities,
@@ -58,6 +57,7 @@ type AutomationFormDialogProps = {
 type FormState = {
   name: string
   instruction: string
+  triggerMode: 'schedule' | 'advanced'
   scheduleKind: AutomationSchedule['kind']
   onceAt: string
   cronExpression: string
@@ -145,11 +145,13 @@ function selectedModelMode(automation: Automation | null) {
 }
 
 function formFromAutomation(automation: Automation | null, profileTimezone: string): FormState {
-  const schedule = automation ? automationPrimarySchedule(automation) : null
+  const root = automation?.triggers.root
+  const schedule = root && 'kind' in root && root.kind === 'schedule' ? root.schedule : null
   const timezone = profileTimezone
   return {
     name: automation?.name ?? '',
     instruction: automation?.instruction ?? '',
+    triggerMode: automation && schedule === null ? 'advanced' : 'schedule',
     scheduleKind: schedule?.kind ?? 'cron',
     onceAt: toLocalDateTime(schedule?.kind === 'once' ? schedule.run_at : null, timezone),
     cronExpression: schedule?.kind === 'cron' ? schedule.expression : '0 9 * * 1-5',
@@ -299,11 +301,14 @@ export function AutomationFormDialog({
       })
   }, [capabilities.data, capabilitySearch, form.toolNames, suggestedToolNames])
 
-  const schedule = scheduleFromForm(form)
+  const schedule = form.triggerMode === 'schedule' ? scheduleFromForm(form) : null
+  const triggerIsValid = form.triggerMode === 'advanced' ? automation !== null : schedule !== null
   const accessIsCurrent = reviewedSignature === reviewSignature
   const allGrantsApproved = grants.every((grant) => approvedTools.has(grantApprovalKey(grant)))
   const canSubmit =
-    Boolean(form.name.trim() && form.instruction.trim() && form.timezone.trim() && schedule) &&
+    Boolean(
+      form.name.trim() && form.instruction.trim() && form.timezone.trim() && triggerIsValid
+    ) &&
     accessIsCurrent &&
     allGrantsApproved &&
     !saving
@@ -329,11 +334,18 @@ export function AutomationFormDialog({
   }
 
   const submit = async () => {
-    if (!canSubmit || !schedule) return
+    if (!canSubmit) return
+    const triggers =
+      form.triggerMode === 'advanced' && automation
+        ? automation.triggers
+        : schedule
+          ? { version: 1 as const, root: { kind: 'schedule' as const, schedule } }
+          : null
+    if (!triggers) return
     await onSubmit({
       name: form.name.trim(),
       instruction: form.instruction.trim(),
-      triggers: { version: 1, root: { kind: 'schedule', schedule } },
+      triggers,
       execution_config: {
         options: { mode: form.modelMode },
         web_search: form.webSearch,
@@ -352,7 +364,7 @@ export function AutomationFormDialog({
             {automation ? 'Edit automation' : 'New automation'}
           </DialogTitle>
           <DialogDescription className="mt-1 text-[13px] text-zinc-500">
-            Give Vestry standing instructions, a schedule, and only the access it needs.
+            Give Vestry standing instructions, a trigger, and only the access it needs.
           </DialogDescription>
         </DialogHeader>
 
@@ -415,81 +427,110 @@ export function AutomationFormDialog({
                     Triggers
                   </h3>
                 </div>
-                <div className="grid grid-cols-2 gap-1 rounded-[11px] bg-zinc-100 p-1">
-                  {(['cron', 'once'] as const).map((kind) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      className={cn(
-                        'h-8 rounded-[8px] text-[12px] font-medium transition-colors',
-                        form.scheduleKind === kind
-                          ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
-                          : 'text-zinc-500 hover:text-zinc-800'
-                      )}
-                      onClick={() => setForm((current) => ({ ...current, scheduleKind: kind }))}
-                      aria-pressed={form.scheduleKind === kind}
-                    >
-                      {kind === 'cron' ? 'Recurring' : 'One time'}
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  {form.scheduleKind === 'cron' ? (
-                    <label htmlFor="automation-cron-input" className="block space-y-1.5">
-                      <span className="text-[12px] font-medium text-zinc-600">Cron expression</span>
-                      <Input
-                        id="automation-cron-input"
-                        value={form.cronExpression}
-                        onChange={(event) =>
-                          setForm((current) => ({
-                            ...current,
-                            cronExpression: event.target.value,
-                          }))
-                        }
-                        className="h-10 rounded-[10px] border-zinc-200 font-mono text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
-                        placeholder="0 9 * * 1-5"
-                        data-testid="automation-cron"
-                      />
-                      <span className="block text-[11px] leading-4 text-zinc-400">
-                        Minute · hour · day · month · weekday
-                      </span>
-                    </label>
-                  ) : (
-                    <label htmlFor="automation-once-input" className="block space-y-1.5">
-                      <span className="text-[12px] font-medium text-zinc-600">Run at</span>
-                      <Input
-                        id="automation-once-input"
-                        type="datetime-local"
-                        value={form.onceAt}
-                        onChange={(event) =>
-                          setForm((current) => ({ ...current, onceAt: event.target.value }))
-                        }
-                        className="h-10 rounded-[10px] border-zinc-200 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
-                        data-testid="automation-once-at"
-                      />
-                    </label>
-                  )}
-                  <div className="block space-y-1.5">
-                    <span className="text-[12px] font-medium text-zinc-600">Timezone</span>
-                    <div className="relative flex h-10 items-center rounded-[10px] border border-zinc-200 bg-zinc-50 pl-9 pr-3 text-[13px] text-zinc-600">
-                      <HugeiconsIcon
-                        icon={Clock03Icon}
-                        size={14}
-                        strokeWidth={1.7}
-                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
-                      />
-                      <span data-testid="automation-timezone">{profileTimezone}</span>
+                {form.triggerMode === 'advanced' && automation ? (
+                  <div
+                    className="rounded-[11px] border border-zinc-200 bg-zinc-50 px-4 py-3"
+                    data-testid="automation-advanced-trigger"
+                  >
+                    <div className="text-[12px] font-medium text-zinc-800">
+                      Event or compound trigger
                     </div>
-                    <span className="block text-[11px] leading-4 text-zinc-400">
-                      Managed in Settings and shared across Vestry.
-                    </span>
+                    <p className="mt-1 text-[12px] leading-5 text-zinc-600">
+                      {automation.trigger_summary}
+                    </p>
+                    <p className="mt-2 text-[11px] leading-4 text-zinc-400">
+                      This trigger remains unchanged when other settings are saved. Use Chat to
+                      change event conditions or multi-trigger logic.
+                    </p>
                   </div>
-                </div>
-                {!schedule ? (
-                  <p className="mt-2 text-[10px] leading-4 text-red-600" role="alert">
-                    Check the run time, five-field cron expression, and IANA timezone.
-                  </p>
-                ) : null}
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-1 rounded-[11px] bg-zinc-100 p-1">
+                      {(['cron', 'once'] as const).map((kind) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          className={cn(
+                            'h-8 rounded-[8px] text-[12px] font-medium transition-colors',
+                            form.scheduleKind === kind
+                              ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                              : 'text-zinc-500 hover:text-zinc-800'
+                          )}
+                          onClick={() => setForm((current) => ({ ...current, scheduleKind: kind }))}
+                          aria-pressed={form.scheduleKind === kind}
+                        >
+                          {kind === 'cron' ? 'Recurring' : 'One time'}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                      {form.scheduleKind === 'cron' ? (
+                        <label htmlFor="automation-cron-input" className="block space-y-1.5">
+                          <span className="text-[12px] font-medium text-zinc-600">
+                            Cron expression
+                          </span>
+                          <Input
+                            id="automation-cron-input"
+                            value={form.cronExpression}
+                            onChange={(event) =>
+                              setForm((current) => ({
+                                ...current,
+                                cronExpression: event.target.value,
+                              }))
+                            }
+                            className="h-10 rounded-[10px] border-zinc-200 font-mono text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+                            placeholder="0 9 * * 1-5"
+                            data-testid="automation-cron"
+                          />
+                          <span className="block text-[11px] leading-4 text-zinc-400">
+                            Minute · hour · day · month · weekday
+                          </span>
+                        </label>
+                      ) : (
+                        <label htmlFor="automation-once-input" className="block space-y-1.5">
+                          <span className="text-[12px] font-medium text-zinc-600">Run at</span>
+                          <Input
+                            id="automation-once-input"
+                            type="datetime-local"
+                            value={form.onceAt}
+                            onChange={(event) =>
+                              setForm((current) => ({
+                                ...current,
+                                onceAt: event.target.value,
+                              }))
+                            }
+                            className="h-10 rounded-[10px] border-zinc-200 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+                            data-testid="automation-once-at"
+                          />
+                        </label>
+                      )}
+                      <div className="block space-y-1.5">
+                        <span className="text-[12px] font-medium text-zinc-600">Timezone</span>
+                        <div className="relative flex h-10 items-center rounded-[10px] border border-zinc-200 bg-zinc-50 pl-9 pr-3 text-[13px] text-zinc-600">
+                          <HugeiconsIcon
+                            icon={Clock03Icon}
+                            size={14}
+                            strokeWidth={1.7}
+                            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+                          />
+                          <span data-testid="automation-timezone">{profileTimezone}</span>
+                        </div>
+                        <span className="block text-[11px] leading-4 text-zinc-400">
+                          Managed in Settings and shared across Vestry.
+                        </span>
+                      </div>
+                    </div>
+                    {!schedule ? (
+                      <p className="mt-2 text-[10px] leading-4 text-red-600" role="alert">
+                        Check the run time, five-field cron expression, and IANA timezone.
+                      </p>
+                    ) : null}
+                    <p className="mt-3 text-[11px] leading-4 text-zinc-400">
+                      Transaction event and compound triggers can be created in Chat and remain
+                      visible here.
+                    </p>
+                  </>
+                )}
               </section>
 
               <section aria-labelledby="automation-runtime-heading">

@@ -67,6 +67,7 @@ export type Automation = {
   instruction: string
   status: AutomationStatus
   triggers: AutomationTriggers
+  readonly trigger_summary: string
   execution_config: AutomationExecutionConfig
   grants: AutomationGrant[]
   version: number
@@ -126,16 +127,6 @@ export type AutomationUpsertInput = {
   triggers: AutomationTriggers
   execution_config: AutomationExecutionConfig
   grants: AutomationGrant[]
-}
-
-export type AutomationTriggerCompileInput = {
-  description?: string
-  triggers?: AutomationTriggers
-}
-
-export type AutomationTriggerCompileResult = {
-  triggers: AutomationTriggers
-  preview: string
 }
 
 export type AutomationGrantInferenceInput = {

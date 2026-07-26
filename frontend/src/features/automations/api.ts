@@ -12,8 +12,6 @@ import type {
   AutomationSkill,
   AutomationStatus,
   AutomationToolCapability,
-  AutomationTriggerCompileInput,
-  AutomationTriggerCompileResult,
   AutomationTriggerEvidence,
   AutomationTriggers,
   AutomationUpsertInput,
@@ -169,6 +167,7 @@ function normalizeAutomation(value: unknown): Automation {
     instruction: asString(raw.instruction),
     status,
     triggers: normalizeTriggers(raw.triggers),
+    trigger_summary: asString(raw.trigger_summary),
     execution_config: normalizeExecutionConfig(config),
     grants: normalizeGrants(raw.grants),
     version: typeof raw.version === 'number' ? raw.version : 0,
@@ -308,21 +307,6 @@ export async function getAutomation(automationId: string): Promise<Automation> {
   return normalizeAutomation(raw)
 }
 
-export async function compileAutomationTrigger(
-  input: AutomationTriggerCompileInput
-): Promise<AutomationTriggerCompileResult> {
-  const raw = asRecord(
-    await customFetch<unknown>(`${AUTOMATIONS_BASE}/triggers/compile`, {
-      method: 'POST',
-      body: input,
-    })
-  )
-  return {
-    triggers: normalizeTriggers(raw.triggers),
-    preview: asString(raw.preview),
-  }
-}
-
 export async function listAutomationRuns(automationId: string): Promise<AutomationRun[]> {
   const raw = await customFetch<unknown>(
     `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/runs`,
@@ -414,9 +398,11 @@ export async function inferAutomationGrants(
   }
 }
 
-export async function listUnreadAutomationRuns(): Promise<AutomationRun[]> {
-  const raw = await customFetch<unknown>('/automation-runs?review=unread', { method: 'GET' })
-  return listPayload(raw, ['items', 'runs']).map(normalizeAutomationRun)
+export async function getUnreadAutomationRunCount(): Promise<number> {
+  const raw = asRecord(
+    await customFetch<unknown>('/automation-runs/unread-count', { method: 'GET' })
+  )
+  return typeof raw.count === 'number' ? Math.max(0, raw.count) : 0
 }
 
 export async function markAutomationRunReviewed(runId: string): Promise<void> {
