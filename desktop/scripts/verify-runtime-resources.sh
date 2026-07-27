@@ -8,6 +8,7 @@ DESKTOP_DIR="$(dirname "$SCRIPT_DIR")"
 RESOURCES="${VESTRY_DESKTOP_RESOURCES:-$DESKTOP_DIR/resources}"
 PG_BIN="$RESOURCES/pg/bin"
 PYTHON="$RESOURCES/python/bin/python3"
+export PYTHONDONTWRITEBYTECODE=1
 
 required_postgres_tools=(
   initdb
@@ -30,6 +31,15 @@ test -x "$PYTHON" || {
   echo "bundled Python is missing or not executable: $PYTHON" >&2
   exit 1
 }
+if find "$RESOURCES/python" -type f \( -name '*.pyc' -o -name '*.pyo' \) \
+  -print -quit | grep -q .; then
+  echo "generated Python bytecode remains in desktop runtime" >&2
+  exit 1
+fi
+if find "$RESOURCES/python" -type d -name '__pycache__' -print -quit | grep -q .; then
+  echo "Python bytecode cache directory remains in desktop runtime" >&2
+  exit 1
+fi
 test -x "$RESOURCES/python/bin/ruff" || {
   echo "OpenBB runtime helper is missing or not executable: $RESOURCES/python/bin/ruff" >&2
   exit 1

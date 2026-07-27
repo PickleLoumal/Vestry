@@ -213,7 +213,9 @@ test('macOS notarization polling reports progress and accepts only terminal succ
 })
 
 test('macOS notarization polling bounds transient failures and total wait', async () => {
-  const { waitForNotarization } = await loadScript('notarize-macos.mjs')
+  const { NotarizationTimeoutError, waitForNotarization } = await loadScript(
+    'notarize-macos.mjs'
+  )
   let currentTime = 0
   let attempts = 0
   const recovered = await waitForNotarization({
@@ -245,7 +247,10 @@ test('macOS notarization polling bounds transient failures and total wait', asyn
       },
       queryStatus: async () => ({ status: 'In Progress' }),
     }),
-    /timed out.*submission remains active/
+    (error) =>
+      error instanceof NotarizationTimeoutError &&
+      error.submissionId === 'timeout-id' &&
+      error.status === 'In Progress'
   )
 
   await assert.rejects(
@@ -319,11 +324,81 @@ test('macOS notarization records the submission before stapling the accepted app
   const submitArgs = invocations[1].args
   assert.equal(submitArgs.includes('--no-wait'), true)
   assert.equal(submitArgs.includes('--wait'), false)
+  const archiveArgs = invocations[0].args
+  assert.equal(archiveArgs.includes('--norsrc'), true)
+  assert.equal(archiveArgs.includes('--sequesterRsrc'), false)
   const receipt = JSON.parse(fs.readFileSync(statePath, 'utf8'))
   assert.equal(receipt.submissionId, 'submission-id')
   assert.equal(receipt.status, 'Accepted')
   assert.equal(receipt.stapled, true)
   assert.match(receipt.archiveSha256, /^[0-9a-f]{64}$/)
+})
+
+test('macOS notarization preserves the pending Apple status after a local timeout', async () => {
+  const { NotarizationTimeoutError, notarizeMacApp } = await loadScript(
+    'notarize-macos.mjs'
+  )
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-notarize-timeout-'))
+  const appPath = path.join(directory, 'release', 'mac-arm64', 'Vestry.app')
+  const statePath = path.join(directory, 'release', 'notarization.json')
+  const keyPath = path.join(directory, 'AuthKey.p8')
+  fs.mkdirSync(appPath, { recursive: true })
+  fs.writeFileSync(keyPath, 'test-key')
+  let currentTime = 0
+  const invocations = []
+  const execute = async (command, args) => {
+    invocations.push({ command, args })
+    if (command === 'ditto') {
+      fs.writeFileSync(args.at(-1), 'signed app archive')
+      return { stdout: '', stderr: '' }
+    }
+    if (args[1] === 'submit') {
+      return {
+        stdout: JSON.stringify({ id: 'pending-id', status: 'Submitted' }),
+        stderr: '',
+      }
+    }
+    if (args[1] === 'info') {
+      return {
+        stdout: JSON.stringify({ id: 'pending-id', status: 'In Progress' }),
+        stderr: '',
+      }
+    }
+    return { stdout: '', stderr: '' }
+  }
+
+  await assert.rejects(
+    notarizeMacApp({
+      appPath,
+      environment: {
+        APPLE_API_KEY: keyPath,
+        APPLE_API_KEY_ID: 'KEY123',
+        APPLE_API_ISSUER: 'issuer-id',
+        VESTRY_NOTARIZATION_STATE: statePath,
+        VESTRY_NOTARIZATION_TIMEOUT_MINUTES: '5',
+        VESTRY_NOTARIZATION_POLL_SECONDS: '300',
+      },
+      execute,
+      now: () => currentTime,
+      sleep: async (duration) => {
+        currentTime += duration
+      },
+    }),
+    (error) =>
+      error instanceof NotarizationTimeoutError &&
+      error.submissionId === 'pending-id'
+  )
+
+  const receipt = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+  assert.equal(receipt.submissionId, 'pending-id')
+  assert.equal(receipt.status, 'In Progress')
+  assert.equal(receipt.monitoringStatus, 'Timed Out')
+  assert.match(receipt.error, /submission remains active/)
+  assert.equal(receipt.logPath, null)
+  assert.equal(
+    invocations.some(({ args }) => args[1] === 'log'),
+    false
+  )
 })
 
 test('macOS notarization restores the signed App and resumes the same submission', async () => {

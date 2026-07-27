@@ -2,9 +2,40 @@
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_runtime_bytecode_pruner_removes_generated_files_and_cache_dirs(
+    tmp_path: Path,
+) -> None:
+    runtime = tmp_path / "python"
+    cache = (
+        runtime
+        / "lib"
+        / "python3.12"
+        / "site-packages"
+        / "demo"
+        / "__pycache__"
+    )
+    cache.mkdir(parents=True)
+    (cache / "module.cpython-312.pyc").write_bytes(b"generated")
+    (cache / "module.pyo").write_bytes(b"generated")
+
+    subprocess.run(
+        [
+            "bash",
+            str(ROOT / "desktop/scripts/prune-runtime-bytecode.sh"),
+            str(runtime),
+        ],
+        check=True,
+    )
+
+    assert not list(runtime.rglob("*.pyc"))
+    assert not list(runtime.rglob("*.pyo"))
+    assert not list(runtime.rglob("__pycache__"))
 
 
 def test_checked_in_release_version_is_unified() -> None:
@@ -62,6 +93,9 @@ def test_all_desktop_packaging_uses_precise_bounded_macho_discovery() -> None:
     prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
         encoding="utf-8"
     )
+    bytecode_pruner = (
+        ROOT / "desktop/scripts/prune-runtime-bytecode.sh"
+    ).read_text(encoding="utf-8")
 
     assert package["scripts"]["electron-builder"] == (
         "bash scripts/run-electron-builder.sh"
@@ -77,8 +111,9 @@ def test_all_desktop_packaging_uses_precise_bounded_macho_discovery() -> None:
     assert "osxSign.signAsync(configuration)" in signer
     assert "macOS sign scan:" in signer
     assert "macOS signing complete:" in signer
-    assert "-name '*.pyc'" in prepare
-    assert "-name '*.pyo'" in prepare
+    assert "prune-runtime-bytecode.sh" in prepare
+    assert "-name '*.pyc'" in bytecode_pruner
+    assert "-name '*.pyo'" in bytecode_pruner
 
 
 def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> None:
@@ -144,6 +179,9 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     runtime_verifier = (
         ROOT / "desktop/scripts/verify-runtime-resources.sh"
     ).read_text(encoding="utf-8")
+    bytecode_pruner = (
+        ROOT / "desktop/scripts/prune-runtime-bytecode.sh"
+    ).read_text(encoding="utf-8")
 
     assert "pgembed==0.2.0" in requirements
     assert "pgembed==0.2.0" in runtime_input
@@ -189,6 +227,9 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert "dev_only_packages=(" in runtime_verifier
     assert '"$PYTHON" -m pip show "$package"' in runtime_verifier
     assert '"$PYTHON" -m pip check' in runtime_verifier
+    assert "PYTHONDONTWRITEBYTECODE=1" in runtime_verifier
+    assert "generated Python bytecode remains in desktop runtime" in runtime_verifier
+    assert "generated Python bytecode remains after pruning" in bytecode_pruner
     assert '"$RESOURCES/python/bin/ruff" --version' in runtime_verifier
     assert "third-party test tree remains in desktop runtime" in runtime_verifier
     assert "non-runtime Python asset remains" in runtime_verifier
@@ -227,6 +268,7 @@ def test_release_workflow_uses_external_content_addressed_runtime_cache() -> Non
     assert "rsync -a --delete --exclude .complete" in workflow
     assert "desktop/requirements-runtime.lock" in workflow
     assert "desktop/scripts/prepare-resources.sh" in workflow
+    assert "desktop/scripts/prune-runtime-bytecode.sh" in workflow
     assert "steps.desktop-runtime-cache.outputs.cache-hit" in workflow
     assert "--skip-python" in workflow
     assert workflow.count("spctl --assess --type execute --verbose=2") == 2
@@ -236,6 +278,10 @@ def test_release_workflow_uses_external_content_addressed_runtime_cache() -> Non
     assert '--target "$release_test_site"' in workflow
     assert 'VESTRY_PG_BIN="$PWD/desktop/resources/pg/bin"' in workflow
     assert 'PYTHONPATH="$release_test_site"' in workflow
+    assert 'PYTHONDONTWRITEBYTECODE: "1"' in workflow
+    assert workflow.index("Finalize deterministic desktop runtime") < workflow.index(
+        "Persist deterministic desktop runtime"
+    )
 
 
 def test_desktop_main_validates_ipc_senders_and_denies_permissions() -> None:
