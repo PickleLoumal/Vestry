@@ -210,21 +210,23 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     )
 
 
-def test_release_workflow_caches_only_the_locked_desktop_runtime_layer() -> None:
+def test_release_workflow_uses_external_content_addressed_runtime_cache() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
         encoding="utf-8"
     )
 
-    assert "Cache deterministic desktop runtime" in workflow
-    assert (
-        "actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5"
-        in workflow
-    )
+    assert "Restore deterministic desktop runtime" in workflow
+    assert "Persist deterministic desktop runtime" in workflow
+    assert "actions/cache@" not in workflow
+    assert "actions/upload-artifact@" not in workflow
+    assert "actions/download-artifact@" not in workflow
+    assert 'case "$VESTRY_RELEASE_ROOT" in' in workflow
+    assert "/Volumes/*" in workflow
+    assert "VESTRY_RUNTIME_CACHE_ROOT" in workflow
+    assert "macOS-ARM64-${cache_key}" in workflow
+    assert "rsync -a --delete --exclude .complete" in workflow
     assert "desktop/requirements-runtime.lock" in workflow
     assert "desktop/scripts/prepare-resources.sh" in workflow
-    assert "desktop/resources/python" in workflow
-    assert "desktop/resources/pg" in workflow
-    assert "desktop/resources/.dylibs" in workflow
     assert "steps.desktop-runtime-cache.outputs.cache-hit" in workflow
     assert "--skip-python" in workflow
     assert workflow.count("spctl --assess --type execute --verbose=2") == 2
@@ -304,7 +306,11 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "--prepackaged release/mac-arm64/Vestry.app" in workflow
     assert "VESTRY_NOTARIZATION_TIMEOUT_MINUTES" in workflow
     assert "VESTRY_NOTARIZATION_POLL_SECONDS" in workflow
-    assert "desktop/release/notarization.json" in workflow
+    assert "VESTRY_NOTARIZATION_STATE" in workflow
+    assert "VESTRY_NOTARIZATION_ARCHIVE" in workflow
+    assert "--restore-if-available" in workflow
+    assert "--cleanup-state" in workflow
+    assert "VESTRY_NOTARIZATION_TIMEOUT_MINUTES: \"360\"" in workflow
     assert "--publish never" in workflow
     assert "SENTRY_RENDERER_PROJECT" in workflow
     assert "SENTRY_DESKTOP_PROJECT" in workflow
@@ -332,10 +338,10 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert '"$app_resources/pg"' in workflow
     assert "-name '*.map'" in workflow
     assert "permissions:\n  contents: read" in workflow
-    verify_job = workflow.split("  verify-macos:", 1)[1].split(
+    package_job = workflow.split("  package-macos:", 1)[1].split(
         "  linear-release:", 1
     )[0]
-    assert "permissions:\n      contents: write" in verify_job
+    assert "permissions:\n      contents: write" in package_job
     assert "sync-release-version.mjs" in workflow
     assert "npm run typecheck --prefix desktop" in workflow
     assert "npm run test:desktop-release --prefix frontend" in workflow
@@ -361,6 +367,9 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "Smoke-test packaged local runtime" in workflow
     assert "Install signed DMG for verification" in workflow
     assert "Launch installed application" in workflow
+    assert 'VESTRY_DESKTOP_DATA_HOME="$isolated_data_home"' in workflow
+    assert "VESTRY_DESKTOP_HEADLESS=1" in workflow
+    assert 'if [[ -f "${isolated_data_home}/pgdata/PG_VERSION" ]]' in workflow
     assert "DESKTOP_SMOKE_EMAIL" not in secret_preflight
     assert "DESKTOP_SMOKE_PASSWORD" not in secret_preflight
     assert "DESKTOP_SMOKE_EMAIL" in smoke_preflight
@@ -380,7 +389,11 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "echo latest || echo beta" in workflow
     assert 'manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]]' in workflow
     assert "RELEASE_CHANNEL" in workflow
-    assert "runs-on: macos-15" in workflow
+    assert workflow.count(
+        "runs-on: [self-hosted, macOS, ARM64, vestry-release]"
+    ) == 3
+    assert "runs-on: macos-" not in workflow
+    assert "runs-on: ubuntu-" not in workflow
 
 
 def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
@@ -399,7 +412,7 @@ def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
         in workflow
     )
     assert "package-macos" in workflow
-    assert "verify-macos" in workflow
+    assert "verify-macos" not in workflow
     assert workflow.index("Smoke-test packaged local runtime") < workflow.index(
         "Publish GitHub release and updater feed"
     )
@@ -408,6 +421,28 @@ def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
     )
     assert "Complete Linear release" in workflow
     assert "release_level" not in workflow
+
+
+def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None:
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
+        encoding="utf-8"
+    )
+    notarizer = (ROOT / "desktop/scripts/notarize-macos.mjs").read_text(
+        encoding="utf-8"
+    )
+    main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
+
+    assert 'test "$GITHUB_REF" = "refs/heads/main"' in workflow
+    assert "VESTRY_NOTARIZATION_SOURCE_SHA=${GITHUB_SHA}" in workflow
+    assert "VESTRY_NOTARIZATION_CHANNEL=${RELEASE_CHANNEL}" in workflow
+    assert "steps.notarization-resume.outputs.restored != 'true'" in workflow
+    assert "Persisted Apple submission" in notarizer
+    assert "archive SHA-256 mismatch" in notarizer
+    assert "Resuming Apple notarization submission" in notarizer
+    assert "Refusing to clean incomplete notarization recovery state" in notarizer
+    assert "process.env.VESTRY_DESKTOP_DATA_HOME" in main
+    assert "process.env.CI === 'true'" in main
+    assert "process.env.VESTRY_DESKTOP_HEADLESS === '1'" in main
 
 
 def test_release_actions_are_pinned_to_immutable_commits() -> None:

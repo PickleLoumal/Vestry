@@ -27,7 +27,7 @@ concurrency:
 jobs:
   prepare-release:
     name: Validate release version
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, ARM64, vestry-release]
     outputs:
       version: ${{ steps.release_version.outputs.version }}
       tag: ${{ steps.release_version.outputs.tag }}
@@ -49,6 +49,10 @@ jobs:
         run: |
           set -euo pipefail
 
+          test "$GITHUB_REF" = "refs/heads/main" || {
+            echo "Desktop releases may only run from main" >&2
+            exit 1
+          }
           version="$(tr -d '[:space:]' < VERSION)"
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
             echo "VERSION must contain a valid SemVer without a v prefix" >&2
@@ -69,14 +73,17 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   package-macos:
-    name: Package signed macOS ${{ inputs.channel || 'beta' }}
+    name: Build, notarize, verify and publish macOS ${{ inputs.channel || 'beta' }}
     needs: prepare-release
-    runs-on: macos-15
-    timeout-minutes: 90
+    runs-on: [self-hosted, macOS, ARM64, vestry-release]
+    timeout-minutes: 720
+    permissions:
+      contents: write
     env:
       RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
       RELEASE_REPOSITORY: PickleLoumal/Vestry-Releases
       RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+      VESTRY_RELEASE_ROOT: ${{ vars.VESTRY_RELEASE_ROOT }}
 
     steps:
       - name: Check out repository
@@ -110,20 +117,75 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            frontend/package-lock.json
-            desktop/package-lock.json
 
-      - name: Cache deterministic desktop runtime
+      - name: Configure external release isolation
+        id: release-isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${VESTRY_RELEASE_ROOT:-}" || {
+            echo "The self-hosted runner must define VESTRY_RELEASE_ROOT" >&2
+            exit 1
+          }
+          case "$VESTRY_RELEASE_ROOT" in
+            /Volumes/*) ;;
+            *)
+              echo "VESTRY_RELEASE_ROOT must be on an external /Volumes path" >&2
+              exit 1
+              ;;
+          esac
+          test -d "$VESTRY_RELEASE_ROOT"
+          test -w "$VESTRY_RELEASE_ROOT"
+          chmod 700 "$VESTRY_RELEASE_ROOT"
+
+          repository_key="${GITHUB_REPOSITORY//\//-}"
+          state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${GITHUB_SHA}/${RELEASE_CHANNEL}"
+          runtime_cache_root="${VESTRY_RELEASE_ROOT}/cache/runtime"
+          mkdir -p "$state_dir" "$runtime_cache_root"
+          chmod 700 "$state_dir" "$runtime_cache_root"
+
+          {
+            echo "VESTRY_NOTARIZATION_STATE=${state_dir}/notarization.json"
+            echo "VESTRY_NOTARIZATION_ARCHIVE=${state_dir}/Vestry.app.zip"
+            echo "VESTRY_NOTARIZATION_LOG=${state_dir}/notarization-log.json"
+            echo "VESTRY_NOTARIZATION_SOURCE_SHA=${GITHUB_SHA}"
+            echo "VESTRY_NOTARIZATION_CHANNEL=${RELEASE_CHANNEL}"
+            echo "VESTRY_RUNTIME_CACHE_ROOT=${runtime_cache_root}"
+          } >> "$GITHUB_ENV"
+
+      - name: Restore interrupted signed application
+        id: notarization-resume
+        run: |
+          set -euo pipefail
+          node desktop/scripts/notarize-macos.mjs \
+            --restore-if-available \
+            "desktop/release/mac-arm64/Vestry.app"
+
+      - name: Restore deterministic desktop runtime
         id: desktop-runtime-cache
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
-        with:
-          path: |
-            desktop/resources/python
-            desktop/resources/pg
-            desktop/resources/.dylibs
-          key: vestry-desktop-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/requirements-runtime.lock', 'desktop/scripts/prepare-resources.sh') }}
+        if: steps.notarization-resume.outputs.restored != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache_key="$(
+            shasum -a 256 \
+              desktop/requirements-runtime.lock \
+              desktop/scripts/prepare-resources.sh |
+              shasum -a 256 |
+              awk '{print $1}'
+          )"
+          cache_entry="${VESTRY_RUNTIME_CACHE_ROOT}/macOS-ARM64-${cache_key}"
+          echo "VESTRY_RUNTIME_CACHE_ENTRY=${cache_entry}" >> "$GITHUB_ENV"
+          if [[ -f "${cache_entry}/.complete" ]]; then
+            mkdir -p desktop/resources
+            rsync -a --delete --exclude .complete \
+              "${cache_entry}/" desktop/resources/
+            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+            echo "Restored deterministic runtime from external cache"
+          else
+            echo "cache-hit=false" >> "$GITHUB_OUTPUT"
+            echo "No matching external runtime cache"
+          fi
 
       - name: Validate application version against release tag
         shell: bash
@@ -205,13 +267,18 @@ jobs:
             })
             if (untrusted.length) {
               throw new Error(`${file} contains untrusted package sources: ${untrusted.slice(0, 3).join(', ')}`)
-            }
+              }
           }
           NODE
-          npm ci --legacy-peer-deps --prefix frontend
           npm ci --prefix desktop
+          if [[ "${{ steps.notarization-resume.outputs.restored }}" != "true" ]]; then
+            npm ci --legacy-peer-deps --prefix frontend
+          else
+            echo "Skipping frontend dependency install for restored signed application"
+          fi
 
       - name: Run desktop release quality gates
+        if: steps.notarization-resume.outputs.restored != 'true'
         run: |
           npm run typecheck --prefix desktop
           npm test --prefix desktop
@@ -223,6 +290,7 @@ jobs:
           node desktop/scripts/audit-package-lock.mjs --lock frontend/package-lock.json --level critical
 
       - name: Prepare public runtime configuration
+        if: steps.notarization-resume.outputs.restored != 'true'
         shell: bash
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
@@ -235,6 +303,7 @@ jobs:
           node desktop/scripts/prepare-public-app-config.mjs desktop/config/app-config.json
 
       - name: Define Sentry release
+        if: steps.notarization-resume.outputs.restored != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -244,6 +313,7 @@ jobs:
           echo "VITE_BUILD_SHA=${GITHUB_SHA}" >> "$GITHUB_ENV"
 
       - name: Assemble sidecar and upload renderer source maps
+        if: steps.notarization-resume.outputs.restored != 'true'
         shell: bash
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -263,6 +333,7 @@ jobs:
           fi
 
       - name: Validate bundled Python runtime and desktop contracts
+        if: steps.notarization-resume.outputs.restored != 'true'
         run: |
           bash desktop/scripts/verify-runtime-resources.sh
           desktop/resources/python/bin/python3 -m pip check
@@ -283,6 +354,31 @@ jobs:
             tests/test_desktop_release_contract.py \
             tests/test_telemetry_consent.py
 
+      - name: Persist deterministic desktop runtime
+        if: >-
+          steps.notarization-resume.outputs.restored != 'true' &&
+          steps.desktop-runtime-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache_parent="$(dirname "$VESTRY_RUNTIME_CACHE_ENTRY")"
+          temporary_cache="$(mktemp -d "${cache_parent}/.runtime.XXXXXX")"
+          cleanup() {
+            if [[ -n "${temporary_cache:-}" && -d "$temporary_cache" ]]; then
+              rm -rf "$temporary_cache"
+            fi
+          }
+          trap cleanup EXIT
+          rsync -a desktop/resources/ "$temporary_cache/"
+          touch "$temporary_cache/.complete"
+          if [[ -e "$VESTRY_RUNTIME_CACHE_ENTRY" ]]; then
+            echo "Runtime cache was populated concurrently; keeping the existing entry"
+          else
+            mv "$temporary_cache" "$VESTRY_RUNTIME_CACHE_ENTRY"
+            temporary_cache=""
+            echo "Saved deterministic runtime to external cache"
+          fi
+
       - name: Prepare Apple signing credentials
         shell: bash
         env:
@@ -293,6 +389,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/AuthKey.p8"
 
       - name: Build Electron and upload source maps
+        if: steps.notarization-resume.outputs.restored != 'true'
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
@@ -305,6 +402,7 @@ jobs:
           npm run sentry:sourcemaps --prefix desktop
 
       - name: Build and sign macOS application
+        if: steps.notarization-resume.outputs.restored != 'true'
         env:
           VESTRY_CODESIGN_CONCURRENCY: "4"
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -318,28 +416,17 @@ jobs:
 
       - name: Submit and monitor Apple notarization
         id: notarize
-        timeout-minutes: 50
+        timeout-minutes: 365
         env:
           APPLE_API_KEY: ${{ runner.temp }}/AuthKey.p8
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          VESTRY_NOTARIZATION_TIMEOUT_MINUTES: "45"
+          VESTRY_NOTARIZATION_TIMEOUT_MINUTES: "360"
           VESTRY_NOTARIZATION_POLL_SECONDS: "30"
         run: |
           set -euo pipefail
           node desktop/scripts/notarize-macos.mjs \
             "desktop/release/mac-arm64/Vestry.app"
-
-      - name: Upload Apple notarization receipt
-        if: ${{ always() }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: vestry-notarization-${{ github.sha }}-${{ github.run_attempt }}
-          path: |
-            desktop/release/notarization.json
-            desktop/release/notarization-log.json
-          if-no-files-found: ignore
-          retention-days: 14
 
       - name: Package notarized DMG and ZIP
         run: |
@@ -389,44 +476,6 @@ jobs:
           test "$packaged_version" = "$RELEASE_VERSION"
           test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
           test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
-
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: vestry-macos-${{ env.RELEASE_CHANNEL }}-${{ github.sha }}
-          path: |
-            desktop/release/*.dmg
-            desktop/release/*.zip
-            desktop/release/*.yml
-          if-no-files-found: error
-          retention-days: 14
-
-  verify-macos:
-    name: Verify signed macOS ${{ inputs.channel || 'beta' }}
-    needs:
-      - prepare-release
-      - package-macos
-    runs-on: macos-15
-    timeout-minutes: 20
-    permissions:
-      contents: write
-    env:
-      RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
-      RELEASE_REPOSITORY: PickleLoumal/Vestry-Releases
-      RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
-      RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
-
-    steps:
-      - name: Check out release commit
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          fetch-depth: 0
-
-      - name: Download signed release artifacts
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          name: vestry-macos-${{ env.RELEASE_CHANNEL }}-${{ github.sha }}
-          path: desktop/release
 
       - name: Validate smoke-test secrets
         shell: bash
@@ -487,9 +536,13 @@ jobs:
         run: |
           set -euo pipefail
           installed_app="${RUNNER_TEMP}/Applications/Vestry.app"
+          isolated_data_home="${RUNNER_TEMP}/vestry-installed-data"
           app_log="${RUNNER_TEMP}/vestry-installed-app.log"
           backend_log="${HOME}/Library/Logs/Vestry/vestry-backend.log"
-          "$installed_app/Contents/MacOS/Vestry" >"$app_log" 2>&1 &
+          CI=true \
+            VESTRY_DESKTOP_HEADLESS=1 \
+            VESTRY_DESKTOP_DATA_HOME="$isolated_data_home" \
+            "$installed_app/Contents/MacOS/Vestry" >"$app_log" 2>&1 &
           app_pid=$!
           cleanup() {
             kill "$app_pid" 2>/dev/null || true
@@ -505,7 +558,7 @@ jobs:
           trap cleanup EXIT
           for _ in {1..45}; do
             kill -0 "$app_pid"
-            if [[ -f "${HOME}/Library/Application Support/Vestry/pgdata/PG_VERSION" ]]; then
+            if [[ -f "${isolated_data_home}/pgdata/PG_VERSION" ]]; then
               exit 0
             fi
             sleep 1
@@ -581,8 +634,11 @@ jobs:
     name: Complete Linear release
     needs:
       - prepare-release
-      - verify-macos
-    runs-on: ubuntu-latest
+      - package-macos
+    runs-on: [self-hosted, macOS, ARM64, vestry-release]
+    env:
+      RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
+      VESTRY_RELEASE_ROOT: ${{ vars.VESTRY_RELEASE_ROOT }}
 
     steps:
       - name: Check out release commit
@@ -598,3 +654,21 @@ jobs:
           version: ${{ needs.prepare-release.outputs.version }}
           links: |
             GitHub Release=https://github.com/PickleLoumal/Vestry-Releases/releases/tag/${{ needs.prepare-release.outputs.tag }}
+
+      - name: Clean completed notarization recovery state
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${VESTRY_RELEASE_ROOT:-}" || {
+            echo "The self-hosted runner must define VESTRY_RELEASE_ROOT" >&2
+            exit 1
+          }
+          repository_key="${GITHUB_REPOSITORY//\//-}"
+          state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${GITHUB_SHA}/${RELEASE_CHANNEL}"
+          export VESTRY_NOTARIZATION_STATE="${state_dir}/notarization.json"
+          export VESTRY_NOTARIZATION_ARCHIVE="${state_dir}/Vestry.app.zip"
+          export VESTRY_NOTARIZATION_SOURCE_SHA="$GITHUB_SHA"
+          export VESTRY_NOTARIZATION_CHANNEL="$RELEASE_CHANNEL"
+          node desktop/scripts/notarize-macos.mjs \
+            --cleanup-state \
+            "desktop/release/mac-arm64/Vestry.app"

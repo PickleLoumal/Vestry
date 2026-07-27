@@ -5,7 +5,7 @@ release, run `node desktop/scripts/sync-release-version.mjs X.Y.Z`, review and
 commit the resulting `VERSION`, Python metadata, desktop package, and lockfile
 changes. Do not create the Git tag manually. Release CI checks—rather than
 rewrites—every version source and the packaged `CFBundleShortVersionString`.
-Only after the signed DMG passes the clean-runner runtime checks does CI create
+Only after the signed DMG passes the isolated runtime checks does CI create
 the immutable private-source tag `vX.Y.Z`. A failed build therefore does not
 consume a version. Never move or reuse a tag that CI has created.
 
@@ -22,15 +22,62 @@ secrets `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
 or restore an aggregate `DESKTOP_APP_CONFIG_JSON` secret: hand-edited JSON
 makes quoting and control-character corruption a release-time failure mode.
 
+## Self-hosted release runner
+
+The complete `Linear Release` workflow runs on the repository-scoped
+`[self-hosted, macOS, ARM64, vestry-release]` runner. The Mac mini runner,
+workspace, deterministic runtime cache, and notarization recovery state live
+under the external-volume isolation root:
+
+```text
+/Volumes/Pickle Samsung SSD/.vestry-release-runner/
+```
+
+The repository Actions variable defines
+`VESTRY_RELEASE_ROOT=/Volumes/Pickle Samsung SSD/.vestry-release-runner`.
+The root, cache, and per-release state directories must remain mode `0700`.
+Do not move them into the source checkout, the internal system disk, or the
+normal Vestry application data directory.
+
+macOS does not allow `launchd` to execute an ad-hoc-signed binary directly from
+this removable volume, even when that external binary appears in Full Disk
+Access. This Mac therefore uses the background-only
+`~/Applications/Vestry Runner Launcher.app`, whose executable is hard-coded to
+start only this runner path. Full Disk Access is enabled for that dedicated
+launcher—not `/bin/bash`, Terminal, or `Runner.Listener`—and the user
+LaunchAgent is:
+
+```text
+~/Library/LaunchAgents/actions.runner.PickleLoumal-Vestry.vestry-macmini-release.plist
+```
+
+The launcher is the only runner component on the internal disk. Its logs live
+under `~/Library/Logs/Vestry Runner/`; the runner installation, workspace,
+cache, and recovery state remain isolated on the external volume.
+
+This runner is dedicated to the private `PickleLoumal/Vestry` repository and
+the `vestry-release` label. The workflow rejects every ref except `main` and
+has no pull-request trigger. Do not add the label to a general-purpose runner
+or execute fork/PR code on this machine. Developer ID and Apple API credentials
+continue to come from GitHub Secrets; the external cache/state directories
+contain no credential or plaintext secret.
+
+The persistent runner does not imply persistent test data. Packaged runtime
+smoke tests use a new temporary home, and the Electron launch probe sets
+`VESTRY_DESKTOP_DATA_HOME` plus `VESTRY_DESKTOP_HEADLESS=1`. A release must
+never read or modify the user's real `Application Support/Vestry`.
+
 ## Beta release
 
 1. Run the `Linear Release` workflow with channel `beta`. For the first
    rollout, set the staged percentage to 10. Its first job validates the
-   unified SemVer and refuses a tag already owned by another commit.
-2. The packaging job assembles the runtime and performs a real embedded
+   unified SemVer, requires `main`, and refuses a tag already owned by another
+   commit.
+2. The macOS job assembles the runtime and performs a real embedded
    PostgreSQL startup plus `vector` extension probe before signing. It then
-   signs, notarizes, verifies, and uploads the DMG, ZIP, and updater manifest as
-   one private workflow artifact.
+   signs and writes the exact signed App archive plus notarization receipt to
+   the external per-commit/channel recovery directory before submitting it to
+   Apple.
 3. CI must pass desktop type checks/tests, desktop renderer contract checks,
    dependency audits, Python package checks, release-contract tests, signing,
    notarization, update-manifest checksum validation, and packaged-sidecar
@@ -39,19 +86,28 @@ makes quoting and control-character corruption a release-time failure mode.
    pinned CI-only packaging tools, fails at `critical`. Build-tool advisories
    must not be force-fixed through an unsupported downgrade or cross-major
    override.
-4. A separate verification job downloads that exact workflow artifact, mounts
-   the DMG, validates Gatekeeper/notarization, starts the packaged sidecar,
-   authenticates, reads a ledger, and launches the Electron app. If this job
-   fails, use **Re-run failed jobs**: the successful signed packaging job and
-   its artifact are reused, so signing and notarization do not run again.
-5. After those checks pass, CI publishes the DMG, ZIP, and `beta-mac.yml`
+4. Apple status polling may continue for up to six hours on the self-hosted
+   runner without consuming GitHub-hosted minutes. If the job is interrupted,
+   rerun the workflow for the same commit and channel. It verifies the
+   persisted archive SHA-256, restores the identical signed App, and resumes
+   the recorded submission ID without rebuilding, resigning, or submitting a
+   duplicate.
+5. In the same macOS job, CI builds and mounts the DMG, validates
+   Gatekeeper/notarization, starts the packaged sidecar in an isolated
+   temporary home, authenticates, reads a ledger, and launches Electron
+   headlessly. No multi-gigabyte private Actions artifact is uploaded or
+   downloaded between jobs.
+6. After those checks pass, CI publishes the DMG, ZIP, and `beta-mac.yml`
    together as a GitHub
    prerelease in the public `PickleLoumal/Vestry-Releases` repository. Do not
    upload or edit one of these files independently.
-6. Only after the public release succeeds does CI create the immutable private
+7. Only after the public release succeeds does CI create the immutable private
    source tag, then create or update the
    completed Linear release and attach the public download link.
-7. Observe startup, migration backup, update download, crash-free sessions,
+   The successful Linear step then deletes only that release's App archive,
+   receipt, and log. Failed or interrupted releases retain their recovery
+   files.
+8. Observe startup, migration backup, update download, crash-free sessions,
    and support reports for at least 24 hours before increasing the rollout to
    50%, then 100%.
 
@@ -77,10 +133,10 @@ Before widening a beta rollout:
 
 Stable builds use the same repository with updater channel `latest`, GitHub
 release type `release`, and desktop app configuration channel `stable`.
-Promote a tested commit by running the Linear release workflow with channel
-`stable`; after clean-runner verification it creates the new SemVer tag, waits
-for the signed public release, and only then completes the Linear release. Do
-not relabel a beta artifact as stable.
+Promote a tested commit by running the self-hosted Linear release workflow with
+channel `stable`; after isolated verification it creates the new SemVer tag,
+waits for the signed public release, and only then completes the Linear
+release. Do not relabel a beta artifact as stable.
 
 ## Rollback and hotfix
 

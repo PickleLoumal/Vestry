@@ -326,6 +326,122 @@ test('macOS notarization records the submission before stapling the accepted app
   assert.match(receipt.archiveSha256, /^[0-9a-f]{64}$/)
 })
 
+test('macOS notarization restores the signed App and resumes the same submission', async () => {
+  const {
+    cleanupNotarizationState,
+    notarizeMacApp,
+    restorePersistedNotarizationApp,
+  } = await loadScript('notarize-macos.mjs')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-notarize-resume-'))
+  const stateDirectory = path.join(directory, 'state', 'source-sha', 'beta')
+  const appPath = path.join(directory, 'workspace', 'release', 'mac-arm64', 'Vestry.app')
+  const statePath = path.join(stateDirectory, 'notarization.json')
+  const archivePath = path.join(stateDirectory, 'Vestry.app.zip')
+  const keyPath = path.join(directory, 'AuthKey.p8')
+  const githubEnvironmentPath = path.join(directory, 'github-env')
+  const githubOutputPath = path.join(directory, 'github-output')
+  const archiveContents = 'persisted signed app archive'
+  fs.mkdirSync(stateDirectory, { recursive: true })
+  fs.writeFileSync(archivePath, archiveContents)
+  fs.writeFileSync(keyPath, 'test-key')
+  fs.writeFileSync(
+    statePath,
+    JSON.stringify({
+      schemaVersion: 2,
+      app: 'Vestry.app',
+      sourceSha: 'source-sha',
+      releaseChannel: 'beta',
+      status: 'Failed',
+      submissionId: 'persisted-submission-id',
+      archiveSha256: crypto
+        .createHash('sha256')
+        .update(archiveContents)
+        .digest('hex'),
+    })
+  )
+
+  const invocations = []
+  const execute = async (command, args, options = {}) => {
+    invocations.push({ command, args, options })
+    if (command === 'ditto' && args[0] === '-x') {
+      fs.mkdirSync(path.join(args.at(-1), 'Vestry.app'), { recursive: true })
+      return { stdout: '', stderr: '' }
+    }
+    if (command === 'ditto' && args.length === 2) {
+      fs.mkdirSync(args[1], { recursive: true })
+      return { stdout: '', stderr: '' }
+    }
+    if (args[1] === 'info') {
+      return {
+        stdout: JSON.stringify({
+          id: 'persisted-submission-id',
+          status: 'Accepted',
+        }),
+        stderr: '',
+      }
+    }
+    return { stdout: '', stderr: '' }
+  }
+  const environment = {
+    APPLE_API_KEY: keyPath,
+    APPLE_API_KEY_ID: 'KEY123',
+    APPLE_API_ISSUER: 'issuer-id',
+    VESTRY_NOTARIZATION_STATE: statePath,
+    VESTRY_NOTARIZATION_ARCHIVE: archivePath,
+    VESTRY_NOTARIZATION_SOURCE_SHA: 'source-sha',
+    VESTRY_NOTARIZATION_CHANNEL: 'beta',
+    GITHUB_ENV: githubEnvironmentPath,
+    GITHUB_OUTPUT: githubOutputPath,
+  }
+
+  await restorePersistedNotarizationApp({
+    appPath,
+    environment,
+    execute,
+  })
+  assert.match(
+    fs.readFileSync(githubEnvironmentPath, 'utf8'),
+    /VESTRY_NOTARIZATION_APP_ALREADY_RESTORED=1/
+  )
+  environment.VESTRY_NOTARIZATION_APP_ALREADY_RESTORED = '1'
+
+  const result = await notarizeMacApp({
+    appPath,
+    environment,
+    execute,
+  })
+
+  assert.equal(result.submissionId, 'persisted-submission-id')
+  assert.equal(result.status, 'Accepted')
+  assert.equal(result.stapled, true)
+  assert.equal(
+    invocations.some(({ args }) => args[1] === 'submit'),
+    false
+  )
+  assert.equal(
+    invocations.filter(
+      ({ command, args }) => command === 'ditto' && args[0] === '-x'
+    ).length,
+    1
+  )
+  assert.equal(
+    invocations.some(
+      ({ command, args }) => command === 'codesign' && args[0] === '--verify'
+    ),
+    true
+  )
+  assert.equal(
+    invocations.some(({ args }) => args[1] === 'info'),
+    true
+  )
+
+  assert.equal(
+    await cleanupNotarizationState({ appPath, environment }),
+    true
+  )
+  assert.equal(fs.existsSync(stateDirectory), false)
+})
+
 test('lockfile audit keeps dev scope explicit and decodes mislabeled gzip responses', async () => {
   const {
     advisoriesAtOrAbove,

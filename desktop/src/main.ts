@@ -268,7 +268,11 @@ function createWindow(): BrowserWindow {
   win.once('closed', () => {
     if (mainWindow === win) mainWindow = null
   })
-  win.once('ready-to-show', () => win.show())
+  const isHeadlessCi =
+    process.env.CI === 'true' && process.env.VESTRY_DESKTOP_HEADLESS === '1'
+  if (!isHeadlessCi) {
+    win.once('ready-to-show', () => win.show())
+  }
 
   // External links open in the system browser, never in-app.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -872,7 +876,13 @@ function installApplicationMenu(): void {
 
 async function boot(): Promise<void> {
   // Dev runs get their own data home so experiments never touch real data.
-  const dataHome = path.join(app.getPath('appData'), app.isPackaged ? 'Vestry' : 'Vestry-Dev')
+  const isolatedDataHome =
+    process.env.CI === 'true'
+      ? process.env.VESTRY_DESKTOP_DATA_HOME?.trim()
+      : undefined
+  const dataHome = isolatedDataHome
+    ? path.resolve(isolatedDataHome)
+    : path.join(app.getPath('appData'), app.isPackaged ? 'Vestry' : 'Vestry-Dev')
   desktopStartupToken = ensureDesktopStartupToken(dataHome)
   const preferredApiPort = app.isPackaged ? await findAvailableLoopbackPort() : undefined
   sidecar = new SidecarManager(

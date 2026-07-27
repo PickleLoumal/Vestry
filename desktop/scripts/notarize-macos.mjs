@@ -7,8 +7,10 @@ import {
   appendFile,
   mkdir,
   mkdtemp,
+  readFile,
   rename,
   rm,
+  rmdir,
   stat,
   writeFile,
 } from 'node:fs/promises'
@@ -215,6 +217,181 @@ async function writeJsonAtomic(filePath, value) {
   await rename(temporaryPath, filePath)
 }
 
+async function readJsonIfPresent(filePath) {
+  try {
+    return parseNotaryJson(await readFile(filePath, 'utf8'), path.basename(filePath))
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+async function pathExists(filePath) {
+  try {
+    await access(filePath)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function resolveNotarizationPaths(resolvedAppPath, environment) {
+  const statePath = path.resolve(
+    environment.VESTRY_NOTARIZATION_STATE ??
+      path.join(path.dirname(path.dirname(resolvedAppPath)), 'notarization.json')
+  )
+  const archivePath = path.resolve(
+    environment.VESTRY_NOTARIZATION_ARCHIVE ??
+      path.join(path.dirname(statePath), `${path.basename(resolvedAppPath)}.zip`)
+  )
+  const logPath = path.resolve(
+    environment.VESTRY_NOTARIZATION_LOG ??
+      path.join(path.dirname(statePath), 'notarization-log.json')
+  )
+  return { archivePath, logPath, statePath }
+}
+
+function validatePersistedState(state, environment) {
+  const expectedSourceSha = environment.VESTRY_NOTARIZATION_SOURCE_SHA?.trim()
+  const expectedChannel = environment.VESTRY_NOTARIZATION_CHANNEL?.trim()
+  if (expectedSourceSha && state.sourceSha !== expectedSourceSha) {
+    throw new Error(
+      `Persisted notarization source ${state.sourceSha ?? 'missing'} does not match ` +
+        expectedSourceSha
+    )
+  }
+  if (expectedChannel && state.releaseChannel !== expectedChannel) {
+    throw new Error(
+      `Persisted notarization channel ${state.releaseChannel ?? 'missing'} does not match ` +
+        expectedChannel
+    )
+  }
+}
+
+async function createAppArchive({
+  resolvedAppPath,
+  archivePath,
+  execute,
+}) {
+  await mkdir(path.dirname(archivePath), { recursive: true })
+  const temporaryArchive = `${archivePath}.${process.pid}.tmp`
+  await rm(temporaryArchive, { force: true })
+  try {
+    await execute(
+      'ditto',
+      [
+        '-c',
+        '-k',
+        '--sequesterRsrc',
+        '--keepParent',
+        path.basename(resolvedAppPath),
+        temporaryArchive,
+      ],
+      { cwd: path.dirname(resolvedAppPath), timeoutMs: 10 * 60_000 }
+    )
+    await rename(temporaryArchive, archivePath)
+  } finally {
+    await rm(temporaryArchive, { force: true })
+  }
+  return await sha256File(archivePath)
+}
+
+async function appendRestoreOutput(environment, restored, submissionId = '') {
+  if (environment.GITHUB_OUTPUT) {
+    await appendFile(
+      environment.GITHUB_OUTPUT,
+      `restored=${restored ? 'true' : 'false'}\n`
+    )
+    if (submissionId) {
+      await appendFile(environment.GITHUB_OUTPUT, `submission_id=${submissionId}\n`)
+    }
+  }
+  if (restored && environment.GITHUB_ENV) {
+    await appendFile(
+      environment.GITHUB_ENV,
+      'VESTRY_NOTARIZATION_APP_ALREADY_RESTORED=1\n'
+    )
+  }
+}
+
+export async function restorePersistedNotarizationApp({
+  appPath,
+  environment = process.env,
+  execute = runCommand,
+  reportOutput = true,
+}) {
+  const resolvedAppPath = path.resolve(appPath)
+  const { archivePath, statePath } = resolveNotarizationPaths(
+    resolvedAppPath,
+    environment
+  )
+  const state = await readJsonIfPresent(statePath)
+  if (!state) {
+    if (reportOutput) await appendRestoreOutput(environment, false)
+    return null
+  }
+  validatePersistedState(state, environment)
+
+  if (!(await pathExists(archivePath))) {
+    if (state.submissionId) {
+      throw new Error(
+        `Persisted Apple submission ${state.submissionId} has no signed App archive`
+      )
+    }
+    if (reportOutput) await appendRestoreOutput(environment, false)
+    return null
+  }
+
+  const expectedArchiveHash = state.archiveSha256
+  if (!expectedArchiveHash) {
+    throw new Error('Persisted notarization archive has no recorded SHA-256')
+  }
+  const actualArchiveHash = await sha256File(archivePath)
+  if (actualArchiveHash !== expectedArchiveHash) {
+    throw new Error(
+      `Persisted notarization archive SHA-256 mismatch: expected ` +
+        `${expectedArchiveHash}, received ${actualArchiveHash}`
+    )
+  }
+
+  const temporaryDirectory = await mkdtemp(
+    path.join(os.tmpdir(), 'vestry-notary-restore-')
+  )
+  try {
+    await execute(
+      'ditto',
+      ['-x', '-k', archivePath, temporaryDirectory],
+      { timeoutMs: 10 * 60_000 }
+    )
+    const extractedApp = path.join(
+      temporaryDirectory,
+      state.app ?? path.basename(resolvedAppPath)
+    )
+    const extractedInfo = await stat(extractedApp)
+    if (!extractedInfo.isDirectory() || path.extname(extractedApp) !== '.app') {
+      throw new Error(`Persisted notarization archive does not contain ${state.app}`)
+    }
+    await rm(resolvedAppPath, { recursive: true, force: true })
+    await mkdir(path.dirname(resolvedAppPath), { recursive: true })
+    await execute('ditto', [extractedApp, resolvedAppPath], {
+      timeoutMs: 10 * 60_000,
+    })
+    await execute('codesign', ['--verify', '--deep', '--strict', resolvedAppPath])
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true })
+  }
+
+  const submissionId = String(state.submissionId ?? '').trim()
+  if (reportOutput) {
+    await appendRestoreOutput(environment, true, submissionId)
+  }
+  console.log(
+    `Restored persisted signed application: ` +
+      `submission=${submissionId || 'not-submitted'} archive=${archivePath}`
+  )
+  return state
+}
+
 async function appendGitHubMetadata(environment, submissionId, message) {
   if (environment.GITHUB_OUTPUT) {
     await appendFile(environment.GITHUB_OUTPUT, `submission_id=${submissionId}\n`)
@@ -262,6 +439,25 @@ export async function notarizeMacApp({
   now,
 }) {
   const resolvedAppPath = path.resolve(appPath)
+  const { archivePath, logPath, statePath } = resolveNotarizationPaths(
+    resolvedAppPath,
+    environment
+  )
+  let persistedState = await readJsonIfPresent(statePath)
+  if (persistedState) {
+    validatePersistedState(persistedState, environment)
+    if (environment.VESTRY_NOTARIZATION_APP_ALREADY_RESTORED !== '1') {
+      await restorePersistedNotarizationApp({
+        appPath: resolvedAppPath,
+        environment,
+        execute,
+        reportOutput: false,
+      })
+      persistedState = await readJsonIfPresent(statePath)
+    } else {
+      await execute('codesign', ['--verify', '--deep', '--strict', resolvedAppPath])
+    }
+  }
   const appInfo = await stat(resolvedAppPath)
   if (!appInfo.isDirectory() || path.extname(resolvedAppPath) !== '.app') {
     throw new Error(`Expected a macOS .app bundle: ${resolvedAppPath}`)
@@ -281,76 +477,87 @@ export async function notarizeMacApp({
     DEFAULT_POLL_SECONDS,
     { minimum: 5, maximum: 300 }
   )
-  const statePath = path.resolve(
-    environment.VESTRY_NOTARIZATION_STATE ??
-      path.join(path.dirname(path.dirname(resolvedAppPath)), 'notarization.json')
-  )
-  const logPath = path.resolve(
-    environment.VESTRY_NOTARIZATION_LOG ??
-      path.join(path.dirname(statePath), 'notarization-log.json')
-  )
-  const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'vestry-notary-'))
-  const archivePath = path.join(temporaryDirectory, `${path.basename(resolvedAppPath)}.zip`)
-  const startedAt = new Date().toISOString()
-  let submissionId = null
-  let state = {
-    schemaVersion: 1,
+  const attemptStartedAt = new Date().toISOString()
+  let submissionId = String(persistedState?.submissionId ?? '').trim() || null
+  let state = persistedState ?? {
+    schemaVersion: 2,
     app: path.basename(resolvedAppPath),
+    sourceSha: environment.VESTRY_NOTARIZATION_SOURCE_SHA?.trim() ?? null,
+    releaseChannel: environment.VESTRY_NOTARIZATION_CHANNEL?.trim() ?? null,
     status: 'Preparing',
-    startedAt,
-    updatedAt: startedAt,
+    startedAt: attemptStartedAt,
+    updatedAt: attemptStartedAt,
+  }
+  validatePersistedState(state, environment)
+  state = {
+    ...state,
+    attemptStartedAt,
+    updatedAt: attemptStartedAt,
   }
   await writeJsonAtomic(statePath, state)
 
   try {
-    console.log(`Preparing notarization archive for ${path.basename(resolvedAppPath)}`)
-    await execute(
-      'ditto',
-      [
-        '-c',
-        '-k',
-        '--sequesterRsrc',
-        '--keepParent',
-        path.basename(resolvedAppPath),
-        archivePath,
-      ],
-      { cwd: path.dirname(resolvedAppPath), timeoutMs: 10 * 60_000 }
-    )
-    state.archiveSha256 = await sha256File(archivePath)
+    if (state.status === ACCEPTED_STATUS && state.stapled === true) {
+      await execute('xcrun', ['stapler', 'staple', '-v', resolvedAppPath])
+      await execute('xcrun', ['stapler', 'validate', '-v', resolvedAppPath])
+      console.log(
+        `Reused accepted and stapled application: id=${submissionId ?? 'unknown'}`
+      )
+      return state
+    }
 
-    console.log('Submitting signed application to Apple Notary Service')
-    const submitResult = await execute(
-      'xcrun',
-      [
-        'notarytool',
-        'submit',
-        archivePath,
-        ...authorizationArgs(credentials),
-        '--no-wait',
-        '--output-format',
-        'json',
-      ],
-      { timeoutMs: 10 * 60_000 }
-    )
-    const submission = parseNotaryJson(submitResult.stdout, 'notarytool submit')
-    submissionId = String(submission.id ?? '').trim()
+    if (!state.archiveSha256) {
+      console.log(`Preparing notarization archive for ${path.basename(resolvedAppPath)}`)
+      state = {
+        ...state,
+        archiveSha256: await createAppArchive({
+          resolvedAppPath,
+          archivePath,
+          execute,
+        }),
+        status: 'Prepared',
+        updatedAt: new Date().toISOString(),
+      }
+      await writeJsonAtomic(statePath, state)
+    }
+
     if (!submissionId) {
-      throw new Error('notarytool submit did not return a submission ID')
+      console.log('Submitting signed application to Apple Notary Service')
+      const submitResult = await execute(
+        'xcrun',
+        [
+          'notarytool',
+          'submit',
+          archivePath,
+          ...authorizationArgs(credentials),
+          '--no-wait',
+          '--output-format',
+          'json',
+        ],
+        { timeoutMs: 10 * 60_000 }
+      )
+      const submission = parseNotaryJson(submitResult.stdout, 'notarytool submit')
+      submissionId = String(submission.id ?? '').trim()
+      if (!submissionId) {
+        throw new Error('notarytool submit did not return a submission ID')
+      }
+      state = {
+        ...state,
+        submissionId,
+        status: String(submission.status ?? 'Submitted'),
+        submittedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }
+      await writeJsonAtomic(statePath, state)
+    } else {
+      console.log(`Resuming Apple notarization submission: id=${submissionId}`)
     }
-    state = {
-      ...state,
-      submissionId,
-      status: String(submission.status ?? 'Submitted'),
-      submittedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
-    await writeJsonAtomic(statePath, state)
     await appendGitHubMetadata(
       environment,
       submissionId,
       `Polling every ${pollSeconds}s with a ${timeoutMinutes}m project timeout.`
     )
-    console.log(`Apple notarization submitted: id=${submissionId}`)
+    console.log(`Apple notarization active: id=${submissionId}`)
 
     const result = await waitForNotarization({
       submissionId,
@@ -443,14 +650,68 @@ export async function notarizeMacApp({
     }
     await writeJsonAtomic(statePath, state)
     throw error
-  } finally {
-    await rm(temporaryDirectory, { recursive: true, force: true })
   }
 }
 
+export async function cleanupNotarizationState({
+  appPath,
+  environment = process.env,
+}) {
+  const resolvedAppPath = path.resolve(appPath)
+  const { archivePath, logPath, statePath } = resolveNotarizationPaths(
+    resolvedAppPath,
+    environment
+  )
+  const state = await readJsonIfPresent(statePath)
+  if (!state) return false
+  validatePersistedState(state, environment)
+  if (state.status !== ACCEPTED_STATUS || state.stapled !== true) {
+    throw new Error('Refusing to clean incomplete notarization recovery state')
+  }
+  const stateDirectory = path.dirname(statePath)
+  for (const filePath of [archivePath, logPath, statePath]) {
+    if (path.dirname(filePath) !== stateDirectory) {
+      throw new Error('Notarization recovery files must share one state directory')
+    }
+  }
+  await Promise.all(
+    [archivePath, logPath, statePath].map((filePath) => rm(filePath, { force: true }))
+  )
+  try {
+    await rmdir(stateDirectory)
+  } catch (error) {
+    if (error?.code !== 'ENOTEMPTY') throw error
+  }
+  console.log(`Cleaned notarization recovery state: ${stateDirectory}`)
+  return true
+}
+
 async function main() {
-  const appPath = process.argv[2]
-  if (!appPath) throw new Error('Usage: notarize-macos.mjs <path-to-app>')
+  const [modeOrPath, optionalPath] = process.argv.slice(2)
+  if (modeOrPath === '--restore-if-available') {
+    if (!optionalPath) {
+      throw new Error('Usage: notarize-macos.mjs --restore-if-available <path-to-app>')
+    }
+    const restored = await restorePersistedNotarizationApp({
+      appPath: optionalPath,
+    })
+    if (!restored) console.log('No persisted notarization state is available')
+    return
+  }
+  if (modeOrPath === '--cleanup-state') {
+    if (!optionalPath) {
+      throw new Error('Usage: notarize-macos.mjs --cleanup-state <path-to-app>')
+    }
+    await cleanupNotarizationState({ appPath: optionalPath })
+    return
+  }
+  const appPath = modeOrPath
+  if (!appPath) {
+    throw new Error(
+      'Usage: notarize-macos.mjs <path-to-app> | ' +
+        '--restore-if-available <path-to-app> | --cleanup-state <path-to-app>'
+    )
+  }
   await notarizeMacApp({ appPath })
 }
 
