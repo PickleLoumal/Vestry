@@ -159,8 +159,7 @@ if [ "$SKIP_PYTHON" = false ]; then
   # modules. It is safe to regenerate at runtime, and shipping it makes macOS
   # signing inspect non-executable binary data as if it were native code.
   echo "==> pruning generated Python bytecode"
-  find "$RESOURCES/python" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
-  find "$RESOURCES/python" -depth -type d -name '__pycache__' -empty -delete
+  bash "$SCRIPT_DIR/prune-runtime-bytecode.sh" "$RESOURCES/python"
 
   # Wheels commonly ship their own test suites, notebook front-end assets,
   # headers, GUI toolkits and developer executables. The desktop sidecar is a

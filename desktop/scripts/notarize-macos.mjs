@@ -43,6 +43,18 @@ export class NotarizationStatusError extends Error {
   }
 }
 
+export class NotarizationTimeoutError extends Error {
+  constructor(submissionId, status, timeoutMs) {
+    super(
+      `Apple notarization ${submissionId} timed out after ${Math.round(timeoutMs / 60000)} minutes; ` +
+        `the submission remains active at Apple with status ${status}`
+    )
+    this.name = 'NotarizationTimeoutError'
+    this.submissionId = submissionId
+    this.status = status
+  }
+}
+
 export function requireBoundedInteger(
   name,
   rawValue,
@@ -191,9 +203,10 @@ export async function waitForNotarization({
     }
   }
 
-  throw new Error(
-    `Apple notarization ${submissionId} timed out after ${Math.round(timeoutMs / 60000)} minutes; ` +
-      'the submission remains active at Apple and can be inspected by ID'
+  throw new NotarizationTimeoutError(
+    submissionId,
+    lastStatus,
+    timeoutMs
   )
 }
 
@@ -282,7 +295,7 @@ async function createAppArchive({
       [
         '-c',
         '-k',
-        '--sequesterRsrc',
+        '--norsrc',
         '--keepParent',
         path.basename(resolvedAppPath),
         temporaryArchive,
@@ -591,9 +604,12 @@ export async function notarizeMacApp({
         state = {
           ...state,
           status,
+          monitoringStatus: 'Polling',
           pollCount,
           elapsedSeconds,
           consecutiveQueryFailures: consecutiveFailures,
+          error: null,
+          logPath: null,
           updatedAt: new Date().toISOString(),
         }
         if (queryError) state.lastQueryError = queryError
@@ -615,9 +631,12 @@ export async function notarizeMacApp({
     state = {
       ...state,
       status: ACCEPTED_STATUS,
+      monitoringStatus: 'Completed',
       pollCount: result.pollCount,
       elapsedSeconds: Math.round(result.elapsedMs / 1000),
       stapled: true,
+      error: null,
+      logPath: null,
       updatedAt: new Date().toISOString(),
     }
     await writeJsonAtomic(statePath, state)
@@ -633,7 +652,7 @@ export async function notarizeMacApp({
     return state
   } catch (error) {
     let fetchedLogPath = null
-    if (submissionId) {
+    if (submissionId && !(error instanceof NotarizationTimeoutError)) {
       fetchedLogPath = await fetchNotarizationLog({
         submissionId,
         credentials,
@@ -643,7 +662,13 @@ export async function notarizeMacApp({
     }
     state = {
       ...state,
-      status: error instanceof NotarizationStatusError ? error.status : 'Failed',
+      status:
+        error instanceof NotarizationStatusError ||
+        error instanceof NotarizationTimeoutError
+          ? error.status
+          : 'Failed',
+      monitoringStatus:
+        error instanceof NotarizationTimeoutError ? 'Timed Out' : 'Failed',
       error: error.message,
       logPath: fetchedLogPath ? path.basename(fetchedLogPath) : null,
       updatedAt: new Date().toISOString(),
