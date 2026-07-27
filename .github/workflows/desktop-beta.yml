@@ -24,6 +24,12 @@ concurrency:
   group: linear-release-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    # GitHub Runner otherwise inserts an unquoted temp-script path. The release
+    # workspace is intentionally on an external volume whose name contains spaces.
+    shell: 'bash --noprofile --norc -e -o pipefail "{0}"'
+
 jobs:
   prepare-release:
     name: Validate release version
@@ -45,7 +51,6 @@ jobs:
 
       - name: Validate the single release version
         id: release_version
-        shell: bash
         run: |
           set -euo pipefail
 
@@ -92,7 +97,6 @@ jobs:
           fetch-depth: 0
 
       - name: Validate distributable release prerequisites
-        shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
@@ -120,7 +124,6 @@ jobs:
 
       - name: Configure external release isolation
         id: release-isolation
-        shell: bash
         run: |
           set -euo pipefail
           test -n "${VESTRY_RELEASE_ROOT:-}" || {
@@ -164,7 +167,6 @@ jobs:
       - name: Restore deterministic desktop runtime
         id: desktop-runtime-cache
         if: steps.notarization-resume.outputs.restored != 'true'
-        shell: bash
         run: |
           set -euo pipefail
           cache_key="$(
@@ -188,7 +190,6 @@ jobs:
           fi
 
       - name: Validate application version against release tag
-        shell: bash
         env:
           ROLLOUT_INPUT: ${{ inputs.rollout_percentage || 100 }}
         run: |
@@ -220,7 +221,6 @@ jobs:
           echo "UPDATE_ROLLOUT_PERCENTAGE=$ROLLOUT_INPUT" >> "$GITHUB_ENV"
 
       - name: Validate release secrets
-        shell: bash
         env:
           SENTRY_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG_VALUE: ${{ secrets.SENTRY_ORG }}
@@ -291,7 +291,6 @@ jobs:
 
       - name: Prepare public runtime configuration
         if: steps.notarization-resume.outputs.restored != 'true'
-        shell: bash
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
@@ -304,7 +303,6 @@ jobs:
 
       - name: Define Sentry release
         if: steps.notarization-resume.outputs.restored != 'true'
-        shell: bash
         run: |
           set -euo pipefail
           version="${RELEASE_VERSION}"
@@ -314,7 +312,6 @@ jobs:
 
       - name: Assemble sidecar and upload renderer source maps
         if: steps.notarization-resume.outputs.restored != 'true'
-        shell: bash
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
@@ -358,7 +355,6 @@ jobs:
         if: >-
           steps.notarization-resume.outputs.restored != 'true' &&
           steps.desktop-runtime-cache.outputs.cache-hit != 'true'
-        shell: bash
         run: |
           set -euo pipefail
           cache_parent="$(dirname "$VESTRY_RUNTIME_CACHE_ENTRY")"
@@ -380,7 +376,6 @@ jobs:
           fi
 
       - name: Prepare Apple signing credentials
-        shell: bash
         env:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
@@ -440,7 +435,6 @@ jobs:
             --publish never
 
       - name: Validate update metadata and staged rollout
-        shell: bash
         run: |
           set -euo pipefail
           manifest="desktop/release/$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
@@ -451,7 +445,6 @@ jobs:
             "$UPDATE_ROLLOUT_PERCENTAGE"
 
       - name: Verify release artifacts
-        shell: bash
         run: |
           set -euo pipefail
           app_resources="desktop/release/mac-arm64/Vestry.app/Contents/Resources"
@@ -478,7 +471,6 @@ jobs:
           test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
 
       - name: Validate smoke-test secrets
-        shell: bash
         env:
           SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
@@ -494,7 +486,6 @@ jobs:
           done
 
       - name: Install signed DMG for verification
-        shell: bash
         run: |
           set -euo pipefail
           mount_point="${RUNNER_TEMP}/vestry-dmg"
@@ -506,7 +497,6 @@ jobs:
           ditto "$mount_point/Vestry.app" "$install_root/Vestry.app"
 
       - name: Verify downloaded signed application
-        shell: bash
         run: |
           set -euo pipefail
           installed_app="${RUNNER_TEMP}/Applications/Vestry.app"
@@ -518,7 +508,6 @@ jobs:
           test "$packaged_version" = "$RELEASE_VERSION"
 
       - name: Smoke-test packaged local runtime
-        shell: bash
         env:
           SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
@@ -531,7 +520,6 @@ jobs:
             --app "${RUNNER_TEMP}/Applications/Vestry.app"
 
       - name: Launch installed application
-        shell: bash
         timeout-minutes: 5
         run: |
           set -euo pipefail
@@ -570,7 +558,6 @@ jobs:
           exit 1
 
       - name: Publish GitHub release and updater feed
-        shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
@@ -613,7 +600,6 @@ jobs:
           fi
 
       - name: Finalize immutable source tag
-        shell: bash
         run: |
           set -euo pipefail
           tag="$RELEASE_TAG"
@@ -656,7 +642,6 @@ jobs:
             GitHub Release=https://github.com/PickleLoumal/Vestry-Releases/releases/tag/${{ needs.prepare-release.outputs.tag }}
 
       - name: Clean completed notarization recovery state
-        shell: bash
         run: |
           set -euo pipefail
           test -n "${VESTRY_RELEASE_ROOT:-}" || {

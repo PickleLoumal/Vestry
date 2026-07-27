@@ -443,6 +443,11 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
     assert "process.env.VESTRY_DESKTOP_DATA_HOME" in main
     assert "process.env.CI === 'true'" in main
     assert "process.env.VESTRY_DESKTOP_HEADLESS === '1'" in main
+    assert (
+        """shell: 'bash --noprofile --norc -e -o pipefail "{0}"'"""
+        in workflow
+    )
+    assert "shell: bash" not in workflow
 
 
 def test_release_actions_are_pinned_to_immutable_commits() -> None:
