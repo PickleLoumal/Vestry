@@ -239,11 +239,12 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert "[cite:<alias>[,<alias>...]]" in result["protocol_markdown"]
     assert result.get("skill_id") == "fact-citation"
     protocol = result["protocol_markdown"]
-    assert SkillRegistry.default().get("fact-citation").version == "4"
+    assert SkillRegistry.default().get("fact-citation").version == "5"
     assert "**Exact values use value handles.**" in protocol
     assert "**Qualitative claims use citation handles.**" in protocol
     assert "**Never hand-write an unbound exact value.**" in protocol
     assert "**Derived exact values use backend calculation results.**" in protocol
+    assert "**Copy aliases verbatim from current output.**" in protocol
     assert "ToolResultSnapshot" not in protocol
     assert "AttributionGraphSnapshot" not in protocol
     assert "Post-hoc verification" not in protocol

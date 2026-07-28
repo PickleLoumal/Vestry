@@ -65,8 +65,12 @@ one unique evidence candidate. Evidence carrying an entity, category, or
 account scope additionally requires that exact scope for its first binding.
 Later copies may reuse an established binding unless they name a conflicting
 known scope. Ambiguous, mismatched, or untyped values remain visible but
-unbound with an explicit claim-local verification flag. Only evidence-graph
-integrity failures fail closed.
+unbound with an explicit claim-local verification flag. Compilation,
+verification, and evidence-graph defects never retract a non-blank answer:
+affected claims are delivered as unverifiable or unsupported with zero
+confidence, and a system-wide verifier outage is surfaced as an explicit
+verification flag. Only the absence of answer text or a failure before an
+answer draft exists prevents answer publication.
 
 ## Payment obligation
 

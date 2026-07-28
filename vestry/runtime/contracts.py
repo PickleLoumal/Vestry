@@ -23,6 +23,7 @@ from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionGraphSnapshot,
     AttributionIssue,
+    AttributionRunSnapshot,
 )
 from vestry.runtime.json_types import (
     freeze_json_value,
@@ -674,6 +675,11 @@ class RunCompletedEvent(RuntimeEventBase):
 
     event: Literal["run_completed"] = "run_completed"
     output: RunOutput
+    attribution_frontier: SkipJsonSchema[AttributionRunSnapshot | None] = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+    )
     rollout_response_items: SkipJsonSchema[tuple[dict[str, JsonValue], ...]] = Field(
         default_factory=tuple, exclude=True, repr=False
     )

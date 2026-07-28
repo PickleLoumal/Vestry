@@ -108,6 +108,41 @@ def test_repeated_exact_quantity_reuses_the_established_value_binding() -> None:
     )
 
 
+def test_repeated_count_reuses_the_established_value_binding() -> None:
+    run = AttributionRun.open(run_id="run-count-repeat", session_id="session-a")
+    handle = run.ingest_tool_result(
+        call_id="call-count",
+        tool_name="ledger_transactions_query",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Matched transaction count",
+                display_value="10",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("10"),
+                    dimension="count",
+                    canonical_unit="count",
+                ),
+                source_revision="ledger-v1",
+                locator="matched_count",
+            )
+        ],
+    )[0]
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            f"查询返回 [value:{handle.alias}] 笔记录。证据审计仍为 10 笔。"
+        ),
+        evidence=run.freeze(),
+    )
+
+    assert not [
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+    ]
+    assert compiled.document.plain_text.count("10") == 2
+
+
 def test_bare_quantity_binding_reuses_context_but_rejects_conflicting_scope() -> None:
     run = AttributionRun.open(run_id="run-scoped-binding", session_id="session-a")
     social, dining = run.ingest_tool_result(
@@ -155,11 +190,7 @@ def test_bare_quantity_binding_reuses_context_but_rejects_conflicting_scope() ->
             ),
         ),
     )
-    raw_markdown = (
-        "2026-07 社交: HKD 100.00\n"
-        "未标注: HKD 100.00\n"
-        "餐饮: HKD 200.00"
-    )
+    raw_markdown = "2026-07 社交: HKD 100.00\n未标注: HKD 100.00\n餐饮: HKD 200.00"
 
     compiled = AnswerAttributor.compile(
         raw_markdown=raw_markdown,
@@ -173,9 +204,7 @@ def test_bare_quantity_binding_reuses_context_but_rejects_conflicting_scope() ->
     assert dining.evidence_id not in {
         item.evidence_id for item in compiled.attribution.evidence
     }
-    assert [issue.code for issue in compiled.attribution.issues] == [
-        "BARE_QUANTITY"
-    ]
+    assert [issue.code for issue in compiled.attribution.issues] == ["BARE_QUANTITY"]
 
 
 def test_repeated_rounded_currency_copy_renders_canonical_value_binding() -> None:
@@ -203,15 +232,13 @@ def test_repeated_rounded_currency_copy_renders_canonical_value_binding() -> Non
 
     compiled = AnswerAttributor.compile(
         raw_markdown=(
-            f"月均 [value:{handle.alias}]。后文按月均 4,780 制定预算。"
-            "摘要再写约 4.8K。"
+            f"月均 [value:{handle.alias}]。后文按月均 4,780 制定预算。摘要再写约 4.8K。"
         ),
         evidence=run.freeze(),
     )
 
     assert compiled.document.plain_text == (
-        "月均 4,779.92 HKD。后文按月均 4,779.92 HKD 制定预算。"
-        "摘要再写约 4,779.92 HKD。"
+        "月均 4,779.92 HKD。后文按月均 4,779.92 HKD 制定预算。摘要再写约 4,779.92 HKD。"
     )
     assert len(compiled.attribution.citation_groups) == 3
     assert not [
@@ -251,13 +278,16 @@ def test_ambiguous_repeated_amount_remains_unbound() -> None:
         evidence=run.freeze(),
     )
 
-    assert len(
-        [
-            issue
-            for issue in compiled.attribution.issues
-            if issue.code == "BARE_QUANTITY"
-        ]
-    ) == 1
+    assert (
+        len(
+            [
+                issue
+                for issue in compiled.attribution.issues
+                if issue.code == "BARE_QUANTITY"
+            ]
+        )
+        == 1
+    )
 
 
 def test_answer_span_uses_exact_utf8_offsets_and_round_trips_multilingual_text() -> (
@@ -740,9 +770,7 @@ def test_citation_after_hard_break_binds_before_break() -> None:
 
 
 def test_standalone_citation_paragraph_is_warning_not_turn_failure() -> None:
-    run = AttributionRun.open(
-        run_id="run-detached-cite", session_id="session-a"
-    )
+    run = AttributionRun.open(run_id="run-detached-cite", session_id="session-a")
     handle = run.ingest_tool_result(
         call_id="call-detached-cite",
         tool_name="ledger",
@@ -776,9 +804,7 @@ def test_standalone_citation_paragraph_is_warning_not_turn_failure() -> None:
 
 
 def test_citation_only_table_cell_is_warning_not_atomic_claim() -> None:
-    run = AttributionRun.open(
-        run_id="run-table-detached-cite", session_id="session-a"
-    )
+    run = AttributionRun.open(run_id="run-table-detached-cite", session_id="session-a")
     handle = run.ingest_tool_result(
         call_id="call-table-detached-cite",
         tool_name="ledger",
@@ -900,3 +926,42 @@ def test_headings_table_headers_and_month_axes_are_not_claims() -> None:
         if issue.code == "BARE_QUANTITY"
     ]
     assert all("4" not in message and "5" not in message for message in bare_surfaces)
+
+
+def test_transaction_table_rank_date_and_card_last4_are_not_bare_quantities() -> None:
+    run = AttributionRun.open(
+        run_id="run-transaction-table",
+        session_id="session-a",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-transaction",
+        tool_name="ledger_transactions_query",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Kiona Birdie dinner",
+                display_value="HKD 1,000.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("1000.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="items.0.amount",
+            )
+        ],
+    )[0]
+
+    answer = AnswerAttributor.compile(
+        raw_markdown=(
+            "| # | 日期 | 描述 | 金额 | 账户 |\n"
+            "|---:|---|---|---:|---|\n"
+            "| 1 | 2026-07-05 | Kiona Birdie 晚餐 | "
+            f"[value:{handle.alias}] | HSBC Mastercard ···3197[cite:{handle.alias}] |"
+        ),
+        evidence=run.freeze(),
+    )
+
+    assert all(issue.code != "BARE_QUANTITY" for issue in answer.attribution.issues)

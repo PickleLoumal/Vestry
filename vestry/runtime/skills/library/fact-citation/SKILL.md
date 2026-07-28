@@ -1,7 +1,7 @@
 ---
 name: fact-citation
 display_name: Claim attribution
-version: "4"
+version: "5"
 priority: 100
 enabled_by_default: true
 description: "Minimal authoring rules for binding answer claims to current-turn Evidence."
@@ -29,3 +29,7 @@ such as `e_a1b2c3d4e5f60718293a`. Use them while writing the answer:
 4. **Derived exact values use backend calculation results.** Use the output
    alias returned by the formula or calculation tool and render it with
    `[value:<alias>]`. Never calculate or type a derived exact value in prose.
+5. **Copy aliases verbatim from current output.** Never emit `…`, `...`,
+   `<alias>`, a sample alias, or a shortened alias inside a value/citation
+   marker. If the exact current-turn alias is unavailable, omit that exact
+   value rather than leaving a placeholder.

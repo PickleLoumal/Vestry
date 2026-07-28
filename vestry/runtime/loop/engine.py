@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, TypeVar
 
 from vestry.attribution.contracts import (
     AnswerBlock,
+    AnswerDocument,
+    AttributedAnswer,
+    AttributionIssue,
     BlockquoteBlock,
     ListBlock,
     ProposalRefBlock,
@@ -25,6 +28,7 @@ from vestry.attribution.evaluation import (
     ShadowEvaluationRunner,
 )
 from vestry.logging import get_logger
+from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -49,6 +53,7 @@ from vestry.runtime.loop.models import (
     TurnRequest,
     TurnRoute,
     TurnStatus,
+    VerificationOutcome,
     VestryLoopServices,
 )
 from vestry.runtime.loop.prefetch import TurnPrefetch
@@ -297,6 +302,7 @@ class VestryLoop:
 
             stage = "verification"
             verification = await self._services.verification(context, agent)
+            verification = self._reconcile_proposal_anchors(agent, verification)
             record = verification.record
             emitter.emit(
                 VerificationEvent,
@@ -316,7 +322,6 @@ class VestryLoop:
                 agent.artifacts,
                 key=lambda artifact: artifact.artifact_id,
             )
-            self._validate_proposal_anchors(agent, verification.answer.document.blocks)
             usage_snapshot = run_usage_registry.get(request.run_id)
             output = RunOutput(
                 document=verification.answer.document,
@@ -351,6 +356,7 @@ class VestryLoop:
                 RunCompletedEvent,
                 node="finalize",
                 output=output,
+                attribution_frontier=agent.attribution_snapshot,
                 rollout_response_items=tuple(
                     thaw_json_object(item) for item in agent.rollout_response_items
                 ),
@@ -543,45 +549,120 @@ class VestryLoop:
         return tuple(ordered)
 
     @staticmethod
-    def _validate_proposal_anchors(
+    def _reconcile_proposal_anchors(
         agent: AgentOutcome,
-        blocks: tuple[AnswerBlock, ...],
-    ) -> None:
-        successful_group_ids: set[str] = set()
+        verification: VerificationOutcome,
+    ) -> VerificationOutcome:
+        expected_group_ids: list[str] = []
+        expected_group_id_set: set[str] = set()
         for tool_result in agent.tool_results:
             if tool_result.status != "success" or tool_result.output is None:
                 continue
             raw_output = thaw_json_value(tool_result.output)
-            if not isinstance(raw_output, Mapping):
-                continue
-            raw_group = raw_output.get("proposal_group") or raw_output.get("proposal")
-            if not isinstance(raw_group, Mapping):
-                continue
-            raw_group_id = raw_group.get("group_id")
-            if isinstance(raw_group_id, str) and raw_group_id.strip():
-                successful_group_ids.add(raw_group_id.strip())
+            group_id = ToolOutcomeAdapter.server_owned_proposal_group_id(raw_output)
+            if group_id is not None and group_id not in expected_group_id_set:
+                expected_group_ids.append(group_id)
+                expected_group_id_set.add(group_id)
 
-        document_group_ids: set[str] = set()
+        seen: set[str] = set()
+        changed = False
 
-        def visit(children: tuple[AnswerBlock, ...]) -> None:
+        def reconcile(children: tuple[AnswerBlock, ...]) -> tuple[AnswerBlock, ...]:
+            nonlocal changed
+            reconciled: list[AnswerBlock] = []
             for block in children:
                 if isinstance(block, ProposalRefBlock):
-                    if block.group_id in document_group_ids:
-                        raise ValueError(
-                            f"Proposal group {block.group_id} appears more than once"
-                        )
-                    document_group_ids.add(block.group_id)
+                    if (
+                        block.group_id not in expected_group_id_set
+                        or block.group_id in seen
+                    ):
+                        changed = True
+                        continue
+                    seen.add(block.group_id)
                 elif isinstance(block, ListBlock):
+                    items = []
                     for item in block.items:
-                        visit(item.blocks)
+                        item_blocks = reconcile(item.blocks)
+                        items.append(
+                            item
+                            if item_blocks == item.blocks
+                            else item.model_copy(update={"blocks": item_blocks})
+                        )
+                    next_items = tuple(items)
+                    if next_items != block.items:
+                        block = block.model_copy(update={"items": next_items})
                 elif isinstance(block, BlockquoteBlock):
-                    visit(block.blocks)
+                    nested = reconcile(block.blocks)
+                    if nested != block.blocks:
+                        block = block.model_copy(update={"blocks": nested})
+                reconciled.append(block)
+            return tuple(reconciled)
 
-        visit(blocks)
-        if document_group_ids != successful_group_ids:
-            raise ValueError(
-                "Answer proposal anchors do not match successful proposal groups"
-            )
+        document = verification.answer.document
+        blocks = list(reconcile(document.blocks))
+        missing = [group_id for group_id in expected_group_ids if group_id not in seen]
+        if missing:
+            changed = True
+            block_ids = {
+                block.block_id
+                for block in VestryLoop._walk_answer_blocks(tuple(blocks))
+            }
+            next_index = 1
+            for group_id in missing:
+                while True:
+                    block_id = (
+                        f"{document.document_id}:proposal-reconciled:{next_index:04d}"
+                    )
+                    next_index += 1
+                    if block_id not in block_ids:
+                        break
+                block_ids.add(block_id)
+                blocks.append(ProposalRefBlock(block_id=block_id, group_id=group_id))
+
+        if not changed:
+            return verification
+
+        issue = AttributionIssue(
+            code="PROPOSAL_ANCHOR_RECONCILED",
+            severity="warning",
+            message=(
+                "Proposal answer anchors were reconciled with validated "
+                "server-owned proposal results."
+            ),
+        )
+        rebuilt_document = AnswerDocument.create(
+            document_id=document.document_id,
+            revision=document.revision,
+            visibility=document.visibility,
+            blocks=tuple(blocks),
+            plain_text=document.plain_text,
+        )
+        graph = verification.answer.attribution.with_issues(
+            (*verification.answer.attribution.issues, issue)
+        )
+        answer = AttributedAnswer(document=rebuilt_document, attribution=graph)
+        record = replace(
+            verification.record,
+            status="flagged",
+            summary="Answer delivered with verification flags.",
+            graph_hash=graph.graph_hash,
+            issues=(*verification.record.issues, issue),
+        )
+        return VerificationOutcome(answer=answer, record=record)
+
+    @staticmethod
+    def _walk_answer_blocks(
+        blocks: tuple[AnswerBlock, ...],
+    ) -> tuple[AnswerBlock, ...]:
+        walked: list[AnswerBlock] = []
+        for block in blocks:
+            walked.append(block)
+            if isinstance(block, ListBlock):
+                for item in block.items:
+                    walked.extend(VestryLoop._walk_answer_blocks(item.blocks))
+            elif isinstance(block, BlockquoteBlock):
+                walked.extend(VestryLoop._walk_answer_blocks(block.blocks))
+        return tuple(walked)
 
 
 __all__ = ["TurnRun", "TurnStreamUpdate", "VestryLoop"]

@@ -1428,7 +1428,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. When pagination.has_more is true, call this same tool again with the exact pagination.next_cursor and unchanged filters; tool_result_fetch does not accept evidence aliases and is not a transaction pagination mechanism. For cross-currency queries, keep sort_by='transaction_date'; amount sorting or filtering requires exactly one currencies_any value. This tool returns source transactions and match counts only; use quant_get_expenses for category/time aggregation and quant_eval_formula for arithmetic over returned rows.",
+        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. When pagination.has_more is true, call this same tool again with the exact pagination.next_cursor and unchanged filters; tool_result_fetch does not accept evidence aliases and is not a transaction pagination mechanism. For cross-currency queries, keep sort_by='transaction_date'; amount sorting or filtering requires exactly one currencies_any value. This tool returns source transactions and match counts only; use quant_get_expenses for category/time aggregation and quant_eval_formula for arithmetic over returned rows. It also returns an evidence-backed count of distinct calendar dates containing matches. Those are transaction activity dates—not verified meetings—and must not be reported as a meeting count unless the user explicitly supplies that assumption.",
         "name": "ledger_transactions_query",
         "parameters": {
           "additionalProperties": false,
@@ -4290,7 +4290,7 @@
         "rule_id": null
       },
       "results": {
-        "fetch_tool_name": "tool_result_fetch",
+        "fetch_tool_name": null,
         "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
@@ -4298,7 +4298,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total). Every financial input must be passed in extra_context with its current-turn evidence alias; the calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals.",
+        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total). Every financial input must be passed in extra_context with its current-turn evidence alias; the calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns the computed value with an evidence alias. Cite that alias directly, never invent a call id, and never claim a failed result was evaluated successfully.",
         "name": "quant_eval_formula",
         "parameters": {
           "additionalProperties": false,

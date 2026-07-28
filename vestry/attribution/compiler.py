@@ -47,6 +47,7 @@ from vestry.attribution.contracts import (
     ListBlock,
     ListItem,
     MathBlock,
+    NoticeBlock,
     ParagraphBlock,
     ProposalRefBlock,
     SentenceCitationGroup,
@@ -102,6 +103,45 @@ _SCOPE_METADATA_KEYS = (
     "category",
     "category_name",
     "entity_name",
+    "transaction_description",
+)
+_VALUE_PLACEHOLDER_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:…|\.{3})(?![A-Za-z0-9_])"
+)
+_VALUE_CUE_RE = re.compile(
+    r"(?:amount|balance|budget|count|expense|income|percentage|rate|spending|"
+    r"total|value|余额|收入|支出|数值|数量|比例|预算|金额)"
+    r"\s*(?:is|was|为|是)?\s*$",
+    re.IGNORECASE,
+)
+_CURRENCY_VALUE_SLOT_RE = re.compile(
+    r"(?:HKD|USD|CNY|EUR|GBP|JPY|INR|SGD|TWD|AUD|CAD)\s*$",
+    re.IGNORECASE,
+)
+_ALIAS_CANDIDATE_RE = re.compile(r"^e_[a-f0-9]{19,21}$", re.IGNORECASE)
+_CONTEXT_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_GENERIC_CONTEXT_TOKENS = frozenset(
+    {
+        "amount",
+        "balance",
+        "budget",
+        "count",
+        "expense",
+        "income",
+        "percentage",
+        "rate",
+        "spending",
+        "total",
+        "value",
+        "余额",
+        "收入",
+        "支出",
+        "数值",
+        "数量",
+        "比例",
+        "预算",
+        "金额",
+    }
 )
 
 
@@ -143,6 +183,14 @@ class _QuantityBindingCandidate:
     handle: EvidenceHandle
     entity_tokens: tuple[str, ...]
     context_tokens: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ContextualValueCandidate:
+    handle: EvidenceHandle
+    canonical_unit: str
+    identity_phrases: tuple[str, ...]
+    identity_tokens: tuple[str, ...]
 
 
 @dataclass(slots=True)
@@ -191,6 +239,16 @@ class AnswerAttributor:
     """Compile one buffered model answer into a typed document and graph."""
 
     @staticmethod
+    def repair_value_references(
+        *,
+        raw_markdown: str,
+        evidence: AttributionRunSnapshot,
+    ) -> str:
+        """Repair uniquely resolvable provider alias-copy and placeholder defects."""
+
+        return _repair_model_value_references(raw_markdown, snapshot=evidence)
+
+    @staticmethod
     def compile(
         *,
         raw_markdown: str,
@@ -200,6 +258,10 @@ class AnswerAttributor:
     ) -> AttributedAnswer:
         if not raw_markdown.strip():
             raise AttributionContractError("Answer markdown must not be blank")
+        raw_markdown = AnswerAttributor.repair_value_references(
+            raw_markdown=raw_markdown,
+            evidence=evidence,
+        )
         raw_markdown = _bind_unique_snapshot_quantities(
             raw_markdown,
             snapshot=evidence,
@@ -241,6 +303,328 @@ class AnswerAttributor:
         )
         _validate_document_mentions(document, graph)
         return AttributedAnswer(document=document, attribution=graph)
+
+    @staticmethod
+    def from_unverified_text(
+        *,
+        raw_text: str,
+        evidence: AttributionRunSnapshot,
+        issue: AttributionIssue,
+        visibility: Literal["user", "transient"] = "user",
+        revision: int = 1,
+    ) -> AttributedAnswer:
+        """Build the last-resort canonical envelope without parsing Markdown.
+
+        This is not a second attribution path. It is the terminal safety branch
+        of the same adapter: preserve visible provider text and expose one
+        explicit verification notice when structured compilation is unavailable.
+        """
+
+        text = raw_text.strip()
+        if not text:
+            raise AttributionContractError("Answer text must not be blank")
+        block_id = f"{evidence.run_id}:fallback:block:0001"
+        notice_id = f"{evidence.run_id}:fallback:notice:0001"
+        notice_text = (
+            "Verification could not be completed; treat financial figures in "
+            "this answer as low confidence."
+        )
+        blocks: tuple[AnswerBlock, ...] = (
+            ParagraphBlock(
+                block_id=block_id,
+                inlines=(
+                    TextInline(
+                        node_id=f"{evidence.run_id}:fallback:leaf:0001",
+                        text=text,
+                    ),
+                ),
+            ),
+            NoticeBlock(
+                block_id=notice_id,
+                tone="warning",
+                inlines=(
+                    TextInline(
+                        node_id=f"{evidence.run_id}:fallback:leaf:0002",
+                        text=notice_text,
+                    ),
+                ),
+            ),
+        )
+        document = AnswerDocument.create(
+            document_id=evidence.run_id,
+            revision=revision,
+            visibility=visibility,
+            blocks=blocks,
+            plain_text=f"{text}\n\n{notice_text}",
+        )
+        graph = AttributionGraphSnapshot.create(
+            graph_id=f"{evidence.run_id}:attribution:1",
+            run_id=evidence.run_id,
+            session_id=evidence.session_id,
+            document_id=document.document_id,
+            revision=document.revision,
+            issues=(issue,),
+        )
+        return AttributedAnswer(document=document, attribution=graph)
+
+
+def _repair_model_value_references(
+    raw_markdown: str,
+    *,
+    snapshot: AttributionRunSnapshot,
+) -> str:
+    """Recover only unique current-run evidence references before compilation."""
+
+    candidates = _contextual_value_candidates(snapshot)
+    known_aliases = tuple(handle.alias for handle in snapshot.handles)
+
+    def _repair_marker(match: re.Match[str]) -> str:
+        if match.group("kind").lower() != "value":
+            return match.group(0)
+        raw_aliases = tuple(
+            alias.strip() for alias in match.group("ids").split(",") if alias.strip()
+        )
+        if len(raw_aliases) != 1:
+            return match.group(0)
+        alias = raw_aliases[0]
+        if alias in known_aliases:
+            return match.group(0)
+        repaired_alias = _unique_nearby_alias(alias, known_aliases)
+        if repaired_alias is None:
+            line = _line_containing(raw_markdown, match.start(), match.end())
+            candidate = _resolve_contextual_value_candidate(candidates, line=line)
+            repaired_alias = candidate.handle.alias if candidate is not None else None
+        return (
+            value_anchor(repaired_alias)
+            if repaired_alias is not None
+            else match.group(0)
+        )
+
+    repaired = _MARKER_RE.sub(_repair_marker, raw_markdown)
+    protected = _quantity_binding_protected_spans(repaired)
+    replacements: list[tuple[int, int, str]] = []
+    for match in _VALUE_PLACEHOLDER_RE.finditer(repaired):
+        if any(
+            match.start() < protected_end and match.end() > protected_start
+            for protected_start, protected_end in protected
+        ):
+            continue
+        line_start = repaired.rfind("\n", 0, match.start()) + 1
+        line_end = repaired.find("\n", match.end())
+        line_end = len(repaired) if line_end == -1 else line_end
+        if not _looks_like_value_slot(
+            prefix=repaired[line_start : match.start()],
+            suffix=repaired[match.end() : line_end],
+        ):
+            continue
+        line = repaired[line_start:line_end]
+        candidate = _resolve_contextual_value_candidate(candidates, line=line)
+        if candidate is not None:
+            replacement_start, replacement_end = _placeholder_replacement_span(
+                repaired,
+                match=match,
+                candidate=candidate,
+                line_start=line_start,
+                line_end=line_end,
+            )
+            replacements.append(
+                (
+                    replacement_start,
+                    replacement_end,
+                    value_anchor(candidate.handle.alias),
+                )
+            )
+    for start, end, replacement in reversed(replacements):
+        repaired = f"{repaired[:start]}{replacement}{repaired[end:]}"
+    return repaired
+
+
+def _looks_like_value_slot(*, prefix: str, suffix: str) -> bool:
+    preceding = prefix.rstrip()
+    following = suffix.lstrip()
+    return bool(
+        preceding.endswith((":", "\uFF1A", "|", "="))
+        or _VALUE_CUE_RE.search(preceding)
+        or _CURRENCY_VALUE_SLOT_RE.search(preceding)
+        or following.startswith(("|", "%"))
+    )
+
+
+def _placeholder_replacement_span(
+    text: str,
+    *,
+    match: re.Match[str],
+    candidate: _ContextualValueCandidate,
+    line_start: int,
+    line_end: int,
+) -> tuple[int, int]:
+    start = match.start()
+    end = match.end()
+    unit = candidate.canonical_unit
+    if len(unit) == 3 and unit.isalpha():
+        prefix_match = re.search(
+            rf"(?i)\b{re.escape(unit)}\s*$",
+            text[line_start:start],
+        )
+        if prefix_match is not None:
+            start = line_start + prefix_match.start()
+        suffix_match = re.match(
+            rf"(?i)\s*{re.escape(unit)}\b",
+            text[end:line_end],
+        )
+        if suffix_match is not None:
+            end += suffix_match.end()
+    elif unit == "percent":
+        suffix_match = re.match(r"\s*%", text[end:line_end])
+        if suffix_match is not None:
+            end += suffix_match.end()
+    return start, end
+
+
+def _unique_nearby_alias(
+    alias: str,
+    known_aliases: tuple[str, ...],
+) -> str | None:
+    normalized = alias.casefold()
+    if _ALIAS_CANDIDATE_RE.fullmatch(normalized) is None:
+        return None
+    matches = tuple(
+        candidate
+        for candidate in known_aliases
+        if normalized == candidate.casefold()
+        or _is_single_alias_edit(normalized, candidate.casefold())
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
+def _is_single_alias_edit(left: str, right: str) -> bool:
+    if left == right or abs(len(left) - len(right)) > 1:
+        return False
+    if len(left) == len(right):
+        differing = [
+            index
+            for index, pair in enumerate(zip(left, right, strict=True))
+            if pair[0] != pair[1]
+        ]
+        if len(differing) == 1:
+            return True
+        return (
+            len(differing) == 2
+            and differing[1] == differing[0] + 1
+            and left[differing[0]] == right[differing[1]]
+            and left[differing[1]] == right[differing[0]]
+        )
+    shorter, longer = (left, right) if len(left) < len(right) else (right, left)
+    short_index = 0
+    long_index = 0
+    skipped = False
+    while short_index < len(shorter) and long_index < len(longer):
+        if shorter[short_index] == longer[long_index]:
+            short_index += 1
+            long_index += 1
+            continue
+        if skipped:
+            return False
+        skipped = True
+        long_index += 1
+    return True
+
+
+def _contextual_value_candidates(
+    snapshot: AttributionRunSnapshot,
+) -> tuple[_ContextualValueCandidate, ...]:
+    handle_by_id = {handle.evidence_id: handle for handle in snapshot.handles}
+    candidates: list[_ContextualValueCandidate] = []
+    for item in snapshot.evidence:
+        handle = handle_by_id.get(item.evidence_id)
+        if handle is None or item.quantity is None:
+            continue
+        raw_phrases = (
+            item.label,
+            item.quantity.entity_scope,
+            item.quantity.temporal_scope,
+            item.quantity.scenario_id,
+            *(item.metadata.get(key) for key in _SCOPE_METADATA_KEYS),
+        )
+        phrases = tuple(
+            dict.fromkeys(
+                value.strip().casefold()
+                for value in raw_phrases
+                if isinstance(value, str)
+                and len(value.strip()) >= 2
+                and any(character.isalpha() for character in value)
+            )
+        )
+        tokens = tuple(
+            dict.fromkeys(
+                token
+                for phrase in phrases
+                for token in _context_identity_tokens(phrase)
+            )
+        )
+        if phrases:
+            candidates.append(
+                _ContextualValueCandidate(
+                    handle=handle,
+                    canonical_unit=normalize_visible_unit(
+                        item.quantity.currency or item.quantity.canonical_unit
+                    )
+                    or item.quantity.canonical_unit,
+                    identity_phrases=phrases,
+                    identity_tokens=tokens,
+                )
+            )
+    return tuple(candidates)
+
+
+def _context_identity_tokens(value: str) -> tuple[str, ...]:
+    return tuple(
+        token
+        for token in _CONTEXT_TOKEN_RE.findall(value.casefold())
+        if len(token) >= 2 and token not in _GENERIC_CONTEXT_TOKENS
+    )
+
+
+def _resolve_contextual_value_candidate(
+    candidates: tuple[_ContextualValueCandidate, ...],
+    *,
+    line: str,
+) -> _ContextualValueCandidate | None:
+    if not candidates:
+        return None
+    normalized_line = line.casefold()
+    phrase_owners: defaultdict[str, set[str]] = defaultdict(set)
+    token_owners: defaultdict[str, set[str]] = defaultdict(set)
+    for candidate in candidates:
+        for phrase in candidate.identity_phrases:
+            phrase_owners[phrase].add(candidate.handle.evidence_id)
+        for token in candidate.identity_tokens:
+            token_owners[token].add(candidate.handle.evidence_id)
+
+    scored: list[tuple[tuple[int, int], _ContextualValueCandidate]] = []
+    for candidate in candidates:
+        unique_phrase_hits = sum(
+            phrase in normalized_line and len(phrase_owners[phrase]) == 1
+            for phrase in candidate.identity_phrases
+        )
+        unique_token_hits = sum(
+            token in normalized_line and len(token_owners[token]) == 1
+            for token in candidate.identity_tokens
+        )
+        if unique_phrase_hits == 0 and unique_token_hits < 2:
+            continue
+        scored.append(((unique_phrase_hits, unique_token_hits), candidate))
+    if not scored:
+        return None
+    best_score = max(score for score, _candidate in scored)
+    best = tuple(candidate for score, candidate in scored if score == best_score)
+    return best[0] if len(best) == 1 else None
+
+
+def _line_containing(text: str, start: int, end: int) -> str:
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    return text[line_start:] if line_end == -1 else text[line_start:line_end]
 
 
 def _bind_unique_snapshot_quantities(
@@ -297,9 +681,9 @@ def _quantity_binding_candidates(
     snapshot: AttributionRunSnapshot,
 ) -> dict[tuple[Decimal, str], tuple[_QuantityBindingCandidate, ...]]:
     handle_by_id = {handle.evidence_id: handle for handle in snapshot.handles}
-    grouped: defaultdict[
-        tuple[Decimal, str], list[_QuantityBindingCandidate]
-    ] = defaultdict(list)
+    grouped: defaultdict[tuple[Decimal, str], list[_QuantityBindingCandidate]] = (
+        defaultdict(list)
+    )
     for item in snapshot.evidence:
         quantity = item.quantity
         handle = handle_by_id.get(item.evidence_id)
@@ -382,9 +766,7 @@ def _resolve_quantity_binding_candidate(
     best_score = max(score for score, _candidate in scored)
     if best_score == (0, 0):
         return None
-    best = tuple(
-        candidate for score, candidate in scored if score == best_score
-    )
+    best = tuple(candidate for score, candidate in scored if score == best_score)
     return best[0] if len(best) == 1 else None
 
 
@@ -473,9 +855,7 @@ class _MarkdownAttributionCompiler:
                     # _bind_claims records the authoring warning; omitting the
                     # empty paragraph keeps rendering and replay canonical.
                     if bound:
-                        blocks.append(
-                            ParagraphBlock(block_id=block_id, inlines=bound)
-                        )
+                        blocks.append(ParagraphBlock(block_id=block_id, inlines=bound))
                 index += 3
                 continue
 
@@ -488,8 +868,7 @@ class _MarkdownAttributionCompiler:
                         block_id=block_id,
                         level=level,
                         inlines=self._bind_heading(
-                            block_id,
-                            self._parse_inlines(inline.children or [])
+                            block_id, self._parse_inlines(inline.children or [])
                         ),
                     )
                 )
@@ -601,6 +980,7 @@ class _MarkdownAttributionCompiler:
         rows: list[tuple[TableCell, ...]] = []
         current_row: list[TableCell] | None = None
         in_header = False
+        structural_ordinal_columns: set[int] = set()
         index += 1
         cell_seq = 0
         while index < len(tokens) and tokens[index].type != "table_close":
@@ -625,17 +1005,22 @@ class _MarkdownAttributionCompiler:
                 cell_id = f"{block_id}:cell:{cell_seq}"
                 if current_row is None:
                     raise AttributionContractError("Markdown table cell outside a row")
+                column_index = len(current_row)
+                raw = self._parse_inlines(inline.children or [])
+                if in_header and _is_structural_ordinal_table_header(
+                    raw,
+                    self.state.evidence_by_id,
+                ):
+                    structural_ordinal_columns.add(column_index)
                 current_row.append(
                     TableCell(
                         cell_id=cell_id,
                         inlines=(
-                            self._materialize_structural(
-                                self._parse_inlines(inline.children or [])
-                            )
-                            if in_header
+                            self._materialize_structural(raw)
+                            if in_header or column_index in structural_ordinal_columns
                             else self._bind_table_cell(
                                 block_id,
-                                self._parse_inlines(inline.children or []),
+                                raw,
                                 container_id=cell_id,
                             )
                         ),
@@ -758,9 +1143,7 @@ class _MarkdownAttributionCompiler:
                         evidence_ids=(evidence_items[0].evidence_id,),
                     )
                 )
-                self.state.value_marker_evidence_ids.add(
-                    evidence_items[0].evidence_id
-                )
+                self.state.value_marker_evidence_ids.add(evidence_items[0].evidence_id)
             else:
                 if not evidence_items:
                     raise AttributionContractError("[cite:…] requires evidence aliases")
@@ -846,7 +1229,10 @@ class _MarkdownAttributionCompiler:
             if visible_unit is not None:
                 if visible_unit != expected_unit:
                     continue
-            elif quantity.dimension != "currency" or abs(visible.decimal_value) < 100:
+            elif quantity.dimension == "currency":
+                if abs(visible.decimal_value) < 100:
+                    continue
+            elif quantity.dimension not in {"count", "scalar"}:
                 continue
 
             if visible.decimal_value == quantity.decimal_value:
@@ -855,8 +1241,7 @@ class _MarkdownAttributionCompiler:
             if visible.scale > 1 and quantity.dimension == "currency":
                 scaled = quantity.decimal_value / visible.granularity
                 truncated = (
-                    scaled.to_integral_value(rounding=ROUND_DOWN)
-                    * visible.granularity
+                    scaled.to_integral_value(rounding=ROUND_DOWN) * visible.granularity
                 )
                 nearest = (
                     scaled.to_integral_value(rounding=ROUND_HALF_UP)
@@ -954,9 +1339,7 @@ class _MarkdownAttributionCompiler:
                             )
                         )
                     else:
-                        sentence_nodes.extend(
-                            self._materialize_unclaimed(segment)
-                        )
+                        sentence_nodes.extend(self._materialize_unclaimed(segment))
                     continue
                 if _is_structural_segment(segment, self.state.evidence_by_id):
                     sentence_nodes.extend(self._materialize_structural(segment))
@@ -1547,6 +1930,14 @@ def _is_structural_table_cell(
         and not parse_visible_quantities(text)
         and not re.search(r"[。！？.!?；;]", text)  # noqa: RUF001
     )
+
+
+def _is_structural_ordinal_table_header(
+    raw: list[_RawInline],
+    evidence: dict[str, EvidenceItem],
+) -> bool:
+    text = _raw_visible_text(raw, evidence).strip().casefold()
+    return text in {"#", "no", "no.", "rank", "index", "序号", "排名", "行号"}
 
 
 def _is_structural_segment(

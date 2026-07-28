@@ -560,7 +560,11 @@ async def test_matching_proposal_result_and_answer_anchor_complete() -> None:
         call_id="call-proposal",
         tool_name="propose_transaction",
         status="success",
-        output={"proposal_group": {"group_id": "group-1", "status": "pending"}},
+        output={
+            "proposal_group": {"group_id": "group-1", "status": "pending"},
+            "answer_part": {"type": "proposal_ref", "group_id": "group-1"},
+            "answer_token": "[proposal:group-1]",
+        },
     )
     loop = _loop(
         retrieval=_Retrieval(),
@@ -583,21 +587,50 @@ async def test_matching_proposal_result_and_answer_anchor_complete() -> None:
 
 
 @pytest.mark.asyncio
+async def test_missing_proposal_anchor_is_reconciled_and_completes() -> None:
+    proposal_result = ToolResultRecord(
+        call_id="call-proposal",
+        tool_name="propose_transaction",
+        status="success",
+        output={
+            "proposal_group": {"group_id": "group-1", "status": "pending"},
+            "answer_part": {"type": "proposal_ref", "group_id": "group-1"},
+            "answer_token": "[proposal:group-1]",
+        },
+    )
+    loop = _loop(
+        retrieval=_Retrieval(),
+        agent=_Agent(
+            markdown="Proposal ready for review.",
+            tool_results=(proposal_result,),
+        ),
+        verification=_Verifier(),
+    )
+
+    outcome = await loop.invoke(_agentic_request("run-proposal-reconciled"))
+
+    assert outcome.status is TurnStatus.COMPLETED
+    assert outcome.output is not None
+    assert [
+        block.group_id
+        for block in outcome.output.document.blocks
+        if block.type == "proposal_ref"
+    ] == ["group-1"]
+    verification = next(
+        event for event in outcome.events if isinstance(event, VerificationEvent)
+    )
+    assert verification.status == "flagged"
+    assert {issue.code for issue in verification.issues} == {
+        "PROPOSAL_ANCHOR_RECONCILED"
+    }
+    assert isinstance(outcome.events[-1], RunCompletedEvent)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("markdown", "tool_results"),
     (
         ("Proposal ready.\n\n[proposal:group-1]", ()),
-        (
-            "Proposal result omitted from the answer.",
-            (
-                ToolResultRecord(
-                    call_id="call-proposal",
-                    tool_name="propose_transaction",
-                    status="success",
-                    output={"proposal": {"group_id": "group-1"}},
-                ),
-            ),
-        ),
         (
             "[proposal:group-1]\n\n[proposal:group-1]",
             (
@@ -605,13 +638,20 @@ async def test_matching_proposal_result_and_answer_anchor_complete() -> None:
                     call_id="call-proposal",
                     tool_name="propose_transaction",
                     status="success",
-                    output={"proposal_group": {"group_id": "group-1"}},
+                    output={
+                        "proposal_group": {"group_id": "group-1"},
+                        "answer_part": {
+                            "type": "proposal_ref",
+                            "group_id": "group-1",
+                        },
+                        "answer_token": "[proposal:group-1]",
+                    },
                 ),
             ),
         ),
     ),
 )
-async def test_proposal_anchor_mismatch_fails_after_verification_without_answer(
+async def test_proposal_anchor_mismatch_is_reconciled_without_hiding_answer(
     markdown: str,
     tool_results: tuple[ToolResultRecord, ...],
 ) -> None:
@@ -623,17 +663,51 @@ async def test_proposal_anchor_mismatch_fails_after_verification_without_answer(
 
     outcome = await loop.invoke(_agentic_request("run-proposal-invalid"))
 
-    assert outcome.status is TurnStatus.FAILED
-    assert outcome.error is not None
-    assert outcome.error.code == "FINALIZE_FAILED"
-    assert outcome.error.details == {
-        "stage": "finalize",
-        "exception_type": "ValueError",
+    assert outcome.status is TurnStatus.COMPLETED
+    assert outcome.output is not None
+    proposal_blocks = [
+        block
+        for block in outcome.output.document.blocks
+        if block.type == "proposal_ref"
+    ]
+    assert len(proposal_blocks) == len(tool_results)
+    verification = next(
+        event for event in outcome.events if isinstance(event, VerificationEvent)
+    )
+    assert verification.status == "flagged"
+    assert {issue.code for issue in verification.issues} == {
+        "PROPOSAL_ANCHOR_RECONCILED"
     }
-    assert any(isinstance(event, VerificationEvent) for event in outcome.events)
-    assert not any(isinstance(event, AnswerDocumentEvent) for event in outcome.events)
-    assert not any(isinstance(event, RunCompletedEvent) for event in outcome.events)
-    assert isinstance(outcome.events[-1], RunFailedEvent)
+    assert any(isinstance(event, AnswerDocumentEvent) for event in outcome.events)
+    assert isinstance(outcome.events[-1], RunCompletedEvent)
+
+
+@pytest.mark.asyncio
+async def test_data_named_proposal_does_not_create_an_answer_interaction() -> None:
+    result = ToolResultRecord(
+        call_id="call-read",
+        tool_name="read_analysis",
+        status="success",
+        output={"proposal": {"group_id": "data-group"}},
+    )
+    loop = _loop(
+        retrieval=_Retrieval(),
+        agent=_Agent(markdown="Analysis complete.", tool_results=(result,)),
+        verification=_Verifier(),
+    )
+
+    outcome = await loop.invoke(_agentic_request("run-proposal-shaped-data"))
+
+    assert outcome.status is TurnStatus.COMPLETED
+    assert outcome.output is not None
+    assert not any(
+        block.type == "proposal_ref" for block in outcome.output.document.blocks
+    )
+    verification = next(
+        event for event in outcome.events if isinstance(event, VerificationEvent)
+    )
+    assert verification.status == "passed"
+    assert verification.issues == ()
 
 
 @pytest.mark.asyncio

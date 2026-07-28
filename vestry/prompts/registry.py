@@ -47,7 +47,7 @@ class PromptManifest:
 
     @property
     def source_path(self) -> Path:
-        return PROMPTS_ROOT / self.source
+        return (PROMPTS_ROOT / self.source).resolve()
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +98,11 @@ def _manifest_from_raw(raw: object) -> PromptManifest:
     )
     if not manifest.id.strip() or "/" not in manifest.id:
         raise PromptRegistryError(f"Invalid prompt id: {manifest.id!r}")
+    if not manifest.source_path.is_relative_to(PROMPTS_ROOT.resolve()):
+        raise PromptRegistryError(
+            f"Prompt source for {manifest.id!r} must stay within "
+            f"{PROMPTS_ROOT.name}: {manifest.source}"
+        )
     if not manifest.source_path.is_file():
         raise PromptRegistryError(
             f"Prompt source for {manifest.id!r} does not exist: {manifest.source}"
