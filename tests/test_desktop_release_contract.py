@@ -147,6 +147,29 @@ def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> 
         assert fuse in builder
 
 
+def test_signed_application_embeds_the_public_update_feed_before_signing() -> None:
+    builder = (ROOT / "desktop/electron-builder.yml").read_text(encoding="utf-8")
+    update_config = (
+        ROOT / "desktop/build/app-update.yml"
+    ).read_text(encoding="utf-8")
+
+    assert "from: build/app-update.yml" in builder
+    assert "to: app-update.yml" in builder
+    assert "provider: github" in update_config
+    assert "owner: PickleLoumal" in update_config
+    assert "repo: Vestry-Releases" in update_config
+    assert "updaterCacheDirName: vestry-updater" in update_config
+
+
+def test_embedded_postgres_uses_loopback_tcp_without_unix_sockets() -> None:
+    embedded_pg = (
+        ROOT / "vestry/desktop/embedded_pg.py"
+    ).read_text(encoding="utf-8")
+
+    assert '"unix_socket_directories="' in embedded_pg
+    assert "self.sockets_dir" not in embedded_pg
+
+
 def test_python_standalone_uses_upstream_macos_architecture_names() -> None:
     prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
         encoding="utf-8"
@@ -334,6 +357,7 @@ def test_desktop_sentry_initializes_dormant_before_electron_ready() -> None:
     assert "if (!readTelemetryPreferences().crashReports) return null" in initializer
     assert "initializeDesktopSentry()" not in handler
     assert main.index("initializeDesktopSentry()") < main.index("app.whenReady()")
+    assert "app.setAppLogsPath(path.join(resolvedHeadlessDataHome, 'logs'))" in main
 
 
 def test_desktop_sidecar_protocol_matches_across_processes() -> None:
@@ -441,11 +465,25 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "trap cleanup_mount EXIT" in workflow
     assert 'rmdir "$mount_point"' in workflow
     assert "Launch installed application" in workflow
+    assert (
+        'release_probe_root="${VESTRY_RELEASE_ROOT}/probes/'
+        '${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"'
+    ) in workflow
+    assert (
+        'installed_app="${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"'
+        in workflow
+    )
+    assert 'isolated_data_home="${VESTRY_RELEASE_PROBE_ROOT}/data"' in workflow
+    assert 'backend_log="${isolated_data_home}/logs/vestry-backend.log"' in workflow
+    assert 'update_log="${isolated_data_home}/logs/vestry-updates.log"' in workflow
     assert 'VESTRY_DESKTOP_DATA_HOME="$isolated_data_home"' in workflow
     assert "VESTRY_DESKTOP_HEADLESS=1" in workflow
     assert 'if ! kill -0 "$app_pid" 2>/dev/null; then' in workflow
     assert "Installed application exited before PostgreSQL became ready" in workflow
-    assert 'if [[ -f "${isolated_data_home}/pgdata/PG_VERSION" ]]' in workflow
+    assert '-f "${isolated_data_home}/pgdata/PG_VERSION"' in workflow
+    assert '-f "${isolated_data_home}/pgdata/postmaster.pid"' in workflow
+    assert "for _ in {1..180}" in workflow
+    assert "within 180 seconds" in workflow
     assert "DESKTOP_SMOKE_EMAIL" not in secret_preflight
     assert "DESKTOP_SMOKE_PASSWORD" not in secret_preflight
     assert "DESKTOP_SMOKE_EMAIL" in smoke_preflight
@@ -454,7 +492,7 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     # identical; the workflow must invoke it against the installed .app and
     # the script must keep the auth-exchange and ledger read steps.
     assert "bash desktop/scripts/smoke-packaged.sh" in workflow
-    assert '--app "${RUNNER_TEMP}/Applications/Vestry.app"' in workflow
+    assert '--app "${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"' in workflow
     smoke_script = (ROOT / "desktop/scripts/smoke-packaged.sh").read_text(
         encoding="utf-8"
     )
@@ -523,7 +561,8 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
     assert "process.env.CI === 'true'" in main
     assert "process.env.VESTRY_DESKTOP_HEADLESS === '1'" in main
     assert "app.setPath('userData'" in main
-    assert "path.join(path.resolve(headlessCiDataHome), 'electron')" in main
+    assert "path.resolve(headlessCiDataHome)" in main
+    assert "path.join(resolvedHeadlessDataHome, 'electron')" in main
     assert main.index("app.setPath('userData'") < main.index(
         "app.requestSingleInstanceLock()"
     )

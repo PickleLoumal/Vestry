@@ -1,0 +1,4 @@
+provider: github
+owner: PickleLoumal
+repo: Vestry-Releases
+updaterCacheDirName: vestry-updater

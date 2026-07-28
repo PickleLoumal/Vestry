@@ -59,7 +59,9 @@ const headlessCiDataHome = isHeadlessCi
 // acquires the single-instance lock so an active dev/production instance
 // cannot make the signed application exit before its sidecar is exercised.
 if (headlessCiDataHome) {
-  app.setPath('userData', path.join(path.resolve(headlessCiDataHome), 'electron'))
+  const resolvedHeadlessDataHome = path.resolve(headlessCiDataHome)
+  app.setPath('userData', path.join(resolvedHeadlessDataHome, 'electron'))
+  app.setAppLogsPath(path.join(resolvedHeadlessDataHome, 'logs'))
 }
 
 const runtimePaths = resolveRuntimePaths()
