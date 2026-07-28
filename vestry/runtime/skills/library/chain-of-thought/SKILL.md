@@ -1,7 +1,7 @@
 ---
 name: chain-of-thought
 display_name: Structured reasoning checklist
-version: "1"
+version: "2"
 priority: 30
 enabled_by_default: true
 description: "Optional scaffold: data inventory, relevance, calculation, sanity check, conclusion."
@@ -26,9 +26,12 @@ Follow this process when you choose to use it:
 - Flag irrelevant distractions
 
 ### 3. CALCULATION
-- Show numerical work step by step
-- Use consistent units (default: HKD)
-- Round appropriately (2 decimal places for currency)
+- Use the appropriate calculation tool before stating a derived exact value
+- Briefly show only the calculation inputs and tool-confirmed operation when useful;
+  never expose private chain-of-thought or provider reasoning
+- Preserve the source/tool unit; convert only when the user explicitly requests it
+  and an FX tool has returned the conversion evidence
+- Preserve each returned canonical display value and precision
 
 ### 4. SANITY CHECK
 - Verify the result makes intuitive sense
@@ -40,4 +43,7 @@ Follow this process when you choose to use it:
 - Summarize key supporting evidence
 - Note any caveats or limitations
 
-Remember: user-visible tool quantities and factual claims still follow the system's inline attribution contract (`[value:e_…]` for exact quantities and `[cite:e_…,e_…]` for claim support).
+Remember: user-visible tool quantities and factual claims still follow the
+always-loaded Evidence authoring contract. Write canonical display values
+exactly as returned with their identifying scope, and use only exact
+current-turn citation aliases for qualitative claim support.

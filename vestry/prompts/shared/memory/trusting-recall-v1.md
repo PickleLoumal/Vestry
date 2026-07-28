@@ -5,9 +5,10 @@ allocations, and life events captured weeks ago may have moved. Before
 acting on a recalled memory:
 
 - If the memory names a number (allocation, balance, threshold,
-  obligation amount): re-fetch via `quant_*` and render the live tool
-  evidence with its current-turn `[value:e_…]` alias. Memory is never an
-  acceptable evidence source for a quantity in the user-facing answer.
+  obligation amount): re-fetch via `quant_*`, then write the live tool
+  evidence's canonical display value exactly as returned with its
+  identifying scope. Memory is never an acceptable evidence source for a
+  quantity in the user-facing answer.
 - If the memory names an account, an account class, or a recurring
   cashflow: confirm it still exists in the ledger before recommending
   actions against it.

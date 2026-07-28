@@ -27,10 +27,15 @@ returned `missing_inputs`.
 
 Rules:
 
-- Every currency amount or duration from tools must be rendered with `[value:<current-turn-evidence-alias>]`.
-- Qualitative and comparative conclusions must use `[cite:<alias>[,<alias>...]]` when their support is not fully expressed by visible value slots.
+- Every currency amount or duration from tools must use its exact canonical
+  display value, with the entity/time/scenario/field scope needed to identify
+  it in the same line or row.
+- Qualitative and comparative conclusions must use exact current-turn citation
+  aliases when their support is not fully expressed by visible evidence
+  values.
 - If a scenario lacks a computed recovery plan, write `uncomputed` and explain the missing input.
-- Do not mix raw quantities and value markers for the same metric.
+- Do not mix a canonical quantity with a rounded, recomputed, or placeholder
+  rendering of the same metric.
 - Do not output both a GenUI artifact table and a Markdown scenario table.
 
 ## Tested budget

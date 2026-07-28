@@ -142,6 +142,10 @@ RetrievalItemTuple = Annotated[
     tuple["RetrievalItem", ...],
     BeforeValidator(_coerce_tuple),
 ]
+AttributionIssueTuple = Annotated[
+    tuple[AttributionIssue, ...],
+    BeforeValidator(_coerce_tuple),
+]
 
 
 class ProvenanceLocator(RuntimeModel):
@@ -531,7 +535,7 @@ class VerificationEvent(RuntimeEventBase):
     status: Literal["passed", "flagged", "failed"]
     summary: str = Field(min_length=1)
     graph_hash: str = Field(min_length=64, max_length=64)
-    issues: tuple[AttributionIssue, ...] = ()
+    issues: AttributionIssueTuple = ()
     checked_claim_count: int = Field(ge=0)
     checked_mention_count: int = Field(ge=0)
     checked_formula_count: int = Field(ge=0)

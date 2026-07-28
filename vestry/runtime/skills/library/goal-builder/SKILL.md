@@ -1,7 +1,7 @@
 ---
 name: goal-builder
 display_name: Goal builder
-version: "1"
+version: "2"
 priority: 96
 enabled_by_default: true
 description: "Builds or edits Vestry Goals from plain language by reading live Goals, accounts, balances, and cashflow; collecting only material unknowns; and producing one approval-safe Goal proposal. Use for 想存钱, 想建goal, 为旅行攒钱, emergency funds, or Goal funding."

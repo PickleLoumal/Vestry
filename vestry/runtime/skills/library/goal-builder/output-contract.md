@@ -22,7 +22,13 @@ Every account choice must show:
 4. whether binding it would make the whole balance Goal progress, or whether it will be debited as a contribution source;
 5. a concise reason for the recommended account.
 
-Use the exact matching `evidence[].alias` returned for each account's `current_balance` and render it with `[value:<alias>]`; `ledger_accounts_read` provides one balance evidence item per account. If that evidence is absent, refresh with `quant_account_snapshot` or omit the exact number instead of inventing an alias. Do not show a stale opening balance, aggregate liquid-assets number, or money already transferred out of the source as available.
+Use the exact matching `evidence[].display_value` returned for each account's
+`current_balance`, and keep the exact account name and currency beside it;
+`ledger_accounts_read` provides one balance evidence item per account. If that
+evidence is absent, refresh with `quant_account_snapshot` or omit the exact
+number instead of inventing or recomputing it. Do not show a stale opening
+balance, aggregate liquid-assets number, or money already transferred out of
+the source as available.
 
 ## Proposal payload contract
 

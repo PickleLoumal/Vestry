@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ship Vestry desktop release"
+  short_description: "Build, notarize, publish, verify, and recover Vestry"
+  default_prompt: "Use $vestry-desktop-release to ship the next Vestry macOS release through PR, notarization, verification, publication, and recovery-safe closeout."

@@ -29,7 +29,6 @@ from vestry.orchestrator.prompts.system import (
 )
 from vestry.prompts.scout.synthesizer import SCOUT_SYNTHESIZER
 
-
 # ---------------------------------------------------------------------------
 # Taxonomy module
 # ---------------------------------------------------------------------------
@@ -47,8 +46,10 @@ def test_taxonomy_section_lists_four_types() -> None:
 
 
 def test_what_not_to_save_blocks_local_attribution_syntax() -> None:
-    assert "[value:" in WHAT_NOT_TO_SAVE_SECTION
-    assert "[cite:" in WHAT_NOT_TO_SAVE_SECTION
+    assert "[value:" not in WHAT_NOT_TO_SAVE_SECTION
+    assert "[cite:" not in WHAT_NOT_TO_SAVE_SECTION
+    assert "Turn-local evidence aliases" in WHAT_NOT_TO_SAVE_SECTION
+    assert "attribution authoring syntax" in WHAT_NOT_TO_SAVE_SECTION
     assert "global evidence IDs" in " ".join(WHAT_NOT_TO_SAVE_SECTION.split())
     # Live numbers (balances, runway) must also be explicitly out of bounds —
     # this is the most common reason agents over-save.
@@ -62,7 +63,10 @@ def test_what_not_to_save_blocks_tax_legal_conclusions() -> None:
 
 def test_trusting_recall_demands_tool_reverification() -> None:
     assert "quant_" in TRUSTING_RECALL_SECTION
-    assert "[value:" in TRUSTING_RECALL_SECTION
+    assert "[value:" not in TRUSTING_RECALL_SECTION
+    assert "canonical display value exactly as returned" in " ".join(
+        TRUSTING_RECALL_SECTION.split()
+    )
     assert "Memory is never an acceptable evidence source" in " ".join(
         TRUSTING_RECALL_SECTION.split()
     )
@@ -119,6 +123,25 @@ def test_build_system_prompt_includes_hygiene_when_memory_present() -> None:
     # Memory content must precede the hygiene block; otherwise the rules
     # arrive without the data they are meant to discipline.
     assert prompt.index(fake_memory) < prompt.index(MEMORY_HYGIENE_PROMPT_SECTION)
+
+
+def test_memory_prompt_does_not_override_visible_number_first_protocol() -> None:
+    from vestry.runtime.skills.catalog_formatter import skill_runtime_section
+
+    runtime_section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
+    prompt = build_unified_system_prompt(
+        memory_context=(
+            "## Relevant memory:\n"
+            "- A prior balance was discussed; re-fetch it before answering."
+        ),
+        skill_runtime_section=runtime_section,
+    )
+
+    assert prompt.index("## Evidence authoring contract") < prompt.index(
+        "## Conversation History"
+    )
+    assert "[value:" not in prompt
+    assert "canonical display value exactly as returned" in " ".join(prompt.split())
 
 
 # ---------------------------------------------------------------------------

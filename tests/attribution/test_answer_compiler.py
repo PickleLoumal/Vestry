@@ -123,6 +123,8 @@ def test_repeated_count_reuses_the_established_value_binding() -> None:
                     decimal_value=Decimal("10"),
                     dimension="count",
                     canonical_unit="count",
+                    measure="transaction_count",
+                    entity_scope="ledger_transactions",
                 ),
                 source_revision="ledger-v1",
                 locator="matched_count",
@@ -132,7 +134,8 @@ def test_repeated_count_reuses_the_established_value_binding() -> None:
 
     compiled = AnswerAttributor.compile(
         raw_markdown=(
-            f"查询返回 [value:{handle.alias}] 笔记录。证据审计仍为 10 笔。"
+            f"Matched transaction count: [value:{handle.alias}] transactions. "
+            "The audited transaction count is still 10 transactions."
         ),
         evidence=run.freeze(),
     )
@@ -141,6 +144,235 @@ def test_repeated_count_reuses_the_established_value_binding() -> None:
         issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
     ]
     assert compiled.document.plain_text.count("10") == 2
+
+    first_binding = AnswerAttributor.compile(
+        raw_markdown="Matched transaction count: 10.",
+        evidence=run.freeze(),
+    )
+    assert not [
+        issue
+        for issue in first_binding.attribution.issues
+        if issue.code == "BARE_QUANTITY"
+    ]
+    assert {
+        binding.evidence_id
+        for edge in first_binding.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    } == {handle.evidence_id}
+
+
+def test_unitless_count_display_binds_from_canonical_producer_labels() -> None:
+    run = AttributionRun.open(
+        run_id="run-producer-count-labels",
+        session_id="session-a",
+    )
+    subscription, card = run.ingest_tool_result(
+        call_id="call-producer-count-labels",
+        tool_name="ledger",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Subscription count",
+                display_value="3",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("3"),
+                    dimension="count",
+                    canonical_unit="count",
+                    measure="subscription_count",
+                    entity_scope="subscriptions",
+                ),
+                source_revision="ledger-v1",
+                locator="subscriptions.count",
+            ),
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Credit-card statement preview count",
+                display_value="2",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("2"),
+                    dimension="count",
+                    canonical_unit="count",
+                    measure="card_count",
+                    entity_scope="credit_cards",
+                ),
+                source_revision="ledger-v1",
+                locator="credit_cards.count",
+            ),
+        ),
+    )
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            "Subscription count: 3. Credit-card statement preview count: 2."
+        ),
+        evidence=run.freeze(),
+    )
+
+    assert not [
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+    ]
+    assert {
+        binding.evidence_id
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    } == {subscription.evidence_id, card.evidence_id}
+
+
+def test_unitless_number_does_not_reuse_established_currency_binding() -> (
+    None
+):
+    run = AttributionRun.open(
+        run_id="run-currency-count-collision",
+        session_id="session-a",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-average",
+        tool_name="quant",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Dining monthly average",
+                display_value="HKD 4,779.92",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("4779.92"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="monthly_average",
+                    entity_scope="Dining",
+                ),
+                source_revision="quant-v1",
+                locator="categories.dining.average",
+            ),
+        ),
+    )[0]
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            f"Dining average: [value:{handle.alias}]. "
+            "Average attendance was 4,780 guests."
+        ),
+        evidence=run.freeze(),
+    )
+
+    assert compiled.document.plain_text == (
+        "Dining average: HKD 4,779.92. Average attendance was 4,780 guests."
+    )
+    assert compiled.document.plain_text.count("HKD 4,779.92") == 1
+    assert any(
+        issue.code == "BARE_QUANTITY" for issue in compiled.attribution.issues
+    )
+
+
+def test_unknown_scope_does_not_reuse_established_explicit_currency_binding() -> (
+    None
+):
+    run = AttributionRun.open(
+        run_id="run-explicit-currency-scope-collision",
+        session_id="session-a",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-average",
+        tool_name="quant",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Dining monthly average",
+                display_value="HKD 4,779.92",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("4779.92"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="monthly_average",
+                    entity_scope="Dining",
+                ),
+                source_revision="quant-v1",
+                locator="categories.dining.average",
+            ),
+        ),
+    )[0]
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            f"Dining monthly average: [value:{handle.alias}]. "
+            "Acme invoice: HKD 4,779.92."
+        ),
+        evidence=run.freeze(),
+    )
+
+    assert compiled.document.plain_text == (
+        "Dining monthly average: HKD 4,779.92. "
+        "Acme invoice: HKD 4,779.92."
+    )
+    assert any(
+        issue.code == "BARE_QUANTITY" for issue in compiled.attribution.issues
+    )
+    assert sum(
+        len(binding.value_mention_ids)
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+    ) == 1
+
+
+def test_single_candidate_binding_requires_every_structured_scope_facet() -> None:
+    run = AttributionRun.open(
+        run_id="run-single-candidate-hard-facets",
+        session_id="session-a",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-single-candidate",
+        tool_name="quant",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Dining monthly average",
+                display_value="HKD 4,779.92",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("4779.92"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="monthly_average",
+                    entity_scope="Dining",
+                    temporal_scope="2026-07",
+                    scenario_id="actual",
+                ),
+                source_revision="quant-v1",
+                locator="categories.dining.average",
+            ),
+        ),
+    )[0]
+    snapshot = run.freeze()
+    conflicting_lines = (
+        "Acme monthly average for 2026-07 actual: HKD 4,779.92.",
+        "Dining monthly average for 2026-08 actual: HKD 4,779.92.",
+        "Dining monthly average for 2026-07 forecast: HKD 4,779.92.",
+    )
+
+    for index, raw_markdown in enumerate(conflicting_lines):
+        compiled = AnswerAttributor.compile(
+            raw_markdown=raw_markdown,
+            evidence=snapshot,
+            revision=index + 1,
+        )
+
+        assert all(
+            binding.evidence_id != handle.evidence_id
+            or not binding.value_mention_ids
+            for edge in compiled.attribution.edges
+            for binding in edge.bindings
+        )
+        assert any(
+            issue.code == "BARE_QUANTITY" for issue in compiled.attribution.issues
+        )
 
 
 def test_bare_quantity_binding_reuses_context_but_rejects_conflicting_scope() -> None:
@@ -204,7 +436,506 @@ def test_bare_quantity_binding_reuses_context_but_rejects_conflicting_scope() ->
     assert dining.evidence_id not in {
         item.evidence_id for item in compiled.attribution.evidence
     }
-    assert [issue.code for issue in compiled.attribution.issues] == ["BARE_QUANTITY"]
+    assert [issue.code for issue in compiled.attribution.issues] == [
+        "BARE_QUANTITY",
+        "BARE_QUANTITY",
+    ]
+
+
+def test_bare_quantity_binding_rejects_cross_facet_candidate_ranking() -> None:
+    run = AttributionRun.open(
+        run_id="run-cross-facet-candidates",
+        session_id="session-a",
+    )
+    social_july, dining_august = run.ingest_tool_result(
+        call_id="call-category-spending",
+        tool_name="quant",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="July social spending",
+                display_value="HKD 100.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="spending",
+                    entity_scope="社交",
+                    temporal_scope="2026-07",
+                    scenario_id="actual",
+                ),
+                source_revision="quant-v1",
+                locator="spending.social_july",
+            ),
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="August dining forecast",
+                display_value="HKD 100.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="spending",
+                    entity_scope="餐饮",
+                    temporal_scope="2026-08",
+                    scenario_id="forecast",
+                ),
+                source_revision="quant-v1",
+                locator="spending.dining_august",
+            ),
+        ),
+    )
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown="餐饮 2026-07 actual spending: HKD 100.00",
+        evidence=run.freeze(),
+    )
+
+    value_binding_ids = {
+        binding.evidence_id
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    }
+    assert value_binding_ids.isdisjoint(
+        {social_july.evidence_id, dining_august.evidence_id}
+    )
+    assert compiled.document.plain_text.endswith("HKD 100.00")
+    assert any(
+        issue.code == "BARE_QUANTITY" for issue in compiled.attribution.issues
+    )
+
+
+def test_bare_quantity_binding_rejects_explicit_time_and_scenario_conflicts() -> (
+    None
+):
+    run = AttributionRun.open(
+        run_id="run-context-scope-conflict",
+        session_id="session-a",
+    )
+    july_actual, _august_forecast = run.ingest_tool_result(
+        call_id="call-scoped-cash",
+        tool_name="quant",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="July actual cash",
+                display_value="HKD 100.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="cash",
+                    temporal_scope="2026-07",
+                    scenario_id="actual",
+                ),
+                source_revision="quant-v1",
+                locator="cash.july_actual",
+            ),
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="August forecast cash",
+                display_value="HKD 200.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("200.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="cash",
+                    temporal_scope="2026-08",
+                    scenario_id="forecast",
+                ),
+                source_revision="quant-v1",
+                locator="cash.august_forecast",
+            ),
+        ),
+    )
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown="2026-08 forecast cash is HKD 100.00.",
+        evidence=run.freeze(),
+    )
+
+    assert all(
+        binding.evidence_id != july_actual.evidence_id
+        or not binding.value_mention_ids
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+    )
+    assert compiled.document.plain_text == "2026-08 forecast cash is HKD 100.00."
+    assert any(
+        issue.code == "BARE_QUANTITY" for issue in compiled.attribution.issues
+    )
+
+
+def test_value_alias_repair_rejects_explicit_entity_scope_conflict() -> None:
+    run = AttributionRun.open(
+        run_id="run-alias-scope-conflict",
+        session_id="session-a",
+    )
+    social, dining = run.ingest_tool_result(
+        call_id="call-alias-scope",
+        tool_name="quant",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Social spending",
+                display_value="HKD 100.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    entity_scope="社交",
+                    temporal_scope="2026-07",
+                ),
+                source_revision="quant-v1",
+                locator="spending.social",
+            ),
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Dining spending",
+                display_value="HKD 200.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("200.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    entity_scope="餐饮",
+                    temporal_scope="2026-07",
+                ),
+                source_revision="quant-v1",
+                locator="spending.dining",
+            ),
+        ),
+    )
+    snapshot = run.freeze().model_copy(
+        update={
+            "handles": (
+                social.model_copy(update={"alias": f"e_1{'0' * 19}"}),
+                dining.model_copy(update={"alias": f"e_2{'0' * 19}"}),
+            )
+        }
+    )
+    mistyped_dining_alias = f"e_2{'0' * 18}1"
+
+    raw_markdown = (
+        f"社交 2026-07 spending: [value:{mistyped_dining_alias}]."
+    )
+    repaired = AnswerAttributor.repair_value_references(
+        raw_markdown=raw_markdown,
+        evidence=snapshot,
+    )
+
+    assert repaired == raw_markdown
+
+    dining_alias = snapshot.handles[1].alias
+    compiled = AnswerAttributor.compile(
+        raw_markdown=f"社交 2026-07 spending: [value:{dining_alias}].",
+        evidence=snapshot,
+    )
+    assert compiled.document.plain_text == "社交 2026-07 spending: HKD 200.00."
+    assert all(
+        binding.evidence_id != dining.evidence_id
+        or not binding.value_mention_ids
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+    )
+    assert any(
+        issue.code == "BARE_QUANTITY" for issue in compiled.attribution.issues
+    )
+
+
+def test_bare_quantity_binding_uses_explicit_measure_to_disambiguate() -> None:
+    run = AttributionRun.open(
+        run_id="run-measure-disambiguation",
+        session_id="session-a",
+    )
+    gross, _net = run.ingest_tool_result(
+        call_id="call-inflow",
+        tool_name="quant",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Gross inflow",
+                display_value="GBP 2,046.58",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("2046.58"),
+                    dimension="currency",
+                    canonical_unit="GBP",
+                    currency="GBP",
+                    measure="gross_inflow",
+                    entity_scope="Fable Harbor",
+                    temporal_scope="2032-07",
+                    scenario_id="actual",
+                ),
+                source_revision="quant-v1",
+                locator="inflow.gross",
+            ),
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Net inflow",
+                display_value="GBP 2,046.58",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("2046.58"),
+                    dimension="currency",
+                    canonical_unit="GBP",
+                    currency="GBP",
+                    measure="net_inflow",
+                    entity_scope="Fable Harbor",
+                    temporal_scope="2032-07",
+                    scenario_id="actual",
+                ),
+                source_revision="quant-v1",
+                locator="inflow.net",
+            ),
+        ),
+    )
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            "Fable Harbor gross inflow for 2032-07 actual was GBP 2,046.58."
+        ),
+        evidence=run.freeze(),
+    )
+
+    assert {
+        binding.evidence_id
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    } == {gross.evidence_id}
+    assert not [
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+    ]
+
+
+def test_bare_quantity_binding_accepts_catalog_scope_suffix_but_stays_local() -> None:
+    run = AttributionRun.open(
+        run_id="run-catalog-scope-suffix",
+        session_id="session-a",
+    )
+    social, dining = run.ingest_tool_result(
+        call_id="call-category-spending",
+        tool_name="quant",
+        drafts=tuple(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label=f"{entity} monthly spending",
+                display_value="HKD 100.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="spent",
+                    entity_scope=entity,
+                    temporal_scope="2026-07",
+                    aggregation="monthly",
+                    scenario_id="actual",
+                ),
+                source_revision="quant-v1",
+                locator="monthly spent",
+            )
+            for entity in ("Social", "Dining")
+        ),
+    )
+    snapshot = run.freeze()
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            "* Social monthly spending = HKD 100.00; field=monthly spent; "
+            "time=2026-07; entity=Social; measure=spent; aggregation=monthly; "
+            "scenario=actual\n"
+            "* Dining monthly spending = HKD 100.00; field=monthly spent; "
+            "time=2026-07; entity=Dining; measure=spent; aggregation=monthly; "
+            "scenario=actual"
+        ),
+        evidence=snapshot,
+    )
+
+    assert {
+        binding.evidence_id
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    } == {social.evidence_id, dining.evidence_id}
+    assert len(compiled.attribution.claims) == 2
+    assert all(
+        "scenario=actual" in claim.claim_text
+        for claim in compiled.attribution.claims
+    )
+    assert not [
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+    ]
+
+    conflicting = AnswerAttributor.compile(
+        raw_markdown=(
+            "Social monthly spending = HKD 100.00; field=monthly spent; "
+            "time=2026-07; entity=Dining; measure=spent; aggregation=monthly; "
+            "scenario=actual"
+        ),
+        evidence=snapshot,
+        revision=2,
+    )
+    cross_sentence = AnswerAttributor.compile(
+        raw_markdown=(
+            "Social monthly spending = HKD 100.00. "
+            "field=monthly spent; time=2026-07; entity=Social; measure=spent; "
+            "aggregation=monthly; scenario=actual"
+        ),
+        evidence=snapshot,
+        revision=3,
+    )
+    miskeyed_scope = AnswerAttributor.compile(
+        raw_markdown=(
+            "Social monthly spending = HKD 100.00; field=Social; "
+            "time=2026-07; entity=Unknown; measure=spent; "
+            "aggregation=monthly; scenario=actual"
+        ),
+        evidence=snapshot,
+        revision=4,
+    )
+    repeated_candidate = AnswerAttributor.compile(
+        raw_markdown=(
+            "Social monthly spending HKD 100.00 versus benchmark HKD 100.00; "
+            "field=monthly spent; time=2026-07; entity=Social; measure=spent; "
+            "aggregation=monthly; scenario=actual"
+        ),
+        evidence=snapshot,
+        revision=5,
+    )
+
+    for answer in (
+        conflicting,
+        cross_sentence,
+        miskeyed_scope,
+        repeated_candidate,
+    ):
+        assert not {
+            binding.evidence_id
+            for edge in answer.attribution.edges
+            for binding in edge.bindings
+            if binding.value_mention_ids
+        }
+        assert any(
+            issue.code == "BARE_QUANTITY"
+            for issue in answer.attribution.issues
+        )
+
+    assert sum(
+        issue.code == "BARE_QUANTITY"
+        for issue in repeated_candidate.attribution.issues
+    ) == 2
+
+    noncandidate_number = AnswerAttributor.compile(
+        raw_markdown=(
+            "Social monthly spending = HKD 100.00 and score 42; "
+            "field=monthly spent; time=2026-07; entity=Social; measure=spent; "
+            "aggregation=monthly; scenario=actual"
+        ),
+        evidence=snapshot,
+        revision=6,
+    )
+    assert {
+        binding.evidence_id
+        for edge in noncandidate_number.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    } == {social.evidence_id}
+
+
+def test_calendar_year_in_natural_month_phrase_is_not_a_bare_quantity() -> None:
+    run = AttributionRun.open(
+        run_id="run-natural-calendar",
+        session_id="session-a",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-calendar-value",
+        tool_name="quant",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="March operating cash",
+                display_value="GBP 2,735.91",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("2735.91"),
+                    dimension="currency",
+                    canonical_unit="GBP",
+                    currency="GBP",
+                    measure="operating_cash",
+                    entity_scope="Saffron Pier",
+                    temporal_scope="2033-03",
+                    scenario_id="actual",
+                ),
+                source_revision="quant-v1",
+                locator="operating_cash.march",
+            ),
+        ),
+    )[0]
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            "Saffron Pier's actual operating cash for March 2033 is "
+            "GBP 2,735.91."
+        ),
+        evidence=run.freeze(),
+    )
+
+    assert not [
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+    ]
+    assert {
+        binding.evidence_id
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    } == {handle.evidence_id}
+
+
+def test_fiscal_year_and_slash_date_are_not_bare_quantities() -> None:
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            "Reporting periods are FY 2026, fiscal year 2033, and 2033/03/15."
+        ),
+        evidence=AttributionRun.open(
+            run_id="run-calendar-variants",
+            session_id="session-a",
+        ).freeze(),
+    )
+
+    assert not [
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+    ]
+
+
+def test_spelled_out_quarter_and_year_are_not_bare_quantities() -> None:
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            "The comparison covers the first quarter of 2032, "
+            "second quarter 2033, 3rd quarter of 2034, and fourth quarter 2035."
+        ),
+        evidence=AttributionRun.open(
+            run_id="run-spelled-quarter-variants",
+            session_id="session-a",
+        ).freeze(),
+    )
+
+    assert not [
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+    ]
 
 
 def test_repeated_rounded_currency_copy_renders_canonical_value_binding() -> None:
@@ -232,7 +963,8 @@ def test_repeated_rounded_currency_copy_renders_canonical_value_binding() -> Non
 
     compiled = AnswerAttributor.compile(
         raw_markdown=(
-            f"月均 [value:{handle.alias}]。后文按月均 4,780 制定预算。摘要再写约 4.8K。"
+            f"月均 [value:{handle.alias}]。"
+            "后文按月均 4,780 HKD 制定预算。摘要再写约 4.8K HKD。"
         ),
         evidence=run.freeze(),
     )

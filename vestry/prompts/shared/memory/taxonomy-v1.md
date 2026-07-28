@@ -120,10 +120,11 @@ Do not put `Why:` or `How to apply:` in the same paragraph as the fact.
     "2026-05") before saving.</when_to_save>
     <how_to_use>Use to interpret ledger numbers and to choose which
     `quant_*` tools to call. Do not quote the numbers stored here in a
-    user-facing answer — re-fetch via tools. The synthesis layer renders
-    the live evidence value with a current-turn `[value:e_…]` alias and
-    the runtime persists the resulting claim/evidence graph. The memory
-    tells you what to look for; it is never the evidence.</how_to_use>
+    user-facing answer — re-fetch via tools. The synthesis layer writes
+    the live evidence's canonical display value exactly as returned, with
+    its identifying scope beside it; the runtime persists the resulting
+    claim/evidence graph. The memory tells you what to look for; it is
+    never the evidence.</how_to_use>
     <body_structure>Use the global Markdown body format. Lead with the
     fact and the date learned, then **Why:** (the reason or source) and
     **How to apply:** (which scenarios this should shape). Always note

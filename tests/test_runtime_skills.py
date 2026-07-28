@@ -84,7 +84,8 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "Always-loaded internal protocols" in section
     assert "`fact-citation`" in section
     assert "## Evidence authoring contract" in section
-    assert "[value:<alias>]" in section
+    assert "canonical display value exactly as shown" in section
+    assert "[value:<alias>]" not in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
     # No recommendations passed -> no "Recommended for this turn" block.
     assert "Recommended for this turn" not in section
@@ -121,8 +122,8 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
         UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert (
-        "render that alias directly; do not call another calculator merely to wrap it"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
+        "write its canonical display value exactly as shown; do not call another "
+        "calculator merely to wrap it" in UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert (
         "When you must combine existing Evidence inputs into a new exact result"
@@ -141,10 +142,24 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
     assert "`fact-citation` (already loaded)" in prompt
     assert "## Evidence authoring contract" in prompt
-    assert "**Exact values use value handles.**" in prompt
-    assert "**Qualitative claims use citation handles.**" in prompt
-    assert "**Never hand-write an unbound exact value.**" in prompt
-    assert "**Derived exact values use backend calculation results.**" in prompt
+    assert "**Render canonical values directly.**" in prompt
+    assert "**Keep scope inside the value's claim.**" in prompt
+    assert (
+        "entity, account/category, measure, aggregation, time, scenario, and "
+        "field labels" in " ".join(prompt.split())
+    )
+    assert "same natural-language clause" in prompt
+    assert "not copied catalog syntax such as `field=...`" in prompt
+    assert (
+        "**Use value handles only when the runtime explicitly requests one.**"
+        in prompt
+    )
+    assert "**Cite qualitative claims.**" in prompt
+    assert "**Derived values still come from tools.**" in prompt
+    assert "**Never use numeric placeholders.**" in prompt
+    assert "**Exact values use value handles.**" not in prompt
+    assert "**Never hand-write an unbound exact value.**" not in prompt
+    assert "[value:e_a1b2c3d4e5f60718293a]" not in prompt
     assert "ToolResultSnapshot" not in prompt
     assert "AttributionGraphSnapshot" not in prompt
     assert "Post-hoc verification" not in prompt
@@ -235,16 +250,29 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert result.get("error") is not True
     assert result.get("summary") == "Learning fact citation skill"
     assert "protocol_markdown" in result
-    assert "[value:<alias>]" in result["protocol_markdown"]
-    assert "[cite:<alias>[,<alias>...]]" in result["protocol_markdown"]
+    assert "canonical display value exactly as shown" in result["protocol_markdown"]
+    assert "[value:<alias>]" not in result["protocol_markdown"]
+    assert "[cite:" in result["protocol_markdown"]
     assert result.get("skill_id") == "fact-citation"
     protocol = result["protocol_markdown"]
-    assert SkillRegistry.default().get("fact-citation").version == "5"
-    assert "**Exact values use value handles.**" in protocol
-    assert "**Qualitative claims use citation handles.**" in protocol
-    assert "**Never hand-write an unbound exact value.**" in protocol
-    assert "**Derived exact values use backend calculation results.**" in protocol
-    assert "**Copy aliases verbatim from current output.**" in protocol
+    assert SkillRegistry.default().get("fact-citation").version == "8"
+    assert "**Render canonical values directly.**" in protocol
+    assert "**Keep scope inside the value's claim.**" in protocol
+    assert "same natural-language clause" in protocol
+    assert "not copied catalog syntax such as `field=...`" in protocol
+    assert (
+        "**Use value handles only when the runtime explicitly requests one.**"
+        in protocol
+    )
+    assert "**Cite qualitative claims.**" in protocol
+    assert "separated by commas, and close with `]`" in protocol
+    assert "keep the canonical number visible and unbound" in " ".join(
+        protocol.split()
+    )
+    assert "**Derived values still come from tools.**" in protocol
+    assert "**Never use numeric placeholders.**" in protocol
+    assert "**Exact values use value handles.**" not in protocol
+    assert "**Never hand-write an unbound exact value.**" not in protocol
     assert "ToolResultSnapshot" not in protocol
     assert "AttributionGraphSnapshot" not in protocol
     assert "Post-hoc verification" not in protocol
@@ -292,6 +320,62 @@ async def test_skill_tool_loads_travel_budget() -> None:
     assert len(state.invoked_skills) == 1
     assert state.invoked_skills[0].get("skill_id") == "travel-budget"
     assert "allowed_tools" not in state.invoked_skills[0]
+
+
+@pytest.mark.parametrize(
+    "relative_path",
+    [
+        "vestry/runtime/skills/library/travel-budget/SKILL.md",
+        "vestry/runtime/skills/library/travel-budget/output-contract.md",
+        "vestry/runtime/skills/library/travel-budget/validation-checklist.md",
+        "vestry/runtime/skills/library/goal-builder/output-contract.md",
+        "vestry/runtime/skills/library/mkt-yfinance-data/SKILL.md",
+        "vestry/runtime/skills/library/chain-of-thought/SKILL.md",
+    ],
+)
+def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
+    relative_path: str,
+) -> None:
+    """A later-loaded domain skill must not contradict fact-citation v8."""
+
+    text = (Path(__file__).parents[1] / relative_path).read_text(encoding="utf-8")
+    normalized = " ".join(text.split())
+
+    assert "[value:" not in text
+    assert (
+        "canonical display value" in normalized
+        or "evidence[].display_value" in normalized
+    )
+
+
+@pytest.mark.parametrize(
+    ("skill_id", "expected_version"),
+    [
+        ("fact-citation", "8"),
+        ("travel-budget", "7"),
+        ("goal-builder", "2"),
+        ("mkt-yfinance-data", "3"),
+        ("chain-of-thought", "2"),
+    ],
+)
+def test_changed_evidence_contract_skills_have_auditable_versions(
+    skill_id: str,
+    expected_version: str,
+) -> None:
+    assert SkillRegistry.default().get(skill_id).version == expected_version
+
+
+def test_reasoning_and_travel_skills_do_not_reintroduce_numeric_shortcuts() -> None:
+    root = Path(__file__).parents[1] / "vestry/runtime/skills/library"
+    reasoning = (root / "chain-of-thought/SKILL.md").read_text(encoding="utf-8")
+    travel = (root / "travel-budget/SKILL.md").read_text(encoding="utf-8")
+
+    assert "Show the reasoning steps" not in reasoning
+    assert "default: HKD" not in reasoning
+    assert "never expose private chain-of-thought or provider reasoning" in reasoning
+    assert "expense_amount: X" not in travel
+    assert "expense_currency: ..." not in travel
+    assert "above X" not in travel
 
 
 @pytest.mark.asyncio

@@ -366,6 +366,9 @@ def project_model_output(output: Any, model_view: str) -> Any:
     projected["summary_text"] = (
         summary_text if isinstance(summary_text, str) and summary_text.strip() else ""
     )
+    availability = output.get("availability")
+    if availability is not None:
+        projected["availability"] = availability
     evidence = output.get("evidence")
     if isinstance(evidence, list):
         compact: list[dict[str, Any]] = []
@@ -378,18 +381,21 @@ def project_model_output(output: Any, model_view: str) -> Any:
                 continue
             quantity = item.get("quantity")
             quantity_map = quantity if isinstance(quantity, dict) else {}
-            compact.append(
-                {
-                    "alias": handle.get("alias"),
-                    "label": item.get("label"),
-                    "display_value": handle.get("display_value")
-                    or item.get("display_value"),
-                    "kind": item.get("kind"),
-                    "field": item.get("locator"),
-                    "temporal_scope": quantity_map.get("temporal_scope"),
-                    "entity_scope": quantity_map.get("entity_scope"),
-                }
-            )
+            compact_entry = {
+                "alias": handle.get("alias"),
+                "label": item.get("label"),
+                "display_value": handle.get("display_value")
+                or item.get("display_value"),
+                "kind": item.get("kind"),
+                "field": item.get("locator"),
+                "temporal_scope": quantity_map.get("temporal_scope"),
+                "entity_scope": quantity_map.get("entity_scope"),
+            }
+            for field in ("measure", "aggregation", "scenario_id"):
+                value = quantity_map.get(field)
+                if value is not None:
+                    compact_entry[field] = value
+            compact.append(compact_entry)
         projected["evidence"] = compact
     return projected
 

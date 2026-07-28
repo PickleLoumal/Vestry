@@ -74,8 +74,21 @@ _CLAIM_BOUNDARY_RE = re.compile(
     # identifiers are never treated as answer boundaries.
     r"(?<=[。！？])|(?<=[.!?])(?=\s|$)",  # noqa: RUF001
 )
+_STRUCTURED_SCOPE_QUALIFIER_KEYS = (
+    r"field|time|entity|measure|aggregation|scenario"
+)
+_STRUCTURED_SCOPE_QUALIFIER_PREFIX = (
+    rf"\s*(?:{_STRUCTURED_SCOPE_QUALIFIER_KEYS})\s*="
+)
+_STRUCTURED_SCOPE_QUALIFIER_RE = re.compile(
+    rf"(?<![A-Za-z0-9_])(?P<key>{_STRUCTURED_SCOPE_QUALIFIER_KEYS})\s*="
+    rf"\s*(?P<value>.*?)(?=\s*(?:;|\uFF1B)\s*"
+    rf"(?:{_STRUCTURED_SCOPE_QUALIFIER_KEYS})\s*=|$)",
+    re.IGNORECASE,
+)
 _ATOMIC_BOUNDARY_RE = re.compile(
-    r"(?<=[；;])|(?<=[，,])(?=\s*(?:但|而|因此|所以|不过|然而|同时|其中|but\b|while\b|therefore\b|however\b|so\b))|(?<=——)",  # noqa: RUF001
+    rf"(?<=[；;])(?!{_STRUCTURED_SCOPE_QUALIFIER_PREFIX})|"  # noqa: RUF001
+    r"(?<=[，,])(?=\s*(?:但|而|因此|所以|不过|然而|同时|其中|but\b|while\b|therefore\b|however\b|so\b))|(?<=——)",  # noqa: RUF001
     re.IGNORECASE,
 )
 _COMPARATIVE_RE = re.compile(
@@ -105,6 +118,30 @@ _SCOPE_METADATA_KEYS = (
     "entity_name",
     "transaction_description",
 )
+_GENERIC_ENTITY_SCOPES = frozenset(
+    {
+        "accounts",
+        "budget_diagnostics",
+        "budget_plan",
+        "credit_cards",
+        "ledger_transactions",
+        "subscriptions",
+    }
+)
+_MONTH_SCOPE_NAMES = (
+    ("january", "jan"),
+    ("february", "feb"),
+    ("march", "mar"),
+    ("april", "apr"),
+    ("may", "may"),
+    ("june", "jun"),
+    ("july", "jul"),
+    ("august", "aug"),
+    ("september", "sep"),
+    ("october", "oct"),
+    ("november", "nov"),
+    ("december", "dec"),
+)
 _VALUE_PLACEHOLDER_RE = re.compile(
     r"(?<![A-Za-z0-9_])(?:…|\.{3})(?![A-Za-z0-9_])"
 )
@@ -117,6 +154,9 @@ _VALUE_CUE_RE = re.compile(
 _CURRENCY_VALUE_SLOT_RE = re.compile(
     r"(?:HKD|USD|CNY|EUR|GBP|JPY|INR|SGD|TWD|AUD|CAD)\s*$",
     re.IGNORECASE,
+)
+_LOCAL_QUANTITY_CONTEXT_BOUNDARY_RE = re.compile(
+    rf"(?:\.(?!\d)|[!?。！？\n]|[;；](?!{_STRUCTURED_SCOPE_QUALIFIER_PREFIX}))"  # noqa: RUF001
 )
 _ALIAS_CANDIDATE_RE = re.compile(r"^e_[a-f0-9]{19,21}$", re.IGNORECASE)
 _CONTEXT_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
@@ -181,8 +221,12 @@ class _RawInline:
 @dataclass(frozen=True, slots=True)
 class _QuantityBindingCandidate:
     handle: EvidenceHandle
+    field_tokens: tuple[str, ...]
     entity_tokens: tuple[str, ...]
-    context_tokens: tuple[str, ...]
+    temporal_tokens: tuple[str, ...]
+    scenario_tokens: tuple[str, ...]
+    measure_tokens: tuple[str, ...]
+    aggregation_tokens: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,6 +421,33 @@ def _repair_model_value_references(
 
     candidates = _contextual_value_candidates(snapshot)
     known_aliases = tuple(handle.alias for handle in snapshot.handles)
+    quantity_candidates = _quantity_binding_candidates(snapshot)
+    quantity_candidate_by_alias = {
+        candidate.handle.alias: candidate
+        for group in quantity_candidates.values()
+        for candidate in group
+    }
+    evidence_by_id = {item.evidence_id: item for item in snapshot.evidence}
+    evidence_by_alias = {
+        handle.alias: evidence_by_id[handle.evidence_id]
+        for handle in snapshot.handles
+        if handle.evidence_id in evidence_by_id
+    }
+    scope_owners = _quantity_binding_scope_owners(quantity_candidates)
+
+    def _scope_allows_alias(
+        alias: str,
+        *,
+        line: str,
+        require_scope: bool = False,
+    ) -> bool:
+        candidate = quantity_candidate_by_alias.get(alias)
+        return candidate is not None and _quantity_binding_candidate_is_compatible(
+            candidate,
+            line=line,
+            scope_owners=scope_owners,
+            require_scope=require_scope,
+        )
 
     def _repair_marker(match: re.Match[str]) -> str:
         if match.group("kind").lower() != "value":
@@ -388,12 +459,30 @@ def _repair_model_value_references(
             return match.group(0)
         alias = raw_aliases[0]
         if alias in known_aliases:
-            return match.group(0)
-        repaired_alias = _unique_nearby_alias(alias, known_aliases)
-        if repaired_alias is None:
+            candidate = quantity_candidate_by_alias.get(alias)
+            if candidate is None:
+                return match.group(0)
             line = _line_containing(raw_markdown, match.start(), match.end())
-            candidate = _resolve_contextual_value_candidate(candidates, line=line)
-            repaired_alias = candidate.handle.alias if candidate is not None else None
+            if _scope_allows_alias(alias, line=line):
+                return match.group(0)
+            item = evidence_by_alias.get(alias)
+            return item.display_value if item is not None else match.group(0)
+        line = _line_containing(raw_markdown, match.start(), match.end())
+        nearby_alias = _unique_nearby_alias(alias, known_aliases)
+        if nearby_alias is not None:
+            return (
+                value_anchor(nearby_alias)
+                if _scope_allows_alias(nearby_alias, line=line)
+                else match.group(0)
+            )
+        candidate = _resolve_contextual_value_candidate(candidates, line=line)
+        contextual_alias = candidate.handle.alias if candidate is not None else None
+        repaired_alias = (
+            contextual_alias
+            if contextual_alias is not None
+            and _scope_allows_alias(contextual_alias, line=line)
+            else None
+        )
         return (
             value_anchor(repaired_alias)
             if repaired_alias is not None
@@ -419,7 +508,10 @@ def _repair_model_value_references(
             continue
         line = repaired[line_start:line_end]
         candidate = _resolve_contextual_value_candidate(candidates, line=line)
-        if candidate is not None:
+        if candidate is not None and _scope_allows_alias(
+            candidate.handle.alias,
+            line=line,
+        ):
             replacement_start, replacement_end = _placeholder_replacement_span(
                 repaired,
                 match=match,
@@ -627,6 +719,42 @@ def _line_containing(text: str, start: int, end: int) -> str:
     return text[line_start:] if line_end == -1 else text[line_start:line_end]
 
 
+def _local_quantity_context(text: str, *, start: int, end: int) -> str:
+    previous_boundaries = tuple(
+        _LOCAL_QUANTITY_CONTEXT_BOUNDARY_RE.finditer(text, 0, start)
+    )
+    context_start = (
+        previous_boundaries[-1].end() if previous_boundaries else 0
+    )
+    next_boundary = _LOCAL_QUANTITY_CONTEXT_BOUNDARY_RE.search(text, end)
+    context_end = next_boundary.start() if next_boundary is not None else len(text)
+    return text[context_start:context_end]
+
+
+def _quantity_binding_key(
+    visible: ParsedVisibleQuantity,
+) -> tuple[Decimal, str]:
+    unit = normalize_visible_unit(visible.unit)
+    return (visible.decimal_value, unit or "count")
+
+
+def _structured_quantity_context_is_singular(
+    context: str,
+    *,
+    candidates_by_key: dict[
+        tuple[Decimal, str],
+        tuple[_QuantityBindingCandidate, ...],
+    ],
+) -> bool:
+    if not _structured_scope_qualifiers(context):
+        return True
+    candidate_quantity_count = sum(
+        bool(candidates_by_key.get(_quantity_binding_key(visible)))
+        for visible in parse_visible_quantities(context)
+    )
+    return candidate_quantity_count == 1
+
+
 def _bind_unique_snapshot_quantities(
     raw_markdown: str,
     *,
@@ -640,6 +768,7 @@ def _bind_unique_snapshot_quantities(
     """
 
     candidates_by_key = _quantity_binding_candidates(snapshot)
+    scope_owners = _quantity_binding_scope_owners(candidates_by_key)
     protected = _quantity_binding_protected_spans(raw_markdown)
     replacements: list[tuple[int, int, str]] = []
     for visible in parse_visible_quantities(raw_markdown):
@@ -648,20 +777,24 @@ def _bind_unique_snapshot_quantities(
             for protected_start, protected_end in protected
         ):
             continue
-        unit = normalize_visible_unit(visible.unit)
-        if unit is None:
-            continue
-        candidates = candidates_by_key.get((visible.decimal_value, unit), ())
+        candidates = candidates_by_key.get(_quantity_binding_key(visible), ())
         if not candidates:
             continue
-        line_start = raw_markdown.rfind("\n", 0, visible.start) + 1
-        line_end = raw_markdown.find("\n", visible.end)
-        line = (
-            raw_markdown[line_start:]
-            if line_end == -1
-            else raw_markdown[line_start:line_end]
+        context = _local_quantity_context(
+            raw_markdown,
+            start=visible.start,
+            end=visible.end,
         )
-        candidate = _resolve_quantity_binding_candidate(candidates, line=line)
+        if not _structured_quantity_context_is_singular(
+            context,
+            candidates_by_key=candidates_by_key,
+        ):
+            continue
+        candidate = _resolve_quantity_binding_candidate(
+            candidates,
+            line=context,
+            scope_owners=scope_owners,
+        )
         if candidate is not None:
             replacements.append(
                 (
@@ -698,76 +831,285 @@ def _quantity_binding_candidates(
         )
         if (
             visible.decimal_value != quantity.decimal_value
-            or normalize_visible_unit(visible.unit) != expected_unit
+            or (
+                normalize_visible_unit(visible.unit) != expected_unit
+                and not (
+                    visible.unit is None
+                    and quantity.dimension == "count"
+                    and expected_unit == "count"
+                )
+            )
             or expected_unit is None
         ):
             continue
         grouped[(quantity.decimal_value, expected_unit)].append(
             _QuantityBindingCandidate(
                 handle=handle,
+                field_tokens=_quantity_binding_field_tokens(item),
                 entity_tokens=_quantity_binding_scope_tokens(
                     item,
-                    include_entity=True,
+                    facet="entity",
                 ),
-                context_tokens=_quantity_binding_scope_tokens(
+                temporal_tokens=_quantity_binding_scope_tokens(
                     item,
-                    include_entity=False,
+                    facet="temporal",
+                ),
+                scenario_tokens=_quantity_binding_scope_tokens(
+                    item,
+                    facet="scenario",
+                ),
+                measure_tokens=_quantity_binding_scope_tokens(
+                    item,
+                    facet="measure",
+                ),
+                aggregation_tokens=_quantity_binding_scope_tokens(
+                    item,
+                    facet="aggregation",
                 ),
             )
         )
     return {key: tuple(value) for key, value in grouped.items()}
 
 
+def _quantity_binding_field_tokens(item: EvidenceItem) -> tuple[str, ...]:
+    raw_values = (
+        item.locator,
+        item.metadata.get("field"),
+        item.metadata.get("metric_id"),
+    )
+    return tuple(
+        dict.fromkeys(
+            _normalize_scope_phrase(value)
+            for value in raw_values
+            if isinstance(value, str) and value.strip()
+        )
+    )
+
+
 def _quantity_binding_scope_tokens(
     item: EvidenceItem,
     *,
-    include_entity: bool,
+    facet: Literal["entity", "temporal", "scenario", "measure", "aggregation"],
 ) -> tuple[str, ...]:
     quantity = item.quantity
     if quantity is None:
         return ()
-    if include_entity:
+    if facet == "entity":
         raw_values = [
             quantity.entity_scope,
             *(item.metadata.get(key) for key in _SCOPE_METADATA_KEYS),
         ]
+    elif facet == "temporal":
+        raw_values = [quantity.temporal_scope]
+    elif facet == "scenario":
+        raw_values = [quantity.scenario_id]
+    elif facet == "measure":
+        raw_values = [
+            quantity.measure,
+            item.metadata.get("field"),
+            item.metadata.get("metric_id"),
+        ]
+        if quantity.measure is not None:
+            raw_values.append(item.label)
     else:
-        raw_values = [quantity.temporal_scope, quantity.scenario_id]
-    return tuple(
-        value.strip().casefold()
-        for value in raw_values
-        if isinstance(value, str) and len(value.strip()) >= 2
+        raw_values = [quantity.aggregation]
+    phrases: list[str] = []
+    for value in raw_values:
+        if not isinstance(value, str) or len(value.strip()) < 2:
+            continue
+        if (
+            facet == "entity"
+            and _entity_scope_is_model_identifier(value)
+        ):
+            continue
+        phrases.extend(_scope_phrase_variants(value, facet=facet))
+    return tuple(dict.fromkeys(phrases))
+
+
+def _scope_phrase_variants(
+    value: str,
+    *,
+    facet: Literal["entity", "temporal", "scenario", "measure", "aggregation"],
+) -> tuple[str, ...]:
+    normalized = _normalize_scope_phrase(value)
+    variants = [normalized]
+    if facet == "temporal":
+        year_month = re.fullmatch(
+            r"(?P<year>(?:19|20)\d{2})-(?P<month>0?[1-9]|1[0-2])",
+            value.strip(),
+        )
+        if year_month is not None:
+            year = year_month.group("year")
+            month = int(year_month.group("month"))
+            full_name, short_name = _MONTH_SCOPE_NAMES[month - 1]
+            variants.extend(
+                (
+                    f"{full_name} {year}",
+                    f"{short_name} {year}",
+                    f"{year} {full_name}",
+                    f"{year} {short_name}",
+                    f"{year}年{month}月",
+                )
+            )
+    return tuple(dict.fromkeys(variants))
+
+
+def _entity_scope_is_model_identifier(value: str) -> bool:
+    stripped = value.strip()
+    normalized = stripped.casefold()
+    return bool(
+        normalized in _GENERIC_ENTITY_SCOPES
+        or ":" in stripped
+        or re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)+", normalized)
     )
+
+
+def _normalize_scope_phrase(value: str) -> str:
+    return " ".join(value.strip().casefold().replace("_", " ").split())
+
+
+def _scope_phrase_is_present(phrase: str, normalized_line: str) -> bool:
+    if not phrase:
+        return False
+    if any(character.isascii() and character.isalnum() for character in phrase):
+        return (
+            re.search(
+                rf"(?<![A-Za-z0-9]){re.escape(phrase)}(?![A-Za-z0-9])",
+                normalized_line,
+            )
+            is not None
+        )
+    return phrase in normalized_line
+
+
+def _quantity_binding_candidate_facets(
+    candidate: _QuantityBindingCandidate,
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    return (
+        ("entity", candidate.entity_tokens),
+        ("temporal", candidate.temporal_tokens),
+        ("scenario", candidate.scenario_tokens),
+        ("measure", candidate.measure_tokens),
+        ("aggregation", candidate.aggregation_tokens),
+    )
+
+
+def _structured_scope_qualifiers(
+    line: str,
+) -> dict[str, tuple[str, ...]]:
+    values: defaultdict[str, list[str]] = defaultdict(list)
+    for match in _STRUCTURED_SCOPE_QUALIFIER_RE.finditer(line):
+        values[match.group("key").casefold()].append(
+            _normalize_scope_phrase(match.group("value"))
+        )
+    return {key: tuple(items) for key, items in values.items()}
+
+
+def _structured_scope_is_compatible(
+    candidate: _QuantityBindingCandidate,
+    *,
+    line: str,
+) -> bool:
+    qualifiers = _structured_scope_qualifiers(line)
+    if not qualifiers:
+        return True
+    candidate_values = {
+        "field": candidate.field_tokens,
+        "time": candidate.temporal_tokens,
+        "entity": candidate.entity_tokens,
+        "measure": candidate.measure_tokens,
+        "aggregation": candidate.aggregation_tokens,
+        "scenario": candidate.scenario_tokens,
+    }
+    return all(
+        candidate_values[key]
+        and all(value in candidate_values[key] for value in values)
+        for key, values in qualifiers.items()
+    )
+
+
+def _quantity_binding_scope_owners(
+    candidates_by_key: dict[
+        tuple[Decimal, str],
+        tuple[_QuantityBindingCandidate, ...],
+    ],
+) -> dict[str, dict[str, frozenset[str]]]:
+    owners: dict[str, defaultdict[str, set[str]]] = {
+        facet: defaultdict(set)
+        for facet in (
+            "entity",
+            "temporal",
+            "scenario",
+            "measure",
+            "aggregation",
+        )
+    }
+    for candidates in candidates_by_key.values():
+        for candidate in candidates:
+            evidence_id = candidate.handle.evidence_id
+            for facet, phrases in _quantity_binding_candidate_facets(candidate):
+                for phrase in phrases:
+                    owners[facet][phrase].add(evidence_id)
+    return {
+        facet: {
+            phrase: frozenset(evidence_ids)
+            for phrase, evidence_ids in phrase_owners.items()
+        }
+        for facet, phrase_owners in owners.items()
+    }
+
+
+def _quantity_binding_candidate_is_compatible(
+    candidate: _QuantityBindingCandidate,
+    *,
+    line: str,
+    scope_owners: dict[str, dict[str, frozenset[str]]],
+    require_scope: bool,
+) -> bool:
+    normalized_line = _normalize_scope_phrase(line)
+    evidence_id = candidate.handle.evidence_id
+    candidate_facets = _quantity_binding_candidate_facets(candidate)
+    if not _structured_scope_is_compatible(candidate, line=line):
+        return False
+    if require_scope:
+        populated_facets = tuple(
+            phrases for _facet, phrases in candidate_facets if phrases
+        )
+        if populated_facets and any(
+            not any(
+                _scope_phrase_is_present(phrase, normalized_line)
+                for phrase in phrases
+            )
+            for phrases in populated_facets
+        ):
+            return False
+    for facet_owners in scope_owners.values():
+        for phrase, evidence_ids in facet_owners.items():
+            if (
+                _scope_phrase_is_present(phrase, normalized_line)
+                and evidence_id not in evidence_ids
+            ):
+                return False
+    return True
 
 
 def _resolve_quantity_binding_candidate(
     candidates: tuple[_QuantityBindingCandidate, ...],
     *,
     line: str,
+    scope_owners: dict[str, dict[str, frozenset[str]]],
 ) -> _QuantityBindingCandidate | None:
-    normalized_line = line.casefold()
-    if len(candidates) == 1:
-        candidate = candidates[0]
-        if candidate.entity_tokens and not any(
-            token in normalized_line for token in candidate.entity_tokens
-        ):
-            return None
-        return candidate
-    scored = tuple(
-        (
-            (
-                sum(token in normalized_line for token in candidate.entity_tokens),
-                sum(token in normalized_line for token in candidate.context_tokens),
-            ),
-            candidate,
-        )
+    compatible = tuple(
+        candidate
         for candidate in candidates
+        if _quantity_binding_candidate_is_compatible(
+            candidate,
+            line=line,
+            scope_owners=scope_owners,
+            require_scope=True,
+        )
     )
-    best_score = max(score for score, _candidate in scored)
-    if best_score == (0, 0):
-        return None
-    best = tuple(candidate for score, candidate in scored if score == best_score)
-    return best[0] if len(best) == 1 else None
+    return compatible[0] if len(compatible) == 1 else None
 
 
 def _quantity_binding_protected_spans(
@@ -1178,12 +1520,14 @@ class _MarkdownAttributionCompiler:
         output: list[_RawInline] = []
         cursor = 0
         for quantity in parse_visible_quantities(text):
-            line_start = text.rfind("\n", 0, quantity.start) + 1
-            line_end = text.find("\n", quantity.end)
-            line = text[line_start:] if line_end == -1 else text[line_start:line_end]
+            context = _local_quantity_context(
+                text,
+                start=quantity.start,
+                end=quantity.end,
+            )
             evidence_id = self._repeated_quantity_evidence_id(
                 quantity,
-                line=line,
+                line=context,
             )
             if evidence_id is None:
                 continue
@@ -1230,8 +1574,10 @@ class _MarkdownAttributionCompiler:
                 if visible_unit != expected_unit:
                     continue
             elif quantity.dimension == "currency":
-                if abs(visible.decimal_value) < 100:
-                    continue
+                # A dimensionless surface can be a count, score, date fragment,
+                # identifier, or amount. Keep it visible and unbound rather
+                # than manufacturing currency authority from prose cues.
+                continue
             elif quantity.dimension not in {"count", "scalar"}:
                 continue
 
@@ -1275,21 +1621,23 @@ class _MarkdownAttributionCompiler:
     ) -> bool:
         """Reject reuse only when the later text names another known scope."""
 
-        item_tokens = _quantity_binding_scope_tokens(item, include_entity=True)
-        if not item_tokens:
+        candidates_by_key = _quantity_binding_candidates(self.state.snapshot)
+        candidate = next(
+            (
+                candidate
+                for candidates in candidates_by_key.values()
+                for candidate in candidates
+                if candidate.handle.evidence_id == item.evidence_id
+            ),
+            None,
+        )
+        if candidate is None:
             return False
-        normalized_line = line.casefold()
-        mentioned_tokens = {
-            token
-            for evidence in self.state.snapshot.evidence
-            for token in _quantity_binding_scope_tokens(
-                evidence,
-                include_entity=True,
-            )
-            if token in normalized_line
-        }
-        return bool(mentioned_tokens) and not any(
-            token in mentioned_tokens for token in item_tokens
+        return not _quantity_binding_candidate_is_compatible(
+            candidate,
+            line=line,
+            scope_owners=_quantity_binding_scope_owners(candidates_by_key),
+            require_scope=True,
         )
 
     def _resolve_alias(self, alias: str) -> EvidenceItem:

@@ -102,6 +102,28 @@ def test_sentry_scrubber_removes_local_and_free_form_data(
     assert "modules" not in scrubbed
 
 
+def test_sentry_scrubber_labels_log_events_without_an_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.infrastructure.telemetry_consent.crash_reports_enabled",
+        lambda: True,
+    )
+    scrubbed = serve._scrub_sentry_event(
+        {
+            "logentry": {
+                "message": "Sensitive local failure details",
+                "params": ["/Users/alice/private.csv"],
+            }
+        },
+        {},
+    )
+
+    assert scrubbed is not None
+    assert scrubbed["message"] == "Application error"
+    assert "logentry" not in scrubbed
+
+
 def test_sentry_init_disables_sessions_profiles_logs_and_client_reports() -> None:
     source = inspect.getsource(serve._init_sentry)
 
@@ -319,6 +341,18 @@ class TestSpaMount:
     def test_browser_router_paths_fall_back_to_index(self, spa_app: FastAPI) -> None:
         client = TestClient(spa_app)
         response = client.get("/transactions")
+        assert response.status_code == 200
+        assert "SPA" in response.text
+
+    def test_index_response_survives_runtime_bundle_path_disappearing(
+        self,
+        tmp_path: Path,
+        spa_app: FastAPI,
+    ) -> None:
+        (tmp_path / "index.html").unlink()
+
+        response = TestClient(spa_app).get("/transactions")
+
         assert response.status_code == 200
         assert "SPA" in response.text
 

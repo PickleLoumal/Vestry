@@ -12,11 +12,11 @@ const {
   findAvailableLoopbackPort,
 } = require('../dist/sidecar.js')
 
-function makeManager(preferredApiPort) {
+function makeManager(preferredApiPort, backendRoot = process.cwd()) {
   return new SidecarManager(
     {
       python: process.execPath,
-      backendRoot: process.cwd(),
+      backendRoot,
       staticDir: process.cwd(),
       pgBinDir: null,
       appConfigFile: '',
@@ -42,7 +42,9 @@ test('tryAttach succeeds against a healthy local API', async () => {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
 
-  const manager = makeManager()
+  // Packaged builds do not ship the development OpenAPI artifact, so protocol
+  // compatibility alone is the expected attach contract in this fixture.
+  const manager = makeManager(undefined, os.tmpdir())
   try {
     assert.equal(await manager.tryAttach(port), true)
     const status = manager.getStatus()
