@@ -48,6 +48,20 @@ import {
 import { SidecarManager, findAvailableLoopbackPort } from './sidecar'
 import { setupAutoUpdater } from './updater'
 
+const isHeadlessCi =
+  process.env.CI === 'true' && process.env.VESTRY_DESKTOP_HEADLESS === '1'
+const headlessCiDataHome = isHeadlessCi
+  ? process.env.VESTRY_DESKTOP_DATA_HOME?.trim()
+  : undefined
+
+// The release probe can run while the developer is using Vestry on the same
+// self-hosted Mac. Give the probe its own Chromium profile before Electron
+// acquires the single-instance lock so an active dev/production instance
+// cannot make the signed application exit before its sidecar is exercised.
+if (headlessCiDataHome) {
+  app.setPath('userData', path.join(path.resolve(headlessCiDataHome), 'electron'))
+}
+
 const runtimePaths = resolveRuntimePaths()
 const appConfig = loadAppConfig(runtimePaths.appConfigFile)
 let desktopStartupToken = ''
@@ -268,8 +282,6 @@ function createWindow(): BrowserWindow {
   win.once('closed', () => {
     if (mainWindow === win) mainWindow = null
   })
-  const isHeadlessCi =
-    process.env.CI === 'true' && process.env.VESTRY_DESKTOP_HEADLESS === '1'
   if (!isHeadlessCi) {
     win.once('ready-to-show', () => win.show())
   }
@@ -876,10 +888,7 @@ function installApplicationMenu(): void {
 
 async function boot(): Promise<void> {
   // Dev runs get their own data home so experiments never touch real data.
-  const isolatedDataHome =
-    process.env.CI === 'true'
-      ? process.env.VESTRY_DESKTOP_DATA_HOME?.trim()
-      : undefined
+  const isolatedDataHome = process.env.CI === 'true' ? headlessCiDataHome : undefined
   const dataHome = isolatedDataHome
     ? path.resolve(isolatedDataHome)
     : path.join(app.getPath('appData'), app.isPackaged ? 'Vestry' : 'Vestry-Dev')
