@@ -1,0 +1,110 @@
+name: Finalize published desktop release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published semantic version without the v prefix
+        required: true
+      source_sha:
+        description: Immutable source commit referenced by the published tag
+        required: true
+      channel:
+        description: Published update channel
+        required: true
+        type: choice
+        options:
+          - beta
+          - stable
+      release_run_id:
+        description: Original publishing workflow run ID
+        required: true
+      release_run_attempt:
+        description: Original publishing workflow run attempt
+        required: true
+        default: "1"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: 'bash --noprofile --norc -e -o pipefail "{0}"'
+
+jobs:
+  finalize:
+    name: Verify, sync and clean published release
+    runs-on: [self-hosted, macOS, ARM64, vestry-release]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LINEAR_ACCESS_KEY: ${{ secrets.LINEAR_ACCESS_KEY }}
+      RELEASE_CHANNEL: ${{ inputs.channel }}
+      RELEASE_REPOSITORY: PickleLoumal/Vestry-Releases
+      RELEASE_RUN_ATTEMPT: ${{ inputs.release_run_attempt }}
+      RELEASE_RUN_ID: ${{ inputs.release_run_id }}
+      RELEASE_SOURCE_SHA: ${{ inputs.source_sha }}
+      RELEASE_TAG: v${{ inputs.version }}
+      RELEASE_VERSION: ${{ inputs.version }}
+      VESTRY_RELEASE_ROOT: ${{ vars.VESTRY_RELEASE_ROOT }}
+
+    steps:
+      - name: Check out published source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.source_sha }}
+
+      - name: Verify immutable tag and published assets
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SOURCE_SHA"
+          test "$(git rev-list -n 1 "$RELEASE_TAG")" = "$RELEASE_SOURCE_SHA"
+          assets="$(gh release view "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name')"
+          for asset in \
+            "Vestry-${RELEASE_VERSION}-arm64.dmg" \
+            "Vestry-${RELEASE_VERSION}-arm64.zip" \
+            "${RELEASE_CHANNEL}-mac.yml"; do
+            grep -Fx "$asset" <<<"$assets" >/dev/null
+          done
+
+      - name: Sync completed release to Linear
+        run: |
+          set -euo pipefail
+          cli="${RUNNER_TEMP}/linear-release"
+          trap 'rm -f "$cli"' EXIT
+          curl -fsSL \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://github.com/linear/linear-release/releases/download/v0.14.4/linear-release-darwin-arm64" \
+            -o "$cli"
+          chmod +x "$cli"
+          output="$(
+            "$cli" sync --json \
+              "--name=Release ${RELEASE_VERSION}" \
+              "--release-version=${RELEASE_VERSION}" \
+              "--link=GitHub Release=https://github.com/${RELEASE_REPOSITORY}/releases/tag/${RELEASE_TAG}"
+          )"
+          jq -e . >/dev/null <<<"$output"
+          echo "$output"
+
+      - name: Clean completed release recovery state
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          test -n "${VESTRY_RELEASE_ROOT:-}" || {
+            echo "The self-hosted runner must define VESTRY_RELEASE_ROOT" >&2
+            exit 1
+          }
+          repository_key="${GITHUB_REPOSITORY//\//-}"
+          state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${RELEASE_SOURCE_SHA}/${RELEASE_CHANNEL}"
+          export VESTRY_NOTARIZATION_STATE="${state_dir}/notarization.json"
+          export VESTRY_NOTARIZATION_ARCHIVE="${state_dir}/Vestry.app.zip"
+          export VESTRY_NOTARIZATION_SOURCE_SHA="$RELEASE_SOURCE_SHA"
+          export VESTRY_NOTARIZATION_CHANNEL="$RELEASE_CHANNEL"
+          node desktop/scripts/notarize-macos.mjs \
+            --cleanup-state \
+            "desktop/release/mac-arm64/Vestry.app"
+          probe_root="${VESTRY_RELEASE_ROOT}/probes/${RELEASE_RUN_ID}-${RELEASE_RUN_ATTEMPT}"
+          case "$probe_root" in
+            "${VESTRY_RELEASE_ROOT}/probes/"*) rm -rf "$probe_root" ;;
+            *) echo "Refusing to clean unexpected probe path: $probe_root" >&2; exit 1 ;;
+          esac
