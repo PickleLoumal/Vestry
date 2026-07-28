@@ -437,6 +437,9 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert 'SUPABASE_URL="$SMOKE_SUPABASE_URL"' in smoke_script
     assert '-X POST "http://127.0.0.1:${smoke_port}/auth/session"' in smoke_script
     assert '"http://127.0.0.1:${smoke_port}/ledgers"' in smoke_script
+    assert "remove_work_dir()" in smoke_script
+    assert 'if rm -rf "$work_dir" 2>/dev/null; then' in smoke_script
+    assert "failed to remove smoke home after PostgreSQL shutdown" in smoke_script
     assert "gh release create" in workflow
     assert "echo latest || echo beta" in workflow
     assert 'manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]]' in workflow
