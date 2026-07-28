@@ -497,12 +497,16 @@ jobs:
       - name: Install signed DMG for verification
         run: |
           set -euo pipefail
-          mount_point="${RUNNER_TEMP}/vestry-dmg"
+          mount_point="$(mktemp -d /private/tmp/vestry-dmg.XXXXXX)"
           install_root="${RUNNER_TEMP}/Applications"
-          mkdir -p "$mount_point" "$install_root"
+          cleanup_mount() {
+            hdiutil detach "$mount_point" -force >/dev/null 2>&1 || true
+            rmdir "$mount_point" 2>/dev/null || true
+          }
+          trap cleanup_mount EXIT
+          mkdir -p "$install_root"
           hdiutil attach "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg" \
             -nobrowse -readonly -mountpoint "$mount_point"
-          trap 'hdiutil detach "$mount_point" -force >/dev/null 2>&1 || true' EXIT
           ditto "$mount_point/Vestry.app" "$install_root/Vestry.app"
 
       - name: Verify downloaded signed application
@@ -553,13 +557,25 @@ jobs:
             wait "$app_pid" 2>/dev/null || true
           }
           trap cleanup EXIT
+          app_exit_code=""
           for _ in {1..45}; do
-            kill -0 "$app_pid"
+            if ! kill -0 "$app_pid" 2>/dev/null; then
+              set +e
+              wait "$app_pid"
+              app_exit_code="$?"
+              set -e
+              break
+            fi
             if [[ -f "${isolated_data_home}/pgdata/PG_VERSION" ]]; then
               exit 0
             fi
             sleep 1
           done
+          if [[ -n "$app_exit_code" ]]; then
+            echo "Installed application exited before PostgreSQL became ready (code ${app_exit_code})." >&2
+          else
+            echo "Installed application did not initialize PostgreSQL within 45 seconds." >&2
+          fi
           echo "--- electron stdout/stderr ---" >&2
           tail -n 200 "$app_log" >&2 || true
           echo "--- sidecar backend log ---" >&2

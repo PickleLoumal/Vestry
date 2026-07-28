@@ -412,9 +412,15 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "prepare-update-manifest.mjs" in workflow
     assert "Smoke-test packaged local runtime" in workflow
     assert "Install signed DMG for verification" in workflow
+    assert 'mount_point="$(mktemp -d /private/tmp/vestry-dmg.XXXXXX)"' in workflow
+    assert 'mount_point="${RUNNER_TEMP}/vestry-dmg"' not in workflow
+    assert "trap cleanup_mount EXIT" in workflow
+    assert 'rmdir "$mount_point"' in workflow
     assert "Launch installed application" in workflow
     assert 'VESTRY_DESKTOP_DATA_HOME="$isolated_data_home"' in workflow
     assert "VESTRY_DESKTOP_HEADLESS=1" in workflow
+    assert 'if ! kill -0 "$app_pid" 2>/dev/null; then' in workflow
+    assert "Installed application exited before PostgreSQL became ready" in workflow
     assert 'if [[ -f "${isolated_data_home}/pgdata/PG_VERSION" ]]' in workflow
     assert "DESKTOP_SMOKE_EMAIL" not in secret_preflight
     assert "DESKTOP_SMOKE_PASSWORD" not in secret_preflight
@@ -489,6 +495,11 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
     assert "process.env.VESTRY_DESKTOP_DATA_HOME" in main
     assert "process.env.CI === 'true'" in main
     assert "process.env.VESTRY_DESKTOP_HEADLESS === '1'" in main
+    assert "app.setPath('userData'" in main
+    assert "path.join(path.resolve(headlessCiDataHome), 'electron')" in main
+    assert main.index("app.setPath('userData'") < main.index(
+        "app.requestSingleInstanceLock()"
+    )
     assert (
         """shell: 'bash --noprofile --norc -e -o pipefail "{0}"'"""
         in workflow
