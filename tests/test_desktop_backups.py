@@ -68,6 +68,65 @@ def test_snapshot_is_verified_and_contains_portable_local_data(tmp_path: Path) -
     assert "files/uploads/statement.csv" in manifest["files"]
 
 
+def test_snapshot_and_restore_preserve_database_acl(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = _fake_postgres_runtime(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    postgres_calls: list[tuple[str, tuple[str, ...]]] = []
+
+    def run_postgres_tool(
+        _runtime: PostgresRuntime,
+        tool: str,
+        args: tuple[str, ...],
+    ) -> str:
+        postgres_calls.append((tool, args))
+        if tool == "pg_dump":
+            destination = next(
+                Path(argument.removeprefix("--file="))
+                for argument in args
+                if argument.startswith("--file=")
+            )
+            destination.write_bytes(b"verified fake database dump")
+        return ""
+
+    monkeypatch.setattr(backups, "_run_postgres_tool", run_postgres_tool)
+
+    snapshot = backups.create_snapshot(
+        home,
+        runtime,
+        reason="acl-contract",
+        app_version="1.2.3",
+        include_portable_files=False,
+    )
+    extracted = tmp_path / "extracted"
+    with tarfile.open(snapshot, "r:gz") as archive:
+        archive.extractall(extracted)
+
+    class RestoreProbe:
+        def execute_sql(
+            self,
+            _runtime: PostgresRuntime,
+            _database: str,
+            _sql: str,
+        ) -> str:
+            return ""
+
+    backups._restore_databases(
+        extracted,
+        RestoreProbe(),  # type: ignore[arg-type]
+        runtime,
+    )
+
+    dump_and_restore_calls = [
+        args for tool, args in postgres_calls if tool in {"pg_dump", "pg_restore"}
+    ]
+    assert dump_and_restore_calls
+    assert all("--no-acl" not in args for args in dump_and_restore_calls)
+
+
 def test_portable_backup_encryption_round_trips_and_rejects_wrong_password(
     tmp_path: Path,
 ) -> None:

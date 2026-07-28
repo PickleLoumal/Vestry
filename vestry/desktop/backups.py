@@ -184,7 +184,6 @@ def create_snapshot(
                     "--format=custom",
                     "--compress=6",
                     "--no-owner",
-                    "--no-acl",
                     f"--file={dump_path}",
                     database,
                 ),
@@ -511,7 +510,6 @@ def _restore_databases(
                 database,
                 "--exit-on-error",
                 "--no-owner",
-                "--no-acl",
                 str(extracted / "databases" / f"{database}.dump"),
             ),
         )
