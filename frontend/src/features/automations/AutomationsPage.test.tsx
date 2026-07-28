@@ -260,6 +260,7 @@ describe('AutomationsPage', () => {
   it('renders Automation memory entries as a visible bulleted list', async () => {
     renderDetailPage()
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Automation memory' }))
     expect(await screen.findByRole('list')).toHaveClass('list-disc')
     expect(screen.getByText('Retrieved weekly spending summary.')).toBeInTheDocument()
   })
@@ -268,16 +269,16 @@ describe('AutomationsPage', () => {
     renderDetailPage()
 
     const toggle = await screen.findByRole('button', { name: 'Automation memory' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Retrieved weekly spending summary.')).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(await screen.findByText('Retrieved weekly spending summary.')).toBeInTheDocument()
 
     fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText('Retrieved weekly spending summary.')).not.toBeInTheDocument()
-
-    fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('Retrieved weekly spending summary.')).toBeInTheDocument()
   })
 
   it('shows one editable Instruction without a hidden template panel', async () => {

@@ -273,6 +273,7 @@ create table if not exists automations (
     status text not null default 'active'
         check (status in ('active', 'paused', 'completed')),
     triggers jsonb not null,
+    meta jsonb not null default '{}'::jsonb,
     execution_config jsonb not null default '{}'::jsonb,
     grants jsonb not null default '[]'::jsonb,
     version integer not null default 1 check (version > 0),
@@ -284,6 +285,7 @@ create table if not exists automations (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     check (jsonb_typeof(triggers) = 'object'),
+    check (jsonb_typeof(meta) = 'object'),
     check (jsonb_typeof(execution_config) = 'object'),
     check (jsonb_typeof(grants) = 'array')
 );

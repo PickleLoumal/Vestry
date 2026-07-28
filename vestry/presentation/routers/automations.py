@@ -109,6 +109,11 @@ async def create_automation(
                 user_id=current_user.actor,
                 name=request.name,
                 instruction=request.instruction,
+                meta=(
+                    request.meta.model_dump(mode="json")
+                    if request.meta is not None
+                    else None
+                ),
                 triggers=apply_schedule_timezone(
                     request.triggers.model_dump(mode="json"),
                     timezone=current_user.timezone,

@@ -637,10 +637,7 @@ async def test_memory_service_title_writes_are_owner_guarded_and_cannot_resurrec
     assert "INSERT INTO rag_session_meta" not in fetchrow_calls[0][0]
     assert "WHERE session_id = $1" in fetchrow_calls[0][0]
     assert "AND user_id = $2" in fetchrow_calls[0][0]
-    assert (
-        "COALESCE(title_source, '') <> 'manual'"
-        in (fetchrow_calls[0][0])
-    )
+    assert "COALESCE(title_source, '') <> 'manual'" in (fetchrow_calls[0][0])
 
 
 @pytest.mark.asyncio
@@ -670,6 +667,35 @@ async def test_memory_session_access_predicates_require_exact_owner() -> None:
     assert "c.user_id = $3" in sql
     assert "WHERE user_id = $2" in sql
     assert "m.user_id = $2" in sql
+
+
+@pytest.mark.asyncio
+async def test_automation_processing_uses_exact_attempt_terminal_state() -> None:
+    fetch_calls: list[tuple[str, tuple[Any, ...]]] = []
+
+    class Connection:
+        async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+            fetch_calls.append((query, args))
+            return []
+
+    memory = MemoryService(use_voyage_embeddings=False)
+
+    @asynccontextmanager
+    async def connection() -> Any:
+        yield Connection()
+
+    memory._connection = connection  # type: ignore[method-assign]
+
+    await memory.get_session_summaries(user_id="user-1")
+
+    sql = fetch_calls[0][0]
+    processing_sql = sql.split("END AS is_processing", 1)[0]
+    assert "memory.automation_run_attempts attempt" in processing_sql
+    assert "attempt.id = CASE" in processing_sql
+    assert "THEN m.automation_attempt_id::uuid" in processing_sql
+    assert "attempt.status IN ('running', 'needs_approval')" in processing_sql
+    assert "memory.automation_runs run" not in processing_sql
+    assert "'queued'" not in processing_sql
 
 
 @pytest.mark.asyncio

@@ -38,6 +38,61 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+_DEFAULT_AUTOMATION_AVATAR_COLORS = (
+    "#111827",
+    "#4338CA",
+    "#67E8F9",
+    "#F472B6",
+)
+
+
+def _normalize_automation_meta(
+    meta: Mapping[str, Any] | None,
+    *,
+    fallback_name: str,
+    fallback_seed: str,
+) -> dict[str, Any]:
+    raw = dict(meta or {})
+    expert_name = str(raw.get("expert_name") or fallback_name).strip()
+    role = str(raw.get("role") or "Vestry expert").strip()
+    if not expert_name or len(expert_name) > 120:
+        raise ValueError("expert_name must contain 1 to 120 characters")
+    if not role or len(role) > 160:
+        raise ValueError("role must contain 1 to 160 characters")
+
+    avatar_value = raw.get("avatar")
+    avatar = dict(avatar_value) if isinstance(avatar_value, Mapping) else {}
+    variant = str(avatar.get("variant") or "marble").strip()
+    if variant != "marble":
+        raise ValueError("avatar variant must be marble")
+    seed = str(avatar.get("seed") or fallback_seed).strip()
+    if not seed or len(seed) > 255:
+        raise ValueError("avatar seed must contain 1 to 255 characters")
+    colors_value = avatar.get("colors")
+    colors = (
+        [str(color).strip().upper() for color in colors_value]
+        if isinstance(colors_value, list)
+        else list(_DEFAULT_AUTOMATION_AVATAR_COLORS)
+    )
+    if not 3 <= len(colors) <= 6:
+        raise ValueError("avatar colors must contain 3 to 6 colors")
+    if any(
+        len(color) != 7
+        or not color.startswith("#")
+        or any(char not in "0123456789ABCDEF" for char in color[1:])
+        for color in colors
+    ):
+        raise ValueError("avatar colors must be six-digit hex colors")
+    return {
+        "expert_name": expert_name,
+        "role": role,
+        "avatar": {
+            "variant": variant,
+            "seed": seed,
+            "colors": colors,
+        },
+    }
+
 
 class AutomationNotFoundError(LookupError):
     pass
@@ -282,6 +337,7 @@ class AutomationService:
         name: str,
         instruction: str,
         triggers: Mapping[str, Any],
+        meta: Mapping[str, Any] | None = None,
         execution_config: Mapping[str, Any] | None = None,
         grants: Sequence[Mapping[str, Any]] = (),
     ) -> Automation:
@@ -304,6 +360,11 @@ class AutomationService:
         normalized_triggers = validate_trigger_expression(dict(triggers))
         next_run_at = compute_next_schedule_match(normalized_triggers, after=now)
         automation_id = self._id_factory()
+        normalized_meta = _normalize_automation_meta(
+            meta,
+            fallback_name=normalized_name,
+            fallback_seed=str(automation_id),
+        )
         automation = Automation(
             id=automation_id,
             user_id=owner,
@@ -311,6 +372,7 @@ class AutomationService:
             instruction=normalized_instruction,
             status=AutomationStatus.ACTIVE,
             triggers=normalized_triggers,
+            meta=normalized_meta,
             execution_config=config,
             grants=catalog.normalize_grants(
                 grants,
@@ -452,12 +514,22 @@ class AutomationService:
         if not name:
             raise ValueError("name is required")
         grants_value = changes.get("grants", automation.grants)
+        meta = (
+            _normalize_automation_meta(
+                changes.get("meta"),
+                fallback_name=name,
+                fallback_seed=str(automation.id),
+            )
+            if "meta" in changes
+            else automation.meta
+        )
         updated = await self._store.update_automation(
             replace(
                 automation,
                 name=name,
                 instruction=instruction,
                 triggers=triggers,
+                meta=meta,
                 execution_config=normalized_config,
                 grants=catalog.normalize_grants(
                     grants_value,
@@ -887,12 +959,13 @@ class AutomationService:
         chat_run_id: str,
         error: str,
         now: datetime | None = None,
+        retryable: bool = True,
     ) -> AutomationRun:
         effective_now = (now or self._clock()).astimezone(timezone.utc)
         context = await self._store.get_attempt_context(chat_run_id=chat_run_id)
         memory_status: AutomationMemoryStatus | None = None
         memory_error: str | None = None
-        retryable = True
+        effective_retryable = retryable
         if (
             self._memory_store is not None
             and context is not None
@@ -918,12 +991,12 @@ class AutomationService:
             except Exception as exc:
                 memory_status = AutomationMemoryStatus.FAILED
                 memory_error = str(exc)
-                retryable = False
+                effective_retryable = False
         failed = await self._store.fail_attempt(
             chat_run_id=chat_run_id,
             error=error.strip() or "Automation attempt failed",
             now=effective_now,
-            retryable=retryable,
+            retryable=effective_retryable,
             memory_status=memory_status,
             memory_error=memory_error,
         )
@@ -953,6 +1026,7 @@ class AutomationService:
         chat_run_id: str,
         event_type: str,
         error: str | None = None,
+        retryable: bool = False,
         now: datetime | None = None,
     ) -> AutomationRun | None:
         normalized = event_type.strip().lower()
@@ -962,6 +1036,7 @@ class AutomationService:
             return await self.fail_attempt(
                 chat_run_id=chat_run_id,
                 error=error or "chat run failed",
+                retryable=retryable,
                 now=now,
             )
         if normalized == "tool_permission_request":

@@ -13,6 +13,7 @@ from vestry.runtime.chat_run_events import ChatRunEventRecord
 
 logger = get_logger(__name__)
 
+
 class AutomationLifecycleService(Protocol):
     async def touch_attempt(
         self,
@@ -28,6 +29,7 @@ class AutomationLifecycleService(Protocol):
         chat_run_id: str,
         event_type: str,
         error: str | None = None,
+        retryable: bool = False,
     ) -> Any: ...
 
 
@@ -43,6 +45,14 @@ def _event_error(event: dict[str, Any]) -> str | None:
         if isinstance(message, str) and message.strip():
             return message.strip()
     return None
+
+
+def _event_retryable(event: dict[str, Any]) -> bool:
+    raw_error = event.get("error")
+    if not isinstance(raw_error, dict):
+        return False
+    retryable = raw_error.get("retryable")
+    return retryable if isinstance(retryable, bool) else False
 
 
 def build_automation_event_listener(
@@ -81,11 +91,19 @@ def build_automation_event_listener(
         try:
             with ledger_owner_scope(record.user_id):
                 if lifecycle_event in terminal_or_pause_events:
-                    await service.handle_chat_runtime_event(
-                        chat_run_id=record.run_id,
-                        event_type=lifecycle_event,
-                        error=lifecycle_error,
-                    )
+                    if lifecycle_event == "run_failed":
+                        await service.handle_chat_runtime_event(
+                            chat_run_id=record.run_id,
+                            event_type=lifecycle_event,
+                            error=lifecycle_error,
+                            retryable=_event_retryable(record.event),
+                        )
+                    else:
+                        await service.handle_chat_runtime_event(
+                            chat_run_id=record.run_id,
+                            event_type=lifecycle_event,
+                            error=lifecycle_error,
+                        )
             if is_lifecycle_event and blocked_seq == record.global_seq:
                 blocked_lifecycle_seq.pop(record.run_id, None)
         except AutomationNotFoundError:

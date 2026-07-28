@@ -50,6 +50,41 @@ async def test_persisted_permission_event_updates_automation_lifecycle() -> None
 
 
 @pytest.mark.asyncio
+async def test_non_retryable_chat_failure_stays_terminal_for_its_attempt() -> None:
+    service = SimpleNamespace(
+        handle_chat_runtime_event=AsyncMock(),
+        touch_attempt=AsyncMock(),
+    )
+    listener = build_automation_event_listener(service)
+    record = ChatRunEventRecord(
+        global_seq=5,
+        run_id="automation-attempt:attempt-1",
+        session_id="automation:automation-1",
+        user_id="tenant-1",
+        seq=4,
+        item_kind="emitted_event",
+        event={
+            "event": "run_failed",
+            "error": {
+                "code": "FINALIZE_FAILED",
+                "message": "Answer finalization failed",
+                "retryable": False,
+            },
+        },
+        created_at=datetime(2026, 7, 10, tzinfo=UTC),
+    )
+
+    await listener(record)
+
+    service.handle_chat_runtime_event.assert_awaited_once_with(
+        chat_run_id=record.run_id,
+        event_type="run_failed",
+        error="Answer finalization failed",
+        retryable=False,
+    )
+
+
+@pytest.mark.asyncio
 async def test_tool_error_is_activity_until_the_chat_reports_terminal_status() -> None:
     service = SimpleNamespace(
         handle_chat_runtime_event=AsyncMock(),
@@ -213,9 +248,10 @@ async def test_session_manager_translates_dispatch_request_into_background_turn(
     assert op.surface == "automation.scheduled"
     assert op.runtime_metadata["automation_run_id"] == str(automation_run_id)
     assert op.runtime_metadata["automation_grants"] == list(request.grant_snapshot)
-    assert op.runtime_metadata["automation_trigger_evidence"][0][
-        "numeric_value"
-    ] == "999.00"
+    assert (
+        op.runtime_metadata["automation_trigger_evidence"][0]["numeric_value"]
+        == "999.00"
+    )
     assert "automation_trigger_facts" not in op.runtime_metadata
 
 

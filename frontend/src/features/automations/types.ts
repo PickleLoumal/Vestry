@@ -54,6 +54,18 @@ export type AutomationExecutionConfig = {
   enabled_tool_names: string[]
 }
 
+export type AutomationAvatarDefinition = {
+  variant: 'marble'
+  seed: string
+  colors: string[]
+}
+
+export type AutomationMeta = {
+  expert_name: string | null
+  role: string | null
+  avatar: AutomationAvatarDefinition | null
+}
+
 export type AutomationGrant = {
   tool_name: string
   actions: ['invoke']
@@ -65,6 +77,7 @@ export type Automation = {
   user_id: string
   name: string
   instruction: string
+  meta: AutomationMeta
   status: AutomationStatus
   triggers: AutomationTriggers
   readonly trigger_summary: string
@@ -121,9 +134,16 @@ export type AutomationMemory = {
   content: string
 }
 
+export type AutomationRunPreview = {
+  interaction_id: string
+  summary: string
+  created_at: string
+}
+
 export type AutomationUpsertInput = {
   name: string
   instruction: string
+  meta: AutomationMeta
   triggers: AutomationTriggers
   execution_config: AutomationExecutionConfig
   grants: AutomationGrant[]

@@ -60,6 +60,10 @@ _AUTOMATION_TITLE_SUFFIX_PATTERN = (
     r"[[:space:]]+[0-9]{2}:[0-9]{2}[[:space:]]+[A-Za-z0-9_/+-]+)?"
     r"[[:space:]]*·[[:space:]]*Attempt[[:space:]]+[0-9]+[[:space:]]*$"
 )
+_UUID_PATTERN = (
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
+    r"[0-9a-f]{4}-[0-9a-f]{12}$"
+)
 
 
 class ToolContinuationResolutionConflict(RuntimeError):
@@ -4948,13 +4952,17 @@ class MemoryService:
                     m.automation_attempt_id,
                     CASE
                         WHEN m.source_kind = 'automation'
-                         AND m.automation_run_id IS NOT NULL
+                         AND m.automation_attempt_id IS NOT NULL
                         THEN EXISTS (
                             SELECT 1
-                            FROM memory.automation_runs run
-                            WHERE run.id::text = m.automation_run_id
-                              AND run.user_id = $2
-                              AND run.status IN ('queued', 'running', 'needs_approval')
+                            FROM memory.automation_run_attempts attempt
+                            WHERE attempt.id = CASE
+                                WHEN m.automation_attempt_id ~* $5
+                                THEN m.automation_attempt_id::uuid
+                                ELSE NULL
+                            END
+                              AND attempt.user_id = $2
+                              AND attempt.status IN ('running', 'needs_approval')
                         )
                         ELSE FALSE
                     END AS is_processing,
@@ -4986,6 +4994,7 @@ class MemoryService:
                 owner,
                 archived,
                 _AUTOMATION_TITLE_SUFFIX_PATTERN,
+                _UUID_PATTERN,
             )
 
         summaries: list[dict[str, Any]] = []

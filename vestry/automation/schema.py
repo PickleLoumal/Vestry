@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS memory.automations (
     status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('active', 'paused', 'completed')),
     triggers JSONB NOT NULL,
+    meta JSONB NOT NULL DEFAULT '{}'::jsonb,
     execution_config JSONB NOT NULL DEFAULT '{}'::jsonb,
     grants JSONB NOT NULL DEFAULT '[]'::jsonb,
     version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
@@ -28,6 +29,7 @@ CREATE TABLE IF NOT EXISTS memory.automations (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (jsonb_typeof(triggers) = 'object'),
+    CHECK (jsonb_typeof(meta) = 'object'),
     CHECK (jsonb_typeof(execution_config) = 'object'),
     CHECK (jsonb_typeof(grants) = 'array')
 );
@@ -81,6 +83,13 @@ ALTER TABLE memory.automation_runs
     ADD COLUMN IF NOT EXISTS contributing_event_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE memory.automations
     ADD COLUMN IF NOT EXISTS event_cursor_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE memory.automations
+    ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE memory.automations
+    DROP CONSTRAINT IF EXISTS automations_meta_object;
+ALTER TABLE memory.automations
+    ADD CONSTRAINT automations_meta_object
+    CHECK (jsonb_typeof(meta) = 'object');
 
 ALTER TABLE memory.automation_runs
     ADD COLUMN IF NOT EXISTS definition_version INTEGER NOT NULL DEFAULT 1;

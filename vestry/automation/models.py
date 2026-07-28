@@ -55,6 +55,7 @@ class Automation:
     instruction: str
     status: AutomationStatus
     triggers: dict[str, Any]
+    meta: dict[str, Any] = field(default_factory=dict)
     execution_config: dict[str, Any] = field(default_factory=dict)
     grants: tuple[dict[str, Any], ...] = ()
     version: int = 1
