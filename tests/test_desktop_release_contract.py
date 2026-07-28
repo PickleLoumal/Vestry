@@ -525,9 +525,13 @@ def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
     assert "needs: prepare-release" in workflow
     assert "RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}" in workflow
     assert (
-        "uses: linear/linear-release-action@3858a5d7892435dc63302ac76b0cdb587435caa9"
-        in workflow
-    )
+        "https://github.com/linear/linear-release/releases/download/"
+        "v0.14.4/linear-release-darwin-arm64"
+    ) in workflow
+    assert '"$cli" sync --json' in workflow
+    assert "--release-version=${LINEAR_RELEASE_VERSION}" in workflow
+    assert "--link=GitHub Release=${LINEAR_RELEASE_URL}" in workflow
+    assert "if: ${{ always() }}" in workflow
     assert "package-macos" in workflow
     assert "verify-macos" not in workflow
     assert workflow.index("Smoke-test packaged local runtime") < workflow.index(
