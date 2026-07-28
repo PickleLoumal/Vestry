@@ -228,7 +228,7 @@ def _scrub_sentry_event(
             safe_values.append(safe_value)
     event["exception"] = {"values": safe_values} if safe_values else None
 
-    if event.get("message"):
+    if event.get("message") or isinstance(event.get("logentry"), dict):
         event["message"] = "Application error"
     for key in (
         "extra",

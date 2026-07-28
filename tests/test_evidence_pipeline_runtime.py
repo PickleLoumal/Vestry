@@ -1,0 +1,676 @@
+"""Cross-layer proof for visible-number-first evidence publication.
+
+The fast test runs a registered production tool through ModelToolLoop,
+AnswerVerifier, and VestryLoop. The integration test adds SessionActor and the
+real PostgreSQL event/proof stores, using a uniquely created disposable
+database.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import uuid
+from collections.abc import AsyncGenerator
+from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock
+from urllib.parse import urlsplit, urlunsplit
+
+import asyncpg
+import pytest
+
+from vestry.agents.guardian import GuardianAgent
+from vestry.attribution.source_snapshot import (
+    ToolResultProofRef,
+    ToolResultSnapshot,
+)
+from vestry.infrastructure.clients.responses_types import (
+    ResponseCompleted,
+    ResponseTextDelta,
+    ResponseToolCall,
+)
+from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.rag.models import Interaction
+from vestry.ledger.repositories.ledger import LedgerReportingContext
+from vestry.orchestrator.prompts.system import build_unified_system_prompt
+from vestry.orchestrator.tool_pool import ToolPoolRequest
+from vestry.orchestrator.tools import create_all_tools
+from vestry.runtime.chat_run_events import (
+    ITEM_KIND_ATTRIBUTION_FRONTIER,
+    ITEM_KIND_EMITTED_EVENT,
+    ITEM_KIND_RESPONSE_ITEM,
+    ChatRunEventStore,
+)
+from vestry.runtime.contracts import (
+    AnswerDocumentEvent,
+    RunCompletedEvent,
+    ToolResultEvent,
+    VerificationEvent,
+)
+from vestry.runtime.durable_intent import NullDurableIntentCheckpointStore
+from vestry.runtime.json_types import thaw_json_value
+from vestry.runtime.loop.engine import VestryLoop
+from vestry.runtime.loop.execution import build_loop_services
+from vestry.runtime.loop.models import (
+    RetrievalOutcome,
+    TurnExecutionContext,
+    TurnRequest,
+    TurnStatus,
+)
+from vestry.runtime.providers.contracts import (
+    ProviderCapabilities,
+    ProviderName,
+    ResolvedProvider,
+)
+from vestry.runtime.retrieval.types import (
+    RetrievalRequest,
+    RetrievalState,
+    SelectedContext,
+)
+from vestry.runtime.session_actor import SessionActor, UserTurnOp
+
+RUN_ID = "stage5-evidence-pipeline-run"
+SESSION_ID = "stage5-evidence-pipeline-session"
+USER_ID = "stage5-evidence-pipeline-user"
+LEDGER_ID = "stage5-evidence-pipeline-ledger"
+CALL_ID = "stage5-balance-call"
+QUERY = (
+    "Call quant_get_balance with include_breakdown=false and report the four "
+    "exact balance figures."
+)
+FINAL_TEXT = (
+    f"For ledger:{LEDGER_ID} on 2026-07-28, Net Worth is HKD 12,345.67. "
+    f"For ledger:{LEDGER_ID} on 2026-07-28, Total Assets are HKD 20,000.00. "
+    f"For ledger:{LEDGER_ID} on 2026-07-28, Total Liabilities are HKD 7,654.33. "
+    f"For ledger:{LEDGER_ID} on 2026-07-28, Liquid Assets are HKD 5,000.00."
+)
+DISPLAY_VALUES = {
+    "HKD 12,345.67",
+    "HKD 20,000.00",
+    "HKD 7,654.33",
+    "HKD 5,000.00",
+}
+
+
+class _BalanceRepository:
+    def __init__(self) -> None:
+        self.balance_reads = 0
+
+    async def get_net_worth(self) -> dict[str, Any]:
+        self.balance_reads += 1
+        return {
+            "total_assets": Decimal("20000.00"),
+            "total_liabilities": Decimal("7654.33"),
+            "net_worth": Decimal("12345.67"),
+            "reporting_currency": "HKD",
+            "financial_structure": {
+                "operational_net_worth": Decimal("12345.67"),
+                "liquidity_coverage": {
+                    "state": "unavailable",
+                    "months": None,
+                    "liquid_assets": Decimal("5000.00"),
+                    "average_monthly_expense": None,
+                    "reason": "Not required for the balance fixture.",
+                },
+                "debt_quality_score": 50.0,
+                "mortgage_debt": Decimal("0.00"),
+                "other_debt": Decimal("7654.33"),
+                "liquid_assets": Decimal("5000.00"),
+                "diagnosis_tags": [],
+            },
+        }
+
+    async def resolved_ledger_id(self) -> str:
+        return LEDGER_ID
+
+    async def get_reporting_currency(self) -> str:
+        return "HKD"
+
+
+class _ScriptedResponsesClient:
+    enabled = True
+
+    def __init__(self) -> None:
+        self.create_calls: list[dict[str, Any]] = []
+        self._streams = [
+            [
+                ResponseToolCall(
+                    call_id=CALL_ID,
+                    tool_name="quant_get_balance",
+                    arguments='{"include_breakdown":false}',
+                ),
+                ResponseCompleted(
+                    response_id="stage5-tool-response",
+                    usage={"input_tokens": 10, "output_tokens": 4},
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text=FINAL_TEXT),
+                ResponseCompleted(
+                    response_id="stage5-final-response",
+                    usage={"input_tokens": 5, "output_tokens": 32},
+                    sources=[],
+                ),
+            ],
+        ]
+
+    async def create(self, **kwargs: Any) -> AsyncGenerator[Any, None]:
+        self.create_calls.append(kwargs)
+        events = self._streams.pop(0)
+
+        async def _stream() -> AsyncGenerator[Any, None]:
+            for event in events:
+                yield event
+
+        return _stream()
+
+    async def close(self) -> None:
+        return None
+
+    async def prewarm_transport(self) -> None:
+        return None
+
+
+class _StaticProviderRegistry:
+    def __init__(self, client: _ScriptedResponsesClient) -> None:
+        self._client = client
+
+    def resolve(
+        self,
+        *,
+        provider: ProviderName | str | None,
+        provider_model: str | None,
+    ) -> ResolvedProvider:
+        assert provider in {ProviderName.GLM, "glm"}
+        return ResolvedProvider(
+            name=ProviderName.GLM,
+            model=provider_model or "glm-test",
+            client=self._client,
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=False,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        )
+
+    async def close(self) -> None:
+        return None
+
+
+class _SnapshotMemorySpy:
+    def __init__(self) -> None:
+        self.snapshots: list[ToolResultSnapshot] = []
+
+    async def get_user_skill_preferences(self, _actor: str) -> None:
+        return None
+
+    async def fetch_user_instructions(self, *, user_id: str) -> list[Any]:
+        assert user_id == USER_ID
+        return []
+
+    async def get_active_chain_interaction_ids(
+        self,
+        _session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> None:
+        assert user_id == USER_ID
+        return None
+
+    async def save_tool_result_snapshot(
+        self,
+        snapshot: ToolResultSnapshot,
+    ) -> ToolResultSnapshot:
+        self.snapshots.append(snapshot)
+        return snapshot
+
+
+class _EmptyRetrieval:
+    async def __call__(self, context: TurnExecutionContext) -> RetrievalOutcome:
+        request = RetrievalRequest(
+            query={
+                "text": context.request.query,
+                "session_id": context.request.session_id,
+                "user_id": USER_ID,
+            },
+            enabled_sources={
+                "memory": False,
+                "knowledge": False,
+                "success_cases": False,
+                "domain_knowledge": False,
+            },
+        )
+        return RetrievalOutcome(
+            request=request,
+            state=RetrievalState(
+                selected_context=SelectedContext(query=context.request.query),
+            ),
+        )
+
+
+async def _reporting_context(
+    _ledger_id: str | None,
+    _owner_user_id: str | None,
+) -> LedgerReportingContext:
+    return LedgerReportingContext(
+        ledger_id=LEDGER_ID,
+        reporting_currency="HKD",
+    )
+
+
+def _build_loop(
+    *,
+    repository: _BalanceRepository,
+    client: _ScriptedResponsesClient,
+    memory_service: Any,
+) -> VestryLoop:
+    quant_agent = SimpleNamespace(
+        sql_repo=repository,
+        scoring_engine=None,
+    )
+    tool_registry = create_all_tools(
+        quant_agent,  # type: ignore[arg-type]
+        request_ctx=ToolPoolRequest(
+            provider="glm",
+            model="glm-test",
+            route="agentic",
+            mode="chat",
+            enabled_tool_names=frozenset({"quant_get_balance"}),
+        ),
+        include_runtime_skill_tool=False,
+    )
+    return VestryLoop(
+        services=build_loop_services(
+            retrieval_service=_EmptyRetrieval(),
+            tool_registry=tool_registry,
+            system_prompt_builder=build_unified_system_prompt,
+            memory_service=memory_service,
+            guardian_agent=GuardianAgent(),
+            reporting_currency_provider=_reporting_context,
+        ),
+        provider_registry=_StaticProviderRegistry(client),  # type: ignore[arg-type]
+    )
+
+
+def _turn_request() -> TurnRequest:
+    return TurnRequest(
+        run_id=RUN_ID,
+        query=QUERY,
+        provider=ProviderName.GLM,
+        provider_model="glm-test",
+        session_id=SESSION_ID,
+        assistant_id="stage5-evidence-assistant",
+        metadata={
+            "actor": USER_ID,
+            "user_id": USER_ID,
+            "current_route": "/chat",
+            "active_ledger_id": LEDGER_ID,
+            "onboarding_active": True,
+            "surface": "test.evidence_pipeline",
+        },
+    )
+
+
+def _assert_pipeline_outcome(
+    *,
+    outcome: Any,
+    repository: _BalanceRepository,
+    client: _ScriptedResponsesClient,
+) -> None:
+    assert outcome.status is TurnStatus.COMPLETED
+    assert repository.balance_reads == 1
+    assert len(client.create_calls) == 2
+    assert outcome.output is not None
+    assert outcome.output.document.plain_text == FINAL_TEXT
+    assert "…" not in outcome.output.document.plain_text
+    assert "..." not in outcome.output.document.plain_text
+
+    tool_result = next(
+        event for event in outcome.events if isinstance(event, ToolResultEvent)
+    )
+    event_output = thaw_json_value(tool_result.output)
+    assert isinstance(event_output, dict)
+    assert "availability" in event_output, event_output
+    assert event_output["availability"] == "available"
+    assert {
+        entry["handle"]["display_value"] for entry in event_output["evidence"]
+    } == DISPLAY_VALUES
+
+    continuation = client.create_calls[1]["input"]
+    function_output = next(
+        item
+        for item in continuation
+        if item.get("type") == "function_call_output"
+    )
+    model_output = json.loads(function_output["output"])
+    assert set(model_output) == {
+        "availability",
+        "evidence",
+        "summary_text",
+        "tool_name",
+    }
+    assert {
+        entry["display_value"] for entry in model_output["evidence"]
+    } == DISPLAY_VALUES
+
+    verification = next(
+        event for event in outcome.events if isinstance(event, VerificationEvent)
+    )
+    answer = next(
+        event for event in outcome.events if isinstance(event, AnswerDocumentEvent)
+    )
+    terminal = next(
+        event for event in outcome.events if isinstance(event, RunCompletedEvent)
+    )
+    assert verification.status == "passed", [
+        [issue.model_dump(mode="json") for issue in verification.issues],
+        [
+            (item.label, item.quantity.model_dump(mode="json"))
+            for item in outcome.events[-1].attribution_frontier.evidence
+        ],
+    ]
+    assert verification.checked_claim_count == 4
+    assert verification.checked_mention_count == 4
+    assert verification.issues == ()
+    assert len(answer.attribution.evidence) == 4
+    assert len(answer.attribution.answer_spans) == 4
+    assert len(answer.attribution.edges) == 4
+    assert answer.attribution.graph_hash == verification.graph_hash
+    assert terminal.output.document == answer.document
+    assert terminal.output.attribution == answer.attribution
+    assert terminal.attribution_frontier is not None
+    assert len(terminal.attribution_frontier.evidence) == 4
+    assert [event.sequence for event in outcome.events] == list(
+        range(len(outcome.events))
+    )
+    indices = {
+        type(event): index for index, event in enumerate(outcome.events)
+    }
+    assert (
+        indices[ToolResultEvent]
+        < indices[VerificationEvent]
+        < indices[AnswerDocumentEvent]
+        < indices[RunCompletedEvent]
+    )
+
+
+@pytest.mark.asyncio
+async def test_registered_tool_reaches_canonical_visible_answer() -> None:
+    repository = _BalanceRepository()
+    client = _ScriptedResponsesClient()
+    memory = _SnapshotMemorySpy()
+    loop = _build_loop(
+        repository=repository,
+        client=client,
+        memory_service=memory,
+    )
+
+    outcome = await loop.invoke(_turn_request())
+
+    _assert_pipeline_outcome(
+        outcome=outcome,
+        repository=repository,
+        client=client,
+    )
+    assert len(memory.snapshots) == 1
+    snapshot = memory.snapshots[0]
+    assert snapshot.run_id == RUN_ID
+    assert snapshot.call_id == CALL_ID
+    assert snapshot.tool_name == "quant_get_balance"
+    assert snapshot.ledger_id == LEDGER_ID
+    assert snapshot.canonical_arguments == {"include_breakdown": False}
+
+
+def _database_dsn(dsn: str, database: str) -> str:
+    parsed = urlsplit(dsn)
+    return urlunsplit(
+        (parsed.scheme, parsed.netloc, f"/{database}", parsed.query, parsed.fragment)
+    )
+
+
+class _LoopCoordinator:
+    def __init__(self, *, loop: VestryLoop, memory: MemoryService) -> None:
+        self._loop = loop
+        self._memory = memory
+        self.outcome: Any = None
+
+    async def stream(self, **kwargs: Any) -> AsyncGenerator[Any, None]:
+        metadata = dict(kwargs.get("_runtime_metadata") or {})
+        metadata.update(
+            {
+                "actor": kwargs.get("actor"),
+                "user_id": kwargs.get("user_id"),
+                "current_route": kwargs.get("current_route"),
+                "active_ledger_id": kwargs.get("active_ledger_id"),
+                "surface": kwargs.get("_surface"),
+            }
+        )
+        request = TurnRequest(
+            run_id=str(kwargs["_run_id"]),
+            query=str(kwargs["query"]),
+            provider=str(kwargs["provider"]),
+            provider_model=kwargs.get("provider_model"),
+            session_id=str(kwargs["session_id"]),
+            assistant_id="stage5-evidence-assistant",
+            metadata=metadata,
+        )
+        run = self._loop.start(
+            request,
+            start_sequence=int(kwargs["_sequence_start"]),
+        )
+        async for event in run.events():
+            yield event
+        self.outcome = await run.result()
+        assert self.outcome.output is not None
+        await self._memory._store_to_conversations(
+            Interaction(
+                interaction_id=request.run_id,
+                session_id=request.session_id or SESSION_ID,
+                query=request.query,
+                response_summary=self.outcome.output.document.plain_text,
+                tools_used=["quant_get_balance"],
+                document=self.outcome.output.document,
+                attribution=self.outcome.output.attribution,
+                interaction_metadata={"user_id": USER_ID},
+            ),
+            user_id=USER_ID,
+        )
+
+    async def ensure_completed_interaction_persisted(
+        self,
+        *,
+        session_id: str,
+        interaction_id: str,
+        user_id: str,
+    ) -> bool:
+        interaction = await self._memory.get_interaction(
+            session_id=session_id,
+            interaction_id=interaction_id,
+            user_id=user_id,
+        )
+        return interaction.interaction_id == interaction_id
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admin_dsn = os.getenv("VESTRY_TEST_RAG_POSTGRES_DSN", "").strip()
+    if not admin_dsn:
+        pytest.skip("Set VESTRY_TEST_RAG_POSTGRES_DSN for evidence integration")
+
+    database = f"vestry_evidence_pipeline_{uuid.uuid4().hex}"
+    admin = await asyncpg.connect(admin_dsn, timeout=5.0)
+    memory: MemoryService | None = None
+    actor: SessionActor | None = None
+    try:
+        await admin.execute(f'CREATE DATABASE "{database}" TEMPLATE template0')
+        memory = MemoryService(
+            dsn=_database_dsn(admin_dsn, database),
+            use_voyage_embeddings=False,
+            use_tiered_memory=False,
+        )
+        await memory.initialize()
+        async with memory._pool.acquire() as conn:  # type: ignore[union-attr]
+            await memory._create_table_if_needed(conn)
+        memory._table_ensured = True
+        await memory.register_session(SESSION_ID, user_id=USER_ID)
+
+        repository = _BalanceRepository()
+        client = _ScriptedResponsesClient()
+        loop = _build_loop(
+            repository=repository,
+            client=client,
+            memory_service=memory,
+        )
+        coordinator = _LoopCoordinator(loop=loop, memory=memory)
+        store = ChatRunEventStore(memory=memory)
+        actor = SessionActor(
+            SESSION_ID,
+            owner_user_id=USER_ID,
+            coordinator=coordinator,  # type: ignore[arg-type]
+            event_store=store,
+            intent_checkpoint_store=NullDurableIntentCheckpointStore(),
+        )
+        monkeypatch.setattr(
+            "vestry.application.services.profiles.ProfileService.get_timezone",
+            AsyncMock(return_value="UTC"),
+        )
+
+        await actor._run_turn(
+            UserTurnOp(
+                kind="user_turn",
+                query=QUERY,
+                actor=USER_ID,
+                user_id=USER_ID,
+                provider="glm",
+                provider_model="glm-test",
+                current_route="/chat",
+                active_ledger_id=LEDGER_ID,
+                run_id=RUN_ID,
+                surface="test.evidence_pipeline.postgres",
+                runtime_metadata={"onboarding_active": True},
+            )
+        )
+
+        assert coordinator.outcome is not None
+        _assert_pipeline_outcome(
+            outcome=coordinator.outcome,
+            repository=repository,
+            client=client,
+        )
+
+        emitted = await store.list_events(
+            run_id=RUN_ID,
+            user_id=USER_ID,
+        )
+        names = [record.event.get("event") for record in emitted]
+        assert names.count("run_completed") == 1
+        assert names.index("tool_result") < names.index("verification")
+        assert names.index("verification") < names.index("answer_document")
+        assert names.index("answer_document") < names.index("run_completed")
+
+        live_answer = next(
+            event
+            for event in coordinator.outcome.events
+            if isinstance(event, AnswerDocumentEvent)
+        )
+        persisted_answer = next(
+            record.event
+            for record in emitted
+            if record.event.get("event") == "answer_document"
+        )
+        persisted_terminal = next(
+            record.event
+            for record in emitted
+            if record.event.get("event") == "run_completed"
+        )
+        assert persisted_answer["document"]["plain_text"] == FINAL_TEXT
+        assert (
+            persisted_answer["attribution"]["graph_hash"]
+            == live_answer.attribution.graph_hash
+        )
+        assert (
+            persisted_terminal["output"]["attribution"]["graph_hash"]
+            == live_answer.attribution.graph_hash
+        )
+        assert (
+            persisted_terminal["output"]["document"]["document_id"]
+            == live_answer.document.document_id
+        )
+
+        rollout = await store.list_events(
+            run_id=RUN_ID,
+            user_id=USER_ID,
+            item_kind=None,
+        )
+        assert sum(
+            record.item_kind == ITEM_KIND_ATTRIBUTION_FRONTIER
+            for record in rollout
+        ) == 1
+        response_items = [
+            record.event
+            for record in rollout
+            if record.item_kind == ITEM_KIND_RESPONSE_ITEM
+        ]
+        assert [item["type"] for item in response_items] == [
+            "message",
+            "function_call",
+            "function_call_output",
+            "message",
+        ]
+        assert sum(
+            record.item_kind == ITEM_KIND_EMITTED_EVENT for record in rollout
+        ) == len(emitted)
+
+        interaction = await memory.get_interaction(
+            session_id=SESSION_ID,
+            interaction_id=RUN_ID,
+            user_id=USER_ID,
+        )
+        assert interaction.document is not None
+        assert interaction.attribution is not None
+        assert interaction.document.plain_text == FINAL_TEXT
+        assert interaction.attribution.graph_hash == live_answer.attribution.graph_hash
+
+        async with memory._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT payload
+                FROM rag_tool_result_snapshots
+                WHERE user_id = $1 AND run_id = $2 AND call_id = $3
+                """,
+                USER_ID,
+                RUN_ID,
+                CALL_ID,
+            )
+        assert row is not None
+        snapshot = MemoryService._tool_result_snapshot_from_row(row)
+        proofs = await memory.get_tool_result_snapshots_for_proofs(
+            session_id=SESSION_ID,
+            proof_refs=(ToolResultProofRef.from_snapshot(snapshot),),
+            user_id=USER_ID,
+        )
+        assert len(proofs) == 1
+        assert proofs[0].payload_hash == snapshot.payload_hash
+        assert proofs[0].ledger_id == LEDGER_ID
+    finally:
+        if actor is not None:
+            await actor.close()
+        if memory is not None:
+            await memory.close()
+        await admin.execute(
+            """
+            SELECT pg_terminate_backend(pid)
+            FROM pg_stat_activity
+            WHERE datname = $1 AND pid <> pg_backend_pid()
+            """,
+            database,
+        )
+        await admin.execute(f'DROP DATABASE IF EXISTS "{database}"')
+        await admin.close()

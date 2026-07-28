@@ -6,9 +6,11 @@ Async vector store for tool descriptions, success cases, and domain knowledge.
 
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import Any, AsyncGenerator
+from typing import Any
 
 import asyncpg
 
@@ -59,6 +61,9 @@ class RagStore:
             self._embedder = None
 
         self._pool: asyncpg.Pool | None = None
+        self._schema_bootstrap_enabled = settings.memory_schema_bootstrap_enabled
+        self._table_ensured = False
+        self._schema_bootstrap_lock = asyncio.Lock()
 
     @property
     def collections(self) -> list[str]:
@@ -75,23 +80,38 @@ class RagStore:
 
         Call this once at application startup.
         """
-        await self._ensure_pool()
-        await self._create_tables()
-        logger.info("rag_store_initialized", dsn=self._dsn.split("@")[-1])  # Log without password
+        await self._ensure_schema()
+        logger.info(
+            "rag_store_initialized", dsn=self._dsn.split("@")[-1]
+        )  # Log without password
 
     async def close(self) -> None:
         """Close the connection pool."""
         if self._pool:
             await self._pool.close()
             self._pool = None
+            self._table_ensured = False
             logger.info("rag_store_closed")
 
     @asynccontextmanager
     async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
-        """Get a connection from the pool."""
-        await self._ensure_pool()
+        """Get a connection after enforcing the store's schema contract."""
+        await self._ensure_schema()
         async with self._pool.acquire() as conn:  # type: ignore
             yield conn
+
+    async def _ensure_schema(self) -> None:
+        """Initialize the pool and bootstrap local schema exactly once."""
+        await self._ensure_pool()
+        if self._table_ensured:
+            return
+        async with self._schema_bootstrap_lock:
+            if self._table_ensured:
+                return
+            if self._schema_bootstrap_enabled:
+                async with self._pool.acquire() as conn:  # type: ignore[union-attr]
+                    await self._create_tables(conn)
+            self._table_ensured = True
 
     async def _ensure_pool(self) -> None:
         """Ensure connection pool is created.
@@ -113,41 +133,40 @@ class RagStore:
                 **pool_kwargs,
             )
 
-    async def _create_tables(self) -> None:
+    async def _create_tables(self, conn: asyncpg.Connection) -> None:
         """Create the RAG tables and indexes if they don't exist."""
-        async with self._connection() as conn:
-            # Enable pgvector extension
-            await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        # Enable pgvector extension
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
-            # Create documents table
-            await conn.execute(f"""
-                CREATE TABLE IF NOT EXISTS rag_documents (
-                    id TEXT PRIMARY KEY,
-                    collection TEXT NOT NULL,
-                    document TEXT NOT NULL,
-                    metadata JSONB DEFAULT '{{}}',
-                    embedding vector({self._embedding_dim}),
-                    created_at TIMESTAMPTZ DEFAULT NOW(),
-                    updated_at TIMESTAMPTZ DEFAULT NOW()
-                )
-            """)
+        # Create documents table
+        await conn.execute(f"""
+            CREATE TABLE IF NOT EXISTS rag_documents (
+                id TEXT PRIMARY KEY,
+                collection TEXT NOT NULL,
+                document TEXT NOT NULL,
+                metadata JSONB DEFAULT '{{}}',
+                embedding vector({self._embedding_dim}),
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
 
-            # Create indexes
-            await conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_rag_documents_collection
-                ON rag_documents (collection)
-            """)
+        # Create indexes
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_rag_documents_collection
+            ON rag_documents (collection)
+        """)
 
-            # Create vector index (IVFFlat for approximate search)
-            # Note: This index becomes effective after ~1000 vectors
-            await conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_rag_documents_embedding
-                ON rag_documents
-                USING ivfflat (embedding vector_cosine_ops)
-                WITH (lists = 100)
-            """)
+        # Create vector index (IVFFlat for approximate search)
+        # Note: This index becomes effective after ~1000 vectors
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_rag_documents_embedding
+            ON rag_documents
+            USING ivfflat (embedding vector_cosine_ops)
+            WITH (lists = 100)
+        """)
 
-            logger.info("rag_tables_created")
+        logger.info("rag_tables_created")
 
     async def upsert(
         self,
@@ -188,21 +207,35 @@ class RagStore:
         if metadatas is None:
             metadatas = [{} for _ in documents]
 
-        async with self._connection() as conn:
+        async with self._connection() as conn, conn.transaction():
             # Use a transaction for batch upsert
-            async with conn.transaction():
-                for doc, meta, doc_id, emb in zip(documents, metadatas, ids, embeddings):
-                    # Convert embedding list to pgvector string format
-                    emb_str = f"[{','.join(str(x) for x in emb)}]"
-                    await conn.execute("""
-                        INSERT INTO rag_documents (id, collection, document, metadata, embedding, updated_at)
+            for doc, meta, doc_id, emb in zip(
+                documents,
+                metadatas,
+                ids,
+                embeddings,
+                strict=True,
+            ):
+                # Convert embedding list to pgvector string format
+                emb_str = f"[{','.join(str(x) for x in emb)}]"
+                await conn.execute(
+                    """
+                        INSERT INTO rag_documents (
+                            id, collection, document, metadata, embedding, updated_at
+                        )
                         VALUES ($1, $2, $3, $4, $5::vector, NOW())
                         ON CONFLICT (id) DO UPDATE SET
                             document = EXCLUDED.document,
                             metadata = EXCLUDED.metadata,
                             embedding = EXCLUDED.embedding,
                             updated_at = NOW()
-                    """, doc_id, collection_name, doc, json.dumps(meta), emb_str)
+                    """,
+                    doc_id,
+                    collection_name,
+                    doc,
+                    json.dumps(meta),
+                    emb_str,
+                )
 
         logger.info(
             "rag_upsert_complete",

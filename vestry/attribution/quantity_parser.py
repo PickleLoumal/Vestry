@@ -13,7 +13,11 @@ _CURRENCY = (
 )
 _NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _MAGNITUDE = r"(?:[kKmM](?![A-Za-z])|万|萬)"
-_SUFFIX = r"%|months?|years?|days?|weeks?|个月|個月|年|天|周|週"
+_SUFFIX = (
+    r"%|(?:months?|years?|days?|weeks?|transactions?|records?|items?|entry|entries|"
+    r"payments?|invoices?|charges?|orders?|accounts?)(?![A-Za-z])|"
+    r"个月|個月|年|天|周|週|笔|筆|项|項|个|個|次|条|條|户|戶|张|張"
+)
 _VISIBLE_QUANTITY_RE = re.compile(
     # Chinese financial prose commonly joins the label and number without a
     # space (for example, ``预算16000``). Block ASCII identifier fragments,
@@ -25,11 +29,29 @@ _VISIBLE_QUANTITY_RE = re.compile(
     rf"|(?P<currency_after>(?:{_CURRENCY})(?![A-Za-z])))?",
     re.IGNORECASE,
 )
+_MONTH_NAME = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|"
+    r"jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|"
+    r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
 _CALENDAR_TOKEN_RE = re.compile(
-    r"(?<!\d)(?:"
-    r"\d{4}-(?:0?[1-9]|1[0-2])(?:-(?:0?[1-9]|[12]\d|3[01]))?"
-    r"|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])(?:/\d{2,4})?"
-    r")(?!\d)"
+    rf"(?<!\d)(?:"
+    rf"\d{{4}}[/-](?:0?[1-9]|1[0-2])(?:[/-](?:0?[1-9]|[12]\d|3[01]))?"
+    rf"|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])(?:/\d{{2,4}})?"
+    rf"|{_MONTH_NAME}\s+(?:(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?"
+    rf",?\s+)?(?:19|20)\d{{2}}"
+    rf"|(?:19|20)\d{{2}}\s+{_MONTH_NAME}"
+    rf"|(?:19|20)\d{{2}}\s*[- ]?\s*Q[1-4]"
+    rf"|Q[1-4]\s+(?:19|20)\d{{2}}"
+    rf"|(?:first|second|third|fourth|1st|2nd|3rd|4th)"
+    rf"\s+quarter(?:\s+of)?\s+(?:19|20)\d{{2}}"
+    rf"|FY\s*(?:19|20)\d{{2}}"
+    rf"|fiscal\s+year\s+(?:19|20)\d{{2}}"
+    rf"|(?:19|20)\d{{2}}\s*年"
+    rf"(?:\s*(?:1[0-2]|0?[1-9])\s*月"
+    rf"(?:\s*(?:0?[1-9]|[12]\d|3[01])\s*[日号號])?)?"
+    rf")(?!\d)",
+    re.IGNORECASE,
 )
 _CARD_LAST4_TOKEN_RE = re.compile(
     r"(?:尾号|末四位|last\s*4|ending(?:\s+in)?|[•·*]{2,})"
@@ -72,6 +94,41 @@ _UNIT_ALIASES = {
 }
 _ISO_CURRENCIES = frozenset(
     {"HKD", "USD", "CNY", "EUR", "GBP", "JPY", "INR", "SGD", "TWD", "AUD", "CAD"}
+)
+_COUNT_UNITS = frozenset(
+    {
+        "transaction",
+        "transactions",
+        "record",
+        "records",
+        "item",
+        "items",
+        "entry",
+        "entries",
+        "payment",
+        "payments",
+        "invoice",
+        "invoices",
+        "charge",
+        "charges",
+        "order",
+        "orders",
+        "account",
+        "accounts",
+        "笔",
+        "筆",
+        "项",
+        "項",
+        "个",
+        "個",
+        "次",
+        "条",
+        "條",
+        "户",
+        "戶",
+        "张",
+        "張",
+    }
 )
 
 
@@ -147,6 +204,8 @@ def normalize_visible_unit(unit: str | None) -> str | None:
     upper = stripped.upper()
     if upper in _ISO_CURRENCIES:
         return upper
+    if stripped.lower() in _COUNT_UNITS:
+        return "count"
     return _UNIT_ALIASES.get(stripped.lower(), stripped)
 
 

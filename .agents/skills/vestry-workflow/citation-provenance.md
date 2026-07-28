@@ -120,8 +120,8 @@ not each piece in isolation.
 ## Claim And Marker Contract
 
 - Every standalone tool-derived number in the answer, including headings,
-  tables, captions, and comparison labels, uses the evidence value syntax
-  required by `fact-citation`.
+  tables, captions, and comparison labels, is written as the exact canonical
+  display value required by `fact-citation`, with identifying scope beside it.
 - Narrative/source citations and numeric value bindings remain distinct where
   the renderer/contract distinguishes them.
 - Headings and Markdown table cells go through the same citation-aware renderer
@@ -157,9 +157,10 @@ inside the existing `AnswerAttributor` path against the current canonical
 - If the later text explicitly names another known entity/category/account
   scope, do not reuse the earlier binding even when the visible number matches.
   Numeric equality never overrides a scope conflict.
-- Leave valid model-authored markers unchanged. Never manufacture a new
-  `EvidenceItem`, source snapshot, formula, or confidence policy merely to
-  repair provider authoring.
+- A valid exact current-run value handle may remain an explicit
+  disambiguation candidate, but it never overrides a value/unit/scope
+  conflict. Never manufacture a new `EvidenceItem`, source snapshot, formula,
+  or confidence policy merely to repair provider authoring.
 - Ambiguous, mismatched, unitless, or untyped quantities remain visible and
   unbound. Publish them through the existing claim-local
   `unsupported`/`unverifiable` confidence state and reason codes; do not hide

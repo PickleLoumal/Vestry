@@ -43,6 +43,8 @@ docs/architecture/*
 !.agents/skills/vestry-workflow/performance-resilience.md
 !.agents/skills/vestry-workflow/provider-adapters.md
 !.agents/skills/vestry-workflow/session-precedence.md
+!.agents/skills/vestry-desktop-release/
+!.agents/skills/vestry-desktop-release/**
 !.agents/skills/credit-card-statement-lifecycle/
 .agents/skills/credit-card-statement-lifecycle/*
 !.agents/skills/credit-card-statement-lifecycle/SKILL.md

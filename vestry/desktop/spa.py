@@ -13,7 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 
 def mount_spa(app: FastAPI, static_root: Path) -> None:
@@ -24,20 +24,21 @@ def mount_spa(app: FastAPI, static_root: Path) -> None:
             f"Frontend build not found at {static_root} (missing index.html). "
             "Build it with: cd frontend && npm run build:desktop"
         )
+    index_content = index_html.read_text(encoding="utf-8")
 
     @app.get("/", include_in_schema=False)
-    async def spa_index() -> FileResponse:
-        return FileResponse(index_html)
+    async def spa_index() -> HTMLResponse:
+        return HTMLResponse(index_content)
 
     @app.get("/{spa_path:path}", include_in_schema=False)
-    async def spa_catch_all(spa_path: str) -> FileResponse:
+    async def spa_catch_all(spa_path: str) -> Response:
         candidate = (static_root / spa_path).resolve()
         # Path-traversal guard: only serve files physically under the root.
         if candidate.is_file() and candidate.is_relative_to(static_root):
             return FileResponse(candidate)
         if _looks_like_asset(spa_path):
             raise HTTPException(status_code=404, detail="Not found")
-        return FileResponse(index_html)
+        return HTMLResponse(index_content)
 
 
 def _looks_like_asset(path: str) -> bool:

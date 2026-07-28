@@ -1,7 +1,7 @@
 ---
 name: mkt-yfinance-data
 display_name: "yfinance-data"
-version: "2"
+version: "3"
 priority: 50
 enabled_by_default: true
 description: "Retrieve current and historical market prices through Vestry's verified market-data tools."
@@ -30,12 +30,13 @@ answer a price or price-history question.
 
 ## Answer contract
 
-Use only returned evidence for factual claims. Render exact quantities with the
-current-turn evidence alias (`[value:e_…]`) and attach `[cite:e_…,e_…]` to
-qualitative or comparative claims whose support is not fully expressed by their
-value slots. If a market tool fails or returns no evidence, say that current
-market data is unavailable; do not infer or invent prices, dates, returns,
-highs, or lows. Never reuse an alias from an earlier turn.
+Use only returned evidence for factual claims. Render exact quantities as their
+canonical display values, with ticker, date/period, scenario, and metric scope
+beside them. Qualitative or comparative claims whose support is not fully
+expressed by visible values use only exact current-turn citation aliases. If a
+market tool fails or returns no evidence, say that current market data is
+unavailable; do not infer or invent prices, dates, returns, highs, or lows.
+Never reuse an alias from an earlier turn.
 
 State that Yahoo Finance data is delayed and intended for research, not order
 execution, when the distinction matters.

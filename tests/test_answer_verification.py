@@ -393,7 +393,7 @@ async def test_answer_verifier_repairs_contextual_omitted_value_without_retry() 
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_binds_unique_qwen_style_budget_values() -> None:
+async def test_answer_verifier_binds_scoped_qwen_style_budget_values() -> None:
     context = _context("run-qwen-budget-values")
     attribution_run = AttributionRun.open(
         run_id=context.request.run_id,
@@ -451,7 +451,8 @@ async def test_answer_verifier_binds_unique_qwen_style_budget_values() -> None:
     )
     agent = AgentOutcome(
         draft_markdown=(
-            "本月预算 HKD 20,000.00, 已花 HKD 21,634.26, 整体使用率 108.17%。"
+            "2026-07 预算 HKD 20,000.00, 已花 HKD 21,634.26, "
+            "整体使用率 108.17%。"
         ),
         draft_visibility="user",
         attribution_snapshot=attribution_run.freeze(),

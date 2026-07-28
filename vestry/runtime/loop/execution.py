@@ -524,6 +524,12 @@ def _format_evidence_catalog(snapshot: AttributionRunSnapshot) -> str:
             qualifiers.append(f"time={scope.temporal_scope}")
         if scope is not None and scope.entity_scope:
             qualifiers.append(f"entity={scope.entity_scope}")
+        if scope is not None and scope.measure:
+            qualifiers.append(f"measure={scope.measure}")
+        if scope is not None and scope.aggregation:
+            qualifiers.append(f"aggregation={scope.aggregation}")
+        if scope is not None and scope.scenario_id:
+            qualifiers.append(f"scenario={scope.scenario_id}")
         lines.append(
             f"- {alias}: {item.label} = {item.display_value}; " + "; ".join(qualifiers)
         )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -104,10 +105,12 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
     # Local import so the rest of the module still collects while the
     # production function is intentionally absent in Phase 0.
     from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 
     output = {
         "tool_name": "quant_deep_scan",
         "summary_text": "Liquidity coverage is healthy.",
+        "availability": "available",
         "report": {
             "metrics": {
                 "net_worth": {
@@ -122,6 +125,17 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
                     "evidence_id": "ev_run_aaaaaaaaaaaaaaaaaaaa",
                     "label": "Liquid Assets",
                     "display_value": "HKD 163,850",
+                    "quantity": {
+                        "decimal_value": "163850",
+                        "dimension": "currency",
+                        "canonical_unit": "HKD",
+                        "currency": "HKD",
+                        "measure": "liquid_assets",
+                        "entity_scope": "Household",
+                        "temporal_scope": "2026-07",
+                        "aggregation": "closing",
+                        "scenario_id": "actual",
+                    },
                 },
             }
         ],
@@ -129,7 +143,12 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
 
     result = project_model_output(output, "evidence_only")
 
-    assert set(result.keys()) == {"tool_name", "summary_text", "evidence"}
+    assert set(result.keys()) == {
+        "tool_name",
+        "summary_text",
+        "availability",
+        "evidence",
+    }
     assert "report" not in result
     assert result["evidence"] == [
         {
@@ -138,11 +157,63 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
             "display_value": "HKD 163,850",
             "kind": None,
             "field": None,
-            "temporal_scope": None,
-            "entity_scope": None,
+            "temporal_scope": "2026-07",
+            "entity_scope": "Household",
+            "measure": "liquid_assets",
+            "aggregation": "closing",
+            "scenario_id": "actual",
         }
     ]
+    assert result["availability"] == "available"
     assert "evidence_id" not in json.dumps(result)
+    assert "decimal_value" not in json.dumps(result)
+    assert thaw_json_value(freeze_json_value(result)) == result
+
+
+def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
+    from vestry.attribution import AttributionRun
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.runtime.loop.execution import _format_evidence_catalog
+
+    run = AttributionRun.open(
+        run_id="run-projection-facets",
+        session_id="session-projection-facets",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-projection-facets",
+        tool_name="quant",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Forecast gross inflow",
+                display_value="GBP 2,046.58",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("2046.58"),
+                    dimension="currency",
+                    canonical_unit="GBP",
+                    currency="GBP",
+                    measure="gross_inflow",
+                    entity_scope="Fable Harbor",
+                    temporal_scope="2032-07",
+                    aggregation="monthly",
+                    scenario_id="forecast",
+                ),
+                source_revision="quant-v1",
+                locator="inflow.gross",
+            ),
+        ),
+    )[0]
+
+    catalog = _format_evidence_catalog(run.freeze())
+
+    assert handle.alias in catalog
+    assert "field=inflow.gross" in catalog
+    assert "time=2032-07" in catalog
+    assert "entity=Fable Harbor" in catalog
+    assert "measure=gross_inflow" in catalog
+    assert "aggregation=monthly" in catalog
+    assert "scenario=forecast" in catalog
 
 
 def test_project_model_output_interaction_ref_keeps_anchor_not_rich_card() -> None:

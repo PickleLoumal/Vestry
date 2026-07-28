@@ -14,6 +14,7 @@ from vestry.attribution import (
     CanonicalQuantity,
     EvidenceDraft,
 )
+from vestry.attribution.contracts import AttributionIssue
 from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -264,6 +265,35 @@ def test_verification_event_is_run_level_not_fact_match_metadata() -> None:
     assert payload["graph_hash"] == answer.attribution.graph_hash
     assert "claims" not in payload
     assert "match_type" not in payload
+
+
+def test_verification_event_round_trips_durable_json_issues_in_strict_mode() -> None:
+    answer = _answer()
+    event = VerificationEvent(
+        run_id="run-runtime",
+        sequence=7,
+        status="flagged",
+        summary="Attribution contract has one warning",
+        graph_hash=answer.attribution.graph_hash,
+        issues=(
+            AttributionIssue(
+                code="BARE_QUANTITY",
+                severity="warning",
+                message="A quantity needs explicit support.",
+            ),
+        ),
+        checked_claim_count=len(answer.attribution.claims),
+        checked_mention_count=1,
+        checked_formula_count=0,
+    )
+
+    round_trip = TypeAdapter(RuntimeStreamEvent).validate_python(
+        event.model_dump(mode="json"),
+        strict=True,
+    )
+
+    assert isinstance(round_trip, VerificationEvent)
+    assert round_trip.issues == event.issues
 
 
 def test_run_completed_event_carries_the_same_typed_snapshot() -> None:
