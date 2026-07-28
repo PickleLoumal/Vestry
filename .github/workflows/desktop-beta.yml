@@ -669,15 +669,32 @@ jobs:
           fetch-depth: 0
 
       - name: Sync completed release to Linear
-        uses: linear/linear-release-action@3858a5d7892435dc63302ac76b0cdb587435caa9 # v0
-        with:
-          access_key: ${{ secrets.LINEAR_ACCESS_KEY }}
-          name: Release ${{ needs.prepare-release.outputs.version }}
-          version: ${{ needs.prepare-release.outputs.version }}
-          links: |
-            GitHub Release=https://github.com/PickleLoumal/Vestry-Releases/releases/tag/${{ needs.prepare-release.outputs.tag }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LINEAR_ACCESS_KEY: ${{ secrets.LINEAR_ACCESS_KEY }}
+          LINEAR_RELEASE_NAME: Release ${{ needs.prepare-release.outputs.version }}
+          LINEAR_RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          LINEAR_RELEASE_URL: https://github.com/PickleLoumal/Vestry-Releases/releases/tag/${{ needs.prepare-release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cli="${RUNNER_TEMP}/linear-release"
+          trap 'rm -f "$cli"' EXIT
+          curl -fsSL \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            "https://github.com/linear/linear-release/releases/download/v0.14.4/linear-release-darwin-arm64" \
+            -o "$cli"
+          chmod +x "$cli"
+          output="$(
+            "$cli" sync --json \
+              "--name=${LINEAR_RELEASE_NAME}" \
+              "--release-version=${LINEAR_RELEASE_VERSION}" \
+              "--link=GitHub Release=${LINEAR_RELEASE_URL}"
+          )"
+          jq -e . >/dev/null <<<"$output"
+          echo "$output"
 
       - name: Clean completed notarization recovery state
+        if: ${{ always() }}
         run: |
           set -euo pipefail
           test -n "${VESTRY_RELEASE_ROOT:-}" || {
