@@ -262,6 +262,7 @@ class LedgerTransactionMatchFrontier(BaseModel):
     algorithm: Literal["ledger-transaction-frontier-v1"]
     source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
     record_keys: list[str]
+    record_dates: list[str]
 
     @model_validator(mode="after")
     def validate_frontier(self) -> LedgerTransactionMatchFrontier:
@@ -271,6 +272,10 @@ class LedgerTransactionMatchFrontier(BaseModel):
             raise ValueError(
                 "transaction match frontier contains duplicate record keys"
             )
+        if len(self.record_dates) != len(self.record_keys):
+            raise ValueError("transaction match frontier date alignment mismatch")
+        for record_date in self.record_dates:
+            date.fromisoformat(record_date)
         return self
 
 
@@ -287,6 +292,8 @@ class LedgerTransactionsQueryResponse(BaseModel):
     match_frontier: LedgerTransactionMatchFrontier
     items: list[LedgerTransactionQueryItem]
     matched_count: int = Field(ge=0)
+    distinct_transaction_dates: list[str]
+    distinct_transaction_date_count: int = Field(ge=0)
     returned_count: int = Field(ge=0)
     next_cursor: str | None = Field(
         default=None,
@@ -304,6 +311,11 @@ class LedgerTransactionsQueryResponse(BaseModel):
             raise ValueError("transaction query source revision mismatch")
         if self.matched_count != len(self.match_frontier.record_keys):
             raise ValueError("transaction query matched_count frontier mismatch")
+        expected_dates = sorted(set(self.match_frontier.record_dates))
+        if self.distinct_transaction_dates != expected_dates:
+            raise ValueError("transaction query distinct dates frontier mismatch")
+        if self.distinct_transaction_date_count != len(expected_dates):
+            raise ValueError("transaction query distinct date count mismatch")
         if self.returned_count > self.matched_count:
             raise ValueError("transaction query returned more rows than matched")
         if self.returned_count > self.query_scope.limit:

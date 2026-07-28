@@ -10,14 +10,112 @@ from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.run import AttributionRun
+from vestry.attribution.scope import (
+    canonical_scope_payload,
+    scope_payload_with_fingerprint,
+)
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
+from vestry.attribution.user_evidence import user_quantity_evidence
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.evidence import _attach_evidence
 from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 from vestry.orchestrator.tools.model_projection import (
     project_subscriptions_for_model,
 )
+
+
+@pytest.mark.asyncio
+async def test_formula_compares_user_budget_with_same_ledger_spending_scope() -> None:
+    class Repo:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-1"
+
+    run = AttributionRun.open(
+        run_id="run-user-budget-comparison",
+        session_id="session-user-budget-comparison",
+    )
+    budget = run.ingest_tool_result(
+        call_id="user-query",
+        tool_name="user_input",
+        drafts=user_quantity_evidence(
+            "本月预算16000",
+            reporting_currency="HKD",
+            reporting_ledger_id="ledger-1",
+        ),
+    )[0]
+    spending_scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-1",
+            "entity_scope": "ledger:ledger-1",
+            "reporting_currency": "HKD",
+            "window": {"start_date": "2026-07-01", "end_date": "2026-07-27"},
+        }
+    )
+    spending = run.ingest_tool_result(
+        call_id="call-expenses",
+        tool_name="quant_get_expenses",
+        drafts=[
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Total Expense",
+                display_value="HKD 23,282.12",
+                quantity={
+                    "decimal_value": Decimal("23282.12"),
+                    "dimension": "currency",
+                    "canonical_unit": "HKD",
+                    "currency": "HKD",
+                },
+                source_revision="expenses-v1",
+                locator="expense_breakdown.total_expense",
+                metadata={
+                    "scope_kind": "financial_query",
+                    "scope_payload": canonical_scope_payload(spending_scope),
+                    "scope_fingerprint": spending_scope["scope_fingerprint"],
+                    "ledger_id": "ledger-1",
+                },
+            )
+        ],
+    )[0]
+    runtime = build_runtime_tool_handlers(
+        custom_tool_handlers={
+            "quant_eval_formula": build_quant_handlers(
+                SimpleNamespace(sql_repo=Repo())
+            )["quant_eval_formula"],
+        },
+        attribution_run=run,
+    )
+
+    output = await runtime["quant_eval_formula"](
+        {
+            "formulas": [
+                {
+                    "label": "Amount over user budget",
+                    "formula": "actual_spending - user_budget",
+                    "unit": "currency",
+                    "currency": "HKD",
+                    "scope_relation": "comparison",
+                }
+            ],
+            "extra_context": {
+                "actual_spending": {
+                    "value": "23282.12",
+                    "evidence_alias": spending.alias,
+                },
+                "user_budget": {
+                    "value": "16000",
+                    "evidence_alias": budget.alias,
+                },
+            },
+        },
+        call_id="call-budget-comparison",
+    )
+
+    assert "results" in output, output
+    assert output["results"][0]["ok"] is True
+    assert output["results"][0]["computed"] == "7282.12"
+    assert any(entry["item"]["kind"] == "calculation" for entry in output["evidence"])
 
 
 @pytest.mark.asyncio
@@ -43,8 +141,7 @@ async def test_formula_calendar_conversion_supports_subscription_payback() -> No
             {
                 "label": "Payback period",
                 "formula": (
-                    "annual_offer / "
-                    "(monthly_charge - annual_offer / months_per_year)"
+                    "annual_offer / (monthly_charge - annual_offer / months_per_year)"
                 ),
                 "unit": "month",
             },
@@ -139,9 +236,7 @@ async def test_bad_price_proof_only_fails_dependent_formula() -> None:
     )
 
     assert payload["results"][0]["ok"] is False
-    assert (
-        payload["results"][0]["error_code"] == "formula_input_proof_failed"
-    )
+    assert payload["results"][0]["error_code"] == "formula_input_proof_failed"
     assert payload["results"][0]["invalid_inputs"] == ["annual_offer"]
     assert payload["results"][1]["ok"] is True
     assert payload["results"][1]["computed"] == "1776.00"
@@ -333,6 +428,4 @@ async def test_subscription_annualization_passes_snapshot_verification() -> None
             if evidence.label == "Adobe current annual cost"
         )
     )
-    assert "FORMULA_INPUTS_VERIFIED" in {
-        check.code for check in formula_result.checks
-    }
+    assert "FORMULA_INPUTS_VERIFIED" in {check.code for check in formula_result.checks}

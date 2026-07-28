@@ -48,6 +48,7 @@ from vestry.orchestrator.tools.model_projection import (
     project_budget_execution_for_model,
     project_budget_plan_for_model,
     project_card_statement_for_model,
+    project_formula_for_model,
     project_goals_for_model,
     project_quant_accounts_for_model,
     project_subscriptions_for_model,
@@ -343,7 +344,10 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "sorting or filtering requires exactly one currencies_any value. "
             "This tool returns source transactions and match counts only; use "
             "quant_get_expenses for category/time aggregation and quant_eval_formula "
-            "for arithmetic over returned rows."
+            "for arithmetic over returned rows. It also returns an evidence-backed "
+            "count of distinct calendar dates containing matches. Those are transaction "
+            "activity dates—not verified meetings—and must not be reported as a meeting "
+            "count unless the user explicitly supplies that assumption."
         ),
         parameters={
             "type": "object",
@@ -1013,7 +1017,11 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "other formulas in the same batch can still succeed. Use this instead of "
             "mental math whenever the user needs a specific computed figure. Optional "
             "per-formula expected values enable sanity / regression comparison against a "
-            "reference number—not user goals."
+            "reference number—not user goals. Discovering or loading this tool only exposes "
+            "its schema; it does not execute a calculation. A calculation succeeded only "
+            "when this tool call returns the computed value with an evidence alias. Cite "
+            "that alias directly, never invent a call id, and never claim a failed result "
+            "was evaluated successfully."
         ),
         parameters={
             "type": "object",
@@ -1945,6 +1953,7 @@ def _results_spec_for(name: str) -> ToolResultSpec:
                 "quant_get_accounts": project_quant_accounts_for_model,
                 "quant_account_snapshot": project_account_snapshot_for_model,
                 "quant_get_goals": project_goals_for_model,
+                "quant_eval_formula": project_formula_for_model,
             }.get(name)
         else:
             output_schema = None
@@ -1958,6 +1967,9 @@ def _results_spec_for(name: str) -> ToolResultSpec:
             ),
             model_projector=model_projector,
             never_persist=True,
+            fetch_tool_name=(
+                None if name == "quant_eval_formula" else "tool_result_fetch"
+            ),
         )
     if name in _EVIDENCE_ONLY_TOOL_NAMES:
         return ToolResultSpec(model_view="evidence_only")

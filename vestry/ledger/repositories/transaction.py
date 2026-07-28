@@ -274,6 +274,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 ledger_id=str(ledger_id),
                 rows=tuple(mapped_rows),
                 record_keys=selection.record_keys,
+                record_dates=selection.record_dates,
                 source_revision=selection.source_revision,
                 start_index=selection.start_index,
                 next_record_id=selection.next_record_id,

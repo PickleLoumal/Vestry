@@ -53,6 +53,7 @@ class LedgerTransactionQueryRequest:
 @dataclass(frozen=True, slots=True)
 class LedgerTransactionQuerySelection:
     record_keys: tuple[str, ...]
+    record_dates: tuple[str, ...]
     selected_record_keys: tuple[str, ...]
     source_revision: str
     start_index: int
@@ -64,6 +65,7 @@ class LedgerTransactionQueryPage:
     ledger_id: str
     rows: tuple[Transaction, ...]
     record_keys: tuple[str, ...]
+    record_dates: tuple[str, ...]
     source_revision: str
     start_index: int
     next_record_id: str | None
@@ -186,6 +188,7 @@ def select_transaction_query_page(
             "transaction query source snapshot changed; restart pagination"
         )
     record_keys = tuple(tx.id for tx in matched)
+    record_dates = tuple(tx.date.isoformat() for tx in matched)
     start_index = 0
     if request.after_transaction_id is not None:
         try:
@@ -200,6 +203,7 @@ def select_transaction_query_page(
     )
     return LedgerTransactionQuerySelection(
         record_keys=record_keys,
+        record_dates=record_dates,
         selected_record_keys=selected,
         source_revision=revision,
         start_index=start_index,

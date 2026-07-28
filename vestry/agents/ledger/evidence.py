@@ -307,6 +307,44 @@ def extract_transactions_query_evidence(
             measure="transaction_count",
         )
 
+    activity_date_count = payload.get("distinct_transaction_date_count")
+    if _coerce_decimal(activity_date_count) is not None:
+        _add_scalar_evidence(
+            rows,
+            label=(
+                f"Distinct transaction dates ({text_query})"
+                if text_query
+                else "Distinct transaction dates"
+            ),
+            value=activity_date_count,
+            display_value=str(activity_date_count),
+            unit="count",
+            locator="distinct_transaction_date_count",
+            api_endpoint="tool:ledger_transactions_query",
+            calculation_method=(
+                "Distinct calendar dates in the complete transaction match frontier"
+            ),
+            group="transaction_query_summary",
+            metadata=_clean_metadata(
+                {
+                    "metric_type": "transaction_query_activity_date_count",
+                    "text_query": text_query,
+                    "text_match": query_scope.get("text_match"),
+                    "activity_dates": payload.get("distinct_transaction_dates"),
+                    "count_source_locator": "match_frontier.record_dates",
+                    "count_source_aggregation": "distinct",
+                    "source_revision": payload.get("source_revision"),
+                    "period_start_date": (
+                        start_date if start_date and end_date else None
+                    ),
+                    "period_end_date": end_date if start_date and end_date else None,
+                }
+            ),
+            temporal_scope=temporal_scope,
+            entity_scope=str(query_scope.get("entity_scope") or "ledger_transactions"),
+            measure="transaction_activity_date_count",
+        )
+
     for idx, item in enumerate(payload.get("items") or []):
         if not isinstance(item, dict):
             continue

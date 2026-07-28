@@ -18,9 +18,7 @@ QuantitySignature: TypeAlias = tuple[
 ]
 
 SCALAR_QUANTITY_SIGNATURE: QuantitySignature = ("scalar", "1", None, None, None)
-DIMENSIONLESS_QUANTITY_DIMENSIONS = frozenset(
-    {"scalar", "percentage", "ratio", "rate"}
-)
+DIMENSIONLESS_QUANTITY_DIMENSIONS = frozenset({"scalar", "percentage", "ratio", "rate"})
 _VARIABLE_RE = re.compile(r"^x(?P<ordinal>[0-9]+)$")
 
 
@@ -148,6 +146,12 @@ def infer_formula_quantity_signature(
                 if left == right or (left_dimensionless and right_dimensionless):
                     return SCALAR_QUANTITY_SIGNATURE
                 if right_dimensionless:
+                    return left
+                if right[0] == "count":
+                    # A count is an attributed sample size, not an untyped
+                    # constant. Dividing a total by that sample size produces
+                    # the same displayed quantity dimension (for example,
+                    # currency total / distinct activity-date count).
                     return left
                 if right[0] == "duration" and left[0] in {"currency", "count"}:
                     return (left[0], left[1], left[2], right[1], left[4])

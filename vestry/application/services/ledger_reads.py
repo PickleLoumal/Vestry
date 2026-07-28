@@ -443,12 +443,15 @@ class LedgerReadService:
                 "algorithm": "ledger-transaction-frontier-v1",
                 "source_revision": page.source_revision,
                 "record_keys": list(page.record_keys),
+                "record_dates": list(page.record_dates),
             },
             "items": [
                 self._transaction_query_payload(tx, account_by_id=accounts)
                 for tx in page.rows
             ],
             "matched_count": len(page.record_keys),
+            "distinct_transaction_dates": sorted(set(page.record_dates)),
+            "distinct_transaction_date_count": len(set(page.record_dates)),
             "returned_count": len(page.rows),
             "next_cursor": next_cursor,
             "has_more": next_cursor is not None,
