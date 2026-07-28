@@ -312,6 +312,30 @@ def test_telemetry_preferences_update_without_restarting_the_sidecar() -> None:
     assert "SENTRY_CRASH_REPORTS" not in main
 
 
+def test_desktop_sentry_initializes_dormant_before_electron_ready() -> None:
+    main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
+    initializer = main.split(
+        "function initializeDesktopSentry(): void",
+        1,
+    )[1].split(
+        "\n}\n\nlet mainWindow",
+        1,
+    )[0]
+    handler = main.split(
+        "registerTrustedIpcHandler('telemetry:preferences:set'",
+        1,
+    )[1].split(
+        "registerTrustedIpcHandler('menu-bar:preferences:get'",
+        1,
+    )[0]
+
+    pre_init_guard = initializer.split("Sentry.init(", 1)[0]
+    assert "!readTelemetryPreferences().crashReports" not in pre_init_guard
+    assert "if (!readTelemetryPreferences().crashReports) return null" in initializer
+    assert "initializeDesktopSentry()" not in handler
+    assert main.index("initializeDesktopSentry()") < main.index("app.whenReady()")
+
+
 def test_desktop_sidecar_protocol_matches_across_processes() -> None:
     sidecar = (ROOT / "desktop/src/sidecar.ts").read_text(encoding="utf-8")
     health = (ROOT / "vestry/presentation/routers/health.py").read_text(

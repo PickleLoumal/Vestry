@@ -4,12 +4,12 @@ The Electron beta keeps ledger, transaction, chat, and RAG content in the local
 PostgreSQL databases. Supabase stores authenticated beta feedback, while Sentry
 receives allowlisted product metrics, privacy-safe AI usage aggregates, and
 scrubbed errors.
-Product analytics and crash reports are both off by default. The sidecar
-configures a dormant Sentry client at process start so later preference changes
-take effect without restarting the local database or API; its send gates read
-the main-process-owned consent file immediately before every metric or crash
-event. The renderer and Electron main Sentry clients remain uninitialized until
-the corresponding purpose is enabled.
+Product analytics and crash reports are both off by default. The sidecar and
+Electron main process configure dormant Sentry clients at process start so later
+preference changes take effect without restarting the app, local database, or
+API; their send gates read the main-process-owned consent file immediately
+before every metric or crash event. The renderer Sentry client remains
+uninitialized until the corresponding purpose is enabled.
 Electron native minidumps, screenshots, local variables, source context,
 profiling, and persisted offline Sentry envelopes are disabled because those
 payloads cannot be reliably scrubbed. JavaScript exceptions and sanitized

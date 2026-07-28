@@ -163,7 +163,6 @@ const DISALLOWED_SENTRY_INTEGRATIONS = new Set([
 function initializeDesktopSentry(): void {
   if (
     sentryInitialized ||
-    !readTelemetryPreferences().crashReports ||
     !appConfig.sentry?.enabled ||
     !appConfig.sentry.desktopDsn
   ) {
@@ -585,7 +584,6 @@ function registerIpc(): void {
       consentGranted: value.consentGranted,
     })
     writeTelemetryPreferences(nextPreferences)
-    initializeDesktopSentry()
   })
 
   registerTrustedIpcHandler('menu-bar:preferences:get', () => currentMenuBarPreferences())
