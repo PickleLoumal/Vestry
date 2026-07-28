@@ -813,7 +813,7 @@ export default function ChatPage({
             <div
               data-testid="pending-question-dock"
               className={cn(
-                'mx-auto max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto',
+                'mx-auto mb-2 max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto',
                 isOnboarding ? 'max-w-[30rem]' : 'max-w-[700px]'
               )}
             >

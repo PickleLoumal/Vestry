@@ -192,11 +192,20 @@ describe('AskQuestionCard', () => {
 
     expect(screen.getByText('Questions')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'questions' })).toHaveClass(
-      'rounded-t-[20px]',
+      'rounded-[20px]',
       'px-4',
       'py-3'
     )
+    expect(screen.getByTestId('ask-question-actions')).toHaveClass('ml-auto', 'w-fit')
+    expect(screen.getByText('Account')).toHaveClass('vestry-type-small', 'text-[12px]')
+    expect(screen.getByText('Checking').parentElement?.parentElement).toHaveClass(
+      'vestry-type-normal',
+      'text-[14px]'
+    )
+    expect(screen.getByText('A')).toHaveClass('leading-none')
+    expect(screen.getByText('A')).not.toHaveClass('-translate-y-px')
     const description = screen.getByText('Main')
+    expect(description).toHaveClass('vestry-type-small', 'text-[12px]')
     Object.defineProperties(description, {
       clientWidth: { configurable: true, value: 80 },
       scrollWidth: { configurable: true, value: 160 },

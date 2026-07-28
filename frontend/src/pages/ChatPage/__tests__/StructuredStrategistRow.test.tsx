@@ -391,6 +391,34 @@ describe('StructuredStrategistRow', () => {
     expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
   })
 
+  it('completes the work block when the canonical answer appears before the stream closes', () => {
+    const answer = answerWithBlocks('Canonical answer')
+
+    renderRow(
+      buildMessage({
+        ...answer,
+        isLoading: true,
+        sseComplete: false,
+        runTimeline: [
+          {
+            kind: 'work_activity',
+            itemId: 'work:run-1:starting-analysis',
+            activityKey: 'starting_analysis',
+            status: 'completed',
+            metadata: {},
+          },
+        ],
+      })
+    )
+
+    expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Canonical answer')
+    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'true')
+    expect(screen.getByTestId('thinking-block')).toHaveAttribute(
+      'data-collapse-on-complete',
+      'true'
+    )
+  })
+
   it('keeps pre-model work rows when model reasoning starts', () => {
     const { container } = renderRow(
       buildMessage({

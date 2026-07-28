@@ -243,6 +243,30 @@ describe('ThinkingBlock', () => {
     expect(finishLayoutChange).toHaveBeenCalledTimes(2)
   })
 
+  it('automatically collapses an expanded work block when it becomes complete', () => {
+    const activity = {
+      type: 'log' as const,
+      agent: 'orchestrator',
+      action: 'Started model analysis',
+      timestamp: 1,
+      elapsed_ms: 1000,
+      metadata: {},
+    }
+    const { rerender } = render(
+      <ThinkingBlock steps={[activity]} startTime={0} isComplete={false} />
+    )
+
+    expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
+
+    rerender(<ThinkingBlock steps={[activity]} startTime={0} isComplete />)
+
+    expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Worked for 1s/ })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+  })
+
   it('formats completed work duration as integer hours, minutes, and seconds', () => {
     render(<ThinkingBlock steps={[]} startTime={0} isComplete completedDurationMs={3_748_500} />)
 
