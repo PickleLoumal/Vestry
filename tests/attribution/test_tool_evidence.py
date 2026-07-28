@@ -254,15 +254,11 @@ def test_formula_requires_explicit_comparison_for_mixed_analysis_scopes() -> Non
             call_id="call-comparison-missing-scope",
             tool_name="quant_eval_formula",
             drafts=[
-                output.model_copy(
-                    update={"metadata": {"scope_relation": "comparison"}}
-                )
+                output.model_copy(update={"metadata": {"scope_relation": "comparison"}})
             ],
         )
 
-    comparison_scope = formula_scope_payload(
-        [scope_a, scope_b], relation="comparison"
-    )
+    comparison_scope = formula_scope_payload([scope_a, scope_b], relation="comparison")
     assert comparison_scope is not None
     run.ingest_tool_result(
         call_id="call-comparison",
@@ -585,9 +581,7 @@ async def test_growth_batch_survives_evidence_and_guardian_pipeline() -> None:
             },
             {
                 "label": "Net savings improvement",
-                "formula": (
-                    "(q2_income - q2_expense) - (q1_income - q1_expense)"
-                ),
+                "formula": ("(q2_income - q2_expense) - (q1_income - q1_expense)"),
                 "unit": "currency",
                 "currency": "HKD",
             },
@@ -681,10 +675,7 @@ async def test_formula_tool_rejects_ambiguous_horizon_and_invalid_per_unit() -> 
         _quantity_context=quantity_context,
     )
     assert invalid_horizon["results"][0]["ok"] is False
-    assert (
-        invalid_horizon["results"][0]["error_code"]
-        == "formula_input_proof_failed"
-    )
+    assert invalid_horizon["results"][0]["error_code"] == "formula_input_proof_failed"
 
     invalid_per_unit = await quant_eval_formula_impl(
         SimpleNamespace(),
@@ -756,6 +747,49 @@ async def test_formula_tool_rejects_partial_scope_before_publishing_evidence() -
     assert payload["results"][0]["ok"] is False
     assert payload["results"][0]["error_code"] == "formula_partial_scope"
     assert "evidence" not in _attach_evidence("quant_eval_formula", payload)
+
+
+@pytest.mark.asyncio
+async def test_formula_tool_divides_currency_total_by_evidence_backed_count() -> None:
+    from vestry.agents.quant.tools import quant_eval_formula_impl
+
+    payload = await quant_eval_formula_impl(
+        SimpleNamespace(),
+        formulas=[
+            {
+                "formula": "kiona_total / activity_date_count",
+                "unit": "currency",
+                "currency": "HKD",
+                "label": "Average spend per transaction activity date",
+            }
+        ],
+        extra_context={
+            "kiona_total": {
+                "value": 3792.75,
+                "evidence_alias": "e_11111111111111111111",
+            },
+            "activity_date_count": {
+                "value": 3,
+                "evidence_alias": "e_22222222222222222222",
+            },
+        },
+        _quantity_context={
+            "kiona_total": {
+                "decimal_value": Decimal("3792.75"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+            },
+            "activity_date_count": {
+                "decimal_value": Decimal("3"),
+                "dimension": "count",
+                "canonical_unit": "count",
+            },
+        },
+    )
+
+    assert payload["results"][0]["ok"] is True
+    assert payload["results"][0]["computed"] == "1264.25"
 
 
 def test_attribution_run_rejects_partial_scope_even_if_handler_is_bypassed() -> None:
@@ -905,10 +939,7 @@ async def test_formula_tool_withholds_dimensionally_invalid_result_evidence() ->
     )
 
     assert payload["results"][0]["ok"] is False
-    assert (
-        payload["results"][0]["error_code"]
-        == "formula_unattributed_numeric_literal"
-    )
+    assert payload["results"][0]["error_code"] == "formula_unattributed_numeric_literal"
     assert payload["results"][1]["ok"] is True
     attached = _attach_evidence("quant_eval_formula", payload)
     calculations = [
@@ -1183,9 +1214,7 @@ def test_transaction_query_promotes_matched_count_with_canonical_scope() -> None
     )
 
     count = next(
-        item
-        for item in output["evidence"]
-        if item["locator"] == "matched_count"
+        item for item in output["evidence"] if item["locator"] == "matched_count"
     )
     assert count["display_value"] == "4"
     assert count["quantity"] == {
@@ -1201,9 +1230,7 @@ def test_transaction_query_promotes_matched_count_with_canonical_scope() -> None
         "measure": "transaction_count",
     }
     assert count["metadata"]["api_endpoint"] == "tool:ledger_transactions_query"
-    assert count["metadata"]["scope_fingerprint"] == query_scope[
-        "scope_fingerprint"
-    ]
+    assert count["metadata"]["scope_fingerprint"] == query_scope["scope_fingerprint"]
 
 
 @pytest.mark.asyncio

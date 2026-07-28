@@ -37,7 +37,7 @@ import type { IncomeOverviewOneMonth } from '@/shared/api/generated/model/income
 import type { MonthlySnapshot } from '@/shared/api/generated/model/monthlySnapshot'
 import type { ResilienceFloor } from '@/shared/api/generated/model/resilienceFloor'
 import NumberFlow, { type Format } from '@number-flow/react'
-import { type ReactNode, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 const TOP_CATEGORY_COUNT = 5
@@ -578,144 +578,6 @@ function CategoryBreakdown({
   )
 }
 
-const STAT_MONEY_OPTIONS = {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 0,
-}
-
-function NetWorthStatsTable({
-  stats,
-  baseCurrency,
-  resilienceFloor,
-}: {
-  stats: NetWorthPeriodStats
-  baseCurrency: string
-  resilienceFloor?: ResilienceFloor | null
-}) {
-  const floorCurrency = resilienceFloor?.currency ?? baseCurrency
-  const resilienceCells: Array<{ label: string; value: ReactNode; valueClassName?: string }> =
-    resilienceFloor
-      ? [
-          {
-            label: 'Safety floor',
-            value: (
-              <MoneyParts
-                amount={resilienceFloor.value}
-                currency={floorCurrency}
-                options={STAT_MONEY_OPTIONS}
-              />
-            ),
-          },
-          {
-            label: 'Necessary avg',
-            value: (
-              <MoneyParts
-                amount={resilienceFloor.necessary_monthly_expense}
-                currency={floorCurrency}
-                options={STAT_MONEY_OPTIONS}
-              />
-            ),
-          },
-          {
-            label: '30d payments',
-            value: (
-              <MoneyParts
-                amount={resilienceFloor.upcoming_deterministic_payments_30d}
-                currency={floorCurrency}
-                options={STAT_MONEY_OPTIONS}
-              />
-            ),
-          },
-          {
-            label: 'Min debt',
-            value: (
-              <MoneyParts
-                amount={resilienceFloor.minimum_debt_service_30d}
-                currency={floorCurrency}
-                options={STAT_MONEY_OPTIONS}
-              />
-            ),
-          },
-        ]
-      : []
-  const cells: Array<{ label: string; value: ReactNode; valueClassName?: string }> = [
-    {
-      label: 'Start',
-      value: (
-        <MoneyParts amount={stats.start} currency={baseCurrency} options={STAT_MONEY_OPTIONS} />
-      ),
-    },
-    {
-      label: 'High',
-      value: (
-        <MoneyParts amount={stats.high} currency={baseCurrency} options={STAT_MONEY_OPTIONS} />
-      ),
-    },
-    {
-      label: 'All-time high',
-      value: (
-        <MoneyParts
-          amount={stats.allTimeHigh}
-          currency={baseCurrency}
-          options={STAT_MONEY_OPTIONS}
-        />
-      ),
-    },
-    ...resilienceCells,
-    {
-      label: 'Low',
-      value: <MoneyParts amount={stats.low} currency={baseCurrency} options={STAT_MONEY_OPTIONS} />,
-    },
-    {
-      label: 'All-time low',
-      value: (
-        <MoneyParts
-          amount={stats.allTimeLow}
-          currency={baseCurrency}
-          options={STAT_MONEY_OPTIONS}
-        />
-      ),
-    },
-    {
-      label: 'P70',
-      value: <MoneyParts amount={stats.p70} currency={baseCurrency} options={STAT_MONEY_OPTIONS} />,
-    },
-    {
-      label: 'P75',
-      value: <MoneyParts amount={stats.p75} currency={baseCurrency} options={STAT_MONEY_OPTIONS} />,
-    },
-    {
-      label: 'P90',
-      value: <MoneyParts amount={stats.p90} currency={baseCurrency} options={STAT_MONEY_OPTIONS} />,
-    },
-  ]
-
-  return (
-    <dl className="mt-5 grid grid-cols-1 border-t border-zinc-100 sm:grid-cols-3">
-      {cells.map((cell, index) => (
-        <div
-          key={cell.label}
-          className={cn(
-            'flex min-w-0 items-baseline justify-between gap-4 border-b border-zinc-100 py-2.5',
-            index % 3 !== 0 && 'sm:pl-4',
-            index % 3 !== 2 && 'sm:pr-4'
-          )}
-        >
-          <dt className="shrink-0 text-[12px] text-muted-foreground">{cell.label}</dt>
-          <dd
-            className={cn(
-              'truncate text-[13px] font-medium tabular-nums text-foreground',
-              cell.valueClassName
-            )}
-          >
-            {cell.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
-
 /** Header meta above the trend chart: current value, period change, page range. */
 function WealthTrendHeader({
   stats,
@@ -961,14 +823,6 @@ function WealthTrendCard({
             />
           )}
         </div>
-
-        {stats ? (
-          <NetWorthStatsTable
-            stats={stats}
-            baseCurrency={baseCurrency}
-            resilienceFloor={isNetWorth ? resilienceFloor : null}
-          />
-        ) : null}
       </section>
     </MetricCard>
   )

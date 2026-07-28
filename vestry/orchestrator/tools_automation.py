@@ -102,6 +102,7 @@ def _automation_summary_payload(automation: Automation) -> dict[str, Any]:
         {
             "id": automation.id,
             "name": automation.name,
+            "meta": automation.meta,
             "status": automation.status,
             "triggers": automation.triggers,
             "next_run_at": automation.next_run_at,
@@ -560,6 +561,11 @@ def make_automation_tool_defs(
                 user_id=user_id,
                 name=name,
                 instruction=instruction,
+                meta=(
+                    arguments.get("meta")
+                    if isinstance(arguments.get("meta"), dict)
+                    else None
+                ),
                 triggers=apply_schedule_timezone(
                     validate_trigger_expression(arguments.get("triggers")),
                     timezone=_require_profile_timezone(),
@@ -594,6 +600,12 @@ def make_automation_tool_defs(
             for key in ("name", "instruction"):
                 if arguments.get(key) is not None:
                     changes[key] = str(arguments[key])
+            if "meta" in arguments:
+                changes["meta"] = (
+                    arguments.get("meta")
+                    if isinstance(arguments.get("meta"), dict)
+                    else {}
+                )
             if arguments.get("triggers") is not None:
                 changes["triggers"] = apply_schedule_timezone(
                     validate_trigger_expression(arguments.get("triggers")),
@@ -704,6 +716,37 @@ def make_automation_tool_defs(
                 "rules, and output format only. Never include tool names, API "
                 "arguments, or tool-call order."
             ),
+        },
+        "meta": {
+            "type": "object",
+            "description": (
+                "The Automation expert identity shown in Overview. For create, "
+                "provide expert_name, role, and a marble avatar definition."
+            ),
+            "properties": {
+                "expert_name": {"type": "string"},
+                "role": {"type": "string"},
+                "avatar": {
+                    "type": "object",
+                    "properties": {
+                        "variant": {"type": "string", "enum": ["marble"]},
+                        "seed": {"type": "string"},
+                        "colors": {
+                            "type": "array",
+                            "items": {
+                                "type": "string",
+                                "description": "Six-digit hex color including #.",
+                            },
+                            "minItems": 3,
+                            "maxItems": 6,
+                        },
+                    },
+                    "required": ["variant", "seed", "colors"],
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["expert_name", "role", "avatar"],
+            "additionalProperties": False,
         },
         "triggers": {
             "type": "object",

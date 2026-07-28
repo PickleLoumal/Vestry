@@ -106,6 +106,37 @@ class AutomationExecutionConfig(BaseModel):
     enabled_tool_names: list[str] = Field(default_factory=list)
 
 
+class AutomationAvatarDefinition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    variant: Literal["marble"] = "marble"
+    seed: str = Field(min_length=1, max_length=255)
+    colors: list[str] = Field(min_length=3, max_length=6)
+
+    @field_validator("colors")
+    @classmethod
+    def _validate_colors(cls, value: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for color in value:
+            candidate = color.strip()
+            if (
+                len(candidate) != 7
+                or not candidate.startswith("#")
+                or any(char not in "0123456789abcdefABCDEF" for char in candidate[1:])
+            ):
+                raise ValueError("avatar colors must be six-digit hex colors")
+            normalized.append(candidate.upper())
+        return normalized
+
+
+class AutomationMeta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expert_name: str | None = Field(default=None, min_length=1, max_length=120)
+    role: str | None = Field(default=None, min_length=1, max_length=160)
+    avatar: AutomationAvatarDefinition | None = None
+
+
 class AutomationGrant(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -123,6 +154,7 @@ class AutomationCreateRequest(BaseModel):
 
     name: str = Field(min_length=1, max_length=255)
     instruction: str = Field(min_length=1, max_length=50_000)
+    meta: AutomationMeta | None = None
     triggers: AutomationTriggerExpression
     execution_config: AutomationExecutionConfig = Field(
         default_factory=AutomationExecutionConfig
@@ -135,6 +167,7 @@ class AutomationUpdateRequest(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     instruction: str | None = Field(default=None, min_length=1, max_length=50_000)
+    meta: AutomationMeta | None = None
     triggers: AutomationTriggerExpression | None = None
     execution_config: AutomationExecutionConfig | None = None
     grants: list[AutomationGrant] | None = None
@@ -147,6 +180,7 @@ class AutomationResponse(BaseModel):
     user_id: str
     name: str
     instruction: str
+    meta: AutomationMeta = Field(default_factory=AutomationMeta)
     status: AutomationStatus
     triggers: AutomationTriggerExpression
     execution_config: AutomationExecutionConfig

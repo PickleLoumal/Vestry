@@ -14,11 +14,9 @@ from vestry.attribution.anchors import MARKER_RE
 from vestry.attribution.compiler import AnswerAttributor, AttributionContractError
 from vestry.attribution.contracts import (
     AttributedAnswer,
-    AttributionGraphSnapshot,
     AttributionIssue,
     AttributionRunSnapshot,
     EvidenceDraft,
-    EvidenceHandle,
 )
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
@@ -30,12 +28,17 @@ from vestry.attribution.tool_evidence import (
     source_revision_for_tool_result,
 )
 from vestry.attribution.user_evidence import (
+    query_requires_reporting_currency,
     text_quantity_evidence,
     user_quantity_evidence,
 )
 from vestry.config import get_settings
 from vestry.infrastructure.clients.response_turn_adapter import extract_response_text
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.ledger.repositories.ledger import (
+    LedgerReportingContext,
+    LedgerRepository,
+)
 from vestry.logging import get_logger
 from vestry.orchestrator.onboarding_runtime import (
     render_onboarding_profile_preferences_prompt,
@@ -86,7 +89,6 @@ from vestry.runtime import (
     WorkActivityEvent,
     WorkUpdateEvent,
 )
-from vestry.runtime.chat_run_events import ITEM_KIND_EMITTED_EVENT
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
     DurableIntentLeaseLost,
@@ -97,8 +99,10 @@ from vestry.runtime.durable_intent import (
     stable_payload_sha256,
 )
 from vestry.runtime.loop.compaction import (
+    SUMMARIZATION_PROMPT,
     ContextCompactor,
     policy_from_settings,
+    trim_function_call_outputs_to_fit_context_window,
 )
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.context_assembly import (
@@ -162,6 +166,22 @@ from vestry.runtime.transcript_items import (
 )
 
 logger = get_logger(__name__)
+
+ReportingCurrencyProvider = Callable[
+    [str | None, str | None],
+    Awaitable[LedgerReportingContext | None],
+]
+
+
+async def _load_reporting_currency_context(
+    ledger_id: str | None,
+    owner_user_id: str | None,
+) -> LedgerReportingContext | None:
+    return await LedgerRepository(
+        ledger_id=ledger_id,
+        owner_user_id=owner_user_id,
+    ).find_existing_reporting_context()
+
 
 _MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES = frozenset(
     {
@@ -489,87 +509,6 @@ def _tool_result_status(output: Any) -> str:
     return "success"
 
 
-def _attribution_snapshots_from_rollout(
-    records: Iterable[object],
-) -> tuple[AttributionRunSnapshot, ...]:
-    snapshots: list[AttributionRunSnapshot] = []
-    seen_graph_hashes: set[str] = set()
-    for record in records:
-        if getattr(record, "item_kind", None) != ITEM_KIND_EMITTED_EVENT:
-            continue
-        event = getattr(record, "event", None)
-        if not isinstance(event, Mapping) or event.get("event") != "run_completed":
-            continue
-        output = event.get("output")
-        raw_graph = output.get("attribution") if isinstance(output, Mapping) else None
-        if not isinstance(raw_graph, Mapping):
-            raise AttributionContractError(
-                "Session rollout contains a completed run without attribution"
-            )
-        graph = AttributionGraphSnapshot.model_validate_json(
-            json.dumps(raw_graph, ensure_ascii=False, separators=(",", ":"))
-        )
-        if graph.graph_hash in seen_graph_hashes:
-            continue
-        seen_graph_hashes.add(graph.graph_hash)
-        referenced_evidence_ids = {
-            binding.evidence_id for edge in graph.edges for binding in edge.bindings
-        }
-        formula_by_output = {
-            formula.output_evidence_id: formula for formula in graph.formulas
-        }
-        dependency_queue = list(referenced_evidence_ids)
-        cursor = 0
-        while cursor < len(dependency_queue):
-            formula = formula_by_output.get(dependency_queue[cursor])
-            if formula is not None:
-                for input_id in formula.input_evidence_ids:
-                    if input_id not in referenced_evidence_ids:
-                        referenced_evidence_ids.add(input_id)
-                        dependency_queue.append(input_id)
-            cursor += 1
-        evidence = tuple(
-            item
-            for item in graph.evidence
-            if item.evidence_id in referenced_evidence_ids
-        )
-        if not evidence:
-            continue
-        evidence_span_ids = {
-            span_id for item in evidence for span_id in item.source_span_ids
-        }
-        evidence_spans = tuple(
-            span for span in graph.evidence_spans if span.span_id in evidence_span_ids
-        )
-        source_ids = {span.source_id for span in evidence_spans}
-        sources = tuple(
-            source for source in graph.sources if source.source_id in source_ids
-        )
-        formulas = tuple(
-            formula
-            for formula in graph.formulas
-            if formula.output_evidence_id in referenced_evidence_ids
-        )
-        snapshots.append(
-            AttributionRunSnapshot(
-                run_id=graph.run_id,
-                session_id=graph.session_id,
-                sources=sources,
-                evidence=evidence,
-                evidence_spans=evidence_spans,
-                handles=tuple(
-                    EvidenceHandle.create(
-                        evidence_id=item.evidence_id,
-                        display_value=item.display_value,
-                    )
-                    for item in evidence
-                ),
-                formulas=formulas,
-            )
-        )
-    return tuple(snapshots)
-
-
 def _format_evidence_catalog(snapshot: AttributionRunSnapshot) -> str:
     aliases = {handle.evidence_id: handle.alias for handle in snapshot.handles}
     if not aliases:
@@ -589,57 +528,6 @@ def _format_evidence_catalog(snapshot: AttributionRunSnapshot) -> str:
             f"- {alias}: {item.label} = {item.display_value}; " + "; ".join(qualifiers)
         )
     return "\n".join(lines)
-
-
-def _compaction_rollout_digest(
-    response_items: tuple[dict[str, Any], ...],
-    *,
-    max_chars: int = 24_000,
-) -> list[dict[str, Any]]:
-    """Return bounded completed-work metadata without replaying tool payloads."""
-
-    digest: list[dict[str, Any]] = []
-    used = 0
-    for item in response_items:
-        item_type = str(item.get("type") or "")
-        compact: dict[str, Any] | None = None
-        if item_type == "message":
-            text_parts: list[str] = []
-            content = item.get("content")
-            if isinstance(content, list):
-                for part in content:
-                    if not isinstance(part, Mapping):
-                        continue
-                    text = part.get("text")
-                    if isinstance(text, str) and text:
-                        text_parts.append(text)
-            text = "".join(text_parts).strip()
-            if text:
-                compact = {
-                    "type": "message",
-                    "role": item.get("role"),
-                    "text": text[:4_000],
-                }
-        elif item_type == "function_call":
-            compact = {
-                "type": "tool_call",
-                "name": item.get("name"),
-                "call_id": item.get("call_id"),
-            }
-        elif item_type == "function_call_output":
-            compact = {
-                "type": "tool_result",
-                "call_id": item.get("call_id"),
-                "status": item.get("status", "completed"),
-            }
-        if compact is None:
-            continue
-        encoded = json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
-        if used + len(encoded) > max_chars:
-            break
-        digest.append(compact)
-        used += len(encoded)
-    return digest
 
 
 _PREVIEW_MARKER_PREFIXES = ("[value:", "[cite:", "[artifact:", "[proposal:")
@@ -970,6 +858,7 @@ class AgentTurnExecutor:
         memory_service: MemoryService | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
+        reporting_currency_provider: ReportingCurrencyProvider | None = None,
         temperature: float = 0.2,
         max_output_tokens: int = 4096,
         parallel_tool_calls: bool | None = None,
@@ -981,6 +870,9 @@ class AgentTurnExecutor:
         self._memory_service = memory_service
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
+        self._reporting_currency_provider = (
+            reporting_currency_provider or _load_reporting_currency_context
+        )
         self._temperature = temperature
         self._max_output_tokens = max_output_tokens
         self._parallel_tool_calls = parallel_tool_calls
@@ -992,6 +884,7 @@ class AgentTurnExecutor:
         skill_preferences: UserSkillPreferences
         user_instructions: tuple[Any, ...]
         transcript_store: TranscriptStore | None
+        reporting_context: LedgerReportingContext | None
 
     async def _prepare_dependencies(
         self,
@@ -1033,12 +926,28 @@ class AgentTurnExecutor:
                 exclude_run_id=context.request.run_id,
             )
 
-        schema, goals, preferences, instructions, transcript = await asyncio.gather(
+        async def _reporting_context() -> LedgerReportingContext | None:
+            if not query_requires_reporting_currency(context.request.query):
+                return None
+            return await self._reporting_currency_provider(
+                turn_context.active_ledger_id,
+                turn_context.user_id,
+            )
+
+        (
+            schema,
+            goals,
+            preferences,
+            instructions,
+            transcript,
+            reporting_context,
+        ) = await asyncio.gather(
             _bookkeeping_schema(),
             _active_goals(),
             _skill_preferences(),
             _user_instructions(),
             _transcript(),
+            _reporting_context(),
         )
         return self._PreparedDependencies(
             bookkeeping_schema=schema,
@@ -1046,6 +955,7 @@ class AgentTurnExecutor:
             skill_preferences=preferences,
             user_instructions=instructions,
             transcript_store=transcript,
+            reporting_context=reporting_context,
         )
 
     async def __call__(self, context: TurnExecutionContext) -> AgentOutcome:
@@ -1096,6 +1006,7 @@ class AgentTurnExecutor:
         )
         admitted_tool_names: tuple[str, ...] = ()
         session_transcript_store: TranscriptStore | None = None
+        reporting_context: LedgerReportingContext | None = None
         if is_direct:
             # This is an actual cost path, not a prompt hint: no dynamic
             # dependencies, transcript, retrieval projection, skill catalog,
@@ -1187,6 +1098,7 @@ class AgentTurnExecutor:
                 tool_registry=tool_registry,
             )
             session_transcript_store = dependencies.transcript_store
+            reporting_context = dependencies.reporting_context
         tool_schema_sha256 = stable_payload_sha256(tool_registry.tools)
         verification_started_at = time.perf_counter()
         publish_work_activity("preparing_verification", "started")
@@ -1228,8 +1140,13 @@ class AgentTurnExecutor:
                 session_id=session_id,
             )
             if not is_direct:
-                for previous in _attribution_snapshots_from_rollout(
-                    getattr(session_transcript_store, "records", ())
+                replayed_snapshots = getattr(
+                    session_transcript_store,
+                    "attribution_snapshots_for_replay",
+                    None,
+                )
+                for previous in (
+                    replayed_snapshots() if callable(replayed_snapshots) else ()
                 ):
                     attribution_run.import_snapshot(
                         previous,
@@ -1238,7 +1155,19 @@ class AgentTurnExecutor:
                         ),
                     )
 
-            user_evidence = user_quantity_evidence(context.request.query)
+            user_evidence = user_quantity_evidence(
+                context.request.query,
+                reporting_currency=(
+                    reporting_context.reporting_currency
+                    if reporting_context is not None
+                    else None
+                ),
+                reporting_ledger_id=(
+                    reporting_context.ledger_id
+                    if reporting_context is not None
+                    else turn_context.active_ledger_id
+                ),
+            )
             if user_evidence:
                 attribution_run.ingest_tool_result(
                     call_id="user-query",
@@ -1615,6 +1544,7 @@ class AgentTurnExecutor:
                         compacted=state.compacted,
                     ),
                     lease_id=intent_lease_id,
+                    context_checkpoint=state.compaction_checkpoint,
                 )
                 if not saved:
                     raise DurableIntentLeaseLost(
@@ -1623,15 +1553,21 @@ class AgentTurnExecutor:
 
             loop_kwargs["frontier_checkpoint_sink"] = _persist_intent_frontier
             loop_kwargs["frontier_guard"] = _assert_intent_lease
+            compaction_base_input = (
+                [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": context.request.query},
+                ]
+                if is_resume
+                else loop_input
+            )
             loop_kwargs["frontier_compactor"] = (
                 lambda state: self._compact_intent_frontier_if_needed(
                     context=context,
                     state=state,
                     attribution_run=attribution_run,
-                    session_id=turn_context.session_id or "",
-                    user_id=checkpoint_user_id,
                     system_prompt=system_prompt,
-                    initial_provider_input=loop_input,
+                    initial_provider_input=compaction_base_input,
                 )
             )
 
@@ -2041,8 +1977,6 @@ class AgentTurnExecutor:
         context: TurnExecutionContext,
         state: IntentFrontierState,
         attribution_run: AttributionRun,
-        session_id: str,
-        user_id: str | None,
         system_prompt: str,
         initial_provider_input: list[dict[str, Any]],
     ) -> IntentFrontierCompaction | None:
@@ -2055,11 +1989,6 @@ class AgentTurnExecutor:
 
         if self._memory_service is None:
             return None
-        completed_work = json.dumps(
-            _compaction_rollout_digest(state.response_items),
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
         response_items = tuple(
             validate_response_item(item) for item in state.response_items
         )
@@ -2078,90 +2007,85 @@ class AgentTurnExecutor:
                 and item.get("call_id") in committed_output_call_ids
             )
         ]
+        if any(
+            not (
+                item.get("role") in {"system", "user", "assistant"}
+                and isinstance(item.get("content"), str)
+                and str(item["content"]).strip()
+            )
+            for item in pending_input
+        ):
+            # A detached provider item would lose its provider-owned pair or
+            # semantics when the response chain is reset. Keep the chain intact.
+            return None
+        prior_compaction_count = int(state.loop_state.get("compaction_count") or 0)
         exact_provider_input = [
-            *[dict(item) for item in initial_provider_input],
+            *(
+                [dict(item) for item in initial_provider_input]
+                if prior_compaction_count == 0
+                else []
+            ),
             *[dict(item) for item in rollout_input],
             *pending_input,
         ]
+        policy = policy_from_settings(get_settings())
+        summarization_history = [
+            item
+            for item in trim_function_call_outputs_to_fit_context_window(
+                exact_provider_input,
+                context_window_tokens=policy.max_prompt_tokens,
+            )
+            if item.get("role") != "system"
+        ]
         compactor = ContextCompactor(
-            policy=policy_from_settings(get_settings()),
+            policy=policy,
             summarizer=lambda messages: self._summarize_intent_frontier(
                 context=context,
                 messages=messages,
             ),
         )
         result = await compactor.compact_if_needed(
-            [
-                {"role": "user", "content": context.request.query},
-                {
-                    "role": "assistant",
-                    "content": f"Completed-work digest:\n{completed_work}",
-                },
-            ],
+            summarization_history,
             provider_input=exact_provider_input,
+            provider_prompt_tokens=state.provider_prompt_tokens,
             run_id=context.request.run_id,
         )
         if result.checkpoint is None:
             return None
 
-        event_store = ChatRunEventStore(memory=self._memory_service)
-        await event_store.append_context_checkpoint(
-            run_id=context.request.run_id,
-            session_id=session_id,
-            user_id=user_id,
-            checkpoint=result.checkpoint,
+        pending_messages = [
+            response_item_from_message(
+                role=str(item["role"]),
+                content=str(item["content"]),
+                run_id=context.request.run_id,
+            )
+            for item in pending_input
+        ]
+        replacement_history = list(result.checkpoint.replacement_history)
+        summary_item = replacement_history.pop()
+        replacement_history.extend(pending_messages)
+        replacement_history.append(summary_item)
+        checkpoint = result.checkpoint.model_copy(
+            update={"replacement_history": replacement_history}
         )
-        state_context = json.dumps(
-            {
-                "frontier_index": state.frontier_index,
-                "pending_provider_input": state.next_input,
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        continuation = (
-            "<active-intent-checkpoint>\n"
-            f"<original-user-intent>{context.request.query}</original-user-intent>\n"
-            f"<completed-work-summary>{result.checkpoint.message}"
-            "</completed-work-summary>\n"
-            f"<canonical-frontier-state>{state_context}"
-            "</canonical-frontier-state>\n"
-            "Continue the same intent. Do not repeat completed work. Treat the "
-            "canonical frontier state and evidence as exact; unresolved claims "
-            "must be reported with confidence.\n"
-            "</active-intent-checkpoint>"
-        )
+
         evidence_catalog = _format_evidence_catalog(attribution_run.freeze())
+        initial_context = [{"role": "system", "content": system_prompt}]
         if evidence_catalog:
-            continuation = f"{continuation}\n\n{evidence_catalog}"
-        original_intent_item = response_item_from_message(
-            role="user",
-            content=context.request.query,
-            run_id=context.request.run_id,
-        )
-        summary_item = response_item_from_message(
-            role="assistant",
-            content=result.checkpoint.message,
-            run_id=context.request.run_id,
-        )
-        continuation_item = response_item_from_message(
-            role="user",
-            content=continuation,
-            run_id=context.request.run_id,
-        )
+            initial_context.append({"role": "system", "content": evidence_catalog})
+        provider_replacement = [
+            item.model_dump(mode="json", exclude_none=True)
+            for item in replacement_history
+        ]
         return IntentFrontierCompaction(
             next_input=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": context.request.query},
-                {"role": "assistant", "content": result.checkpoint.message},
-                {"role": "user", "content": continuation},
+                *initial_context,
+                *provider_input_from_response_items(
+                    validate_response_item(item) for item in provider_replacement
+                ),
             ],
-            response_items=(
-                original_intent_item.model_dump(mode="json", exclude_none=True),
-                summary_item.model_dump(mode="json", exclude_none=True),
-                continuation_item.model_dump(mode="json", exclude_none=True),
-            ),
+            response_items=tuple(provider_replacement),
+            checkpoint=checkpoint,
         )
 
     async def _summarize_intent_frontier(
@@ -2172,70 +2096,12 @@ class AgentTurnExecutor:
     ) -> str:
         """Summarize completed work without becoming the canonical state."""
 
-        transcript = "\n".join(
-            json.dumps(
-                message,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            )
-            for message in messages
+        return await self._summarize_for_compaction(
+            context=context,
+            messages=messages,
+            usage_scenario="intent_frontier_compaction",
+            max_output_tokens=4096,
         )
-        turn_context = TurnContextSnapshot.from_turn_request(context.request)
-        last_error: Exception | None = None
-        for attempt in range(1, 3):
-            try:
-                response = await context.provider.client.create(
-                    model=context.provider.model,
-                    input=[
-                        {
-                            "role": "system",
-                            "content": (
-                                "Summarize completed work inside one active financial "
-                                "intent. Preserve decisions, assumptions, unresolved "
-                                "questions, tested alternatives, and the next analysis "
-                                "step. Explicitly enumerate, by exact name: (a) tool "
-                                "calls already completed with a one-line outcome each, "
-                                "and (b) skills already loaded — these must not be "
-                                "repeated. Do not rewrite or omit the user's goal. Do "
-                                "not copy tool payloads, invent quantities, or replace "
-                                "the canonical frontier/evidence state supplied "
-                                "separately. Describe only what is present in the "
-                                "transcript; never attribute the work to a different "
-                                "user or invent currencies, dates, or profiles that do "
-                                "not appear in it."
-                            ),
-                        },
-                        {"role": "user", "content": transcript},
-                    ],
-                    stream=False,
-                    temperature=0.0,
-                    max_output_tokens=min(4096, self._max_output_tokens),
-                    metadata={
-                        "usage_scenario": "intent_frontier_compaction",
-                        "run_id": context.request.run_id,
-                        **(
-                            {"user_id": turn_context.user_id}
-                            if turn_context.user_id is not None
-                            else {}
-                        ),
-                        **(
-                            {"session_id": turn_context.session_id}
-                            if turn_context.session_id is not None
-                            else {}
-                        ),
-                    },
-                )
-                text = extract_response_text(response)
-                if text.strip():
-                    return text.strip()
-                raise ValueError("Intent compaction summarizer returned empty text")
-            except Exception as exc:
-                last_error = exc
-                if attempt < 2:
-                    await asyncio.sleep(0.25 * (2 ** (attempt - 1)))
-        assert last_error is not None
-        raise last_error
 
     async def _compact_transcript_if_needed(
         self,
@@ -2300,6 +2166,23 @@ class AgentTurnExecutor:
         context: TurnExecutionContext,
         messages: list[dict[str, Any]],
     ) -> str:
+        return await self._summarize_for_compaction(
+            context=context,
+            messages=messages,
+            usage_scenario="context_compaction",
+            max_output_tokens=1024,
+        )
+
+    async def _summarize_for_compaction(
+        self,
+        *,
+        context: TurnExecutionContext,
+        messages: list[dict[str, Any]],
+        usage_scenario: str,
+        max_output_tokens: int,
+    ) -> str:
+        """Run the pinned Codex summarizer prompt with bounded retries."""
+
         transcript = "\n".join(
             json.dumps(
                 message,
@@ -2310,46 +2193,43 @@ class AgentTurnExecutor:
             for message in messages
         )
         turn_context = TurnContextSnapshot.from_turn_request(context.request)
-        response = await context.provider.client.create(
-            model=context.provider.model,
-            input=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Summarize the conversation history for future turns. "
-                        "Preserve user goals, constraints, decisions, and any "
-                        "financial context. Enumerate, by exact name, tool calls "
-                        "already completed (with a one-line outcome each) and "
-                        "skills already loaded, so future turns do not repeat "
-                        "them. Do not invent numbers. Describe only what is in "
-                        "the transcript; never attribute it to a different user "
-                        "or invent currencies, dates, or profiles."
-                    ),
-                },
-                {"role": "user", "content": transcript},
-            ],
-            stream=False,
-            temperature=0.0,
-            max_output_tokens=min(1024, self._max_output_tokens),
-            metadata={
-                "usage_scenario": "context_compaction",
-                "run_id": context.request.run_id,
-                **(
-                    {"user_id": turn_context.user_id}
-                    if turn_context.user_id is not None
-                    else {}
-                ),
-                **(
-                    {"session_id": turn_context.session_id}
-                    if turn_context.session_id is not None
-                    else {}
-                ),
-            },
-        )
-        text = extract_response_text(response)
-        if not text.strip():
-            raise ValueError("Context compaction summarizer returned empty text")
-        return text.strip()
+        last_error: Exception | None = None
+        for attempt in range(1, 3):
+            try:
+                response = await context.provider.client.create(
+                    model=context.provider.model,
+                    input=[
+                        {"role": "system", "content": SUMMARIZATION_PROMPT},
+                        {"role": "user", "content": transcript},
+                    ],
+                    stream=False,
+                    temperature=0.0,
+                    max_output_tokens=min(max_output_tokens, self._max_output_tokens),
+                    metadata={
+                        "usage_scenario": usage_scenario,
+                        "run_id": context.request.run_id,
+                        **(
+                            {"user_id": turn_context.user_id}
+                            if turn_context.user_id is not None
+                            else {}
+                        ),
+                        **(
+                            {"session_id": turn_context.session_id}
+                            if turn_context.session_id is not None
+                            else {}
+                        ),
+                    },
+                )
+                text = extract_response_text(response)
+                if text.strip():
+                    return text.strip()
+                raise ValueError("Compaction summarizer returned empty text")
+            except Exception as exc:
+                last_error = exc
+                if attempt < 2:
+                    await asyncio.sleep(0.25 * (2 ** (attempt - 1)))
+        assert last_error is not None
+        raise last_error
 
     def _filter_visible_skill_ids(
         self,
@@ -2520,6 +2400,7 @@ _CLAIM_LOCAL_VALIDATION_CODES = frozenset(
         "INVALID_CITATION_MARKER",
         "INVALID_VALUE_MARKER",
         "MALFORMED_ATTRIBUTION_MARKER",
+        "OMITTED_EXACT_VALUE_PLACEHOLDER",
         "OPAQUE_DERIVATION",
         "QUANTITY_DISPLAY_NOT_CANONICAL",
         "QUANTITY_UNIT_MISMATCH",
@@ -2531,12 +2412,116 @@ _CLAIM_LOCAL_VALIDATION_CODES = frozenset(
     }
 )
 
+_OMITTED_VALUE_PLACEHOLDER_RE = re.compile(
+    r"(?:^|[\s:\uFF1A|])(?:…|\.{3})(?=$|[\s|,\uFF0C\u3002;\uFF1B])",
+    re.MULTILINE,
+)
 
-def _is_fatal_attribution_issue(issue: AttributionIssue) -> bool:
-    """Keep attribution-graph integrity fail-closed and authoring defects local."""
 
-    return bool(
-        issue.severity == "error" and issue.code not in _CLAIM_LOCAL_VALIDATION_CODES
+def _omitted_value_placeholder_issues(
+    draft: str,
+) -> tuple[AttributionIssue, ...]:
+    """Expose omitted exact-value placeholders as claim-local authoring defects."""
+
+    if _OMITTED_VALUE_PLACEHOLDER_RE.search(draft) is None:
+        return ()
+    return (
+        AttributionIssue(
+            code="OMITTED_EXACT_VALUE_PLACEHOLDER",
+            severity="error",
+            message=(
+                "The answer contains an omitted exact-value "
+                "placeholder; render an available value alias or omit the claim."
+            ),
+        ),
+    )
+
+
+def _compile_answer_for_delivery(
+    *,
+    draft: str,
+    snapshot: AttributionRunSnapshot,
+    visibility: Literal["user", "transient"],
+) -> tuple[AttributedAnswer, tuple[AttributionIssue, ...]]:
+    """Compile one answer while preserving a canonical visible fallback."""
+
+    try:
+        normalized_draft, authoring_issues = _normalize_model_attribution_markers(
+            draft,
+            snapshot=snapshot,
+        )
+        return (
+            AnswerAttributor.compile(
+                raw_markdown=normalized_draft,
+                evidence=snapshot,
+                visibility=visibility,
+            ),
+            authoring_issues,
+        )
+    except Exception as exc:
+        logger.warning(
+            "answer_attribution_compile_degraded",
+            run_id=snapshot.run_id,
+            exception_type=type(exc).__name__,
+            error=str(exc),
+        )
+
+    issue = AttributionIssue(
+        code="ATTRIBUTION_COMPILATION_DEGRADED",
+        severity="error",
+        message=(
+            "Structured source verification could not be completed; affected "
+            "claims remain visible with low confidence."
+        ),
+    )
+    visible_text = _project_answer_preview(
+        draft,
+        display_for_alias={
+            handle.alias: handle.display_value for handle in snapshot.handles
+        }.get,
+    )
+    fallback_snapshot = AttributionRunSnapshot(
+        run_id=snapshot.run_id,
+        session_id=snapshot.session_id,
+    )
+    try:
+        answer = AnswerAttributor.compile(
+            raw_markdown=visible_text or draft,
+            evidence=fallback_snapshot,
+            visibility=visibility,
+        )
+    except Exception as exc:
+        logger.warning(
+            "answer_plain_text_fallback_used",
+            run_id=snapshot.run_id,
+            exception_type=type(exc).__name__,
+            error=str(exc),
+        )
+        answer = AnswerAttributor.from_unverified_text(
+            raw_text=visible_text or draft,
+            evidence=fallback_snapshot,
+            issue=issue,
+            visibility=visibility,
+        )
+    return answer, (issue,)
+
+
+def _dedupe_attribution_issues(
+    issues: tuple[AttributionIssue, ...],
+) -> tuple[AttributionIssue, ...]:
+    return tuple(
+        {
+            (
+                issue.code,
+                issue.severity,
+                issue.message,
+                issue.claim_id,
+                issue.evidence_id,
+                issue.mention_id,
+                issue.span_id,
+            ): issue
+            for issue in issues
+        }.values()
     )
 
 
@@ -2553,7 +2538,6 @@ class AnswerVerifier:
         context: TurnExecutionContext,
         agent: AgentOutcome,
     ) -> VerificationOutcome:
-        del context
         draft = agent.draft_markdown.strip()
         snapshot = agent.attribution_snapshot
         if not draft:
@@ -2565,29 +2549,67 @@ class AnswerVerifier:
                 "Agent turn produced no attribution snapshot"
             )
 
-        normalized_draft, authoring_issues = _normalize_model_attribution_markers(
-            draft,
-            snapshot=snapshot,
-        )
-        answer = AnswerAttributor.compile(
-            raw_markdown=normalized_draft,
+        draft = AnswerAttributor.repair_value_references(
+            raw_markdown=draft,
             evidence=snapshot,
+        )
+        answer, authoring_issues = _compile_answer_for_delivery(
+            draft=draft,
+            snapshot=snapshot,
             visibility=agent.draft_visibility,
         )
+        placeholder_issues = _omitted_value_placeholder_issues(draft)
         authoring_issues = _bind_authoring_issues_to_claims(
             answer,
-            authoring_issues,
+            (*authoring_issues, *placeholder_issues),
         )
-        report = self._guardian_agent.validate(answer)
-        combined_issues = (*report.issues, *authoring_issues)
-        fatal_issues = tuple(
-            issue for issue in combined_issues if _is_fatal_attribution_issue(issue)
-        )
-        if fatal_issues:
-            codes = ", ".join(dict.fromkeys(issue.code for issue in fatal_issues))
-            raise AttributionContractError(
-                f"Attribution integrity validation failed: {codes}"
+        try:
+            report = self._guardian_agent.validate(answer)
+        except Exception as exc:
+            logger.warning(
+                "answer_verification_unavailable",
+                run_id=context.request.run_id,
+                exception_type=type(exc).__name__,
+                error=str(exc),
             )
+            claim_ids = tuple(
+                claim.claim_id for claim in answer.attribution.claims
+            ) or (None,)
+            unavailable_issues = tuple(
+                AttributionIssue(
+                    code="VERIFICATION_UNAVAILABLE",
+                    severity="error",
+                    message=(
+                        "Deterministic verification was unavailable; the claim "
+                        "remains visible with low confidence."
+                    ),
+                    claim_id=claim_id,
+                )
+                for claim_id in claim_ids
+            )
+            combined_issues = _dedupe_attribution_issues(
+                (*answer.attribution.issues, *authoring_issues, *unavailable_issues)
+            )
+            answer = _answer_with_validation_issues(answer, combined_issues)
+            return VerificationOutcome(
+                answer=answer,
+                record=VerificationRecord(
+                    status="flagged",
+                    summary="Answer delivered while verification was unavailable.",
+                    graph_hash=answer.attribution.graph_hash,
+                    issues=combined_issues,
+                    checked_claim_count=0,
+                    checked_mention_count=0,
+                    checked_formula_count=0,
+                    checked_citation_group_count=0,
+                ),
+            )
+        combined_issues = _dedupe_attribution_issues(
+            (
+                *report.issues,
+                *authoring_issues,
+            )
+        )
         answer = _answer_with_validation_issues(answer, combined_issues)
         status = "flagged" if combined_issues or not report.is_valid else "passed"
 
@@ -2621,6 +2643,10 @@ def _answer_with_validation_issues(
         "MALFORMED_ATTRIBUTION_MARKER",
         "UNKNOWN_EVIDENCE_ALIAS",
         *_CLAIM_LOCAL_VALIDATION_CODES,
+    }
+    force_unverifiable_codes = {
+        "ATTRIBUTION_COMPILATION_DEGRADED",
+        "VERIFICATION_UNAVAILABLE",
     }
     degrade_by_claim: dict[str, set[str]] = {}
     for issue in issues:
@@ -2658,7 +2684,11 @@ def _answer_with_validation_issues(
             }
         )
         if assessment.claim_id in degrade_by_claim
-        and assessment.status not in {"unsupported", "contradicted", "unverifiable"}
+        and assessment.status != "contradicted"
+        and (
+            assessment.status not in {"unsupported", "unverifiable"}
+            or bool(degrade_by_claim[assessment.claim_id] & force_unverifiable_codes)
+        )
         else assessment
         for assessment in graph.assessments
     )
@@ -2711,6 +2741,7 @@ def build_loop_services(
     guardian_agent: Any,
     tool_permission_store: InMemoryToolPermissionStore | None = None,
     tool_result_store: FileToolResultStore | None = None,
+    reporting_currency_provider: ReportingCurrencyProvider | None = None,
     parallel_tool_calls: bool | None = None,
 ) -> VestryLoopServices:
     return VestryLoopServices(
@@ -2723,6 +2754,7 @@ def build_loop_services(
             memory_service=memory_service,
             tool_permission_store=tool_permission_store,
             tool_result_store=tool_result_store,
+            reporting_currency_provider=reporting_currency_provider,
             parallel_tool_calls=parallel_tool_calls,
         ),
         verification=AnswerVerifier(guardian_agent=guardian_agent),

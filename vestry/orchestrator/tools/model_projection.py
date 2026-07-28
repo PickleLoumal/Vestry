@@ -109,6 +109,72 @@ def _base_projection(output: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def project_formula_for_model(output: Any) -> Any:
+    """Expose only formula aliases plus explicit, claim-blocking failures."""
+
+    if not isinstance(output, dict):
+        return output
+    evidence: list[dict[str, str]] = []
+    for entry in _materialized_evidence(output):
+        cell = _cell(entry)
+        item = _item(entry)
+        if cell is None:
+            continue
+        evidence.append(
+            {
+                "alias": cell["alias"],
+                "label": str(item.get("label") or "").strip(),
+                "value": cell["value"],
+                "field": str(item.get("locator") or "").strip(),
+            }
+        )
+
+    errors: list[dict[str, Any]] = []
+    results = output.get("results")
+    if isinstance(results, list):
+        for result in results:
+            if not isinstance(result, dict) or result.get("ok") is not False:
+                continue
+            errors.append(
+                {
+                    key: result[key]
+                    for key in (
+                        "label",
+                        "error_code",
+                        "error",
+                        "invalid_inputs",
+                    )
+                    if result.get(key) not in (None, "", [])
+                }
+            )
+
+    if evidence and errors:
+        status = "partial"
+    elif evidence:
+        status = "success"
+    else:
+        status = "failed"
+    summary_text = {
+        "success": "Formula evaluation succeeded.",
+        "partial": (
+            "Formula batch completed with successful and failed calculations."
+        ),
+        "failed": "Formula evaluation failed; no computed evidence was published.",
+    }[status]
+    return {
+        **_base_projection(output),
+        "summary_text": summary_text,
+        "status": status,
+        "evidence": evidence,
+        "errors": errors,
+        "usage": (
+            "Each successful value already includes its final evidence alias; "
+            "cite that alias directly. Treat every listed error as a failed "
+            "calculation and never claim it succeeded."
+        ),
+    }
+
+
 def project_budget_plan_for_model(output: Any) -> Any:
     """Project an authored plan once per scope, with aliases on metric cells."""
 
@@ -596,6 +662,15 @@ def project_transactions_query_for_model(output: Any) -> Any:
         },
         "query_adjustments": output.get("query_adjustments") or [],
         "matched_count": locators.get("matched_count"),
+        "activity_dates": {
+            "dates": output.get("distinct_transaction_dates") or [],
+            "count": locators.get("distinct_transaction_date_count"),
+            "semantics": (
+                "These are distinct calendar dates containing matched transactions, "
+                "not proven meetings. Do not convert them into a meeting count unless "
+                "the user supplies that assumption."
+            ),
+        },
         "pagination": {
             "has_more": output.get("has_more"),
             "next_cursor": output.get("next_cursor"),
@@ -938,6 +1013,7 @@ __all__ = [
     "project_budget_execution_for_model",
     "project_budget_plan_for_model",
     "project_card_statement_for_model",
+    "project_formula_for_model",
     "project_goals_for_model",
     "project_quant_accounts_for_model",
     "project_subscriptions_for_model",

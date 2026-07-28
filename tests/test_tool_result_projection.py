@@ -342,6 +342,65 @@ def test_quant_tools_opt_into_evidence_only() -> None:
         assert tool_def.results.output_schema is not None, name
         assert tool_def.results.validate_output is not None, name
 
+    assert defs_by_name["quant_eval_formula"].results.fetch_tool_name is None
+
+
+def test_formula_projection_exposes_results_and_failures_without_fetching() -> None:
+    from vestry.orchestrator.tools.model_projection import project_formula_for_model
+
+    projected = project_formula_for_model(
+        {
+            "tool_name": "quant_eval_formula",
+            "summary_text": "Requested financial formulas were evaluated.",
+            "results": [
+                {"label": "remaining", "ok": True, "computed": "2500"},
+                {
+                    "label": "ratio",
+                    "ok": False,
+                    "error_code": "formula_input_missing",
+                    "error": "Formula input is missing",
+                    "invalid_inputs": ["budget"],
+                },
+            ],
+            "evidence": [
+                {
+                    "handle": {
+                        "alias": "e_11111111111111111111",
+                        "display_value": "HKD 2,500.00",
+                    },
+                    "item": {
+                        "label": "remaining",
+                        "display_value": "HKD 2,500.00",
+                        "kind": "derived",
+                        "locator": "results.0.computed",
+                    },
+                }
+            ],
+        }
+    )
+
+    assert projected["status"] == "partial"
+    assert projected["summary_text"] == (
+        "Formula batch completed with successful and failed calculations."
+    )
+    assert projected["evidence"] == [
+        {
+            "alias": "e_11111111111111111111",
+            "label": "remaining",
+            "value": "HKD 2,500.00",
+            "field": "results.0.computed",
+        }
+    ]
+    assert projected["errors"] == [
+        {
+            "label": "ratio",
+            "error_code": "formula_input_missing",
+            "error": "Formula input is missing",
+            "invalid_inputs": ["budget"],
+        }
+    ]
+    assert "tool_result_fetch" not in projected["usage"]
+
 
 def test_budget_plan_uses_compact_evidence_model_view() -> None:
     from types import SimpleNamespace
@@ -655,6 +714,7 @@ def test_budget_execution_projection_groups_high_cardinality_evidence() -> None:
 
 
 def test_budget_diagnostics_projection_groups_categories_and_defers_months() -> None:
+    from vestry.attribution.scope import scope_fingerprint
     from vestry.orchestrator.tool_result_store import project_model_output
     from vestry.orchestrator.tools.evidence import _attach_evidence
     from vestry.orchestrator.tools.model_projection import (
@@ -685,15 +745,16 @@ def test_budget_diagnostics_projection_groups_categories_and_defers_months() -> 
                 },
             }
         )
+    query_scope = {
+        "as_of": "2026-07-22",
+        "arguments": {"months": 6, "detail": "summary"},
+    }
     payload = {
         "tool_name": "quant_get_budget_diagnostics",
         "availability": "available",
         "summary_text": "Budget diagnostics completed.",
-        "scope_fingerprint": "a" * 64,
-        "query_scope": {
-            "as_of": "2026-07-22",
-            "arguments": {"months": 6, "detail": "summary"},
-        },
+        "scope_fingerprint": scope_fingerprint(query_scope),
+        "query_scope": query_scope,
         "health": {"status": "healthy"},
         "reporting_currency": "HKD",
         "budget_diagnostics": {

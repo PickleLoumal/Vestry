@@ -372,6 +372,96 @@ async def test_retry_and_checkpoint_resume_next_frontier_without_repeating_tool(
 
 
 @pytest.mark.asyncio
+async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink() -> None:
+    from vestry.runtime.durable_intent import IntentFrontierCompaction
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+    from vestry.runtime.transcript_items import (
+        ContextCheckpointItem,
+        response_item_from_message,
+    )
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call-compact",
+                    tool_name="lookup",
+                    arguments="{}",
+                ),
+                ResponseCompleted(
+                    response_id="resp-tools",
+                    usage={"input_tokens": 90_000},
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="done"),
+                ResponseCompleted(
+                    response_id="resp-final",
+                    usage={"input_tokens": 100},
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    @_runtime_tool_handler
+    async def lookup(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"ok": True}
+
+    summary_item = response_item_from_message(
+        role="user",
+        content="summary",
+        run_id="run-compact",
+    )
+    checkpoint = ContextCheckpointItem(
+        message="summary",
+        replacement_history=[summary_item],
+        original_item_count=3,
+        reason="token_budget",
+        trigger="auto",
+        created_for_run_id="run-compact",
+    )
+
+    async def compact(_state):
+        return IntentFrontierCompaction(
+            next_input=[{"role": "user", "content": "summary"}],
+            response_items=(
+                summary_item.model_dump(mode="json", exclude_none=True),
+            ),
+            checkpoint=checkpoint,
+        )
+
+    committed = []
+
+    async def commit(state):
+        committed.append(state)
+
+    _ = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            custom_tool_handlers={"lookup": lookup},
+        ).run(
+            model="glm-5.2",
+            input=[{"role": "user", "content": "lookup"}],
+            tools=[_tool_schema("lookup")],
+            metadata={"run_id": "run-compact", "provider": "glm"},
+            frontier_compactor=compact,
+            frontier_checkpoint_sink=commit,
+        )
+    ]
+
+    assert client.create_calls[1]["previous_response_id"] is None
+    assert client.create_calls[1]["input"] == [
+        {"role": "user", "content": "summary"}
+    ]
+    assert len(committed) == 1
+    assert committed[0].compacted is True
+    assert committed[0].compaction_checkpoint == checkpoint
+
+
+@pytest.mark.asyncio
 async def test_fallback_model_is_used_only_at_a_fresh_provider_boundary() -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,

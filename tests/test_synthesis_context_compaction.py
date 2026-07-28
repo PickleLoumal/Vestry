@@ -6,6 +6,7 @@ import pytest
 
 from vestry.attribution import AttributionRun
 from vestry.runtime.durable_intent import IntentFrontierState
+from vestry.runtime.loop.compaction import SUMMARY_PREFIX
 from vestry.runtime.loop.context_assembly import MessageTranscriptStore
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
@@ -19,10 +20,14 @@ from vestry.runtime.providers.contracts import (
 class _FakeProviderClient:
     enabled = True
 
+    def __init__(self) -> None:
+        self.requests: list[dict[str, object]] = []
+
     async def close(self) -> None:
         return None
 
     async def create(self, **kwargs):
+        self.requests.append(dict(kwargs))
         if kwargs.get("stream") is False:
             return {
                 "output_text": (
@@ -142,7 +147,7 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
 
     assert len(persisted_checkpoints) == 1
     assert captured_loop_input[0] == {"role": "system", "content": "System prompt."}
-    assert "Conversation summary:" in captured_loop_input[-2]["content"]
+    assert captured_loop_input[-2]["content"].startswith(SUMMARY_PREFIX)
     assert captured_loop_input[-1] == {"role": "user", "content": "继续细化六月预算"}
 
 
@@ -188,7 +193,7 @@ async def test_intent_frontier_budget_includes_tool_payload_size(
             {
                 "type": "function_call_output",
                 "call_id": "call-large",
-                "output": "x" * 400_000,
+                "output": "x" * 600_000,
             }
         ],
         loop_state={},
@@ -204,20 +209,19 @@ async def test_intent_frontier_budget_includes_tool_payload_size(
             {
                 "type": "function_call_output",
                 "call_id": "call-large",
-                "output": "x" * 400_000,
+                "output": "x" * 600_000,
             },
         ),
         provider_prompt_tokens=27_411,
     )
 
+    context = _context()
     result = await service._compact_intent_frontier_if_needed(
-        context=_context(),
+        context=context,
         state=state,
         attribution_run=AttributionRun.open(
             run_id="run-compact", session_id="session-compact"
         ),
-        session_id="session-compact",
-        user_id="dev-token",
         system_prompt="System prompt.",
         initial_provider_input=[
             {"role": "system", "content": "System prompt."},
@@ -226,11 +230,17 @@ async def test_intent_frontier_budget_includes_tool_payload_size(
     )
 
     assert result is not None
-    assert len(persisted) == 1
+    assert result.checkpoint is not None
+    assert persisted == []
+    request = context.provider.client.requests[0]  # type: ignore[attr-defined]
+    transcript = request["input"][1]["content"]  # type: ignore[index]
+    assert '"name":"large_tool"' in transcript
+    assert "Output exceeded the available model context and was truncated" in transcript
+    assert "x" * 1_000 not in transcript
 
 
 @pytest.mark.asyncio
-async def test_intent_frontier_rebuild_keeps_pending_input_once_and_omits_payloads(
+async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.orchestrator.tools import ResponseToolRegistry
@@ -270,8 +280,8 @@ async def test_intent_frontier_rebuild_keeps_pending_input_once_and_omits_payloa
         next_input=[
             {
                 "type": "function_call_output",
-                "call_id": "call-pending",
-                "output": "PENDING_SENTINEL",
+                "call_id": "call-large",
+                "output": "TOOL_PAYLOAD_SENTINEL" * 20_000,
             }
         ],
         loop_state={"response_items": [{"output": "LOOP_SENTINEL"}]},
@@ -299,8 +309,6 @@ async def test_intent_frontier_rebuild_keeps_pending_input_once_and_omits_payloa
         attribution_run=AttributionRun.open(
             run_id="run-compact", session_id="session-compact"
         ),
-        session_id="session-compact",
-        user_id="dev-token",
         system_prompt="System prompt.",
         initial_provider_input=[
             {"role": "system", "content": "System prompt."},
@@ -310,7 +318,76 @@ async def test_intent_frontier_rebuild_keeps_pending_input_once_and_omits_payloa
 
     assert result is not None
     serialized = str(result.next_input)
-    assert serialized.count("PENDING_SENTINEL") == 1
     assert "TOOL_PAYLOAD_SENTINEL" not in serialized
     assert "LOOP_SENTINEL" not in serialized
-    assert len(persisted) == 1
+    assert "pending_provider_input" not in serialized
+    assert "<active-intent-checkpoint>" not in serialized
+    assert len(serialized) < 10_000
+    assert [item.get("role") for item in result.next_input] == [
+        "system",
+        "user",
+        "user",
+    ]
+    assert result.next_input[-1]["content"].startswith(
+        "Another language model started to solve this problem"
+    )
+    assert result.checkpoint is not None
+    assert persisted == []
+
+
+@pytest.mark.asyncio
+async def test_intent_frontier_keeps_chain_for_unpaired_pending_provider_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop import execution
+
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(
+            context_compaction_enabled=True,
+            context_compaction_max_prompt_tokens=120_000,
+            context_compaction_compact_at_tokens=80_000,
+            context_compaction_retained_user_message_tokens=20_000,
+        ),
+    )
+    service = execution.AgentTurnExecutor(
+        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "System prompt.",
+        memory_service=_FakeMemory(),  # type: ignore[arg-type]
+    )
+    state = IntentFrontierState(
+        frontier_index=3,
+        provider_model="grok-test",
+        previous_response_id="resp-3",
+        continuation_state=None,
+        next_input=[
+            {
+                "type": "function_call_output",
+                "call_id": "call-unpaired",
+                "output": "must stay on the current chain",
+            }
+        ],
+        loop_state={},
+        response_items=(),
+        provider_prompt_tokens=90_000,
+    )
+    context = _context()
+
+    result = await service._compact_intent_frontier_if_needed(
+        context=context,
+        state=state,
+        attribution_run=AttributionRun.open(
+            run_id="run-compact",
+            session_id="session-compact",
+        ),
+        system_prompt="System prompt.",
+        initial_provider_input=[
+            {"role": "system", "content": "System prompt."},
+            {"role": "user", "content": "继续细化六月预算"},
+        ],
+    )
+
+    assert result is None
+    assert context.provider.client.requests == []  # type: ignore[attr-defined]

@@ -246,6 +246,7 @@ const ThinkingSection = ({
 }) => {
   const allRunTimeline = msg.runTimeline ?? []
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
+  const hasCanonicalAnswer = Boolean(msg.document && msg.attribution)
   const runTimeline = allRunTimeline.filter(
     (item) => item.kind !== 'work_update' && item.kind !== 'final_answer' && item.kind !== 'error'
   )
@@ -258,7 +259,9 @@ const ThinkingSection = ({
         (item.kind === 'final_answer' && item.status === 'completed') || item.kind === 'error'
     )
     const isComplete =
-      hasTerminal || (!hasPendingInteraction && !msg.isLoading && msg.sseComplete !== false)
+      hasCanonicalAnswer ||
+      hasTerminal ||
+      (!hasPendingInteraction && !msg.isLoading && msg.sseComplete !== false)
     return (
       <ThinkingBlock
         steps={[]}
@@ -275,7 +278,7 @@ const ThinkingSection = ({
     )
   }
 
-  if (msg.isLoading || (hasWorkUpdate && msg.sseComplete === false)) {
+  if (!hasCanonicalAnswer && (msg.isLoading || (hasWorkUpdate && msg.sseComplete === false))) {
     return (
       <ThinkingBlock
         steps={thinkingSteps}

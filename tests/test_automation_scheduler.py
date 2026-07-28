@@ -8,6 +8,10 @@ from uuid import uuid4
 
 import pytest
 
+from vestry.automation.capabilities import (
+    AutomationCapability,
+    AutomationCapabilityCatalog,
+)
 from vestry.automation.models import AutomationRunStatus, AutomationRunTrigger
 from vestry.automation.scheduler import AutomationDispatchRequest, AutomationScheduler
 from vestry.automation.service import AutomationService
@@ -207,6 +211,14 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
     service = AutomationService(
         store=store,
         clock=lambda: now,
+        capability_catalog_provider=lambda: AutomationCapabilityCatalog(
+            (
+                AutomationCapability(
+                    name="get_net_worth",
+                    is_read_only=False,
+                ),
+            )
+        ),
     )
     with ledger_owner_scope(user_id):
         automation = await service.create_automation(
@@ -324,6 +336,126 @@ async def test_chat_run_completed_marks_attempt_and_run_succeeded(
     assert runs[0].status == "succeeded"
     assert runs[0].completed_at == now
     assert runs[0].lease_owner is None
+
+
+@pytest.mark.asyncio
+async def test_non_retryable_chat_failure_does_not_requeue_automation(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+        )
+        await service.run_now(user_id=user_id, automation_id=automation.id)
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        return True
+
+    request = await AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    ).run_once()
+    assert request is not None
+
+    with ledger_owner_scope(user_id):
+        await service.handle_chat_runtime_event(
+            chat_run_id=request.chat_run_id,
+            event_type="run_failed",
+            error="Answer finalization failed",
+            retryable=False,
+            now=now,
+        )
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    assert runs[0].status == "failed"
+    assert runs[0].attempts[0].status == "failed"
+    assert runs[0].available_at == now
+    assert runs[0].completed_at == now
+
+
+@pytest.mark.asyncio
+async def test_retry_queue_does_not_mark_finished_attempt_chat_as_processing(
+    automation_db,
+) -> None:
+    memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+        )
+        await service.run_now(user_id=user_id, automation_id=automation.id)
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        return True
+
+    request = await AutomationScheduler(
+        service=service,
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id=user_id,
+        clock=lambda: now,
+    ).run_once()
+    assert request is not None
+
+    await memory.register_session(
+        request.session_id,
+        user_id=user_id,
+        title=automation.name,
+        source_kind="automation",
+        automation_id=str(request.automation_id),
+        automation_name=automation.name,
+        automation_run_id=str(request.automation_run_id),
+        automation_attempt_id=str(request.attempt_id),
+    )
+    with ledger_owner_scope(user_id):
+        queued = await service.handle_chat_runtime_event(
+            chat_run_id=request.chat_run_id,
+            event_type="run_failed",
+            error="Temporary provider failure",
+            retryable=True,
+            now=now,
+        )
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+    summaries = await memory.get_session_summaries(user_id=user_id)
+    summary = next(
+        item for item in summaries if item["session_id"] == request.session_id
+    )
+
+    assert queued is not None
+    assert queued.status == "queued"
+    assert runs[0].attempts[0].status == "failed"
+    assert summary["is_processing"] is False
 
 
 @pytest.mark.asyncio
@@ -691,7 +823,18 @@ async def test_claim_cancels_a_racing_stale_definition_snapshot(
 ) -> None:
     _memory, store, user_id = automation_db
     now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
-    service = AutomationService(store=store, clock=lambda: now)
+    service = AutomationService(
+        store=store,
+        clock=lambda: now,
+        capability_catalog_provider=lambda: AutomationCapabilityCatalog(
+            (
+                AutomationCapability(
+                    name="get_net_worth",
+                    is_read_only=False,
+                ),
+            )
+        ),
+    )
     with ledger_owner_scope(user_id):
         automation = await service.create_automation(
             user_id=user_id,
@@ -704,6 +847,7 @@ async def test_claim_cancels_a_racing_stale_definition_snapshot(
                     "timezone": "Asia/Hong_Kong",
                 }
             ),
+            execution_config={"enabled_tool_names": ["get_net_worth"]},
             grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
         )
         old_snapshot = await service.run_now(

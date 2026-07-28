@@ -113,7 +113,7 @@ export function AutomationDetailPage() {
   const [resetOpen, setResetOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
-  const [memoryOpen, setMemoryOpen] = useState(true)
+  const [memoryOpen, setMemoryOpen] = useState(false)
   const [instructionDraft, setInstructionDraft] = useState('')
 
   useEffect(() => {
@@ -181,6 +181,7 @@ export function AutomationDetailPage() {
     const input: AutomationUpsertInput = {
       name: patch.name ?? item.name,
       instruction: (patch.instruction ?? instructionDraft.trim()) || item.instruction,
+      meta: patch.meta ?? item.meta,
       triggers: patch.triggers ?? item.triggers,
       execution_config: patch.execution_config ?? item.execution_config,
       grants: patch.grants ?? item.grants,

@@ -701,8 +701,8 @@
       {
         "source": "src/pages/ChatPage/StructuredStrategistRow.tsx",
         "lines": [
-          362,
-          1114
+          365,
+          1117
         ]
       }
     ]
@@ -1056,7 +1056,7 @@
       {
         "source": "src/pages/ChatPage/StructuredStrategistRow.tsx",
         "lines": [
-          409
+          412
         ]
       }
     ]
@@ -1098,7 +1098,7 @@
       {
         "source": "src/pages/ChatPage/StructuredStrategistRow.tsx",
         "lines": [
-          583
+          586
         ]
       }
     ]
@@ -1406,7 +1406,7 @@
       {
         "source": "src/pages/ChatPage/StructuredStrategistRow.tsx",
         "lines": [
-          435
+          438
         ]
       }
     ]
@@ -2031,7 +2031,7 @@
     "signature": "text-[12px]",
     "kind": "utility",
     "scope": "Core application",
-    "count": 33,
+    "count": 35,
     "sources": [
       {
         "source": "src/components/accounts/AccountAssignmentPicker.tsx",
@@ -2063,6 +2063,13 @@
         "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
         "lines": [
           54
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/AskQuestionCard.tsx",
+        "lines": [
+          678,
+          701
         ]
       },
       {
@@ -3202,7 +3209,7 @@
     "signature": "text-[11px]",
     "kind": "utility",
     "scope": "Core application",
-    "count": 16,
+    "count": 15,
     "sources": [
       {
         "source": "src/components/layout/AppLayout.tsx",
@@ -3214,12 +3221,6 @@
         "source": "src/components/subscriptions/SubscriptionBrandMark.tsx",
         "lines": [
           24
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/AskQuestionCard.tsx",
-        "lines": [
-          700
         ]
       },
       {
@@ -4211,7 +4212,7 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          689
+          690
         ]
       },
       {
@@ -4484,7 +4485,7 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          179
+          173
         ]
       },
       {
@@ -4509,7 +4510,7 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          695
+          696
         ]
       },
       {
@@ -4577,7 +4578,7 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          321
+          315
         ]
       },
       {
@@ -4620,8 +4621,8 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          315,
-          491
+          309,
+          487
         ]
       },
       {
@@ -4818,7 +4819,7 @@
       {
         "source": "src/pages/quant/index.tsx",
         "lines": [
-          65
+          67
         ]
       },
       {
@@ -5971,7 +5972,7 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          683
+          684
         ]
       },
       {
@@ -6578,6 +6579,33 @@
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
           681
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[12px] text-white",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 4,
+    "sources": [
+      {
+        "source": "src/features/categories/CategoriesToolbar.tsx",
+        "lines": [
+          107
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportAccountsMergeBulkBar.tsx",
+        "lines": [
+          53
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          611,
+          621
         ]
       }
     ]
@@ -7216,6 +7244,22 @@
     ]
   },
   {
+    "signature": "font-medium uppercase tracking-[0.13em] text-zinc-400",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 3,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          458,
+          502,
+          535
+        ]
+      }
+    ]
+  },
+  {
     "signature": "font-mono text-[13px] font-medium tabular-nums text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
@@ -7542,7 +7586,7 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          523
+          519
         ]
       },
       {
@@ -7652,7 +7696,7 @@
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
           143,
-          332
+          328
         ]
       },
       {
@@ -8186,7 +8230,7 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          270
+          264
         ]
       },
       {
@@ -9286,8 +9330,8 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          324,
-          526
+          320,
+          524
         ]
       }
     ]
@@ -9473,21 +9517,21 @@
     ]
   },
   {
-    "signature": "text-[12px] text-white",
+    "signature": "text-[12px] text-zinc-600 hover:text-zinc-950",
     "kind": "utility",
     "scope": "Core application",
     "count": 2,
     "sources": [
       {
-        "source": "src/features/categories/CategoriesToolbar.tsx",
+        "source": "src/features/automations/AutomationCard.tsx",
         "lines": [
-          107
+          226
         ]
       },
       {
-        "source": "src/features/csv-import/CsvImportAccountsMergeBulkBar.tsx",
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
         "lines": [
-          53
+          630
         ]
       }
     ]
@@ -9541,8 +9585,28 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          329,
-          530
+          325,
+          528
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[13px] font-medium text-foreground",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
+        "lines": [
+          494
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          699
         ]
       }
     ]
@@ -9723,21 +9787,6 @@
     ]
   },
   {
-    "signature": "text-[13px] leading-tight",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/AskQuestionCard.tsx",
-        "lines": [
-          563,
-          604
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[13px] tabular-nums",
     "kind": "utility",
     "scope": "Core application",
@@ -9898,6 +9947,21 @@
     ]
   },
   {
+    "signature": "text-[14px] leading-tight",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/AskQuestionCard.tsx",
+        "lines": [
+          561,
+          602
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[14px] text-zinc-500",
     "kind": "utility",
     "scope": "Core application",
@@ -9953,6 +10017,26 @@
     ]
   },
   {
+    "signature": "text-[16px] font-medium tracking-[-0.02em] text-zinc-950",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/quant/index.tsx",
+        "lines": [
+          97
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          646
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[16px] font-normal text-zinc-900 leading-relaxed",
     "kind": "utility",
     "scope": "Core application",
@@ -9998,6 +10082,21 @@
         "source": "src/features/csv-import/CsvImportWorkspace.tsx",
         "lines": [
           1242
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[26px] font-medium leading-tight tracking-[-0.035em] text-zinc-950",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          461,
+          505
         ]
       }
     ]
@@ -11580,6 +11679,20 @@
     ]
   },
   {
+    "signature": "font-medium uppercase tracking-[0.13em] text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          468
+        ]
+      }
+    ]
+  },
+  {
     "signature": "font-mono tabular-nums",
     "kind": "utility",
     "scope": "Core application",
@@ -13078,6 +13191,20 @@
     ]
   },
   {
+    "signature": "text-[11px] font-medium text-white",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          650
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[11px] font-medium text-zinc-500 hover:text-zinc-800",
     "kind": "utility",
     "scope": "Core application",
@@ -13632,7 +13759,7 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          172
+          166
         ]
       }
     ]
@@ -13764,6 +13891,20 @@
     ]
   },
   {
+    "signature": "text-[12px] leading-tight text-zinc-900 placeholder:text-[12px] placeholder:text-zinc-400",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/AskQuestionCard.tsx",
+        "lines": [
+          646
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[12px] tabular-nums text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
@@ -13848,20 +13989,6 @@
     ]
   },
   {
-    "signature": "text-[12px] text-zinc-600 hover:text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/features/automations/AutomationCard.tsx",
-        "lines": [
-          226
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[13px] font-medium leading-5",
     "kind": "utility",
     "scope": "Core application",
@@ -13941,20 +14068,6 @@
         "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
         "lines": [
           707
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[13px] font-medium text-foreground",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
-        "lines": [
-          494
         ]
       }
     ]
@@ -14170,6 +14283,20 @@
     ]
   },
   {
+    "signature": "text-[13px] leading-5 text-zinc-800",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          367
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[13px] leading-5 text-zinc-900 [&::-webkit-datetime-edit]:leading-5",
     "kind": "utility",
     "scope": "Core application",
@@ -14277,20 +14404,6 @@
         "source": "src/components/ui/tooltip.tsx",
         "lines": [
           189
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[13px] leading-tight text-zinc-900 placeholder:text-[12px] placeholder:text-zinc-400",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/AskQuestionCard.tsx",
-        "lines": [
-          648
         ]
       }
     ]
@@ -14473,6 +14586,20 @@
         "source": "src/components/installments/InstallmentCards.tsx",
         "lines": [
           60
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[14px] font-medium tracking-[-0.015em] text-zinc-950",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          333
         ]
       }
     ]
@@ -15752,6 +15879,20 @@
     ]
   },
   {
+    "signature": "text-balance text-[24px] font-medium leading-[1.22] tracking-[-0.035em] text-zinc-950 sm:text-[28px]",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          471
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-balance text-[clamp(1.75rem,4vw,3.25rem)] font-medium leading-[1.45] tracking-[-0.035em] text-zinc-950",
     "kind": "utility",
     "scope": "Core application",
@@ -15984,7 +16125,7 @@
       {
         "source": "src/components/tool-permission/AskQuestionCard.tsx",
         "lines": [
-          505
+          501
         ]
       }
     ]
@@ -16671,6 +16812,20 @@
         "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
         "lines": [
           1009
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-pretty text-[22px] font-medium leading-[1.3] tracking-[-0.032em] text-zinc-950 sm:text-[25px]",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          600
         ]
       }
     ]
@@ -18043,6 +18198,20 @@
         "source": "src/pages/SubscriptionDetailPage/index.tsx",
         "lines": [
           471
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-xs text-white",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          474
         ]
       }
     ]

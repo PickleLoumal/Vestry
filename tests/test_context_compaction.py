@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 import pytest
 
 from vestry.orchestrator.tool_runtime_context import (
@@ -10,11 +12,21 @@ from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
 )
+from vestry.runtime.durable_intent import (
+    DurableIntentCheckpointStore,
+    IntentFrontierCheckpoint,
+)
 from vestry.runtime.loop.compaction import (
+    SUMMARIZATION_PROMPT,
+    SUMMARY_PREFIX,
     ContextCompactionLimitError,
     ContextCompactionPolicy,
     ContextCompactor,
     build_compacted_history,
+)
+from vestry.runtime.transcript_items import (
+    ContextCheckpointItem,
+    response_item_from_message,
 )
 
 
@@ -33,10 +45,77 @@ def test_build_compacted_history_keeps_recent_user_tail_and_summary() -> None:
         created_for_run_id="run-compact",
     )
 
-    assert [item.role for item in history] == ["user", "user"]
-    assert history[0].content == "recent budget question"
-    assert history[-1].content.startswith("Conversation summary:")
+    assert [item.role for item in history] == ["user", "user", "user"]
+    assert "tokens truncated" in history[0].content
+    assert history[1].content == "recent budget question"
+    assert history[-1].content.startswith(SUMMARY_PREFIX)
     assert "financial anxiety" in history[-1].content
+
+
+def test_compaction_prompt_matches_pinned_codex_source() -> None:
+    assert SUMMARIZATION_PROMPT == (
+        "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff "
+        "summary for another LLM that will resume the task.\n\n"
+        "Include:\n"
+        "- Current progress and key decisions made\n"
+        "- Important context, constraints, or user preferences\n"
+        "- What remains to be done (clear next steps)\n"
+        "- Any critical data, examples, or references needed to continue\n\n"
+        "Be concise, structured, and focused on helping the next LLM seamlessly "
+        "continue the work.\n"
+    )
+    assert SUMMARY_PREFIX == (
+        "Another language model started to solve this problem and produced a "
+        "summary of its thinking process. You also have access to the state of "
+        "the tools that were used by that language model. Use this to build on "
+        "the work that has already been done and avoid duplicating work. Here "
+        "is the summary produced by the other language model, use the "
+        "information in this summary to assist with your own analysis:"
+    )
+
+
+def test_build_compacted_history_truncates_first_oversized_boundary_message() -> None:
+    messages = [
+        {"role": "user", "content": "older message must not leapfrog the boundary"},
+        {"role": "assistant", "content": "older answer"},
+        {"role": "user", "content": "boundary-" * 20},
+        {"role": "assistant", "content": "recent answer"},
+        {"role": "user", "content": "newest"},
+    ]
+
+    history = build_compacted_history(
+        messages,
+        summary_text="Summary.",
+        max_user_message_tokens=4,
+        created_for_run_id="run-boundary",
+    )
+
+    assert [item.role for item in history] == ["user", "user", "user"]
+    assert history[0].content.startswith("bo")
+    assert "tokens truncated" in history[0].content
+    assert history[1].content == "newest"
+    assert "older message" not in str(history)
+
+
+def test_build_compacted_history_drops_previous_compaction_summary() -> None:
+    messages = [
+        {
+            "role": "user",
+            "content": f"{SUMMARY_PREFIX}\nPrevious summary must not recurse.",
+        },
+        {"role": "user", "content": "real user intent"},
+    ]
+
+    history = build_compacted_history(
+        messages,
+        summary_text="Fresh summary.",
+        max_user_message_tokens=100,
+        created_for_run_id="run-recompact",
+    )
+
+    assert [item.content for item in history[:-1]] == ["real user intent"]
+    assert history[-1].content.count(SUMMARY_PREFIX) == 1
+    assert "Previous summary" not in history[-1].content
 
 
 def test_compacted_summary_carries_runtime_turn_state_digest() -> None:
@@ -71,7 +150,7 @@ def test_compacted_summary_carries_runtime_turn_state_digest() -> None:
         reset_active_tool_runtime_state(token)
 
     summary = history[-1].content
-    assert summary.startswith("Conversation summary:")
+    assert summary.startswith(SUMMARY_PREFIX)
     assert "runtime-authoritative" in summary
     assert "pf-financial-analyst, dream-profile" in summary
     assert "quant_deep_scan@1" in summary
@@ -131,7 +210,7 @@ async def test_context_compactor_returns_checkpoint_when_over_threshold() -> Non
     assert result.checkpoint.reason == "token_budget"
     assert result.checkpoint.created_for_run_id == "run-compact"
     assert "财务焦虑" in result.messages[0]["content"]
-    assert "Conversation summary:" in result.messages[-1]["content"]
+    assert result.messages[-1]["content"].startswith(SUMMARY_PREFIX)
 
 
 @pytest.mark.asyncio
@@ -161,7 +240,33 @@ async def test_context_compactor_skips_when_under_threshold() -> None:
 
 
 @pytest.mark.asyncio
-async def test_context_compactor_falls_back_on_summary_error() -> None:
+async def test_context_compactor_uses_provider_prompt_tokens_when_available() -> None:
+    async def summarize(_messages):
+        return "Provider usage crossed the active-context limit."
+
+    compactor = ContextCompactor(
+        policy=ContextCompactionPolicy(
+            enabled=True,
+            max_prompt_tokens=120_000,
+            compact_at_tokens=80_000,
+            retained_user_message_tokens=40,
+        ),
+        summarizer=summarize,
+    )
+    messages = [{"role": "user", "content": "short"}]
+
+    result = await compactor.compact_if_needed(
+        messages,
+        provider_input=messages,
+        provider_prompt_tokens=90_000,
+        run_id="run-provider-usage",
+    )
+
+    assert result.checkpoint is not None
+
+
+@pytest.mark.asyncio
+async def test_context_compactor_fails_closed_on_summary_error() -> None:
     async def summarize(_messages):
         raise RuntimeError("summarizer down")
 
@@ -176,14 +281,12 @@ async def test_context_compactor_falls_back_on_summary_error() -> None:
     )
     messages = [{"role": "user", "content": "expensive month " * 20}]
 
-    result = await compactor.compact_if_needed(
-        messages,
-        provider_input=[*messages, {"role": "user", "content": "budget"}],
-        run_id="run-compact",
-    )
-
-    assert result.messages == messages
-    assert result.checkpoint is None
+    with pytest.raises(ContextCompactionLimitError, match="token threshold"):
+        await compactor.compact_if_needed(
+            messages,
+            provider_input=[*messages, {"role": "user", "content": "budget"}],
+            run_id="run-compact",
+        )
 
 
 @pytest.mark.asyncio
@@ -201,7 +304,7 @@ async def test_compactor_fails_safe_when_summary_error_exceeds_hard_limit() -> N
         summarizer=summarize,
     )
 
-    with pytest.raises(ContextCompactionLimitError, match="hard prompt limit"):
+    with pytest.raises(ContextCompactionLimitError, match="token threshold"):
         await compactor.compact_if_needed(
             [{"role": "user", "content": "expensive month " * 20}],
             provider_input=[
@@ -260,3 +363,81 @@ async def test_large_tool_output_triggers_from_exact_provider_input() -> None:
     assert result.checkpoint is not None
     assert result.input_budget.estimated_tokens > 1_000
     assert summarized == [messages]
+
+
+@pytest.mark.asyncio
+async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+
+    class _Transaction:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *_args):
+            return None
+
+    class _Connection:
+        def transaction(self):
+            return _Transaction()
+
+        async def fetchrow(self, _query, *_args):
+            order.append("durable_frontier")
+            return {"frontier_index": 1}
+
+    connection = _Connection()
+
+    class _Memory:
+        @asynccontextmanager
+        async def _connection(self):
+            yield connection
+
+    async def _append_checkpoint(_self, conn, **_kwargs):
+        assert conn is connection
+        order.append("context_checkpoint")
+        return [object()]
+
+    from vestry.runtime import chat_run_events
+
+    monkeypatch.setattr(
+        chat_run_events.ChatRunEventStore,
+        "append_context_checkpoint_on_connection",
+        _append_checkpoint,
+    )
+
+    checkpoint = IntentFrontierCheckpoint(
+        run_id="run-atomic",
+        session_id="session-atomic",
+        user_id="user-atomic",
+        actor="user-atomic",
+        query="continue",
+        provider="xai",
+        provider_model="grok-test",
+        runtime_metadata={},
+        frontier_index=1,
+        next_input=[{"role": "user", "content": "continue"}],
+    )
+    context_checkpoint = ContextCheckpointItem(
+        message="summary",
+        replacement_history=[
+            response_item_from_message(
+                role="user",
+                content="summary",
+                run_id="run-atomic",
+            )
+        ],
+        original_item_count=2,
+        reason="token_budget",
+        trigger="auto",
+        created_for_run_id="run-atomic",
+    )
+
+    saved = await DurableIntentCheckpointStore(memory=_Memory()).save(
+        checkpoint,
+        lease_id="00000000-0000-0000-0000-000000000001",
+        context_checkpoint=context_checkpoint,
+    )
+
+    assert saved is True
+    assert order == ["durable_frontier", "context_checkpoint"]

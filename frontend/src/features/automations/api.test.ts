@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getUnreadAutomationRunCount, listAutomationRuns } from './api'
+import { getAutomationRunPreview, getUnreadAutomationRunCount, listAutomationRuns } from './api'
 
 const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
 
@@ -113,5 +113,30 @@ describe('automation unread count', () => {
     expect(apiMocks.customFetch).toHaveBeenCalledWith('/automation-runs/unread-count', {
       method: 'GET',
     })
+  })
+})
+
+describe('automation run preview', () => {
+  beforeEach(() => apiMocks.customFetch.mockReset())
+
+  it('uses the verified AnswerDocument text from the run session', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      {
+        id: 'interaction-1',
+        response_summary: 'Fallback summary',
+        document: { plain_text: 'Verified automation output.' },
+        created_at: '2026-07-27T00:01:00Z',
+      },
+    ])
+
+    await expect(getAutomationRunPreview('session-1')).resolves.toEqual({
+      interaction_id: 'interaction-1',
+      summary: 'Verified automation output.',
+      created_at: '2026-07-27T00:01:00Z',
+    })
+    expect(apiMocks.customFetch).toHaveBeenCalledWith(
+      '/agents/sessions/session-1/history?limit=1',
+      { method: 'GET' }
+    )
   })
 })

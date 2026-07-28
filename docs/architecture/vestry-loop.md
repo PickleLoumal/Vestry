@@ -32,6 +32,31 @@ priority order:
 The migration reuses ownership and lifecycle semantics. It does not copy source
 syntax or introduce a compatibility facade around the previous graph.
 
+### Context compaction parity
+
+Context compaction is pinned separately to OpenAI Codex revision
+[`95637f70`](https://github.com/openai/codex/tree/95637f7056835fea66bdd0044414af480fc0fd74).
+The Python implementation is a semantic port of these exact source contracts:
+
+- [`compact.rs`](https://github.com/openai/codex/blob/95637f7056835fea66bdd0044414af480fc0fd74/codex-rs/core/src/compact.rs):
+  the compaction prompt and summary prefix, newest-first user-message
+  retention, first-boundary middle truncation, previous-summary filtering, and
+  summary-last replacement history.
+- [`compact_remote.rs`](https://github.com/openai/codex/blob/95637f7056835fea66bdd0044414af480fc0fd74/codex-rs/core/src/compact_remote.rs):
+  newest contiguous function-output rewriting with the fixed context-window
+  truncation marker.
+- [`context_window.rs`](https://github.com/openai/codex/blob/95637f7056835fea66bdd0044414af480fc0fd74/codex-rs/core/src/session/context_window.rs):
+  provider-reported active-context usage takes precedence over a local prompt
+  estimate, while the configured hard context limit remains independent.
+- [`utils/string/src/truncate.rs`](https://github.com/openai/codex/blob/95637f7056835fea66bdd0044414af480fc0fd74/codex-rs/utils/string/src/truncate.rs):
+  `ceil(UTF-8 bytes / 4)` token estimation and UTF-8-safe middle truncation.
+
+Vestry adds only its product-owned boundaries: the immutable financial system
+contract and Evidence catalog are re-injected as canonical context; an
+unpaired pending provider item prevents chain reset; and the private durable
+frontier plus public context checkpoint commit in one database transaction.
+Already-committed tool outputs are not copied into the replacement prompt.
+
 ## Runtime ownership
 
 ```text
@@ -85,13 +110,17 @@ explicit service and is bypassed only by a fail-closed direct route.
    and are semantically deduplicated.
 8. **Terminal barrier.** The terminal and canonical rollout commit precede
    subscriber delivery. No event may be emitted after a terminal.
-9. **Verification before answer publication.** Draft text may be previewed, but
-   the canonical `AnswerDocumentEvent` is published only after deterministic
-   attribution verification and proposal-anchor validation. Later post-hoc
-   verification resolves the exact Generation-time proof closure from each
-   cited evidence item's origin run and call; it never assumes every proof
-   belongs to the answer's current interaction and never copies an older proof
-   forward.
+9. **Verification annotates; it does not suppress an answer.** Draft text may
+   be previewed, and every non-blank draft is published as one canonical
+   `AnswerDocumentEvent`. Deterministic attribution verification lowers the
+   affected claim confidence and emits explicit flags; compiler or verifier
+   outages use the same typed answer adapter with an unverified fallback.
+   Proposal anchors are reconciled against the complete server-owned proposal
+   contract before publication, so missing, duplicate, or hallucinated anchors
+   cannot fail the turn. Later post-hoc verification resolves the exact
+   Generation-time proof closure from each cited evidence item's origin run and
+   call; it never assumes every proof belongs to the answer's current
+   interaction and never copies an older proof forward.
 10. **Post-terminal work is explicit.** Title generation, memory extraction,
     and shadow evaluation are registered in a durable accounting manifest only
     after the public terminal is durable. The manifest is sealed before any job

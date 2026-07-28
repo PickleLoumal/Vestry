@@ -361,16 +361,26 @@ def _count_source_check(
                 ),
             )
     normalized_keys = [str(value).strip() for value in raw_values]
-    if any(not value for value in normalized_keys) or len(set(normalized_keys)) != len(
-        normalized_keys
-    ):
+    aggregation = str(
+        item.metadata.get("count_source_aggregation") or "records"
+    ).strip()
+    if any(not value for value in normalized_keys):
         return _check(
-            "COUNT_SOURCE_DUPLICATE_KEYS",
+            "COUNT_SOURCE_INVALID_KEYS",
             "failed",
-            "The count source frontier contains empty or duplicate record keys.",
+            "The count source frontier contains an empty value.",
         )
+    if aggregation == "distinct":
+        recomputed = Decimal(len(set(normalized_keys)))
+    else:
+        if len(set(normalized_keys)) != len(normalized_keys):
+            return _check(
+                "COUNT_SOURCE_DUPLICATE_KEYS",
+                "failed",
+                "The count source frontier contains duplicate record keys.",
+            )
+        recomputed = Decimal(len(normalized_keys))
     expected = item.quantity.decimal_value if item.quantity is not None else None
-    recomputed = Decimal(len(normalized_keys))
     matches = expected == recomputed
     return _check(
         "COUNT_SOURCE_RECOMPUTED" if matches else "COUNT_SOURCE_MISMATCH",

@@ -11,11 +11,11 @@ from vestry.attribution.contracts import (
     CanonicalQuantity,
     EvidenceDraft,
 )
+from vestry.attribution.validation import AttributionValidationReport
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.execution import (
     AnswerVerifier,
     _answer_with_validation_issues,
-    _is_fatal_attribution_issue,
     _retrieved_profile_quantity_evidence,
 )
 from vestry.runtime.loop.models import (
@@ -25,6 +25,7 @@ from vestry.runtime.loop.models import (
 )
 from vestry.runtime.providers.contracts import (
     ProviderCapabilities,
+    ProviderClientProtocol,
     ProviderName,
     ResolvedProvider,
 )
@@ -48,14 +49,26 @@ class _Client:
         return None
 
 
+class _RecordingClient(_Client):
+    def __init__(self, output_text: str) -> None:
+        self.output_text = output_text
+        self.calls: list[dict[str, object]] = []
+
+    async def create(self, **kwargs: object) -> object:
+        self.calls.append(kwargs)
+        return {"output_text": self.output_text}
+
+
 def _context(
     run_id: str,
     *,
+    client: ProviderClientProtocol | None = None,
     retrieval: RetrievalState | None = None,
+    query: str = "Check the answer",
 ) -> TurnExecutionContext:
     request = TurnRequest(
         run_id=run_id,
-        query="Check the answer",
+        query=query,
         provider=ProviderName.XAI,
         session_id="session-verification",
     )
@@ -64,7 +77,7 @@ def _context(
         provider=ResolvedProvider(
             name=ProviderName.XAI,
             model="grok-test",
-            client=_Client(),
+            client=client or _Client(),
             capabilities=ProviderCapabilities(
                 supports_request_metadata=True,
                 supports_reasoning_encryption=False,
@@ -122,32 +135,6 @@ def test_validation_issue_merge_preserves_sentence_citation_links() -> None:
     }
     assert updated.attribution.sentence_spans == answer.attribution.sentence_spans
     assert updated.attribution.issues == issues
-
-
-def test_verification_taxonomy_keeps_only_integrity_errors_fatal() -> None:
-    assert _is_fatal_attribution_issue(
-        AttributionIssue(
-            code="SOURCE_VALUE_HASH_MISMATCH",
-            severity="error",
-            message="Canonical source value changed.",
-        )
-    )
-    assert not _is_fatal_attribution_issue(
-        AttributionIssue(
-            code="QUANTITY_UNIT_MISMATCH",
-            severity="error",
-            message="Display unit needs claim-local review.",
-            evidence_id="evidence-1",
-        )
-    )
-    assert not _is_fatal_attribution_issue(
-        AttributionIssue(
-            code="FORMULA_QUANTITY_IDENTITY_MISMATCH",
-            severity="error",
-            message="One derived claim has incompatible quantity identities.",
-            evidence_id="evidence-formula",
-        )
-    )
 
 
 def test_retrieved_profile_quantities_become_current_turn_evidence() -> None:
@@ -212,6 +199,200 @@ async def test_answer_verifier_delivers_a_flagged_answer_without_emitting() -> N
 
 
 @pytest.mark.asyncio
+async def test_answer_verifier_delivers_integrity_errors_as_low_confidence_flags() -> (
+    None
+):
+    class _IntegrityIssueGuardian:
+        def validate(self, answer):
+            claim_id = answer.attribution.claims[0].claim_id
+            return AttributionValidationReport(
+                is_valid=False,
+                issues=(
+                    AttributionIssue(
+                        code="SOURCE_VALUE_HASH_MISMATCH",
+                        severity="error",
+                        message="Canonical source value changed.",
+                        claim_id=claim_id,
+                    ),
+                ),
+                checked_claim_count=1,
+                checked_mention_count=0,
+                checked_formula_count=0,
+                checked_citation_group_count=0,
+            )
+
+    context = _context("run-integrity-flag")
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown="The current balance requires review.",
+        draft_visibility="user",
+        attribution_snapshot=snapshot,
+    )
+
+    result = await AnswerVerifier(guardian_agent=_IntegrityIssueGuardian())(
+        context,
+        agent,
+    )
+
+    assert result.record.status == "flagged"
+    assert result.answer.document.plain_text == agent.draft_markdown
+    assert result.answer.attribution.assessments[0].status == "unverifiable"
+    assert result.answer.attribution.assessments[0].confidence == 0
+    assert result.answer.attribution.assessments[0].reason_codes == (
+        "SEMANTIC_CHECK_PENDING",
+        "SOURCE_VALUE_HASH_MISMATCH",
+    )
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_preserves_visible_text_when_compile_degrades() -> None:
+    context = _context("run-compile-degraded")
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown=(
+            "The financial brief remains visible.\n\n"
+            "[proposal:unknown-group] trailing explanation"
+        ),
+        draft_visibility="user",
+        attribution_snapshot=snapshot,
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert result.record.status == "flagged"
+    assert "The financial brief remains visible." in result.answer.document.plain_text
+    assert "trailing explanation" in result.answer.document.plain_text
+    assert "[proposal:" not in result.answer.document.plain_text
+    assert "ATTRIBUTION_COMPILATION_DEGRADED" in {
+        issue.code for issue in result.answer.attribution.issues
+    }
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_preserves_answer_when_guardian_is_unavailable() -> None:
+    class _UnavailableGuardian:
+        def validate(self, _answer):
+            raise RuntimeError("guardian unavailable")
+
+    context = _context("run-guardian-unavailable")
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown="The balance is HKD 1,000.00.",
+        draft_visibility="user",
+        attribution_snapshot=snapshot,
+    )
+
+    result = await AnswerVerifier(guardian_agent=_UnavailableGuardian())(
+        context,
+        agent,
+    )
+
+    assert result.record.status == "flagged"
+    assert result.answer.document.plain_text == agent.draft_markdown
+    assert result.answer.attribution.assessments[0].status == "unverifiable"
+    assert result.answer.attribution.assessments[0].confidence == 0
+    assert "VERIFICATION_UNAVAILABLE" in {
+        issue.code for issue in result.answer.attribution.issues
+    }
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_preserves_full_answer_for_strict_authoring_defects() -> (
+    None
+):
+    client = _RecordingClient("must not replace the original answer")
+    context = _context(
+        "run-strict-attribution",
+        client=client,
+        query="严格走 evidence 链路，每一个数字都必须有来源，包括计算公式。",  # noqa: RUF001
+    )
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    ).freeze()
+    draft = " / ".join(f"record {index}" for index in range(1, 11))
+    agent = AgentOutcome(
+        draft_markdown=draft,
+        draft_visibility="user",
+        attribution_snapshot=snapshot,
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert result.record.status == "flagged"
+    assert result.answer.document.plain_text == draft
+    assert all(
+        f"record {index}" in result.answer.document.plain_text for index in range(1, 11)
+    )
+    assert client.calls == []
+    assert {issue.code for issue in result.answer.attribution.issues} == {
+        "BARE_QUANTITY"
+    }
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_repairs_contextual_omitted_value_without_retry() -> None:
+    run_id = "run-strict-placeholder"
+    attribution_run = AttributionRun.open(
+        run_id=run_id,
+        session_id="session-verification",
+    )
+    handle = attribution_run.ingest_tool_result(
+        call_id="call-ledger",
+        tool_name="ledger_transactions_query",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Kiona Birdie dinner amount",
+                display_value="HKD 1,000.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("1000.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="items.0.amount",
+            ),
+        ),
+    )[0]
+    client = _RecordingClient(
+        f"Kiona Birdie 晚餐金额：[value:{handle.alias}]。"  # noqa: RUF001
+    )
+    context = _context(
+        run_id,
+        client=client,
+        query="严格走 evidence citation 链路，金额不能使用占位符。",  # noqa: RUF001
+    )
+    agent = AgentOutcome(
+        draft_markdown="Kiona Birdie 晚餐金额为…。",
+        draft_visibility="user",
+        attribution_snapshot=attribution_run.freeze(),
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert client.calls == []
+    assert result.record.status == "passed"
+    assert result.answer.document.plain_text == (
+        "Kiona Birdie 晚餐金额为HKD 1,000.00。"
+    )
+    assert "OMITTED_EXACT_VALUE_PLACEHOLDER" not in {
+        issue.code for issue in result.answer.attribution.issues
+    }
+
+
+@pytest.mark.asyncio
 async def test_answer_verifier_binds_unique_qwen_style_budget_values() -> None:
     context = _context("run-qwen-budget-values")
     attribution_run = AttributionRun.open(
@@ -270,8 +451,7 @@ async def test_answer_verifier_binds_unique_qwen_style_budget_values() -> None:
     )
     agent = AgentOutcome(
         draft_markdown=(
-            "本月预算 HKD 20,000.00, 已花 HKD 21,634.26, "
-            "整体使用率 108.17%。"
+            "本月预算 HKD 20,000.00, 已花 HKD 21,634.26, 整体使用率 108.17%。"
         ),
         draft_visibility="user",
         attribution_snapshot=attribution_run.freeze(),

@@ -36,10 +36,12 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from vestry.logging import get_logger
+from vestry.runtime.transcript_items import AttributionFrontierItem
 
 if TYPE_CHECKING:
     import asyncpg
 
+    from vestry.attribution.contracts import AttributionRunSnapshot
     from vestry.infrastructure.rag.memory import MemoryService
     from vestry.runtime.contracts import (
         RunCompletedEvent,
@@ -58,6 +60,9 @@ ITEM_KIND_EMITTED_EVENT = "emitted_event"
 # Model-visible response items and compaction checkpoints share this rollout.
 ITEM_KIND_RESPONSE_ITEM = "response_item"
 ITEM_KIND_CONTEXT_CHECKPOINT = "context_checkpoint"
+# Private Evidence state paired atomically with a successful terminal. It is
+# consumed by ContextAssembler but never projected into provider input or UI replay.
+ITEM_KIND_ATTRIBUTION_FRONTIER = "attribution_frontier"
 
 # Documentation/typing aid: maps the local ``item_kind`` discriminator onto
 # the Codex ``RolloutItem`` variant it mirrors. Keeps the superset contract
@@ -66,6 +71,7 @@ CODEX_ROLLOUT_ITEM_KINDS: Final[dict[str, str]] = {
     ITEM_KIND_EMITTED_EVENT: "EventMsg",
     ITEM_KIND_RESPONSE_ITEM: "ResponseItem",
     ITEM_KIND_CONTEXT_CHECKPOINT: "Compacted",
+    ITEM_KIND_ATTRIBUTION_FRONTIER: "CrossTurnEvidence",
 }
 
 # Kinds that participate in transcript / rollout reconstruction, in the order
@@ -75,6 +81,7 @@ TRANSCRIPT_ITEM_KINDS: Final[tuple[str, ...]] = (
     ITEM_KIND_EMITTED_EVENT,
     ITEM_KIND_RESPONSE_ITEM,
     ITEM_KIND_CONTEXT_CHECKPOINT,
+    ITEM_KIND_ATTRIBUTION_FRONTIER,
 )
 
 # Terminal runtime event names used by cold-recovery to detect whether a run
@@ -232,8 +239,23 @@ class ChatRunEventStore:
         if terminal_name not in TERMINAL_RUNTIME_EVENTS:
             raise ValueError("commit_terminal requires a terminal runtime event")
         item_payloads = [self._event_payload(item) for item in items]
+        attribution_frontier: AttributionRunSnapshot | None = getattr(
+            terminal,
+            "attribution_frontier",
+            None,
+        )
         if terminal_name == "run_failed" and item_payloads:
             raise ValueError("run_failed cannot commit completed response items")
+        frontier_payload = (
+            AttributionFrontierItem(
+                run_id=run_id,
+                snapshot=attribution_frontier,
+            ).model_dump(mode="json")
+            if attribution_frontier is not None
+            else None
+        )
+        if terminal_name == "run_failed" and frontier_payload is not None:
+            raise ValueError("run_failed cannot commit an attribution frontier")
 
         async with self._memory._connection() as conn, conn.transaction():
             await self._lock_run_lifecycle(conn, run_id=run_id)
@@ -252,6 +274,11 @@ class ChatRunEventStore:
                     run_id=run_id,
                     item_kind=ITEM_KIND_RESPONSE_ITEM,
                 )
+                existing_frontiers = await self._records_for_kind_on_connection(
+                    conn,
+                    run_id=run_id,
+                    item_kind=ITEM_KIND_ATTRIBUTION_FRONTIER,
+                )
                 if (
                     existing.session_id != session_id
                     or existing.user_id != user_id
@@ -262,6 +289,8 @@ class ChatRunEventStore:
                         for record in existing_items
                     )
                     or [record.event for record in existing_items] != item_payloads
+                    or [record.event for record in existing_frontiers]
+                    != ([frontier_payload] if frontier_payload is not None else [])
                 ):
                     raise ChatRunTerminalInvariantError(
                         f"run {run_id!r} already owns a different terminal commit"
@@ -292,6 +321,22 @@ class ChatRunEventStore:
                     )
                 records.extend(response_records)
 
+            if frontier_payload is not None:
+                frontier_records = await self._append_payloads_on_connection(
+                    conn,
+                    run_id=run_id,
+                    session_id=session_id,
+                    user_id=user_id,
+                    item_kind=ITEM_KIND_ATTRIBUTION_FRONTIER,
+                    payloads=[frontier_payload],
+                    seqs=[0],
+                )
+                if len(frontier_records) != 1:
+                    raise ChatRunEventInvariantError(
+                        "terminal attribution-frontier insert was incomplete"
+                    )
+                records.extend(frontier_records)
+
             terminal_records = await self._append_payloads_on_connection(
                 conn,
                 run_id=run_id,
@@ -318,39 +363,75 @@ class ChatRunEventStore:
     ) -> list[ChatRunEventRecord]:
         """Persist a compaction checkpoint with replacement history."""
 
+        async with self._memory._connection() as conn, conn.transaction():
+            records = await self.append_context_checkpoint_on_connection(
+                conn,
+                run_id=run_id,
+                session_id=session_id,
+                checkpoint=checkpoint,
+                user_id=user_id,
+            )
+        return records
+
+    async def append_context_checkpoint_on_connection(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        run_id: str,
+        session_id: str,
+        checkpoint: ContextCheckpointItem,
+        user_id: str | None = None,
+    ) -> list[ChatRunEventRecord]:
+        """Append a checkpoint inside the caller's existing transaction."""
+
         if checkpoint.created_for_run_id != run_id:
             raise ValueError(
                 "checkpoint.created_for_run_id must match "
                 "append_context_checkpoint.run_id"
             )
 
-        async with self._memory._connection() as conn, conn.transaction():
-            await self._lock_run_lifecycle(conn, run_id=run_id)
-            await self._raise_if_terminal(
-                conn,
-                run_id=run_id,
-                session_id=session_id,
-                user_id=user_id,
-                operation="append a context checkpoint",
+        await self._lock_run_lifecycle(conn, run_id=run_id)
+        await self._raise_if_terminal(
+            conn,
+            run_id=run_id,
+            session_id=session_id,
+            user_id=user_id,
+            operation="append a context checkpoint",
+        )
+        payload = self._event_payload(checkpoint)
+        existing_records = await self._records_for_kind_on_connection(
+            conn,
+            run_id=run_id,
+            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
+        )
+        existing = next(
+            (
+                record
+                for record in reversed(existing_records)
+                if record.event == payload
+            ),
+            None,
+        )
+        if existing is not None:
+            return [existing]
+        start = await self._next_item_kind_seq_on_connection(
+            conn,
+            run_id=run_id,
+            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
+        )
+        records = await self._append_payloads_on_connection(
+            conn,
+            run_id=run_id,
+            session_id=session_id,
+            user_id=user_id,
+            item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
+            payloads=[payload],
+            seqs=[start],
+        )
+        if len(records) != 1:
+            raise ChatRunEventInvariantError(
+                "context-checkpoint append did not commit exactly once"
             )
-            start = await self._next_item_kind_seq_on_connection(
-                conn,
-                run_id=run_id,
-                item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
-            )
-            records = await self._append_payloads_on_connection(
-                conn,
-                run_id=run_id,
-                session_id=session_id,
-                user_id=user_id,
-                item_kind=ITEM_KIND_CONTEXT_CHECKPOINT,
-                payloads=[self._event_payload(checkpoint)],
-                seqs=[start],
-            )
-            if len(records) != 1:
-                raise ChatRunEventInvariantError(
-                    "context-checkpoint append did not commit exactly once"
-                )
         return records
 
     @staticmethod
@@ -768,6 +849,7 @@ class ChatRunEventStore:
 
 __all__ = [
     "CODEX_ROLLOUT_ITEM_KINDS",
+    "ITEM_KIND_ATTRIBUTION_FRONTIER",
     "ITEM_KIND_CONTEXT_CHECKPOINT",
     "ITEM_KIND_EMITTED_EVENT",
     "ITEM_KIND_RESPONSE_ITEM",

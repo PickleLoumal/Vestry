@@ -7,6 +7,9 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+_LEGACY_SCOPE_FINGERPRINT_LENGTH = 24
+_SHA256_HEX_LENGTH = hashlib.sha256().digest_size * 2
+
 
 def canonical_scope_payload(scope: Mapping[str, Any]) -> dict[str, Any]:
     """Return the exact JSON object whose identity is fingerprinted."""
@@ -73,8 +76,16 @@ def formula_scope_payload(
     for scope in scopes:
         payload = canonical_scope_payload(scope)
         fingerprint = str(scope.get("scope_fingerprint") or "").strip()
-        expected = scope_fingerprint(payload)
-        if not fingerprint or fingerprint != expected:
+        if len(fingerprint) not in {
+            _LEGACY_SCOPE_FINGERPRINT_LENGTH,
+            _SHA256_HEX_LENGTH,
+        }:
+            raise ValueError("formula input scope fingerprint is invalid")
+        expected = scope_fingerprint(
+            payload,
+            digest_length=len(fingerprint),
+        )
+        if fingerprint != expected:
             raise ValueError("formula input scope fingerprint is invalid")
         unique.setdefault(fingerprint, payload)
     normalized_relation = relation.strip().lower()

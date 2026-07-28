@@ -2,12 +2,15 @@ import { customFetch } from '@/shared/api'
 import type {
   Automation,
   AutomationAttempt,
+  AutomationAvatarDefinition,
   AutomationExecutionConfig,
   AutomationGrant,
   AutomationGrantInference,
   AutomationGrantInferenceInput,
   AutomationMemory,
+  AutomationMeta,
   AutomationRun,
+  AutomationRunPreview,
   AutomationRunStatus,
   AutomationSkill,
   AutomationStatus,
@@ -138,6 +141,30 @@ function normalizeExecutionConfig(value: unknown): AutomationExecutionConfig {
   }
 }
 
+function normalizeAutomationMeta(value: unknown): AutomationMeta {
+  const raw = asRecord(value)
+  const avatarRaw = asRecord(raw.avatar)
+  const colors = asStringArray(avatarRaw.colors)
+    .map((color) => color.toUpperCase())
+    .filter((color) => /^#[0-9A-F]{6}$/.test(color))
+  const avatar: AutomationAvatarDefinition | null =
+    avatarRaw.variant === 'marble' &&
+    Boolean(asString(avatarRaw.seed)) &&
+    colors.length >= 3 &&
+    colors.length <= 6
+      ? {
+          variant: 'marble',
+          seed: asString(avatarRaw.seed),
+          colors,
+        }
+      : null
+  return {
+    expert_name: asNullableString(raw.expert_name),
+    role: asNullableString(raw.role),
+    avatar,
+  }
+}
+
 function normalizeGrant(value: unknown): AutomationGrant | null {
   const raw = asRecord(value)
   const toolName = asString(raw.tool_name || raw.tool)
@@ -165,6 +192,7 @@ function normalizeAutomation(value: unknown): Automation {
     user_id: asString(raw.user_id),
     name: asString(raw.name, 'Untitled automation'),
     instruction: asString(raw.instruction),
+    meta: normalizeAutomationMeta(raw.meta),
     status,
     triggers: normalizeTriggers(raw.triggers),
     trigger_summary: asString(raw.trigger_summary),
@@ -313,6 +341,24 @@ export async function listAutomationRuns(automationId: string): Promise<Automati
     { method: 'GET' }
   )
   return listPayload(raw, ['items', 'runs']).map(normalizeAutomationRun)
+}
+
+export async function getAutomationRunPreview(
+  sessionId: string
+): Promise<AutomationRunPreview | null> {
+  const raw = await customFetch<unknown[]>(
+    `/agents/sessions/${encodeURIComponent(sessionId)}/history?limit=1`,
+    { method: 'GET' }
+  )
+  const latest = Array.isArray(raw) ? asRecord(raw.at(-1)) : {}
+  const document = asRecord(latest.document)
+  const summary = asString(document.plain_text).trim() || asString(latest.response_summary).trim()
+  if (!summary) return null
+  return {
+    interaction_id: asString(latest.id),
+    summary,
+    created_at: asString(latest.created_at),
+  }
 }
 
 export async function getAutomationMemory(automationId: string): Promise<AutomationMemory> {

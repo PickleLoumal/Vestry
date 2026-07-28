@@ -292,6 +292,143 @@ async def test_deepseek_v4_stream_replays_reasoning_and_tool_chain_exactly(
 
 
 @pytest.mark.asyncio
+async def test_deepseek_replays_exact_call_after_late_argument_fragments() -> None:
+    requests: list[dict[str, Any]] = []
+    arguments = '{"bullets":["daily brief completed"]}'
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads((await request.aread()).decode())
+        requests.append(body)
+        if len(requests) == 1:
+            chunks = [
+                {
+                    "id": "deepseek-provider-tool",
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": "call_memory",
+                                        "function": {
+                                            "name": "automation_memory_append",
+                                            "arguments": arguments,
+                                        },
+                                    }
+                                ]
+                            }
+                        }
+                    ],
+                },
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "function": {"arguments": arguments},
+                                    }
+                                ]
+                            },
+                            "finish_reason": "tool_calls",
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 8, "completion_tokens": 4},
+                },
+            ]
+        else:
+            chunks = [
+                {
+                    "id": "deepseek-provider-final",
+                    "choices": [
+                        {
+                            "delta": {"content": "Done."},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 1},
+                }
+            ]
+        content = (
+            "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+            + "data: [DONE]\n\n"
+        )
+        return httpx.Response(200, content=content.encode())
+
+    client = DeepSeekResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    tools = [
+        {
+            "type": "function",
+            "name": "automation_memory_append",
+            "parameters": {"type": "object", "properties": {}},
+        }
+    ]
+    first_events = [
+        event
+        async for event in await client.create(
+            model="deepseek-v4-flash",
+            input=[{"role": "user", "content": "Create the daily brief."}],
+            tools=tools,
+            stream=True,
+            extra_body={"provider_options": {"thinking": True}},
+        )
+    ]
+
+    tool_calls = [
+        event for event in first_events if isinstance(event, ResponseToolCall)
+    ]
+    assert [(call.call_id, call.arguments) for call in tool_calls] == [
+        ("call_memory", arguments)
+    ]
+    first_completed = next(
+        event for event in first_events if isinstance(event, ResponseCompleted)
+    )
+    checkpoint = first_completed.continuation_state
+    assert checkpoint is not None
+    assert checkpoint["messages"][-1]["tool_calls"] == [
+        {
+            "id": "call_memory",
+            "type": "function",
+            "function": {
+                "name": "automation_memory_append",
+                "arguments": arguments,
+            },
+        }
+    ]
+
+    resumed_events = [
+        event
+        async for event in await client.create(
+            model="deepseek-v4-flash",
+            input=[
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_memory",
+                    "output": '{"memory_status":"staged"}',
+                }
+            ],
+            previous_response_id=first_completed.response_id,
+            continuation_state=checkpoint,
+            tools=tools,
+            stream=True,
+            extra_body={"provider_options": {"thinking": True}},
+        )
+    ]
+    assert requests[1]["messages"][-2:] == [
+        checkpoint["messages"][-1],
+        {
+            "role": "tool",
+            "tool_call_id": "call_memory",
+            "content": '{"memory_status":"staged"}',
+        },
+    ]
+    assert any(isinstance(event, ResponseCompleted) for event in resumed_events)
+    await client.close()
+
+
+@pytest.mark.asyncio
 async def test_deepseek_recovers_streamed_dsml_tool_call_and_replays_it() -> None:
     requests: list[dict[str, Any]] = []
     double_fullwidth_pipe = "\uff5c" * 2

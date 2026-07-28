@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 from decimal import Decimal
-from types import SimpleNamespace
+
+import pytest
 
 from vestry.agents.guardian import GuardianAgent
 from vestry.attribution import AnswerAttributor, AttributionRun
@@ -11,8 +13,18 @@ from vestry.attribution.contracts import (
     EvidenceDerivationInput,
     EvidenceDraft,
 )
-from vestry.runtime.chat_run_events import ITEM_KIND_EMITTED_EVENT
-from vestry.runtime.loop.execution import _attribution_snapshots_from_rollout
+from vestry.runtime.chat_run_events import (
+    ITEM_KIND_ATTRIBUTION_FRONTIER,
+    ITEM_KIND_EMITTED_EVENT,
+    ITEM_KIND_RESPONSE_ITEM,
+    ChatRunEventRecord,
+)
+from vestry.runtime.loop.context_assembly import ChatRunEventsTranscriptStore
+from vestry.runtime.transcript_items import (
+    response_item_from_function_call,
+    response_item_from_function_call_output,
+    response_item_from_message,
+)
 
 
 def _hkd(value: str) -> CanonicalQuantity:
@@ -24,7 +36,7 @@ def _hkd(value: str) -> CanonicalQuantity:
     )
 
 
-def test_completed_graph_replay_restores_handles_and_formula_dependencies() -> None:
+def test_model_visible_tool_aliases_and_cross_turn_frontier_stay_identical() -> None:
     origin = AttributionRun.open(run_id="run-origin", session_id="session-a")
     handles = origin.ingest_tool_result(
         call_id="call-1",
@@ -67,34 +79,147 @@ def test_completed_graph_replay_restores_handles_and_formula_dependencies() -> N
         raw_markdown=f"Double assets are [value:{handles[1].alias}].",
         evidence=origin.freeze(),
     )
+    rollout_items = (
+        response_item_from_message(
+            role="user",
+            content="Show the calculation.",
+            run_id="run-origin",
+        ),
+        response_item_from_function_call(
+            call_id="call-1",
+            wire_tool_name="quant",
+            effective_tool_name="quant",
+            tool_ref="fn:quant",
+            arguments="{}",
+            run_id="run-origin",
+        ),
+        response_item_from_function_call_output(
+            call_id="call-1",
+            output=json.dumps(
+                {
+                    "evidence": [
+                        {
+                            "alias": handle.alias,
+                            "display_value": handle.display_value,
+                        }
+                        for handle in handles
+                    ]
+                }
+            ),
+            run_id="run-origin",
+        ),
+        response_item_from_message(
+            role="assistant",
+            content=completed.document.plain_text,
+            phase="final_answer",
+            run_id="run-origin",
+        ),
+    )
+    response_records = tuple(
+        ChatRunEventRecord(
+            global_seq=index + 1,
+            run_id="run-origin",
+            session_id="session-a",
+            user_id="user-a",
+            seq=index,
+            item_kind=ITEM_KIND_RESPONSE_ITEM,
+            event=item.model_dump(mode="json", exclude_none=True),
+        )
+        for index, item in enumerate(rollout_items)
+    )
     records = (
-        SimpleNamespace(
+        *response_records,
+        ChatRunEventRecord(
+            global_seq=5,
+            run_id="run-origin",
+            session_id="session-a",
+            user_id="user-a",
+            seq=0,
+            item_kind=ITEM_KIND_ATTRIBUTION_FRONTIER,
+            event={
+                "type": "attribution_frontier",
+                "run_id": "run-origin",
+                "snapshot": origin.freeze().model_dump(mode="json"),
+            },
+        ),
+        ChatRunEventRecord(
+            global_seq=6,
+            run_id="run-origin",
+            session_id="session-a",
+            user_id="user-a",
+            seq=0,
             item_kind=ITEM_KIND_EMITTED_EVENT,
             event={
                 "event": "run_completed",
                 "output": {
+                    "document": completed.document.model_dump(mode="json"),
                     "attribution": completed.attribution.model_dump(mode="json")
                 },
             },
         ),
     )
 
-    (replayed,) = _attribution_snapshots_from_rollout(records)
+    store = ChatRunEventsTranscriptStore(records=records)
+    history_json = json.dumps(store.history_messages())
+    (replayed,) = store.attribution_snapshots_for_replay()
+    legacy_store = ChatRunEventsTranscriptStore(
+        records=tuple(
+            record
+            for record in records
+            if record.item_kind != ITEM_KIND_ATTRIBUTION_FRONTIER
+        )
+    )
+    legacy_history_json = json.dumps(legacy_store.history_messages())
+    (legacy_replayed,) = legacy_store.attribution_snapshots_for_replay()
     target = AttributionRun.open(run_id="run-target", session_id="session-a")
     imported = target.import_snapshot(
         replayed,
-        evidence_ids=(handles[1].evidence_id,),
+        evidence_ids=tuple(item.evidence_id for item in replayed.evidence),
     )
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Still [value:{imported[0].alias}].",
+        raw_markdown=f"Still [value:{imported[1].alias}].",
         evidence=target.freeze(),
     )
 
+    assert all(handle.alias in history_json for handle in handles)
+    assert all(handle.alias not in legacy_history_json for handle in handles)
+    assert {item.label for item in legacy_replayed.evidence} == {
+        "Assets",
+        "Double assets",
+    }
     assert {item.label for item in completed.attribution.evidence} == {
         "Assets",
         "Double assets",
     }
-    assert len(replayed.handles) == 2
+    assert {item.label for item in replayed.evidence} == {
+        "Assets",
+        "Double assets",
+        "Unused balance",
+    }
+    assert len(replayed.handles) == 3
     assert len(replayed.formulas) == 1
-    assert len(target.freeze().evidence) == 2
+    assert len(target.freeze().evidence) == 3
     assert GuardianAgent().validate(answer).is_valid is True
+
+    mismatched_frontier = ChatRunEventRecord(
+        global_seq=5,
+        run_id="run-origin",
+        session_id="session-a",
+        user_id="user-a",
+        seq=0,
+        item_kind=ITEM_KIND_ATTRIBUTION_FRONTIER,
+        event={
+            "type": "attribution_frontier",
+            "run_id": "different-run",
+            "snapshot": origin.freeze().model_dump(mode="json"),
+        },
+    )
+    mismatched_store = ChatRunEventsTranscriptStore(
+        records=(
+            *response_records,
+            mismatched_frontier,
+            records[-1],
+        )
+    )
+    with pytest.raises(ValueError, match="frontier run identity mismatch"):
+        mismatched_store.attribution_snapshots_for_replay()

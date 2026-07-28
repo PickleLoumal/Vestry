@@ -111,6 +111,7 @@ def _automation_from_row(row: Any) -> Automation:
         instruction=str(row["instruction"]),
         status=AutomationStatus(str(row["status"])),
         triggers=_json_object(row["triggers"]),
+        meta=_json_object(row["meta"]),
         execution_config=_json_object(row["execution_config"]),
         grants=_json_array(row["grants"]),
         version=int(row["version"]),
@@ -207,13 +208,13 @@ class PostgresAutomationStore:
                 """
                 INSERT INTO memory.automations (
                     id, user_id, name, instruction, status,
-                    triggers, execution_config, grants, version, next_run_at,
-                    consecutive_failures, pause_reason, event_cursor_at,
-                    created_at, updated_at
+                    triggers, meta, execution_config, grants, version,
+                    next_run_at, consecutive_failures, pause_reason,
+                    event_cursor_at, created_at, updated_at
                 ) VALUES (
                     $1, $2, $3, $4, $5,
-                    $6::jsonb, $7::jsonb, $8::jsonb, $9, $10,
-                    $11, $12, $13, $14, $15
+                    $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10,
+                    $11, $12, $13, $14, $15, $16
                 )
                 RETURNING *
                 """,
@@ -223,6 +224,7 @@ class PostgresAutomationStore:
                 automation.instruction,
                 str(automation.status),
                 json.dumps(automation.triggers),
+                json.dumps(automation.meta),
                 json.dumps(automation.execution_config),
                 json.dumps(list(automation.grants)),
                 automation.version,
@@ -280,14 +282,15 @@ class PostgresAutomationStore:
                     instruction = $4,
                     status = $5,
                     triggers = $6::jsonb,
-                    execution_config = $7::jsonb,
-                    grants = $8::jsonb,
-                    version = $9,
-                    next_run_at = $10,
-                    consecutive_failures = $11,
-                    pause_reason = $12,
-                    event_cursor_at = $13,
-                    updated_at = $14
+                    meta = $7::jsonb,
+                    execution_config = $8::jsonb,
+                    grants = $9::jsonb,
+                    version = $10,
+                    next_run_at = $11,
+                    consecutive_failures = $12,
+                    pause_reason = $13,
+                    event_cursor_at = $14,
+                    updated_at = $15
                 WHERE id = $1 AND user_id = $2
                 RETURNING *
                 """,
@@ -297,6 +300,7 @@ class PostgresAutomationStore:
                 automation.instruction,
                 str(automation.status),
                 json.dumps(automation.triggers),
+                json.dumps(automation.meta),
                 json.dumps(automation.execution_config),
                 json.dumps(list(automation.grants)),
                 automation.version,

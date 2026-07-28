@@ -12,6 +12,7 @@ from typing import Annotated, Literal, TypeAlias
 
 from pydantic import Field, TypeAdapter
 
+from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.runtime.contracts import PreservedText, RuntimeModel
 
 ModelMessageRole = Literal["system", "user", "assistant"]
@@ -78,6 +79,14 @@ class ContextCheckpointItem(RuntimeModel):
     reason: str = Field(min_length=1)
     trigger: str = Field(min_length=1)
     created_for_run_id: str = Field(min_length=1)
+
+
+class AttributionFrontierItem(RuntimeModel):
+    """Private cross-turn Evidence frontier for one completed tool run."""
+
+    type: Literal["attribution_frontier"] = "attribution_frontier"
+    run_id: str = Field(min_length=1)
+    snapshot: AttributionRunSnapshot
 
 
 def response_item_from_message(
@@ -213,6 +222,7 @@ def provider_input_from_response_items(
 
 
 __all__ = [
+    "AttributionFrontierItem",
     "ContextCheckpointItem",
     "ModelFunctionCallItem",
     "ModelFunctionCallOutputItem",

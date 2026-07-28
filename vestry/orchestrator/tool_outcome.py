@@ -83,12 +83,23 @@ class ToolOutcomeAdapter:
         closed and remains on the normal model-synthesis path.
         """
 
-        if (
-            tool_def is None
-            or tool_def.display.interaction_kind != "proposal"
-            or not isinstance(output, dict)
-            or output.get("error") is True
-        ):
+        if tool_def is None or tool_def.display.interaction_kind != "proposal":
+            return None
+        group_id = ToolOutcomeAdapter.server_owned_proposal_group_id(output)
+        if group_id is None:
+            return None
+        return proposal_anchor(group_id)
+
+    @staticmethod
+    def server_owned_proposal_group_id(output: Any) -> str | None:
+        """Return the proposal identity only from the complete render contract.
+
+        A generic ``proposal`` or ``proposal_group`` field is data, not proof that
+        an answer-body interaction exists.  The server-owned answer part and token
+        must agree before finalization or model-loop closeout may rely on it.
+        """
+
+        if not isinstance(output, dict) or output.get("error") is True:
             return None
         answer_part = output.get("answer_part")
         proposal_group = output.get("proposal_group")
@@ -114,7 +125,7 @@ class ToolOutcomeAdapter:
             return None
         if answer_token != expected_token:
             return None
-        return answer_token
+        return part_group_id
 
 
 __all__ = ["ToolOutcomeAdapter"]

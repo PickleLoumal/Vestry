@@ -7,8 +7,10 @@ from pathlib import Path
 
 import pytest
 
+import vestry.prompts.registry as prompt_registry
 from vestry.prompts import (
     PromptAssembler,
+    PromptRegistryError,
     PromptTemplateError,
     UnknownPromptError,
     get_prompt,
@@ -56,6 +58,29 @@ class TestPromptRegistry:
     def test_unknown_prompt_id_fails_for_runtime_loading(self) -> None:
         with pytest.raises(UnknownPromptError):
             get_prompt("nonexistent/prompt")
+
+    def test_manifest_rejects_prompt_source_outside_registry_root(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        prompts_root = tmp_path / "prompts"
+        prompts_root.mkdir()
+        (tmp_path / "secret.txt").write_text("sensitive", encoding="utf-8")
+        monkeypatch.setattr(prompt_registry, "PROMPTS_ROOT", prompts_root)
+
+        with pytest.raises(PromptRegistryError, match="must stay within"):
+            prompt_registry._manifest_from_raw(
+                {
+                    "id": "test/escaped",
+                    "purpose": "test",
+                    "owner": "test",
+                    "agent": "test",
+                    "source": "../secret.txt",
+                    "runtime_entrypoint": "test.prompt",
+                    "status": "active",
+                }
+            )
 
     def test_strategist_prompt_separates_visible_progress_from_reasoning(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")

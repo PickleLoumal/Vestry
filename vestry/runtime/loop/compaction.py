@@ -20,11 +20,33 @@ from vestry.runtime.transcript_items import (
 
 logger = get_logger(__name__)
 
-SUMMARY_PREFIX = "Conversation summary:"
+_APPROX_BYTES_PER_TOKEN = 4
+CONTEXT_WINDOW_TRUNCATED_OUTPUT_MESSAGE = (
+    "Output exceeded the available model context and was truncated"
+)
+SUMMARIZATION_PROMPT = (
+    "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff "
+    "summary for another LLM that will resume the task.\n\n"
+    "Include:\n"
+    "- Current progress and key decisions made\n"
+    "- Important context, constraints, or user preferences\n"
+    "- What remains to be done (clear next steps)\n"
+    "- Any critical data, examples, or references needed to continue\n\n"
+    "Be concise, structured, and focused on helping the next LLM seamlessly "
+    "continue the work.\n"
+)
+SUMMARY_PREFIX = (
+    "Another language model started to solve this problem and produced a summary "
+    "of its thinking process. You also have access to the state of the tools that "
+    "were used by that language model. Use this to build on the work that has "
+    "already been done and avoid duplicating work. Here is the summary produced "
+    "by the other language model, use the information in this summary to assist "
+    "with your own analysis:"
+)
 
 
 class ContextCompactionLimitError(RuntimeError):
-    """History could not be compacted safely before the provider hard limit."""
+    """History could not be compacted safely after its trigger threshold."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +73,47 @@ def estimate_provider_input_budget(
     """Measure the full provider payload, including tool arguments and outputs."""
 
     return ContextBudget.capture(provider_input)
+
+
+def trim_function_call_outputs_to_fit_context_window(
+    provider_input: Sequence[Mapping[str, Any]],
+    *,
+    context_window_tokens: int,
+) -> list[dict[str, Any]]:
+    """Port Codex's remote-compaction overflow rewrite.
+
+    Starting from the newest item, contiguous function-call outputs are
+    replaced with Codex's fixed marker until the estimated history fits. The
+    scan stops at the first non-output item, matching
+    ``trim_function_call_history_to_fit_context_window`` exactly.
+
+    Source: openai/codex@95637f7056835fea66bdd0044414af480fc0fd74
+    ``codex-rs/core/src/compact_remote.rs``.
+    """
+
+    items = [dict(item) for item in provider_input]
+    limit = max(0, int(context_window_tokens))
+    item_tokens = [
+        estimate_provider_input_budget([item]).estimated_tokens for item in items
+    ]
+    estimated_tokens = sum(item_tokens)
+    rewritten_reversed: list[dict[str, Any]] = []
+
+    for item, tokens in reversed(list(zip(items, item_tokens, strict=True))):
+        if estimated_tokens <= limit:
+            break
+        if item.get("type") != "function_call_output":
+            break
+        rewritten = dict(item)
+        rewritten["output"] = CONTEXT_WINDOW_TRUNCATED_OUTPUT_MESSAGE
+        rewritten_tokens = estimate_provider_input_budget([rewritten]).estimated_tokens
+        estimated_tokens = max(0, estimated_tokens - tokens + rewritten_tokens)
+        rewritten_reversed.append(rewritten)
+
+    if not rewritten_reversed:
+        return items
+    retained_count = len(items) - len(rewritten_reversed)
+    return [*items[:retained_count], *reversed(rewritten_reversed)]
 
 
 def _turn_state_digest() -> str:
@@ -90,12 +153,62 @@ def _turn_state_digest() -> str:
 
 def _summary_message(summary_text: str) -> str:
     summary = summary_text.strip() or "(no summary available)"
-    if not summary.startswith(SUMMARY_PREFIX):
-        summary = f"{SUMMARY_PREFIX}\n{summary}"
+    summary = f"{SUMMARY_PREFIX}\n{summary}"
     digest = _turn_state_digest()
     if digest:
         summary = f"{summary}\n\n{digest}"
     return summary
+
+
+def _truncate_middle_with_token_budget(text: str, max_tokens: int) -> str:
+    """Port Codex's UTF-8-safe middle truncation for retained messages.
+
+    Source: openai/codex@95637f7056835fea66bdd0044414af480fc0fd74
+    ``codex-rs/utils/string/src/truncate.rs``.
+    """
+
+    if not text:
+        return ""
+    token_budget = max(0, int(max_tokens))
+    max_bytes = token_budget * _APPROX_BYTES_PER_TOKEN
+    total_bytes = len(text.encode("utf-8"))
+    if token_budget > 0 and total_bytes <= max_bytes:
+        return text
+    if max_bytes == 0:
+        removed_tokens = (
+            total_bytes + _APPROX_BYTES_PER_TOKEN - 1
+        ) // _APPROX_BYTES_PER_TOKEN
+        return f"…{removed_tokens} tokens truncated…"
+
+    left_budget = max_bytes // 2
+    right_budget = max_bytes - left_budget
+    prefix_chars: list[str] = []
+    prefix_bytes = 0
+    for char in text:
+        char_bytes = len(char.encode("utf-8"))
+        if prefix_bytes + char_bytes > left_budget:
+            break
+        prefix_chars.append(char)
+        prefix_bytes += char_bytes
+
+    suffix_chars: list[str] = []
+    suffix_bytes = 0
+    for char in reversed(text):
+        char_bytes = len(char.encode("utf-8"))
+        if suffix_bytes + char_bytes > right_budget:
+            break
+        suffix_chars.append(char)
+        suffix_bytes += char_bytes
+    suffix_chars.reverse()
+
+    removed_tokens = (
+        max(0, total_bytes - max_bytes) + _APPROX_BYTES_PER_TOKEN - 1
+    ) // _APPROX_BYTES_PER_TOKEN
+    return (
+        "".join(prefix_chars)
+        + f"…{removed_tokens} tokens truncated…"
+        + "".join(suffix_chars)
+    )
 
 
 def build_compacted_history(
@@ -110,18 +223,24 @@ def build_compacted_history(
     selected_user_messages: list[str] = []
     remaining = max(0, int(max_user_message_tokens))
     for message in reversed(messages):
+        if remaining <= 0:
+            break
         if message.get("role") != "user":
             continue
         raw_content = message.get("content")
         content = raw_content.strip() if isinstance(raw_content, str) else ""
         if not content:
             continue
-        tokens = approximate_token_count(content)
-        if tokens > remaining:
+        if content.startswith(f"{SUMMARY_PREFIX}\n"):
             continue
-        selected_user_messages.append(content)
-        remaining -= tokens
-        if remaining <= 0:
+        tokens = approximate_token_count(content)
+        if tokens <= remaining:
+            selected_user_messages.append(content)
+            remaining = max(0, remaining - tokens)
+        else:
+            selected_user_messages.append(
+                _truncate_middle_with_token_budget(content, remaining)
+            )
             break
 
     selected_user_messages.reverse()
@@ -154,12 +273,17 @@ class ContextCompactor:
         messages: Sequence[Mapping[str, Any]],
         *,
         provider_input: Sequence[Mapping[str, Any]],
+        provider_prompt_tokens: int | None = None,
         run_id: str,
     ) -> ContextCompactionResult:
         """Compact when the exact serialized provider input reaches policy limits."""
 
         history = [dict(message) for message in messages]
         budget = estimate_provider_input_budget(provider_input)
+        active_context_tokens = max(
+            budget.estimated_tokens,
+            max(0, int(provider_prompt_tokens or 0)),
+        )
         if not self._policy.enabled:
             return ContextCompactionResult(messages=history, input_budget=budget)
 
@@ -167,7 +291,7 @@ class ContextCompactor:
             int(self._policy.max_prompt_tokens),
             int(self._policy.compact_at_tokens),
         )
-        if budget.estimated_tokens < threshold:
+        if active_context_tokens < threshold:
             return ContextCompactionResult(messages=history, input_budget=budget)
 
         try:
@@ -176,15 +300,14 @@ class ContextCompactor:
             logger.warning(
                 "context_compaction_summary_failed",
                 run_id=run_id,
+                active_context_tokens=active_context_tokens,
                 estimated_tokens=budget.estimated_tokens,
                 input_sha256=budget.input_sha256,
                 error=str(exc),
             )
-            if budget.estimated_tokens >= int(self._policy.max_prompt_tokens):
-                raise ContextCompactionLimitError(
-                    "Context compaction failed after the hard prompt limit was reached"
-                ) from exc
-            return ContextCompactionResult(messages=history, input_budget=budget)
+            raise ContextCompactionLimitError(
+                "Context compaction failed after the token threshold was reached"
+            ) from exc
 
         replacement_history = build_compacted_history(
             history,
@@ -193,7 +316,7 @@ class ContextCompactor:
             created_for_run_id=run_id,
         )
         checkpoint = ContextCheckpointItem(
-            message=_summary_message(summary),
+            message=replacement_history[-1].content,
             replacement_history=replacement_history,
             original_item_count=len(history),
             reason="token_budget",
@@ -226,6 +349,9 @@ def policy_from_settings(settings: Any) -> ContextCompactionPolicy:
 
 
 __all__ = [
+    "CONTEXT_WINDOW_TRUNCATED_OUTPUT_MESSAGE",
+    "SUMMARIZATION_PROMPT",
+    "SUMMARY_PREFIX",
     "ContextCompactionLimitError",
     "ContextCompactionPolicy",
     "ContextCompactionResult",
@@ -233,4 +359,5 @@ __all__ = [
     "build_compacted_history",
     "estimate_provider_input_budget",
     "policy_from_settings",
+    "trim_function_call_outputs_to_fit_context_window",
 ]

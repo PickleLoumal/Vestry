@@ -1,10 +1,6 @@
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { compareMonthlySnapshots } from '@/components/dashboard/NetWorthTrendChart'
 import type { Goal } from '@/components/goals/api'
-import {
-  aggregateSavingsGoalKpi,
-  savingsGoalKpiUnavailableText,
-} from '@/components/goals/savingsTotals'
 import { useTransactionSummary } from '@/components/transactions/api'
 import { getComparisonSummaryParams } from '@/components/transactions/periodRange'
 import { MetricCard } from '@/components/ui/MetricCard'
@@ -15,11 +11,10 @@ import type { QuantReport } from '@/shared/api/types'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { ArrowDownIcon, ArrowUpIcon } from '@radix-ui/react-icons'
 import { type ReactNode, useMemo } from 'react'
-import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 
 const KPI_TICKS = 40
 const KPI_TICK_INDICES = Array.from({ length: KPI_TICKS }, (_, tick) => tick)
-const KPI_LOADING_CARD_KEYS = ['net-wealth', 'total-savings', 'income', 'expenses'] as const
+const KPI_LOADING_CARD_KEYS = ['net-wealth', 'runway', 'income', 'expenses'] as const
 
 /** All KPI currency figures: always two decimal places (Quant display SSOT). */
 const KPI_MONEY_FMT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
@@ -370,7 +365,6 @@ export function buildExpenseKpiBlock(
   reportingCurrency: string
 ): ExpenseKpiBlock {
   const metrics = report?.metrics
-  const nw = metrics?.net_worth
   const cf = [...(metrics?.cash_flow ?? [])].sort((a, b) => a.period.localeCompare(b.period))
   const last = cf[cf.length - 1]
   const prev = cf[cf.length - 2]
@@ -692,7 +686,6 @@ export function OverviewKpiRow({
   report,
   isLoading,
   reportingCurrency,
-  savingsGoals,
   startDate,
   endDate,
   className,
@@ -729,11 +722,6 @@ export function OverviewKpiRow({
     const metrics = report?.metrics
     const nw = metrics?.net_worth
     const snaps = [...(metrics?.monthly_snapshots ?? [])].sort(compareMonthlySnapshots)
-    const { savingsTotal, savingsTargetTotal, unavailableReason } = aggregateSavingsGoalKpi(
-      savingsGoals,
-      reportingCurrency
-    )
-
     const balance = nw?.net_worth ?? 0
     const prevSnap = snaps[snaps.length - 2]?.net_worth
     const momBalance = momCompare(balance, prevSnap, false)
@@ -743,22 +731,18 @@ export function OverviewKpiRow({
     const expense = summaryData?.expense ?? 0
     const momIncome = momCompare(income, priorSummaryData?.income, false)
     const momExpense = momCompare(expense, priorSummaryData?.expense, true)
-    const momSavings: MomDisplay = { mode: 'dash' }
 
     return {
       currency: reportingCurrency ?? '',
       balance,
       income,
       expense,
-      savings: savingsTotal,
-      savingsTargetTotal,
-      savingsUnavailableText: savingsGoalKpiUnavailableText(unavailableReason),
+      runway: metrics?.survival_runway,
       momBalance,
       momIncome,
       momExpense,
-      momSavings,
     }
-  }, [priorSummaryData, report, reportingCurrency, savingsGoals, summaryData])
+  }, [priorSummaryData, report, reportingCurrency, summaryData])
 
   if (
     isLoading ||
@@ -794,19 +778,8 @@ export function OverviewKpiRow({
       mom: model.momBalance,
     },
     {
-      title: 'Total savings',
-      amount: model.savings,
-      mom: model.momSavings,
-      savingsDetail:
-        model.savings !== null && model.savingsTargetTotal !== null && model.savingsTargetTotal > 0
-          ? {
-              saved: model.savings,
-              goal: model.savingsTargetTotal,
-              currency: model.currency,
-              pct: (model.savings / model.savingsTargetTotal) * 100,
-            }
-          : undefined,
-      unavailableText: model.savingsUnavailableText,
+      title: 'Runway',
+      runway: model.runway,
     },
     {
       title: 'Income',
@@ -831,39 +804,41 @@ export function OverviewKpiRow({
       )}
     >
       {cards.map((c) => {
-        const unavailableText = 'unavailableText' in c ? c.unavailableText : null
+        const isRunway = 'runway' in c
+        const runway = isRunway ? c.runway : null
+        const runwayValue =
+          runway?.state === 'not_depleting'
+            ? 'Stable'
+            : runway?.state === 'beyond_horizon' && runway.horizon_months != null
+              ? `${runway.horizon_months.toFixed(1)}+ months`
+              : runway?.months != null
+                ? `${runway.months.toFixed(1)} months`
+                : '—'
         return (
           <MetricCard
             key={c.title}
             layout="kpi"
             label={c.title}
             labelClassName="vestry-type-small quant-overview-title"
-            className="relative"
+            className="relative shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.055),0_8px_18px_-14px_rgba(0,0,0,0.13)]"
           >
-            <p className="vestry-type-money text-foreground">
-              {c.amount === null ? (
-                <span aria-label={unavailableText ?? 'Total unavailable'}>—</span>
+            <p
+              className={cn(
+                'vestry-type-money text-foreground',
+                isRunway && 'flex h-10 items-center'
+              )}
+            >
+              {isRunway ? (
+                <span className="tabular-nums">{runwayValue}</span>
+              ) : c.amount === null ? (
+                <span aria-label="Total unavailable">—</span>
               ) : (
                 <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
               )}
             </p>
             <div className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
-              {unavailableText ? (
-                <span className="text-muted-foreground">{unavailableText}</span>
-              ) : 'savingsDetail' in c && c.savingsDetail ? (
-                <>
-                  <span
-                    className={cn(
-                      'tabular-nums',
-                      c.savingsDetail.pct >= 100 ? 'text-emerald-600' : 'text-foreground'
-                    )}
-                  >
-                    {c.savingsDetail.pct.toFixed(1)}%
-                  </span>
-                  <span className="text-muted-foreground">
-                    {c.savingsDetail.pct >= 100 ? ' complete' : ' toward goal'}
-                  </span>
-                </>
+              {isRunway ? (
+                <span className="text-muted-foreground">{runway?.status || 'Unavailable'}</span>
               ) : (
                 <KpiMomRow
                   mom={c.mom}

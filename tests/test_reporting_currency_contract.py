@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import date
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
 from vestry.ledger.currencies import is_supported_currency, normalize_currency_code
 from vestry.ledger.models import LedgerModel
-from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.ledger.repositories import ledger as ledger_repository_module
+from vestry.ledger.repositories.ledger import (
+    LedgerContextMismatchError,
+    LedgerRepository,
+)
 from vestry.presentation.schemas.accounts import AccountCreateRequest
 from vestry.presentation.schemas.installments import InstallmentCreateRequest
 from vestry.presentation.schemas.ledgers import LedgerCreateRequest, LedgerResponse
@@ -79,6 +85,73 @@ async def test_ledger_repository_serializes_reporting_currency() -> None:
 
     assert repo._to_dict(row)["reporting_currency"] == "EUR"
     assert "base_currency" not in repo._to_dict(row)
+
+
+@pytest.mark.asyncio
+async def test_reporting_context_reads_exact_existing_ledger_without_creation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger_id = uuid4()
+    row = SimpleNamespace(id=ledger_id, reporting_currency="hkd")
+
+    class _Session:
+        async def scalar(self, _query: object) -> object:
+            return row
+
+    @asynccontextmanager
+    async def _session_scope():
+        yield _Session()
+
+    monkeypatch.setattr(
+        ledger_repository_module,
+        "session_scope",
+        _session_scope,
+    )
+
+    context = await LedgerRepository(
+        ledger_id=str(ledger_id),
+        owner_user_id="user-1",
+    ).find_existing_reporting_context()
+
+    assert context is not None
+    assert context.ledger_id == str(ledger_id)
+    assert context.reporting_currency == "HKD"
+
+
+@pytest.mark.asyncio
+async def test_reporting_context_never_falls_back_from_explicit_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Session:
+        async def scalar(self, _query: object) -> None:
+            return None
+
+    @asynccontextmanager
+    async def _session_scope():
+        yield _Session()
+
+    monkeypatch.setattr(
+        ledger_repository_module,
+        "session_scope",
+        _session_scope,
+    )
+
+    with pytest.raises(LedgerContextMismatchError, match="is unavailable"):
+        await LedgerRepository(
+            ledger_id=str(uuid4()),
+            owner_user_id="user-1",
+        ).find_existing_reporting_context()
+    with pytest.raises(LedgerContextMismatchError, match="is invalid"):
+        await LedgerRepository(
+            ledger_id="not-a-ledger-id",
+            owner_user_id="user-1",
+        ).find_existing_reporting_context()
+    assert (
+        await LedgerRepository(
+            owner_user_id="user-1",
+        ).find_existing_reporting_context()
+        is None
+    )
 
 
 def test_transaction_response_requires_reporting_currency_for_row_display() -> None:

@@ -8,13 +8,17 @@ from decimal import Decimal, InvalidOperation
 
 _CURRENCY = (
     r"HKD|USD|CNY|RMB|EUR|GBP|JPY|INR|SGD|TWD|AUD|CAD|HK\$|US\$|"
-    r"[$¥€£₹]|港元|港幣|港币|人民币|人民幣|美元|美金|日元|日圓"
+    r"(?-i:[A-Z]{3})(?![A-Za-z])|[$¥€£₹]|港元|港幣|港币|人民币|人民幣|"
+    r"美元|美金|日元|日圓"
 )
 _NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _MAGNITUDE = r"(?:[kKmM](?![A-Za-z])|万|萬)"
 _SUFFIX = r"%|months?|years?|days?|weeks?|个月|個月|年|天|周|週"
 _VISIBLE_QUANTITY_RE = re.compile(
-    rf"(?<![\w.])(?P<currency>(?:{_CURRENCY}))?\s*"
+    # Chinese financial prose commonly joins the label and number without a
+    # space (for example, ``预算16000``). Block ASCII identifier fragments,
+    # while allowing an adjacent CJK label.
+    rf"(?<![A-Za-z0-9_.])(?P<currency>(?:{_CURRENCY}))?\s*"
     rf"(?P<sign>[-−])?(?P<number>{_NUMBER})\s*"  # noqa: RUF001
     rf"(?P<magnitude>(?:{_MAGNITUDE}))?\s*"
     rf"(?:(?P<suffix>(?:{_SUFFIX}))"
@@ -26,6 +30,11 @@ _CALENDAR_TOKEN_RE = re.compile(
     r"\d{4}-(?:0?[1-9]|1[0-2])(?:-(?:0?[1-9]|[12]\d|3[01]))?"
     r"|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])(?:/\d{2,4})?"
     r")(?!\d)"
+)
+_CARD_LAST4_TOKEN_RE = re.compile(
+    r"(?:尾号|末四位|last\s*4|ending(?:\s+in)?|[•·*]{2,})"
+    r"\s*[:\uFF1A#-]?\s*\d{4}(?!\d)",
+    re.IGNORECASE,
 )
 _UNIT_ALIASES = {
     "%": "percent",
@@ -79,13 +88,15 @@ class ParsedVisibleQuantity:
 
 def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
     quantities: list[ParsedVisibleQuantity] = []
-    calendar_spans = tuple(
-        (match.start(), match.end()) for match in _CALENDAR_TOKEN_RE.finditer(text)
+    non_quantity_spans = tuple(
+        (match.start(), match.end())
+        for pattern in (_CALENDAR_TOKEN_RE, _CARD_LAST4_TOKEN_RE)
+        for match in pattern.finditer(text)
     )
     for match in _VISIBLE_QUANTITY_RE.finditer(text):
         if any(
-            match.start() < calendar_end and match.end() > calendar_start
-            for calendar_start, calendar_end in calendar_spans
+            match.start() < protected_end and match.end() > protected_start
+            for protected_start, protected_end in non_quantity_spans
         ):
             continue
         surface = match.group(0).strip()

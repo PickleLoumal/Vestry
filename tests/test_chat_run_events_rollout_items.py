@@ -8,8 +8,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributionGraphSnapshot,
+    AttributionRunSnapshot,
+)
 from vestry.runtime.chat_run_events import (
+    ITEM_KIND_ATTRIBUTION_FRONTIER,
     ITEM_KIND_CONTEXT_CHECKPOINT,
     ITEM_KIND_EMITTED_EVENT,
     ITEM_KIND_RESPONSE_ITEM,
@@ -244,6 +249,36 @@ async def test_append_context_checkpoint_rejects_run_mismatch() -> None:
 
 
 @pytest.mark.asyncio
+async def test_append_context_checkpoint_is_idempotent_for_same_replacement() -> None:
+    memory = _FakeMemory()
+    store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
+    checkpoint = ContextCheckpointItem(
+        message="Summary",
+        replacement_history=[
+            response_item_from_message(role="user", content="kept", run_id="r2")
+        ],
+        original_item_count=6,
+        reason="token_budget",
+        trigger="auto",
+        created_for_run_id="run-compact",
+    )
+
+    first = await store.append_context_checkpoint(
+        run_id="run-compact",
+        session_id="session-1",
+        checkpoint=checkpoint,
+    )
+    second = await store.append_context_checkpoint(
+        run_id="run-compact",
+        session_id="session-1",
+        checkpoint=checkpoint,
+    )
+
+    assert second == first
+    assert len(memory.conn.rows) == 1
+
+
+@pytest.mark.asyncio
 async def test_commit_terminal_commits_items_before_terminal_atomically() -> (
     None
 ):
@@ -262,6 +297,10 @@ async def test_commit_terminal_commits_items_before_terminal_atomically() -> (
         run_id="run-1",
         sequence=9,
         output=_run_output("a1", run_id="run-1", duration_ms=12),
+        attribution_frontier=AttributionRunSnapshot(
+            run_id="run-1",
+            session_id="session-1",
+        ),
     )
 
     records = await store.commit_terminal(
@@ -275,9 +314,10 @@ async def test_commit_terminal_commits_items_before_terminal_atomically() -> (
     assert [record.item_kind for record in records] == [
         ITEM_KIND_RESPONSE_ITEM,
         ITEM_KIND_RESPONSE_ITEM,
+        ITEM_KIND_ATTRIBUTION_FRONTIER,
         ITEM_KIND_EMITTED_EVENT,
     ]
-    assert [record.global_seq for record in records] == [1, 2, 3]
+    assert [record.global_seq for record in records] == [1, 2, 3, 4]
     assert records[-1].event["event"] == "run_completed"
     assert memory.conn.execute_calls
     assert "pg_advisory_xact_lock" in memory.conn.execute_calls[0][0]
@@ -356,6 +396,7 @@ async def test_read_session_rollout_forwards_active_run_ids() -> None:
             ITEM_KIND_EMITTED_EVENT,
             ITEM_KIND_RESPONSE_ITEM,
             ITEM_KIND_CONTEXT_CHECKPOINT,
+            ITEM_KIND_ATTRIBUTION_FRONTIER,
         ),
         run_ids=("run-main", "run-live"),
         user_id="user-1",

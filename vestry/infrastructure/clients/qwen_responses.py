@@ -36,6 +36,9 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseTextDelta,
     ResponseToolCall,
 )
+from vestry.infrastructure.clients.streaming_tool_calls import (
+    StreamingToolCallBuffers,
+)
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import resolve_provider_api_key
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
@@ -143,105 +146,6 @@ class _QwenConversationState:
         ):
             raise ValueError("Qwen continuation state is missing messages")
         return cls(messages=copy.deepcopy(messages))
-
-
-@dataclass
-class _ToolCallAccumulator:
-    call_id: str = ""
-    name: str = ""
-    arguments: str = ""
-    emitted: bool = False
-
-
-@dataclass
-class _ToolCallBuffers:
-    by_index: dict[int, _ToolCallAccumulator] = field(default_factory=dict)
-
-    def apply_delta(self, raw_tool_call: Mapping[str, Any]) -> None:
-        raw_index = raw_tool_call.get("index")
-        index = raw_index if isinstance(raw_index, int) else 0
-        buffer = self.by_index.setdefault(index, _ToolCallAccumulator())
-        call_id = raw_tool_call.get("id")
-        if isinstance(call_id, str) and call_id:
-            buffer.call_id = call_id
-        function = raw_tool_call.get("function")
-        if not isinstance(function, Mapping):
-            return
-        name = function.get("name")
-        if isinstance(name, str) and name:
-            buffer.name = name
-        arguments = function.get("arguments")
-        if isinstance(arguments, str) and arguments:
-            buffer.arguments += arguments
-
-    def pop_completed(
-        self,
-        *,
-        max_tool_calls: int | None,
-        allowed_tool_names: frozenset[str] | None = None,
-    ) -> list[tuple[str, str, str]]:
-        completed: list[tuple[str, str, str]] = []
-        for index in sorted(self.by_index):
-            if max_tool_calls is not None and len(completed) >= max_tool_calls:
-                break
-            buffer = self.by_index[index]
-            if (
-                buffer.emitted
-                or not buffer.call_id
-                or not buffer.name
-                or not buffer.arguments.strip()
-            ):
-                continue
-            if (
-                allowed_tool_names is not None
-                and buffer.name not in allowed_tool_names
-            ):
-                continue
-            try:
-                arguments = json.loads(buffer.arguments)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(arguments, dict):
-                continue
-            buffer.emitted = True
-            completed.append((buffer.call_id, buffer.name, buffer.arguments))
-        return completed
-
-    def assistant_tool_calls(
-        self,
-        *,
-        emitted_only: bool = False,
-        allowed_tool_names: frozenset[str] | None = None,
-    ) -> list[dict[str, Any]]:
-        calls: list[dict[str, Any]] = []
-        for index in sorted(self.by_index):
-            buffer = self.by_index[index]
-            if emitted_only and not buffer.emitted:
-                continue
-            if not buffer.call_id or not buffer.name:
-                continue
-            if (
-                allowed_tool_names is not None
-                and buffer.name not in allowed_tool_names
-            ):
-                continue
-            try:
-                arguments = json.loads(buffer.arguments or "{}")
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(arguments, dict):
-                continue
-            calls.append(
-                {
-                    "id": buffer.call_id,
-                    "type": "function",
-                    "function": {
-                        "name": buffer.name,
-                        "arguments": buffer.arguments or "{}",
-                    },
-                }
-            )
-        return calls
 
 
 @dataclass(frozen=True, slots=True)
@@ -1108,7 +1012,7 @@ class QwenResponsesClient:
         assistant_reasoning = ""
         assistant_reasoning_field: str | None = None
         reasoning_started = False
-        tool_buffers = _ToolCallBuffers()
+        tool_buffers = StreamingToolCallBuffers()
         allowed_tool_names = frozenset(
             name
             for tool in tools or ()
@@ -1268,7 +1172,7 @@ class QwenResponsesClient:
             assistant_content += content_chunk
             yield ResponseTextDelta(text=content_chunk)
 
-        native_tool_calls = tool_buffers.assistant_tool_calls(
+        native_tool_calls = tool_buffers.assistant_tool_calls_openai(
             allowed_tool_names=allowed_tool_names
         )
         pending_recovered = _merge_recovered_tool_calls(
@@ -1343,7 +1247,7 @@ class QwenResponsesClient:
             assistant_message[
                 assistant_reasoning_field or "reasoning"
             ] = assistant_reasoning
-        assistant_tool_calls = tool_buffers.assistant_tool_calls(
+        assistant_tool_calls = tool_buffers.assistant_tool_calls_openai(
             emitted_only=True,
             allowed_tool_names=allowed_tool_names,
         )

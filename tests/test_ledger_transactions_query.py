@@ -86,6 +86,7 @@ class _TransactionRepository:
                 for record_key in selection.selected_record_keys
             ),
             record_keys=selection.record_keys,
+            record_dates=selection.record_dates,
             source_revision=selection.source_revision,
             start_index=selection.start_index,
             next_record_id=selection.next_record_id,
@@ -117,6 +118,7 @@ class _CanonicalTransactionRepository:
             ledger_id="ledger-test",
             rows=tuple(self.rows[: request.limit]),
             record_keys=tuple(row.id for row in self.rows),
+            record_dates=tuple(row.date.isoformat() for row in self.rows),
             source_revision="a" * 64,
             start_index=0,
             next_record_id=(
@@ -234,6 +236,86 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
     assert transport["metadata"]["raw_fields"] == output["items"][2]
     assert transport["metadata"]["raw_fields_binding"] == "source_record"
     assert transport["quantity"]["temporal_scope"] == "2026-07-09"
+
+
+@pytest.mark.asyncio
+async def test_transaction_query_proves_activity_dates_without_calling_them_meetings(
+) -> None:
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(
+            [
+                _transaction(
+                    transaction_id,
+                    transaction_date=date(2026, 7, day),
+                    description=f"Kiona activity {transaction_id}",
+                    amount="10.00",
+                    category_id="cat-social",
+                    category_name="社交",
+                )
+                for transaction_id, day in (
+                    ("dinner", 5),
+                    ("drinks", 5),
+                    ("movie", 12),
+                )
+            ]
+        ),
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 25),
+    )
+
+    payload = await service.query_transactions(
+        as_of=date(2026, 7, 25),
+        text_query="Kiona",
+    )
+    attached = _attach_evidence("ledger_transactions_query", payload)
+    activity_count = next(
+        item
+        for item in attached["evidence"]
+        if item["locator"] == "distinct_transaction_date_count"
+    )
+
+    assert payload["distinct_transaction_dates"] == [
+        "2026-07-05",
+        "2026-07-12",
+    ]
+    assert payload["distinct_transaction_date_count"] == 2
+    assert activity_count["metadata"]["count_source_aggregation"] == "distinct"
+    draft = EvidenceDraft.model_validate_json(json.dumps(activity_count))
+    run = AttributionRun.open(
+        run_id="run-activity-days",
+        session_id="session-activity-days",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-activity-days",
+        tool_name="ledger_transactions_query",
+        drafts=(draft,),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"账本中有 [value:{handle.alias}] 个交易活动日期。",
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-activity-days",
+        user_id="user-activity-days",
+        session_id="session-activity-days",
+        run_id="run-activity-days",
+        call_id="call-activity-days",
+        tool_name="ledger_transactions_query",
+        arguments={"as_of": "2026-07-25", "text_query": "Kiona"},
+        payload=payload,
+        ledger_id="ledger-test",
+    )
+
+    verified = verify_answer_snapshot(
+        answer,
+        interaction_id="run-activity-days",
+        source_snapshots=(snapshot,),
+    )
+
+    assert verified.status == "passed"
+    assert "COUNT_SOURCE_RECOMPUTED" in {
+        check.code for check in verified.evidence[0].checks
+    }
 
 
 @pytest.mark.asyncio
@@ -856,6 +938,8 @@ def test_transaction_query_projection_keeps_only_alias_owned_quantities() -> Non
         {
             "tool_name": "ledger_transactions_query",
             "matched_count": 4,
+            "distinct_transaction_dates": ["2026-07-07"],
+            "distinct_transaction_date_count": 1,
             "returned_count": 4,
             "query_scope": {"text_query": "Lydia"},
             "items": [
@@ -882,6 +966,13 @@ def test_transaction_query_projection_keeps_only_alias_owned_quantities() -> Non
                     },
                     "item": {"locator": "items.0.amount"},
                 },
+                {
+                    "handle": {
+                        "alias": "e_activity_days",
+                        "display_value": "1",
+                    },
+                    "item": {"locator": "distinct_transaction_date_count"},
+                },
             ],
         }
     )
@@ -895,4 +986,9 @@ def test_transaction_query_projection_keeps_only_alias_owned_quantities() -> Non
         "alias": "e_amount",
         "value": "HKD 118.00",
     }
+    assert projected["activity_dates"]["count"] == {
+        "alias": "e_activity_days",
+        "value": "1",
+    }
+    assert "not proven meetings" in projected["activity_dates"]["semantics"]
     assert "returned_count" not in projected

@@ -34,6 +34,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { createAutomationAvatarDefinition } from './avatar'
 import {
   useAutomationSkills,
   useAutomationToolCapabilities,
@@ -56,6 +57,8 @@ type AutomationFormDialogProps = {
 
 type FormState = {
   name: string
+  expertName: string
+  role: string
   instruction: string
   triggerMode: 'schedule' | 'advanced'
   scheduleKind: AutomationSchedule['kind']
@@ -150,6 +153,8 @@ function formFromAutomation(automation: Automation | null, profileTimezone: stri
   const timezone = profileTimezone
   return {
     name: automation?.name ?? '',
+    expertName: automation?.meta?.expert_name ?? automation?.name ?? '',
+    role: automation?.meta?.role ?? (automation ? 'Vestry expert' : ''),
     instruction: automation?.instruction ?? '',
     triggerMode: automation && schedule === null ? 'advanced' : 'schedule',
     scheduleKind: schedule?.kind ?? 'cron',
@@ -342,9 +347,18 @@ export function AutomationFormDialog({
           ? { version: 1 as const, root: { kind: 'schedule' as const, schedule } }
           : null
     if (!triggers) return
+    const expertName = form.expertName.trim() || form.name.trim()
+    const role = form.role.trim() || 'Vestry expert'
     await onSubmit({
       name: form.name.trim(),
       instruction: form.instruction.trim(),
+      meta: {
+        expert_name: expertName,
+        role,
+        avatar:
+          automation?.meta?.avatar ??
+          createAutomationAvatarDefinition(`${expertName}:${form.name.trim()}`),
+      },
       triggers,
       execution_config: {
         options: { mode: form.modelMode },
@@ -398,6 +412,39 @@ export function AutomationFormDialog({
                       data-testid="automation-name"
                     />
                   </label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label htmlFor="automation-expert-name-input" className="block space-y-1.5">
+                      <span className="text-[12px] font-medium text-zinc-600">Expert name</span>
+                      <Input
+                        id="automation-expert-name-input"
+                        value={form.expertName}
+                        onChange={(event) =>
+                          setForm((current) => ({
+                            ...current,
+                            expertName: event.target.value,
+                          }))
+                        }
+                        placeholder="Maya"
+                        maxLength={120}
+                        className="h-10 rounded-[10px] border-zinc-200 shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+                        data-testid="automation-expert-name"
+                      />
+                    </label>
+                    <label htmlFor="automation-role-input" className="block space-y-1.5">
+                      <span className="text-[12px] font-medium text-zinc-600">Role</span>
+                      <Input
+                        id="automation-role-input"
+                        value={form.role}
+                        onChange={(event) =>
+                          setForm((current) => ({ ...current, role: event.target.value }))
+                        }
+                        placeholder="Cash-flow planner"
+                        maxLength={160}
+                        className="h-10 rounded-[10px] border-zinc-200 shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+                        data-testid="automation-role"
+                      />
+                    </label>
+                  </div>
                   <label htmlFor="automation-instruction-input" className="block space-y-1.5">
                     <span className="text-[12px] font-medium text-zinc-600">Instructions</span>
                     <Textarea

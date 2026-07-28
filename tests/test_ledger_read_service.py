@@ -73,6 +73,7 @@ class _TransactionRepo:
                 for record_key in selection.selected_record_keys
             ),
             record_keys=selection.record_keys,
+            record_dates=selection.record_dates,
             source_revision=selection.source_revision,
             start_index=selection.start_index,
             next_record_id=selection.next_record_id,

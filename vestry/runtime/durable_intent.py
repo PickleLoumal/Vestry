@@ -23,6 +23,7 @@ from vestry.runtime.contracts import (
     PreservedText,
     RuntimeModel,
 )
+from vestry.runtime.transcript_items import ContextCheckpointItem
 
 
 class IntentContractSnapshot(RuntimeModel):
@@ -282,6 +283,7 @@ class IntentFrontierState:
     response_items: tuple[dict[str, Any], ...]
     provider_prompt_tokens: int | None = None
     compacted: bool = False
+    compaction_checkpoint: ContextCheckpointItem | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,6 +292,7 @@ class IntentFrontierCompaction:
 
     next_input: list[dict[str, Any]]
     response_items: tuple[dict[str, Any], ...]
+    checkpoint: ContextCheckpointItem
 
 
 class DurableIntentCheckpointStore:
@@ -349,6 +352,7 @@ class DurableIntentCheckpointStore:
         checkpoint: IntentFrontierCheckpoint,
         *,
         lease_id: str,
+        context_checkpoint: ContextCheckpointItem | None = None,
     ) -> bool:
         """Atomically advance an admitted run owned by ``lease_id``.
 
@@ -365,7 +369,7 @@ class DurableIntentCheckpointStore:
         checkpoint_hash = stable_payload_sha256(
             checkpoint.model_dump(mode="json", exclude_none=True)
         )
-        async with self._memory._connection() as conn:
+        async with self._memory._connection() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """
                 UPDATE rag_intent_checkpoints
@@ -392,6 +396,18 @@ class DurableIntentCheckpointStore:
                 self._lease_seconds,
                 checkpoint_hash,
             )
+            if row is not None and context_checkpoint is not None:
+                from vestry.runtime.chat_run_events import ChatRunEventStore
+
+                await ChatRunEventStore(
+                    memory=self._memory
+                ).append_context_checkpoint_on_connection(
+                    conn,
+                    run_id=checkpoint.run_id,
+                    session_id=checkpoint.session_id,
+                    user_id=checkpoint.user_id,
+                    checkpoint=context_checkpoint,
+                )
         return row is not None
 
     async def seal_admission(
