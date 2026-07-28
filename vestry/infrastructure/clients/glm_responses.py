@@ -42,6 +42,9 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseTextDelta,
     ResponseToolCall,
 )
+from vestry.infrastructure.clients.streaming_tool_calls import (
+    StreamingToolCallBuffers,
+)
 from vestry.infrastructure.credit_costs import (
     ProviderUsageAttempt,
     mark_provider_usage_attempt_uncertain,
@@ -191,85 +194,9 @@ class _GLMConversationState:
 
 
 @dataclass
-class _ToolAccum:
-    call_id: str = ""
-    name: str = ""
-    arguments: str = ""
-    emitted: bool = False
-
-
-@dataclass
 class _AttemptObservation:
     provider_request_id: str
     provider_occurred_at: datetime
-
-
-@dataclass
-class _ToolBuffers:
-    by_index: dict[int, _ToolAccum] = field(default_factory=dict)
-
-    def apply_delta(self, raw_tc: Mapping[str, Any]) -> None:
-        raw_idx = raw_tc.get("index")
-        idx = raw_idx if isinstance(raw_idx, int) else 0
-        buf = self.by_index.setdefault(idx, _ToolAccum())
-
-        call_id = raw_tc.get("id")
-        if isinstance(call_id, str) and call_id:
-            buf.call_id = call_id
-
-        fn = raw_tc.get("function")
-        if not isinstance(fn, Mapping):
-            return
-        name = fn.get("name")
-        if isinstance(name, str) and name:
-            buf.name = name
-        args = fn.get("arguments")
-        if isinstance(args, str) and args:
-            buf.arguments += args
-
-    def pop_completed(
-        self, *, max_tool_calls: int | None = None
-    ) -> list[tuple[str, str, str]]:
-        out: list[tuple[str, str, str]] = []
-        for idx in sorted(self.by_index.keys()):
-            if max_tool_calls is not None and len(out) >= max_tool_calls:
-                break
-            buf = self.by_index[idx]
-            if buf.emitted or not buf.call_id or not buf.name:
-                continue
-            if not buf.arguments.strip():
-                continue
-            try:
-                parsed = json.loads(buf.arguments)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(parsed, dict):
-                continue
-            buf.emitted = True
-            out.append((buf.call_id, buf.name, buf.arguments or "{}"))
-        return out
-
-    def assistant_tool_calls_openai(self) -> list[dict[str, Any]]:
-        calls: list[dict[str, Any]] = []
-        for idx in sorted(self.by_index.keys()):
-            buf = self.by_index[idx]
-            if not buf.call_id or not buf.name:
-                continue
-            try:
-                json.loads(buf.arguments or "{}")
-            except json.JSONDecodeError:
-                continue
-            calls.append(
-                {
-                    "id": buf.call_id,
-                    "type": "function",
-                    "function": {
-                        "name": buf.name,
-                        "arguments": buf.arguments or "{}",
-                    },
-                }
-            )
-        return calls
 
 
 def _coerce_usage(raw: object | None) -> dict[str, int]:
@@ -915,7 +842,7 @@ class GLMResponsesClient:
         assistant_content = ""
         assistant_reasoning_content = ""
         reasoning_started = False
-        tool_buffers = _ToolBuffers()
+        tool_buffers = StreamingToolCallBuffers()
         usage = {
             "input_tokens": 0,
             "cached_input_tokens": 0,
@@ -1075,7 +1002,9 @@ class GLMResponsesClient:
         if reasoning_started and usage.get("reasoning_tokens", 0) > 0:
             yield ResponseReasoningUpdate(reasoning_tokens=usage["reasoning_tokens"])
 
-        assistant_tool_calls = tool_buffers.assistant_tool_calls_openai()
+        assistant_tool_calls = tool_buffers.assistant_tool_calls_openai(
+            emitted_only=True
+        )
         assistant_msg: dict[str, Any] = {"role": "assistant"}
         assistant_msg["content"] = assistant_content if assistant_content else None
         if assistant_reasoning_content:
@@ -1125,7 +1054,7 @@ class GLMResponsesClient:
     def _process_stream_payload(
         data: Mapping[str, Any],
         *,
-        tool_buffers: _ToolBuffers,
+        tool_buffers: StreamingToolCallBuffers,
         usage: dict[str, int],
         max_tool_calls: int | None,
     ) -> list[ResponseStreamEvent]:

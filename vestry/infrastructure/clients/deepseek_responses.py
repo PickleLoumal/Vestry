@@ -40,6 +40,9 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseTextDelta,
     ResponseToolCall,
 )
+from vestry.infrastructure.clients.streaming_tool_calls import (
+    StreamingToolCallBuffers,
+)
 from vestry.infrastructure.credit_costs import (
     ProviderUsageAttempt,
     mark_provider_usage_attempt_uncertain,
@@ -972,86 +975,6 @@ async def _preserve_uncertain_attempt(
     await mark_provider_usage_attempt_uncertain(attempt, **kwargs)
 
 
-@dataclass
-class _ToolAccum:
-    call_id: str = ""
-    name: str = ""
-    arguments: str = ""
-    emitted: bool = False
-
-    def completed_arguments(self) -> str | None:
-        if not self.call_id or not self.name or not self.arguments.strip():
-            return None
-        try:
-            parsed = json.loads(self.arguments)
-        except json.JSONDecodeError:
-            return None
-        return self.arguments if isinstance(parsed, dict) else None
-
-
-@dataclass
-class _ToolBuffers:
-    by_index: dict[int, _ToolAccum] = field(default_factory=dict)
-
-    def apply_delta(self, raw_tool_call: Mapping[str, Any]) -> None:
-        raw_index = raw_tool_call.get("index")
-        index = raw_index if isinstance(raw_index, int) else 0
-        buffer = self.by_index.setdefault(index, _ToolAccum())
-        call_id = raw_tool_call.get("id")
-        if isinstance(call_id, str) and call_id:
-            buffer.call_id = call_id
-        function = raw_tool_call.get("function")
-        if not isinstance(function, Mapping):
-            return
-        name = function.get("name")
-        if isinstance(name, str) and name:
-            buffer.name = name
-        arguments = function.get("arguments")
-        if isinstance(arguments, str) and arguments:
-            buffer.arguments += arguments
-
-    def pop_completed(
-        self,
-        *,
-        max_tool_calls: int | None = None,
-    ) -> list[tuple[str, str, str]]:
-        completed: list[tuple[str, str, str]] = []
-        for index in sorted(self.by_index):
-            if max_tool_calls is not None and len(completed) >= max_tool_calls:
-                break
-            buffer = self.by_index[index]
-            if buffer.emitted:
-                continue
-            # An id/name-only delta opens the tool call; it does not complete
-            # it. Treating the missing argument fragment as ``{}`` would emit
-            # the call before DeepSeek streams its real JSON arguments.
-            completed_arguments = buffer.completed_arguments()
-            if completed_arguments is None:
-                continue
-            buffer.emitted = True
-            completed.append((buffer.call_id, buffer.name, completed_arguments))
-        return completed
-
-    def assistant_tool_calls_openai(self) -> list[dict[str, Any]]:
-        calls: list[dict[str, Any]] = []
-        for index in sorted(self.by_index):
-            buffer = self.by_index[index]
-            completed_arguments = buffer.completed_arguments()
-            if completed_arguments is None:
-                continue
-            calls.append(
-                {
-                    "id": buffer.call_id,
-                    "type": "function",
-                    "function": {
-                        "name": buffer.name,
-                        "arguments": completed_arguments,
-                    },
-                }
-            )
-        return calls
-
-
 class DeepSeekResponsesClient:
     """Translate DeepSeek V4 chat completions into Vestry runtime events."""
 
@@ -1693,7 +1616,7 @@ class DeepSeekResponsesClient:
         assistant_started = False
         assistant_item_id = f"deepseek_message_{response_id}_0"
         reasoning_started = False
-        tool_buffers = _ToolBuffers()
+        tool_buffers = StreamingToolCallBuffers()
         allowed_tool_names = frozenset(
             name
             for tool in tools or ()
@@ -2006,7 +1929,9 @@ class DeepSeekResponsesClient:
             # on tool-call turns even when no visible text was produced.
             "content": assistant_content or "",
         }
-        assistant_tool_calls = tool_buffers.assistant_tool_calls_openai()
+        assistant_tool_calls = tool_buffers.assistant_tool_calls_openai(
+            emitted_only=True
+        )
         if assistant_reasoning_content or (
             _thinking_enabled(extra_body) and assistant_tool_calls
         ):
