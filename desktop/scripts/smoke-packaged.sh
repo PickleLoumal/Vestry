@@ -81,8 +81,23 @@ env \
   >"$smoke_log" 2>&1 &
 smoke_pid=$!
 
+remove_work_dir() {
+  for _ in {1..10}; do
+    if rm -rf "$work_dir" 2>/dev/null; then
+      return 0
+    fi
+    # Embedded PostgreSQL can finish flushing files just after the sidecar
+    # parent exits. Retry the idempotent removal instead of turning an
+    # otherwise successful smoke test into a cleanup race failure.
+    sleep 1
+  done
+  echo "failed to remove smoke home after PostgreSQL shutdown: $work_dir" >&2
+  return 1
+}
+
 cleanup() {
   local status=$?
+  local cleanup_status=0
   if [[ $status -ne 0 ]]; then
     echo "--- sidecar log (last 200 lines) ---" >&2
     tail -n 200 "$smoke_log" >&2 || true
@@ -92,9 +107,12 @@ cleanup() {
   if [[ "${SMOKE_KEEP_HOME:-0}" = "1" ]]; then
     echo "smoke home preserved at: $work_dir" >&2
   else
-    rm -rf "$work_dir"
+    remove_work_dir || cleanup_status=$?
   fi
-  exit $status
+  if [[ $status -eq 0 && $cleanup_status -ne 0 ]]; then
+    status=$cleanup_status
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
 
