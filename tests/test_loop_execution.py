@@ -6,7 +6,9 @@ from typing import Any
 import pytest
 
 from vestry.attribution.run import AttributionRun
+from vestry.ledger.repositories.ledger import LedgerReportingContext
 from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
 from vestry.runtime.loop.models import (
@@ -128,6 +130,51 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
     ]
     sequences = [event.sequence for event in context.emitter.events]
     assert sequences == list(range(7, 7 + len(sequences)))
+
+
+@pytest.mark.asyncio
+async def test_reporting_currency_dependency_is_conditional_and_injected() -> None:
+    from vestry.runtime.loop import execution
+
+    calls: list[tuple[str | None, str | None]] = []
+
+    async def _reporting_context(
+        ledger_id: str | None,
+        owner_user_id: str | None,
+    ) -> LedgerReportingContext:
+        calls.append((ledger_id, owner_user_id))
+        return LedgerReportingContext(
+            ledger_id="ledger-1",
+            reporting_currency="HKD",
+        )
+
+    executor = execution.AgentTurnExecutor(
+        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "system",
+        reporting_currency_provider=_reporting_context,
+    )
+    money_context = _execution_context(query="我预估这个月预算16000")
+    count_context = _execution_context(query="本月支出有10笔")
+
+    money_dependencies = await executor._prepare_dependencies(
+        context=money_context,
+        turn_context=TurnContextSnapshot.from_turn_request(
+            money_context.request
+        ),
+    )
+    count_dependencies = await executor._prepare_dependencies(
+        context=count_context,
+        turn_context=TurnContextSnapshot.from_turn_request(
+            count_context.request
+        ),
+    )
+
+    assert money_dependencies.reporting_context == LedgerReportingContext(
+        ledger_id="ledger-1",
+        reporting_currency="HKD",
+    )
+    assert count_dependencies.reporting_context is None
+    assert calls == [(None, "user-1")]
 
 
 @pytest.mark.asyncio

@@ -6,6 +6,7 @@ import pytest
 
 from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.runtime.chat_run_events import (
+    ITEM_KIND_ATTRIBUTION_FRONTIER,
     ITEM_KIND_CONTEXT_CHECKPOINT,
     ITEM_KIND_EMITTED_EVENT,
     ITEM_KIND_RESPONSE_ITEM,
@@ -16,6 +17,7 @@ from vestry.runtime.loop.context_assembly import (
     ContextAssembler,
     ConversationTurn,
     TranscriptReplayPolicy,
+    approximate_token_count,
 )
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
@@ -76,6 +78,11 @@ def test_context_snapshot_measures_exact_input_by_component():
     assert snapshot.budget.characters == len(snapshot.input_json)
     assert snapshot.budget.component("system").item_count == 1
     assert snapshot.budget.component("current_query").item_count == 1
+
+
+def test_approximate_token_count_matches_codex_utf8_byte_budget() -> None:
+    assert approximate_token_count("abcd") == 1
+    assert approximate_token_count("你好") == 2
 
 
 def _rec(run_id, item_kind, event):
@@ -686,6 +693,7 @@ class _FakeEventStore:
         session_id,
         *,
         after_seq=0,
+        item_kinds=None,
         run_ids=None,
         user_id=None,
     ):
@@ -693,16 +701,25 @@ class _FakeEventStore:
             {
                 "session_id": session_id,
                 "after_seq": after_seq,
+                "item_kinds": item_kinds,
                 "run_ids": run_ids,
                 "user_id": user_id,
             }
         )
+        records = list(self._records)
+        if item_kinds is not None:
+            allowed_item_kinds = set(item_kinds)
+            records = [
+                record
+                for record in records
+                if getattr(record, "item_kind", None) in allowed_item_kinds
+            ]
         if run_ids is None:
-            return list(self._records)
+            return records
         allowed_run_ids = set(run_ids)
         return [
             record
-            for record in self._records
+            for record in records
             if getattr(record, "run_id", None) in allowed_run_ids
         ]
 
@@ -723,6 +740,11 @@ async def test_from_event_store_excludes_in_flight_run():
         {
             "session_id": "sess-1",
             "after_seq": 0,
+            "item_kinds": (
+                ITEM_KIND_EMITTED_EVENT,
+                ITEM_KIND_RESPONSE_ITEM,
+                ITEM_KIND_CONTEXT_CHECKPOINT,
+            ),
             "run_ids": None,
             "user_id": None,
         }
@@ -800,6 +822,11 @@ async def test_from_event_store_filters_sibling_branch_and_preserves_tool_pair_o
         {
             "session_id": "sess-1",
             "after_seq": 0,
+            "item_kinds": (
+                ITEM_KIND_EMITTED_EVENT,
+                ITEM_KIND_RESPONSE_ITEM,
+                ITEM_KIND_CONTEXT_CHECKPOINT,
+            ),
             "run_ids": (active_run,),
             "user_id": None,
         }
@@ -825,6 +852,95 @@ async def test_from_event_store_filters_sibling_branch_and_preserves_tool_pair_o
         },
         {"role": "user", "content": "继续"},
     ]
+
+
+@pytest.mark.asyncio
+async def test_from_event_store_fetches_frontier_only_for_visible_alias_runs():
+    active_run = "active-alias-run"
+    stale_run = "stale-alias-run"
+    active_items = (
+        response_item_from_message(
+            role="user",
+            content="查余额",
+            run_id=active_run,
+        ),
+        response_item_from_function_call(
+            call_id="call-active",
+            wire_tool_name="quant_get_balance",
+            effective_tool_name="quant_get_balance",
+            tool_ref="quant_get_balance@1",
+            arguments="{}",
+            run_id=active_run,
+            item_id="fc-active",
+            output_index=0,
+            provider_turn=0,
+        ),
+        response_item_from_function_call_output(
+            call_id="call-active",
+            output='{"evidence":[{"alias":"e_11111111111111111111"}]}',
+            run_id=active_run,
+            item_id="fc-active:output",
+            output_index=0,
+            provider_turn=0,
+        ),
+        response_item_from_message(
+            role="assistant",
+            content="余额已返回。",
+            run_id=active_run,
+            phase="final_answer",
+        ),
+    )
+    response_records = [
+        _rec(
+            active_run,
+            ITEM_KIND_RESPONSE_ITEM,
+            item.model_dump(mode="json", exclude_none=True),
+        )
+        for item in active_items
+    ]
+    active_frontier = _rec(
+        active_run,
+        ITEM_KIND_ATTRIBUTION_FRONTIER,
+        {"type": "attribution_frontier"},
+    )
+    stale_frontier = _rec(
+        stale_run,
+        ITEM_KIND_ATTRIBUTION_FRONTIER,
+        {"type": "attribution_frontier"},
+    )
+    fake = _FakeEventStore(
+        [
+            *response_records,
+            _completed(active_run, "余额已返回。"),
+            active_frontier,
+            stale_frontier,
+        ]
+    )
+
+    store = await ChatRunEventsTranscriptStore.from_event_store(fake, "sess-1")
+
+    assert fake.calls == [
+        {
+            "session_id": "sess-1",
+            "after_seq": 0,
+            "item_kinds": (
+                ITEM_KIND_EMITTED_EVENT,
+                ITEM_KIND_RESPONSE_ITEM,
+                ITEM_KIND_CONTEXT_CHECKPOINT,
+            ),
+            "run_ids": None,
+            "user_id": None,
+        },
+        {
+            "session_id": "sess-1",
+            "after_seq": 0,
+            "item_kinds": (ITEM_KIND_ATTRIBUTION_FRONTIER,),
+            "run_ids": (active_run,),
+            "user_id": None,
+        },
+    ]
+    assert active_frontier in store.records
+    assert stale_frontier not in store.records
 
 
 @pytest.mark.asyncio

@@ -10,18 +10,26 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+from vestry.attribution.contracts import (
+    AttributionGraphSnapshot,
+    AttributionRunSnapshot,
+    EvidenceHandle,
+)
 from vestry.logging import get_logger
 from vestry.runtime.chat_run_events import (
+    ITEM_KIND_ATTRIBUTION_FRONTIER,
     ITEM_KIND_CONTEXT_CHECKPOINT,
     ITEM_KIND_EMITTED_EVENT,
     ITEM_KIND_RESPONSE_ITEM,
 )
 from vestry.runtime.contracts import RunOutput
 from vestry.runtime.transcript_items import (
+    AttributionFrontierItem,
     ContextCheckpointItem,
     ModelFunctionCallItem,
     ModelFunctionCallOutputItem,
@@ -36,21 +44,13 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_CJK_RANGE = (
-    ("\u4e00", "\u9fff"),
-    ("\u3040", "\u30ff"),
-    ("\uac00", "\ud7af"),
-)
-
-
 def approximate_token_count(text: str) -> int:
-    """Return a deterministic conservative estimate for budgeting decisions."""
+    """Port Codex's deterministic ``ceil(UTF-8 bytes / 4)`` estimate."""
 
     if not text:
         return 0
-    has_cjk = any(start <= char <= end for char in text for start, end in _CJK_RANGE)
-    divisor = 2 if has_cjk else 4
-    return max(1, (len(text) + divisor - 1) // divisor)
+    utf8_bytes = len(text.encode("utf-8"))
+    return (utf8_bytes + 3) // 4
 
 
 def _canonical_json(value: object) -> str:
@@ -600,9 +600,15 @@ def _rollout_response_items(
     records: Sequence[Any],
     *,
     policy: TranscriptReplayPolicy,
+    assume_alias_frontiers: bool = False,
 ) -> list[ModelRolloutItem]:
     """Reverse-scan the newest checkpoint, then project its committed suffix."""
 
+    frontier_run_ids = {
+        str(getattr(record, "run_id", "") or "")
+        for record in records
+        if getattr(record, "item_kind", None) == ITEM_KIND_ATTRIBUTION_FRONTIER
+    }
     start = 0
     base: list[ModelRolloutItem] = []
     for index in range(len(records) - 1, -1, -1):
@@ -632,26 +638,217 @@ def _rollout_response_items(
                 created_for_run_id=checkpoint.created_for_run_id,
             )
             continue
-        base = _checkpoint_projection(checkpoint.replacement_history, policy=policy)
+        projected_checkpoint = _checkpoint_projection(
+            checkpoint.replacement_history,
+            policy=policy,
+        )
+        base = (
+            projected_checkpoint
+            if assume_alias_frontiers
+            else _without_unbound_alias_tool_pairs(
+                projected_checkpoint,
+                frontier_run_ids=frontier_run_ids,
+            )
+        )
         start = index + 1
         break
 
-    committed_runs = _run_grouped_response_items(records[start:])
+    replay_records = records[start:]
+    committed_runs = _run_grouped_response_items(replay_records)
     latest_run_id = committed_runs[-1].run_id if committed_runs else None
     suffix: list[ModelRolloutItem] = []
     for run in committed_runs:
-        retain_tools = (
+        wants_tools = (
             run.run_id in policy.full_tool_run_ids
             or (
                 policy.retain_latest_completed_tool_rollout
                 and run.run_id == latest_run_id
             )
         )
+        exposes_aliases = any(
+            isinstance(item, ModelFunctionCallOutputItem)
+            and _output_exposes_evidence_alias(item.output)
+            for item in run.items
+        )
+        retain_tools = wants_tools and (
+            not exposes_aliases
+            or assume_alias_frontiers
+            or run.run_id in frontier_run_ids
+        )
         if retain_tools and run.has_valid_tool_rollout:
             suffix.extend(run.items)
         else:
             suffix.extend(_message_envelope(run.items))
     return [*base, *suffix]
+
+
+_EVIDENCE_ALIAS_RE = re.compile(r"\be_[a-f0-9]{20}\b")
+
+
+def _output_exposes_evidence_alias(output: str) -> bool:
+    return _EVIDENCE_ALIAS_RE.search(output) is not None
+
+
+def _without_unbound_alias_tool_pairs(
+    items: Sequence[ModelRolloutItem],
+    *,
+    frontier_run_ids: set[str],
+) -> list[ModelRolloutItem]:
+    blocked_call_ids = {
+        item.call_id
+        for item in items
+        if (
+            isinstance(item, ModelFunctionCallOutputItem)
+            and _output_exposes_evidence_alias(item.output)
+            and (item.run_id or "") not in frontier_run_ids
+        )
+    }
+    if not blocked_call_ids:
+        return list(items)
+    return [
+        item
+        for item in items
+        if not (
+            isinstance(item, ModelFunctionCallItem | ModelFunctionCallOutputItem)
+            and item.call_id in blocked_call_ids
+        )
+    ]
+
+
+def _snapshot_from_completed_graph(
+    graph: AttributionGraphSnapshot,
+) -> AttributionRunSnapshot | None:
+    referenced_evidence_ids = {
+        binding.evidence_id for edge in graph.edges for binding in edge.bindings
+    }
+    formula_by_output = {
+        formula.output_evidence_id: formula for formula in graph.formulas
+    }
+    dependency_queue = list(referenced_evidence_ids)
+    for evidence_id in dependency_queue:
+        formula = formula_by_output.get(evidence_id)
+        if formula is None:
+            continue
+        for input_id in formula.input_evidence_ids:
+            if input_id not in referenced_evidence_ids:
+                referenced_evidence_ids.add(input_id)
+                dependency_queue.append(input_id)
+    evidence = tuple(
+        item for item in graph.evidence if item.evidence_id in referenced_evidence_ids
+    )
+    if not evidence:
+        return None
+    evidence_span_ids = {
+        span_id for item in evidence for span_id in item.source_span_ids
+    }
+    evidence_spans = tuple(
+        span for span in graph.evidence_spans if span.span_id in evidence_span_ids
+    )
+    source_ids = {span.source_id for span in evidence_spans}
+    sources = tuple(
+        source for source in graph.sources if source.source_id in source_ids
+    )
+    formulas = tuple(
+        formula
+        for formula in graph.formulas
+        if formula.output_evidence_id in referenced_evidence_ids
+    )
+    return AttributionRunSnapshot(
+        run_id=graph.run_id,
+        session_id=graph.session_id,
+        sources=sources,
+        evidence=evidence,
+        evidence_spans=evidence_spans,
+        handles=tuple(
+            EvidenceHandle.create(
+                evidence_id=item.evidence_id,
+                display_value=item.display_value,
+            )
+            for item in evidence
+        ),
+        formulas=formulas,
+    )
+
+
+def _attribution_snapshots_for_replay(
+    records: Sequence[Any],
+    *,
+    policy: TranscriptReplayPolicy,
+) -> tuple[AttributionRunSnapshot, ...]:
+    """Match every model-visible historical alias to canonical Evidence state."""
+
+    model_visible_items = _rollout_response_items(records, policy=policy)
+    model_visible_run_ids = {
+        item.run_id for item in model_visible_items if item.run_id is not None
+    }
+    model_visible_alias_run_ids = {
+        item.run_id
+        for item in model_visible_items
+        if (
+            isinstance(item, ModelFunctionCallOutputItem)
+            and item.run_id is not None
+            and _output_exposes_evidence_alias(item.output)
+        )
+    }
+    frontiers: dict[str, AttributionRunSnapshot] = {}
+    for record in records:
+        if getattr(record, "item_kind", None) != ITEM_KIND_ATTRIBUTION_FRONTIER:
+            continue
+        record_run_id = str(getattr(record, "run_id", "") or "")
+        if record_run_id not in model_visible_alias_run_ids:
+            continue
+        item = AttributionFrontierItem.model_validate_json(
+            json.dumps(getattr(record, "event", {}), separators=(",", ":"))
+        )
+        if item.run_id != record_run_id:
+            raise ValueError("Attribution frontier run identity mismatch")
+        if item.snapshot.run_id != item.run_id:
+            raise ValueError("Attribution frontier snapshot run identity mismatch")
+        record_session_id = str(getattr(record, "session_id", "") or "")
+        if item.snapshot.session_id != record_session_id:
+            raise ValueError("Attribution frontier session identity mismatch")
+        if item.run_id in frontiers:
+            raise ValueError("Attribution frontier is duplicated for one run")
+        frontiers[item.run_id] = item.snapshot
+
+    snapshots: list[AttributionRunSnapshot] = []
+    seen_graph_hashes: set[str] = set()
+    for record in records:
+        if getattr(record, "item_kind", None) != ITEM_KIND_EMITTED_EVENT:
+            continue
+        event = getattr(record, "event", None)
+        if not isinstance(event, dict) or event.get("event") != "run_completed":
+            continue
+        record_run_id = str(getattr(record, "run_id", "") or "")
+        if record_run_id not in model_visible_run_ids:
+            continue
+        output = event.get("output")
+        raw_graph = output.get("attribution") if isinstance(output, dict) else None
+        if not isinstance(raw_graph, dict):
+            raise ValueError("Completed run is missing its attribution graph")
+        graph = AttributionGraphSnapshot.model_validate_json(
+            json.dumps(raw_graph, separators=(",", ":"))
+        )
+        if graph.run_id != record_run_id:
+            raise ValueError("Completed attribution graph run identity mismatch")
+        record_session_id = str(getattr(record, "session_id", "") or "")
+        if graph.session_id != record_session_id:
+            raise ValueError("Completed attribution graph session identity mismatch")
+        if graph.graph_hash in seen_graph_hashes:
+            continue
+        seen_graph_hashes.add(graph.graph_hash)
+        if graph.run_id in model_visible_alias_run_ids:
+            frontier = frontiers.get(graph.run_id)
+            if frontier is None:
+                raise ValueError(
+                    "Model-visible tool rollout lacks its Evidence frontier"
+                )
+            snapshots.append(frontier)
+            continue
+        snapshot = _snapshot_from_completed_graph(graph)
+        if snapshot is not None:
+            snapshots.append(snapshot)
+    return tuple(snapshots)
 
 
 @dataclass(frozen=True, slots=True)
@@ -677,11 +874,20 @@ class ChatRunEventsTranscriptStore:
     ) -> ChatRunEventsTranscriptStore:
         if not session_id:
             return cls(replay_policy=replay_policy or TranscriptReplayPolicy())
-        records = await event_store.read_session_rollout(
-            session_id,
-            after_seq=after_seq,
-            run_ids=run_ids,
-            user_id=user_id,
+        effective_policy = replay_policy or TranscriptReplayPolicy()
+        lightweight_item_kinds = (
+            ITEM_KIND_EMITTED_EVENT,
+            ITEM_KIND_RESPONSE_ITEM,
+            ITEM_KIND_CONTEXT_CHECKPOINT,
+        )
+        records = list(
+            await event_store.read_session_rollout(
+                session_id,
+                after_seq=after_seq,
+                item_kinds=lightweight_item_kinds,
+                run_ids=run_ids,
+                user_id=user_id,
+            )
         )
         if exclude_run_id:
             records = [
@@ -689,9 +895,40 @@ class ChatRunEventsTranscriptStore:
                 for record in records
                 if getattr(record, "run_id", None) != exclude_run_id
             ]
+        candidate_items = _rollout_response_items(
+            records,
+            policy=effective_policy,
+            assume_alias_frontiers=True,
+        )
+        frontier_run_ids = tuple(
+            dict.fromkeys(
+                item.run_id
+                for item in candidate_items
+                if (
+                    isinstance(item, ModelFunctionCallOutputItem)
+                    and item.run_id is not None
+                    and _output_exposes_evidence_alias(item.output)
+                )
+            )
+        )
+        if frontier_run_ids:
+            frontier_records = await event_store.read_session_rollout(
+                session_id,
+                after_seq=after_seq,
+                item_kinds=(ITEM_KIND_ATTRIBUTION_FRONTIER,),
+                run_ids=frontier_run_ids,
+                user_id=user_id,
+            )
+            records.extend(
+                record
+                for record in frontier_records
+                if not exclude_run_id
+                or getattr(record, "run_id", None) != exclude_run_id
+            )
+            records.sort(key=lambda record: getattr(record, "global_seq", 0))
         return cls(
             records=tuple(records),
-            replay_policy=replay_policy or TranscriptReplayPolicy(),
+            replay_policy=effective_policy,
         )
 
     def history_pairs(self) -> list[ConversationTurn]:
@@ -702,6 +939,12 @@ class ChatRunEventsTranscriptStore:
     def history_messages(self) -> list[dict[str, Any]]:
         return provider_input_from_response_items(
             _rollout_response_items(self.records, policy=self.replay_policy)
+        )
+
+    def attribution_snapshots_for_replay(self) -> tuple[AttributionRunSnapshot, ...]:
+        return _attribution_snapshots_for_replay(
+            self.records,
+            policy=self.replay_policy,
         )
 
 

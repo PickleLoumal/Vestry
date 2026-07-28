@@ -1645,6 +1645,7 @@ class ModelToolLoop:
                         response_items=tuple(compacted.response_items),
                         provider_prompt_tokens=None,
                         compacted=True,
+                        compaction_checkpoint=compacted.checkpoint,
                     )
             if frontier_checkpoint_sink is not None:
                 await frontier_checkpoint_sink(state)
