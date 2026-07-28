@@ -142,7 +142,6 @@ class EmbeddedPostgres:
     ) -> None:
         self.home = home
         self.pgdata = home / "pgdata"
-        self.sockets_dir = home / "pg_sockets"
         self.password_file = home / "pg_password"
         self.log_file = home / "postgres.log"
         self.preferred_port = preferred_port
@@ -156,7 +155,6 @@ class EmbeddedPostgres:
     def ensure_running(self) -> PostgresRuntime:
         """Idempotently bring up the instance and return connection facts."""
         self.home.mkdir(parents=True, exist_ok=True)
-        self.sockets_dir.mkdir(parents=True, exist_ok=True)
 
         password = self._ensure_initdb()
 
@@ -306,7 +304,10 @@ class EmbeddedPostgres:
                 "-c",
                 "listen_addresses=127.0.0.1",
                 "-c",
-                f"unix_socket_directories={self.sockets_dir}",
+                # Every desktop connection uses authenticated TCP on loopback.
+                # Disabling unused Unix sockets avoids PostgreSQL's 103-byte
+                # macOS socket-path limit for long Application Support paths.
+                "unix_socket_directories=",
             ],
             stdout=log_handle,
             stderr=log_handle,

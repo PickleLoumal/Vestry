@@ -144,8 +144,9 @@ jobs:
           repository_key="${GITHUB_REPOSITORY//\//-}"
           state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${GITHUB_SHA}/${RELEASE_CHANNEL}"
           runtime_cache_root="${VESTRY_RELEASE_ROOT}/cache/runtime"
-          mkdir -p "$state_dir" "$runtime_cache_root"
-          chmod 700 "$state_dir" "$runtime_cache_root"
+          release_probe_root="${VESTRY_RELEASE_ROOT}/probes/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p "$state_dir" "$runtime_cache_root" "$release_probe_root"
+          chmod 700 "$state_dir" "$runtime_cache_root" "$release_probe_root"
 
           {
             echo "VESTRY_NOTARIZATION_STATE=${state_dir}/notarization.json"
@@ -154,6 +155,7 @@ jobs:
             echo "VESTRY_NOTARIZATION_SOURCE_SHA=${GITHUB_SHA}"
             echo "VESTRY_NOTARIZATION_CHANNEL=${RELEASE_CHANNEL}"
             echo "VESTRY_RUNTIME_CACHE_ROOT=${runtime_cache_root}"
+            echo "VESTRY_RELEASE_PROBE_ROOT=${release_probe_root}"
           } >> "$GITHUB_ENV"
 
       - name: Restore interrupted signed application
@@ -478,6 +480,11 @@ jobs:
           test "$packaged_version" = "$RELEASE_VERSION"
           test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
           test -f "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
+          update_config="$app_resources/app-update.yml"
+          test -f "$update_config"
+          grep -Fx "provider: github" "$update_config"
+          grep -Fx "owner: PickleLoumal" "$update_config"
+          grep -Fx "repo: Vestry-Releases" "$update_config"
 
       - name: Validate smoke-test secrets
         env:
@@ -498,7 +505,7 @@ jobs:
         run: |
           set -euo pipefail
           mount_point="$(mktemp -d /private/tmp/vestry-dmg.XXXXXX)"
-          install_root="${RUNNER_TEMP}/Applications"
+          install_root="${VESTRY_RELEASE_PROBE_ROOT}/Applications"
           cleanup_mount() {
             hdiutil detach "$mount_point" -force >/dev/null 2>&1 || true
             rmdir "$mount_point" 2>/dev/null || true
@@ -512,7 +519,7 @@ jobs:
       - name: Verify downloaded signed application
         run: |
           set -euo pipefail
-          installed_app="${RUNNER_TEMP}/Applications/Vestry.app"
+          installed_app="${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"
           codesign --verify --deep --strict "$installed_app"
           xcrun stapler validate "$installed_app"
           spctl --assess --type execute --verbose=2 "$installed_app"
@@ -530,16 +537,17 @@ jobs:
           set -euo pipefail
           SMOKE_BUILD_ID="${RELEASE_VERSION}" \
             bash desktop/scripts/smoke-packaged.sh \
-            --app "${RUNNER_TEMP}/Applications/Vestry.app"
+            --app "${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"
 
       - name: Launch installed application
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          installed_app="${RUNNER_TEMP}/Applications/Vestry.app"
-          isolated_data_home="${RUNNER_TEMP}/vestry-installed-data"
-          app_log="${RUNNER_TEMP}/vestry-installed-app.log"
-          backend_log="${HOME}/Library/Logs/Vestry/vestry-backend.log"
+          installed_app="${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"
+          isolated_data_home="${VESTRY_RELEASE_PROBE_ROOT}/data"
+          app_log="${VESTRY_RELEASE_PROBE_ROOT}/electron.log"
+          backend_log="${isolated_data_home}/logs/vestry-backend.log"
+          update_log="${isolated_data_home}/logs/vestry-updates.log"
           CI=true \
             VESTRY_DESKTOP_HEADLESS=1 \
             VESTRY_DESKTOP_DATA_HOME="$isolated_data_home" \
@@ -558,7 +566,7 @@ jobs:
           }
           trap cleanup EXIT
           app_exit_code=""
-          for _ in {1..45}; do
+          for _ in {1..180}; do
             if ! kill -0 "$app_pid" 2>/dev/null; then
               set +e
               wait "$app_pid"
@@ -566,7 +574,8 @@ jobs:
               set -e
               break
             fi
-            if [[ -f "${isolated_data_home}/pgdata/PG_VERSION" ]]; then
+            if [[ -f "${isolated_data_home}/pgdata/PG_VERSION" &&
+                  -f "${isolated_data_home}/pgdata/postmaster.pid" ]]; then
               exit 0
             fi
             sleep 1
@@ -574,12 +583,14 @@ jobs:
           if [[ -n "$app_exit_code" ]]; then
             echo "Installed application exited before PostgreSQL became ready (code ${app_exit_code})." >&2
           else
-            echo "Installed application did not initialize PostgreSQL within 45 seconds." >&2
+            echo "Installed application did not initialize PostgreSQL within 180 seconds." >&2
           fi
           echo "--- electron stdout/stderr ---" >&2
           tail -n 200 "$app_log" >&2 || true
           echo "--- sidecar backend log ---" >&2
           tail -n 200 "$backend_log" >&2 || echo "(no backend log written)" >&2
+          echo "--- updater log ---" >&2
+          tail -n 100 "$update_log" >&2 || echo "(no updater log written)" >&2
           exit 1
 
       - name: Publish GitHub release and updater feed
@@ -682,3 +693,8 @@ jobs:
           node desktop/scripts/notarize-macos.mjs \
             --cleanup-state \
             "desktop/release/mac-arm64/Vestry.app"
+          probe_root="${VESTRY_RELEASE_ROOT}/probes/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          case "$probe_root" in
+            "${VESTRY_RELEASE_ROOT}/probes/"*) rm -rf "$probe_root" ;;
+            *) echo "Refusing to clean unexpected probe path: $probe_root" >&2; exit 1 ;;
+          esac

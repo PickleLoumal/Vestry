@@ -35,6 +35,11 @@ extraResources:
     to: .dylibs
   - from: config/app-config.json
     to: app-config.json
+  # The signed --dir build runs with --publish never, so electron-builder does
+  # not synthesize app-update.yml. Ship the public feed contract explicitly
+  # before signing; the packaged app must never depend on a post-sign mutation.
+  - from: build/app-update.yml
+    to: app-update.yml
 
 asar: true
 npmRebuild: false
