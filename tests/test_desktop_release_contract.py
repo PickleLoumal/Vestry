@@ -544,6 +544,22 @@ def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
     assert "release_level" not in workflow
 
 
+def test_published_release_finalizer_is_non_publishing_and_path_safe() -> None:
+    workflow = (
+        ROOT / ".github/workflows/desktop-release-finalize.yml"
+    ).read_text(encoding="utf-8")
+
+    assert "runs-on: [self-hosted, macOS, ARM64, vestry-release]" in workflow
+    assert """shell: 'bash --noprofile --norc -e -o pipefail "{0}"'""" in workflow
+    assert "Verify immutable tag and published assets" in workflow
+    assert '"$cli" sync --json' in workflow
+    assert "Clean completed release recovery state" in workflow
+    assert "--cleanup-state" in workflow
+    assert "Build and sign" not in workflow
+    assert "notarytool submit" not in workflow
+    assert "gh release create" not in workflow
+
+
 def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
         encoding="utf-8"
