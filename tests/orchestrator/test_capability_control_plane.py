@@ -18,7 +18,7 @@ from vestry.orchestrator.tool_invocation import (
     resolve_effective_tool_call,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
-from vestry.orchestrator.tool_pool import ToolRegistry
+from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
 from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
@@ -265,6 +265,342 @@ def test_direct_tool_outside_durable_admission_is_rejected() -> None:
     assert raised.value.code == "capability_not_admitted"
 
 
+@pytest.mark.parametrize(
+    "request_ctx",
+    [
+        ToolPoolRequest(mode="automation", enabled_tool_names=frozenset()),
+        ToolPoolRequest(disabled_tool_names=frozenset({"quant_get_expenses"})),
+    ],
+)
+def test_direct_tool_execution_rechecks_request_admission(
+    request_ctx: ToolPoolRequest,
+) -> None:
+    target = ToolDef(
+        name="quant_get_expenses",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Get expenses.",
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-not-admitted",
+            wire_tool_name=target.name,
+            wire_arguments={},
+            registry=ToolRegistry((target,)),
+            runtime_state=ToolRuntimeState(),
+            provider=None,
+            request_ctx=request_ctx,
+        )
+
+    assert raised.value.code == "capability_not_admitted"
+
+
+def test_use_tool_rechecks_automation_admission_after_discovery() -> None:
+    target = ToolDef(
+        name="travel_scenario_compare",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Compare travel scenarios.",
+        catalog=ToolCatalogSpec(exposure="searchable"),
+    )
+    registry = ToolRegistry((target,))
+    state = ToolRuntimeState()
+    state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest=target.schema_digest,
+            catalog_revision=registry.catalog_revision,
+            discovered_at_turn=1,
+            source="bm25",
+        )
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-search-not-admitted",
+            wire_tool_name="use_tool",
+            wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+            registry=registry,
+            runtime_state=state,
+            provider=None,
+            request_ctx=ToolPoolRequest(
+                mode="automation",
+                enabled_tool_names=frozenset({"risk_stress_test"}),
+            ),
+        )
+
+    assert raised.value.code == "capability_not_admitted"
+
+
+def test_use_tool_discovery_grant_expands_only_chat_name_admission() -> None:
+    target = ToolDef(
+        name="quant_eval_formula",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Evaluate formulas.",
+        catalog=ToolCatalogSpec(exposure="searchable"),
+    )
+    registry = ToolRegistry((target,))
+    state = ToolRuntimeState()
+    state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest=target.schema_digest,
+            catalog_revision=registry.catalog_revision,
+            discovered_at_turn=1,
+            source="exact",
+        )
+    )
+
+    resolved = resolve_effective_tool_call(
+        call_id="call-chat-discovered",
+        wire_tool_name="use_tool",
+        wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+        registry=registry,
+        runtime_state=state,
+        provider="qwen",
+        request_ctx=ToolPoolRequest(
+            provider="qwen",
+            mode="chat",
+            enabled_tool_names=frozenset(
+                {
+                    "ledger_accounts_read",
+                    "tool_search",
+                    "use_tool",
+                }
+            ),
+        ),
+    )
+
+    assert resolved.effective_tool_name == target.name
+    assert resolved.discovery_provenance is not None
+
+
+def test_use_tool_chat_discovery_grant_does_not_override_disabled_tool() -> None:
+    target = ToolDef(
+        name="quant_eval_formula",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Evaluate formulas.",
+        catalog=ToolCatalogSpec(exposure="searchable"),
+    )
+    registry = ToolRegistry((target,))
+    state = ToolRuntimeState()
+    state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest=target.schema_digest,
+            catalog_revision=registry.catalog_revision,
+            discovered_at_turn=1,
+            source="exact",
+        )
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-chat-disabled",
+            wire_tool_name="use_tool",
+            wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+            registry=registry,
+            runtime_state=state,
+            provider="qwen",
+            request_ctx=ToolPoolRequest(
+                provider="qwen",
+                mode="chat",
+                enabled_tool_names=frozenset({"tool_search", "use_tool"}),
+                disabled_tool_names=frozenset({target.name}),
+            ),
+        )
+
+    assert raised.value.code == "capability_not_admitted"
+
+
+def test_use_tool_chat_discovery_grant_preserves_tool_owned_enablement() -> None:
+    target = ToolDef(
+        name="quant_eval_formula",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Evaluate formulas.",
+        catalog=ToolCatalogSpec(exposure="searchable"),
+        semantics=ToolSemanticsSpec(
+            is_enabled=lambda request: not request.enabled_tool_names
+        ),
+    )
+    registry = ToolRegistry((target,))
+    state = ToolRuntimeState()
+    state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest=target.schema_digest,
+            catalog_revision=registry.discovery_catalog_revision,
+            discovered_at_turn=1,
+            source="exact",
+        )
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-chat-tool-owned-disabled",
+            wire_tool_name="use_tool",
+            wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+            registry=registry,
+            runtime_state=state,
+            request_ctx=ToolPoolRequest(
+                mode="chat",
+                enabled_tool_names=frozenset({"tool_search", "use_tool"}),
+            ),
+        )
+
+    assert raised.value.code == "capability_not_admitted"
+
+
+def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
+    from vestry.orchestrator.tool_scheduler import BufferedToolCall
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    target = ToolDef(
+        name="quant_eval_formula",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Evaluate formulas.",
+        catalog=ToolCatalogSpec(exposure="searchable"),
+    )
+    direct = ToolDef(
+        name="ledger_accounts_read",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Read ledger accounts.",
+    )
+    search = _tool_search_def(handler=_handler)
+    use_tool = _use_tool_def()
+    capability_registry = ToolRegistry((target, direct, search, use_tool))
+    state = ToolRuntimeState()
+    loop = ModelToolLoop(
+        client=object(),
+        tool_registry=ResponseToolRegistry(
+            tools=[],
+            custom_tool_handlers={},
+            tool_defs=capability_registry.tool_defs,
+        ),
+        tool_runtime_state=state,
+    )
+    raw_grant = {
+        "tool_ref": target.tool_ref,
+        "schema_digest": target.schema_digest,
+        "catalog_revision": capability_registry.discovery_catalog_revision,
+        "source": "exact",
+    }
+
+    loop._record_discovery_grants(
+        BufferedToolCall(
+            index=0,
+            call_id="forged-direct",
+            wire_tool_name=direct.name,
+            effective_tool_name=direct.name,
+            tool_ref=direct.tool_ref,
+            arguments={},
+            tool_def=direct,
+            handler=_handler,
+            permission=None,
+            provider_turn=3,
+        ),
+        {"discovery_grants": [raw_grant]},
+    )
+    assert state.capability_grant(target.tool_ref) is None
+
+    search_call = BufferedToolCall(
+        index=1,
+        call_id="real-search",
+        wire_tool_name=search.name,
+        effective_tool_name=search.name,
+        tool_ref=search.tool_ref,
+        arguments={"exact": target.name},
+        tool_def=search,
+        handler=_handler,
+        permission=None,
+        provider_turn=4,
+    )
+    for invalid_grant in (
+        {**raw_grant, "schema_digest": "sha256:forged"},
+        {**raw_grant, "catalog_revision": "sha256:forged"},
+        {**raw_grant, "source": "tool_output"},
+    ):
+        loop._record_discovery_grants(
+            search_call,
+            {"discovery_grants": [invalid_grant]},
+        )
+        assert state.capability_grant(target.tool_ref) is None
+
+    loop._record_discovery_grants(
+        search_call,
+        {"discovery_grants": [raw_grant]},
+    )
+
+    restored = ToolRuntimeState.from_dict(state.to_dict())
+    grant = restored.capability_grant(target.tool_ref)
+    assert grant is not None
+    assert grant.discovered_at_turn == 4
+    resolved = resolve_effective_tool_call(
+        call_id="use-after-restore",
+        wire_tool_name="use_tool",
+        wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+        registry=capability_registry,
+        runtime_state=restored,
+        request_ctx=ToolPoolRequest(
+            mode="chat",
+            enabled_tool_names=frozenset({"tool_search", "use_tool"}),
+        ),
+    )
+    assert resolved.effective_tool_name == target.name
+
+
+def test_use_tool_requires_fresh_search_after_catalog_revision_changes() -> None:
+    target = ToolDef(
+        name="quant_eval_formula",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Evaluate formulas.",
+        catalog=ToolCatalogSpec(exposure="searchable"),
+    )
+    original_registry = ToolRegistry((target,))
+    state = ToolRuntimeState()
+    state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest=target.schema_digest,
+            catalog_revision=original_registry.discovery_catalog_revision,
+            discovered_at_turn=1,
+            source="exact",
+        )
+    )
+    changed_registry = ToolRegistry(
+        (
+            target,
+            ToolDef(
+                name="ledger_accounts_read",
+                input_schema={"type": "object", "properties": {}},
+                handler=_handler,
+                description_builder="Read ledger accounts.",
+            ),
+        )
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="use-stale-catalog",
+            wire_tool_name="use_tool",
+            wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+            registry=changed_registry,
+            runtime_state=state,
+            request_ctx=ToolPoolRequest(mode="chat"),
+        )
+
+    assert raised.value.code == "catalog_changed"
+
+
 async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
     from vestry.orchestrator.tool_search import build_tool_search_handler
     from vestry.orchestrator.tools import ResponseToolRegistry
@@ -349,6 +685,11 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
             target.name: target_handler,
         },
         tool_defs=all_defs,
+        request_ctx=ToolPoolRequest(
+            provider="glm",
+            mode="chat",
+            enabled_tool_names=frozenset({"tool_search", "use_tool"}),
+        ),
     )
     events = [
         event

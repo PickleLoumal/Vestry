@@ -35,6 +35,7 @@ from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
     resolve_effective_tool_call,
+    validated_discovery_grant,
 )
 from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import (
@@ -53,10 +54,7 @@ from vestry.orchestrator.tool_pool import (
     assemble_tool_pool,
 )
 from vestry.orchestrator.tool_result_store import FileToolResultStore
-from vestry.orchestrator.tool_runtime_state import (
-    DiscoveredCapability,
-    ToolRuntimeState,
-)
+from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tool_scheduler import (
     BufferedToolCall,
     ScheduledTurnResult,
@@ -1104,24 +1102,33 @@ class ModelToolLoop:
             resolved_tools = list(tool_pool.rendered_tools)
         return resolved_tools
 
-    def _record_discovery_grants(self, output: Any, provider_turn: int) -> None:
-        if not isinstance(output, dict):
+    def _record_discovery_grants(
+        self,
+        call: BufferedToolCall,
+        output: Any,
+    ) -> None:
+        search_def = self._capability_registry.get("tool_search")
+        if (
+            call.wire_tool_name != "tool_search"
+            or call.effective_tool_name != "tool_search"
+            or search_def is None
+            or call.tool_ref != search_def.tool_ref
+            or not isinstance(output, dict)
+            or output.get("error") is True
+        ):
             return
         raw_grants = output.get("discovery_grants")
         if not isinstance(raw_grants, list):
             return
         for raw_grant in raw_grants:
-            if not isinstance(raw_grant, dict):
+            if not isinstance(raw_grant, Mapping):
                 continue
-            try:
-                grant = DiscoveredCapability(
-                    tool_ref=str(raw_grant["tool_ref"]),
-                    schema_digest=str(raw_grant["schema_digest"]),
-                    catalog_revision=str(raw_grant["catalog_revision"]),
-                    discovered_at_turn=provider_turn,
-                    source=str(raw_grant["source"]),
-                )
-            except (KeyError, TypeError, ValueError):
+            grant = validated_discovery_grant(
+                raw_grant=raw_grant,
+                registry=self._capability_registry,
+                discovered_at_turn=call.provider_turn,
+            )
+            if grant is None:
                 continue
             self._tool_runtime_state.grant_capability(grant)
 
@@ -1176,8 +1183,7 @@ class ModelToolLoop:
                 wire_arguments=wire_arguments,
                 registry=self._capability_registry,
                 runtime_state=self._tool_runtime_state,
-                provider=self._request_ctx.provider,
-                enabled_tool_names=self._request_ctx.enabled_tool_names,
+                request_ctx=self._resolved_request_ctx(),
             )
         except ToolInvocationResolutionError as exc:
             raw_ref = wire_arguments.get("tool_ref")

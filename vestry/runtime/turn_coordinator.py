@@ -35,6 +35,7 @@ from vestry.orchestrator.tool_display import (
     build_tool_permission_resolved_display,
     build_tool_result_display,
 )
+from vestry.orchestrator.tool_invocation import validated_discovery_grant
 from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
@@ -44,13 +45,12 @@ from vestry.orchestrator.tool_policy import (
     ToolPermissionContext,
     build_default_tool_policy_engine,
 )
-from vestry.orchestrator.tool_pool import ToolPoolRequest
+from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
 )
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import (
-    DiscoveredCapability,
     ToolRuntimeState,
     merge_tool_runtime_state_payloads,
 )
@@ -248,9 +248,38 @@ def _tool_runtime_state_from_history(
 def _merge_discovery_grants_from_prepared_outputs(
     tool_runtime_state: ToolRuntimeState,
     prepared_outputs: Iterable[dict[str, Any]],
+    *,
+    loop_state: Mapping[str, Any] | None,
+    tool_registry: ResponseToolRegistry,
 ) -> None:
+    capability_registry = ToolRegistry(tuple(tool_registry.tool_defs))
+    search_def = capability_registry.get("tool_search")
+    if search_def is None:
+        return
+    response_items = (
+        loop_state.get("response_items")
+        if isinstance(loop_state, Mapping)
+        else None
+    )
+    response_item_rows = response_items if isinstance(response_items, list) else []
+    search_turns = {
+        str(item["call_id"]): int(item.get("provider_turn") or 0)
+        for item in response_item_rows
+        if isinstance(item, Mapping)
+        and item.get("type") == "function_call"
+        and item.get("wire_tool_name") == "tool_search"
+        and item.get("effective_tool_name") == "tool_search"
+        and item.get("tool_ref") == search_def.tool_ref
+        and isinstance(item.get("call_id"), str)
+        and item.get("call_id")
+    }
+    if not search_turns:
+        return
     for prepared_output in prepared_outputs:
         if prepared_output.get("type") != "function_call_output":
+            continue
+        call_id = prepared_output.get("call_id")
+        if not isinstance(call_id, str) or call_id not in search_turns:
             continue
         raw_output = prepared_output.get("output")
         if not isinstance(raw_output, str):
@@ -259,23 +288,20 @@ def _merge_discovery_grants_from_prepared_outputs(
             parsed_output = json.loads(raw_output)
         except json.JSONDecodeError:
             continue
-        if not isinstance(parsed_output, dict):
+        if not isinstance(parsed_output, dict) or parsed_output.get("error") is True:
             continue
         raw_grants = parsed_output.get("discovery_grants")
         if not isinstance(raw_grants, list):
             continue
         for raw_grant in raw_grants:
-            if not isinstance(raw_grant, dict):
+            if not isinstance(raw_grant, Mapping):
                 continue
-            try:
-                grant = DiscoveredCapability(
-                    tool_ref=str(raw_grant["tool_ref"]),
-                    schema_digest=str(raw_grant["schema_digest"]),
-                    catalog_revision=str(raw_grant["catalog_revision"]),
-                    discovered_at_turn=int(raw_grant.get("discovered_at_turn", 0)),
-                    source=str(raw_grant["source"]),
-                )
-            except (KeyError, TypeError, ValueError):
+            grant = validated_discovery_grant(
+                raw_grant=raw_grant,
+                registry=capability_registry,
+                discovered_at_turn=search_turns[call_id],
+            )
+            if grant is None:
                 continue
             tool_runtime_state.grant_capability(grant)
 
@@ -1334,10 +1360,6 @@ class TurnCoordinator:
             user_id=data_user_id,
         )
         tool_runtime_state = ToolRuntimeState.from_dict(restored_tool_runtime_state)
-        _merge_discovery_grants_from_prepared_outputs(
-            tool_runtime_state,
-            prepared_outputs,
-        )
         from vestry.application.services.profiles import ProfileService
 
         actor_timezone = await ProfileService().get_timezone(data_user_id)
@@ -1382,6 +1404,12 @@ class TurnCoordinator:
 
         request_metadata = turn_context.to_metadata()
         tool_registry = self._tool_registry_for_turn(turn_context, request_metadata)
+        _merge_discovery_grants_from_prepared_outputs(
+            tool_runtime_state,
+            prepared_outputs,
+            loop_state=pending.loop_state,
+            tool_registry=tool_registry,
+        )
         tool_def = tool_registry.get_tool_def_by_ref(pending.tool_ref)
         if tool_def is None:
             raise RuntimeError(
@@ -1443,6 +1471,8 @@ class TurnCoordinator:
                 _merge_discovery_grants_from_prepared_outputs(
                     tool_runtime_state,
                     prepared_outputs,
+                    loop_state=loop_state,
+                    tool_registry=tool_registry,
                 )
 
             resumed_batch: _ResumedToolCallCompleted | None = None

@@ -169,7 +169,7 @@ class ToolSchedulerV2:
         tool_result_store: FileToolResultStore | None = None,
         aggregate_result_budget_chars: int | None = 60_000,
         max_concurrency: int = 4,
-        record_discovery_grants: Callable[[Any, int], None] | None = None,
+        record_discovery_grants: Callable[[BufferedToolCall, Any], None] | None = None,
         skill_hook_engine: SkillHookEngine | None = None,
     ) -> None:
         self._tool_runtime_state = tool_runtime_state
@@ -534,7 +534,7 @@ class ToolSchedulerV2:
     ) -> None:
         output = raw_result.output
         if self._record_discovery_grants is not None:
-            self._record_discovery_grants(output, raw_result.call.provider_turn)
+            self._record_discovery_grants(raw_result.call, output)
 
         summary = ToolOutcomeAdapter.summary(
             raw_result.call.effective_tool_name,

@@ -104,6 +104,19 @@ class ToolRegistry:
     def catalog_revision(self) -> str:
         return self._catalog_revision
 
+    @property
+    def discovery_catalog_revision(self) -> str:
+        """Catalog revision minted by tool_search, excluding protocol tools."""
+
+        discovery_tool_defs = tuple(
+            tool_def
+            for tool_def in self.tool_defs
+            if tool_def.name not in _SEARCH_PROTOCOL_TOOL_NAMES
+        )
+        if len(discovery_tool_defs) == len(self.tool_defs):
+            return self._catalog_revision
+        return ToolRegistry(discovery_tool_defs).catalog_revision
+
 
 @dataclass(frozen=True, slots=True)
 class RequestScopedToolPool:
@@ -151,7 +164,14 @@ def _matches_requested_name(tool_def: ToolDef, requested_names: frozenset[str]) 
     return any(tool_def.matches_name(name) for name in requested_names)
 
 
-def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
+def is_tool_admitted(
+    tool_def: ToolDef,
+    request: ToolPoolRequest,
+    *,
+    ignore_enabled_name_allowlist: bool = False,
+) -> bool:
+    """Return whether the request policy admits a capability for execution."""
+
     if tool_def.is_native and not request.allow_native_tools:
         return False
 
@@ -163,7 +183,11 @@ def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
     if is_automation and not explicitly_enabled:
         return False
 
-    if request.enabled_tool_names and not explicitly_enabled:
+    if (
+        request.enabled_tool_names
+        and not explicitly_enabled
+        and not ignore_enabled_name_allowlist
+    ):
         return False
 
     if request.disabled_tool_names and _matches_requested_name(
@@ -174,17 +198,22 @@ def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
     exposure = tool_def.catalog.exposure
     if exposure == "internal" and not (is_automation and explicitly_enabled):
         return False
-    # Searchable capabilities always execute through tool_search -> use_tool.
-    # Automation's enabled-tool snapshot admits the eventual target for policy
-    # evaluation; it must not project the target as a directly callable schema.
-    if exposure == "searchable":
-        return False
 
     if not tool_def.supports_provider(request.provider):
         return False
 
     predicate = tool_def.semantics.is_enabled
     return predicate is None or predicate(request)
+
+
+def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
+    if not is_tool_admitted(tool_def, request):
+        return False
+
+    # Searchable capabilities always execute through tool_search -> use_tool.
+    # Automation's enabled-tool snapshot admits the eventual target for policy
+    # evaluation; it must not project the target as a directly callable schema.
+    return tool_def.catalog.exposure != "searchable"
 
 
 def assemble_tool_pool(
