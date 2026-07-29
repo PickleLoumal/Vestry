@@ -2385,7 +2385,12 @@ class AgentTurnExecutor:
                     "`automation_memory_append` exactly once with concise bullets "
                     "describing what this attempt did, validated, changed, and "
                     "should remember next time. A completed attempt without this "
-                    "submission is a non-retryable protocol failure.\n"
+                    "submission is a non-retryable protocol failure. Do not present "
+                    "or draft the requested deliverable before this tool call. After "
+                    "the tool returns, produce the complete user-requested deliverable "
+                    "as the final answer. That final answer must stand on its own and "
+                    "must not be replaced by a status confirmation or condensed "
+                    "recap.\n"
                 )
             except Exception as exc:
                 logger.warning(

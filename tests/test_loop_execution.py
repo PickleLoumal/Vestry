@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -22,6 +23,7 @@ from vestry.runtime.providers.contracts import (
     ProviderName,
     ResolvedProvider,
 )
+from vestry.runtime.skills.models import UserSkillPreferences
 
 
 class _Client:
@@ -47,6 +49,7 @@ def _execution_context(
     provider: ProviderName = ProviderName.GLM,
     provider_model: str = "glm-test",
     provider_options: dict[str, Any] | None = None,
+    extra_metadata: dict[str, Any] | None = None,
 ) -> TurnExecutionContext:
     metadata: dict[str, Any] = {
         "actor": "user-1",
@@ -55,6 +58,8 @@ def _execution_context(
     }
     if provider_options is not None:
         metadata["provider_options"] = provider_options
+    if extra_metadata is not None:
+        metadata.update(extra_metadata)
     request = TurnRequest(
         run_id="run-loop-execution",
         query=query,
@@ -79,6 +84,46 @@ def _execution_context(
         emitter=RunEventEmitter(run_id=request.run_id, start_sequence=7),
         route=route,
     )
+
+
+@pytest.mark.asyncio
+async def test_automation_prompt_requires_complete_deliverable_after_memory_tool(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    from vestry.runtime.loop import execution
+
+    automation_id = UUID("00000000-0000-0000-0000-000000000123")
+    monkeypatch.setattr(
+        "vestry.config.get_settings",
+        lambda: SimpleNamespace(automation_root=tmp_path),
+    )
+    executor = execution.AgentTurnExecutor(
+        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "system",
+    )
+    context = _execution_context(
+        query="生成今晚的完整 CFO 每日简报。",
+        extra_metadata={
+            "automation_id": str(automation_id),
+            "automation_name": "CFO daily brief",
+        },
+    )
+
+    prompt = await executor._build_system_prompt(
+        context,
+        skill_preferences=UserSkillPreferences(),
+    )
+
+    assert (
+        "Do not present or draft the requested deliverable before this tool call"
+        in prompt
+    )
+    assert (
+        "produce the complete user-requested deliverable as the final answer"
+        in prompt
+    )
+    assert "must not be replaced by a status confirmation or condensed recap" in prompt
 
 
 @pytest.mark.asyncio
