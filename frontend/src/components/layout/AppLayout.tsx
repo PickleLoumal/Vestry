@@ -340,7 +340,8 @@ function SidebarProfileFooter({
   const { me, logout, status } = useUserAuth()
   const navigate = useNavigate()
   const dreamStatus = useDreamProfileStatus(me?.id ?? null, {
-    enabled: status !== 'loading' && Boolean(me?.authenticated && me.id),
+    enabled:
+      status !== 'loading' && Boolean(me?.authenticated && me.id && me.capabilities?.dreamProfile),
   })
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
@@ -408,28 +409,30 @@ function SidebarProfileFooter({
         <span className="min-w-0 flex-1 truncate font-medium">{primary}</span>
       </div>
       <div className="my-1 h-px bg-zinc-200/80" aria-hidden />
-      <Link
-        to={
-          dreamStatus.data?.has_unseen_changes
-            ? '/settings/memory/dream?view=changes'
-            : '/settings/memory/dream'
-        }
-        className={accountMenuItemClass}
-        onClick={() => {
-          setAccountMenuOpen(false)
-          onNavigate()
-        }}
-      >
-        <HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} aria-hidden />
-        <span className="min-w-0 flex-1 truncate">Dream</span>
-        {dreamStatus.data?.has_unseen_changes ? (
-          <span
-            className="ml-auto size-1.5 shrink-0 rounded-full bg-amber-500"
-            role="status"
-            aria-label="Dream has unseen changes"
-          />
-        ) : null}
-      </Link>
+      {me.capabilities?.dreamProfile ? (
+        <Link
+          to={
+            dreamStatus.data?.has_unseen_changes
+              ? '/settings/memory/dream?view=changes'
+              : '/settings/memory/dream'
+          }
+          className={accountMenuItemClass}
+          onClick={() => {
+            setAccountMenuOpen(false)
+            onNavigate()
+          }}
+        >
+          <HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} aria-hidden />
+          <span className="min-w-0 flex-1 truncate">Dream</span>
+          {dreamStatus.data?.has_unseen_changes ? (
+            <span
+              className="ml-auto size-1.5 shrink-0 rounded-full bg-amber-500"
+              role="status"
+              aria-label="Dream has unseen changes"
+            />
+          ) : null}
+        </Link>
+      ) : null}
       <Link
         to="/settings/budgeting"
         className={accountMenuItemClass}
