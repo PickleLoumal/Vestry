@@ -10,12 +10,15 @@ import {
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { useMemo, useState } from 'react'
-import { OverviewAutomationPreview } from './OverviewAutomationPreview'
-import { OverviewBudgetPaceCard } from './OverviewBudgetPaceCard'
+import { OverviewAutomationPreview, OverviewExpertTeam } from './OverviewAutomationPreview'
 import { OverviewKpiRow } from './OverviewKpiRow'
+import { OverviewQuickActions } from './OverviewQuickActions'
 import { OverviewRecentActivity } from './OverviewRecentActivity'
 import { OverviewSidebar } from './OverviewSidebar'
 import { OverviewSpendingPanel, OverviewWealthTrendPanel } from './OverviewWealthSpendPanel'
+
+const FINANCIAL_POSITION_CARD_EDGE_CLASS =
+  '[&>div]:ring-1 [&>div]:ring-black/[0.035] [&>div]:shadow-[0_1px_4px_rgba(0,0,0,0.012)]'
 
 /**
  * Pin deepscan overview daily series to the page PeriodSelector range when the
@@ -38,8 +41,6 @@ export function QuantPage() {
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
   const [customPickerOpen, setCustomPickerOpen] = useState(false)
-  const today = useMemo(() => new Date(), [])
-
   const periodDates = useMemo(() => getPeriodDates(period, timezone), [period, timezone])
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
@@ -61,14 +62,28 @@ export function QuantPage() {
 
   return (
     <div className="vestry-compact-typography vestry-quant-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Overview' }]} />
+      <AccountsWorkspaceHeader
+        breadcrumbs={[{ label: 'Overview' }]}
+        actions={
+          <PeriodSelector
+            value={period}
+            onChange={setPeriod}
+            onCustomRequest={() => setCustomPickerOpen(true)}
+            startDate={startDate}
+            endDate={endDate}
+            timezone={timezone}
+            className="electron-no-drag flex-nowrap"
+          />
+        }
+      />
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
         <main
-          className="vestry-page-container mx-auto flex min-h-full w-full max-w-[1600px] flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"
         >
           <OverviewAutomationPreview
+            showExpertTeam={false}
             kpiRow={
               <OverviewKpiRow
                 report={quantReport}
@@ -80,28 +95,11 @@ export function QuantPage() {
             }
           />
 
-          <section aria-labelledby="financial-position">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2
-                  id="financial-position"
-                  className="text-[16px] font-medium tracking-[-0.02em] text-zinc-950"
-                >
-                  Financial position
-                </h2>
-              </div>
-              <PeriodSelector
-                value={period}
-                onChange={setPeriod}
-                onCustomRequest={() => setCustomPickerOpen(true)}
-                startDate={startDate}
-                endDate={endDate}
-                timezone={timezone}
-              />
-            </div>
-
+          <section aria-label="Financial position">
             <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">
               <div className="flex min-w-0 flex-col gap-4">
+                <OverviewExpertTeam />
+
                 <OverviewWealthTrendPanel
                   monthlySnapshots={monthlySnapshots}
                   resilienceFloor={resilienceFloor}
@@ -113,20 +111,29 @@ export function QuantPage() {
                   endDate={endDate}
                   isLoading={quantLoading}
                   baseCurrency={reportingCurrency}
+                  className={FINANCIAL_POSITION_CARD_EDGE_CLASS}
                 />
 
-                <OverviewRecentActivity startDate={startDate} endDate={endDate} />
+                <OverviewSidebar
+                  className={`min-w-0 ${FINANCIAL_POSITION_CARD_EDGE_CLASS}`}
+                  baseCurrency={reportingCurrency}
+                />
               </div>
 
               <aside className="flex min-w-0 flex-col gap-4">
-                <OverviewBudgetPaceCard date={today} />
+                <OverviewQuickActions className={FINANCIAL_POSITION_CARD_EDGE_CLASS} />
                 <OverviewSpendingPanel
                   startDate={startDate}
                   endDate={endDate}
                   isLoading={quantLoading}
                   baseCurrency={reportingCurrency}
+                  className={FINANCIAL_POSITION_CARD_EDGE_CLASS}
                 />
-                <OverviewSidebar className="min-w-0" baseCurrency={reportingCurrency} />
+                <OverviewRecentActivity
+                  startDate={startDate}
+                  endDate={endDate}
+                  className={FINANCIAL_POSITION_CARD_EDGE_CLASS}
+                />
               </aside>
             </div>
           </section>

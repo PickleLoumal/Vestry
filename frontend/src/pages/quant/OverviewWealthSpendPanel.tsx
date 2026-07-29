@@ -521,7 +521,7 @@ function CategoryBreakdown({
   const colors = createBudgetCompositionColorMap(segments)
 
   return (
-    <div className="vestry-type-small mt-5 min-w-0">
+    <div className="vestry-type-small mt-3 min-w-0">
       <span className="font-medium text-foreground">Top categories</span>
 
       {segments.length > 0 ? (
@@ -663,10 +663,10 @@ function WealthTrendMetricToggle({
           aria-selected={metric === key}
           onClick={() => onChange(key)}
           className={cn(
-            'h-6 rounded-md px-2 text-[11px] font-medium transition-colors',
+            'h-6 rounded-md px-2 !font-medium transition-colors',
             metric === key
-              ? 'bg-zinc-100 text-zinc-950'
-              : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-800'
+              ? 'bg-zinc-100 !text-[12px] text-zinc-950'
+              : '!text-[11px] text-zinc-500 hover:bg-zinc-50 hover:text-zinc-800'
           )}
         >
           {TREND_METRIC_LABELS[key]}
@@ -787,13 +787,13 @@ function WealthTrendCard({
 
   return (
     <MetricCard
+      padding="md"
       label={`${TREND_METRIC_LABELS[metric]} trend`}
       labelClassName="vestry-type-small quant-overview-title"
       headerEnd={<WealthTrendMetricToggle metric={metric} onChange={setMetric} />}
-      headerClassName="px-3"
-      contentClassName="p-0"
+      contentClassName="pt-2"
     >
-      <section className="min-w-0 px-3 pb-5 pt-2">
+      <section className="min-w-0">
         <WealthTrendHeader
           stats={stats}
           baseCurrency={baseCurrency}
@@ -845,13 +845,13 @@ function SpendingOverviewCard({
 }) {
   return (
     <MetricCard
+      padding="md"
       label="Current cycle spending"
       labelClassName="vestry-type-small quant-overview-title"
       className="flex h-full flex-col"
-      headerClassName="px-5 pr-[30px]"
-      contentClassName="flex min-h-0 flex-1 flex-col px-5 pb-5 pt-2"
+      contentClassName="flex min-h-0 flex-1 flex-col pt-2"
     >
-      <div className="w-fit">
+      <div className="flex w-fit flex-wrap items-baseline gap-x-3 gap-y-1">
         <p className="vestry-type-money text-foreground">
           {isLoading ? (
             '—'
@@ -864,7 +864,7 @@ function SpendingOverviewCard({
             />
           )}
         </p>
-        <p className="mt-2 flex items-center gap-x-1 text-sm tabular-nums">
+        <p className="flex items-center gap-x-1 text-sm tabular-nums">
           {delta != null ? (
             <>
               <span

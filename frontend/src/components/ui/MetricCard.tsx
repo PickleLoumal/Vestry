@@ -8,9 +8,23 @@ const metricCardClassName =
 const metricCardHeaderClassName =
   'flex h-6 w-full shrink-0 items-start justify-between gap-3 px-4 pt-2.5 text-xs font-normal text-muted-foreground'
 
+const metricCardPaddingClassNames = {
+  default: {
+    header: '',
+    content: '',
+    contentWithHeader: '',
+  },
+  md: {
+    header: 'h-8 px-4 pt-4',
+    content: 'p-4',
+    contentWithHeader: 'pt-0',
+  },
+} as const
+
 export interface MetricCardProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   as?: 'div' | 'section'
   layout?: 'default' | 'kpi' | 'compact-kpi'
+  padding?: 'default' | 'md'
   label?: React.ReactNode
   meta?: React.ReactNode
   headerEnd?: React.ReactNode
@@ -22,6 +36,7 @@ export interface MetricCardProps extends Omit<React.HTMLAttributes<HTMLDivElemen
 export function MetricCard({
   as = 'div',
   layout = 'default',
+  padding = 'default',
   label,
   meta,
   headerEnd,
@@ -34,10 +49,20 @@ export function MetricCard({
 }: MetricCardProps) {
   const trailing = headerEnd ?? meta
   const isKpi = layout === 'kpi' || layout === 'compact-kpi'
+  const hasHeader = Boolean(label || trailing)
+  const paddingClassNames = metricCardPaddingClassNames[padding]
+  const Component = as
   const content = (
     <>
-      {label || trailing ? (
-        <div className={cn(metricCardHeaderClassName, isKpi && 'px-3', headerClassName)}>
+      {hasHeader ? (
+        <div
+          className={cn(
+            metricCardHeaderClassName,
+            isKpi && 'px-3',
+            paddingClassNames.header,
+            headerClassName
+          )}
+        >
           {label ? (
             <span className={cn('min-w-0 truncate', labelClassName)}>{label}</span>
           ) : (
@@ -49,9 +74,11 @@ export function MetricCard({
       <div
         className={cn(
           'min-w-0 p-4',
-          label || trailing ? 'pt-0' : null,
+          hasHeader ? 'pt-0' : null,
           layout === 'kpi' && 'flex h-[94px] flex-col justify-between p-3',
           layout === 'compact-kpi' && 'flex h-auto flex-col justify-between p-3',
+          paddingClassNames.content,
+          hasHeader && paddingClassNames.contentWithHeader,
           contentClassName
         )}
       >
@@ -60,23 +87,8 @@ export function MetricCard({
     </>
   )
 
-  if (as === 'section') {
-    return (
-      <section
-        className={cn(
-          metricCardClassName,
-          layout === 'compact-kpi' && 'vestry-card-compact-kpi',
-          className
-        )}
-        {...props}
-      >
-        {content}
-      </section>
-    )
-  }
-
   return (
-    <div
+    <Component
       className={cn(
         metricCardClassName,
         layout === 'compact-kpi' && 'vestry-card-compact-kpi',
@@ -85,6 +97,6 @@ export function MetricCard({
       {...props}
     >
       {content}
-    </div>
+    </Component>
   )
 }

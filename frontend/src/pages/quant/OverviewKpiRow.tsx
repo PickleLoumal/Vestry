@@ -8,6 +8,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { QuantReport } from '@/shared/api/types'
+import {
+  DashboardSpeed01Icon,
+  MoneyReceive01Icon,
+  MoneySend01Icon,
+  WalletCardsIcon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { ArrowDownIcon, ArrowUpIcon } from '@radix-ui/react-icons'
 import { type ReactNode, useMemo } from 'react'
@@ -40,6 +47,30 @@ const KPI_TICK_HEIGHT = 8
 const KPI_TICK_NEEDLE_HEIGHT = 14
 const KPI_TICK_SVG_WIDTH = KPI_TICKS * KPI_TICK_WIDTH + (KPI_TICKS - 1) * KPI_TICK_GAP
 const KPI_TICK_SVG_HEIGHT = KPI_TICK_NEEDLE_HEIGHT
+
+function KpiTitle({ title }: { title: 'Net wealth' | 'Runway' | 'Income' | 'Expenses' }) {
+  const icon =
+    title === 'Net wealth'
+      ? WalletCardsIcon
+      : title === 'Runway'
+        ? DashboardSpeed01Icon
+        : title === 'Income'
+          ? MoneyReceive01Icon
+          : MoneySend01Icon
+
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <HugeiconsIcon
+        icon={icon}
+        size={13}
+        strokeWidth={1.7}
+        className="shrink-0 text-zinc-400"
+        aria-hidden
+      />
+      <span className="truncate">{title}</span>
+    </span>
+  )
+}
 
 function normalizeKpiMoneyValue(value: number, maximumFractionDigits: number): number {
   if (Object.is(value, -0) || value === 0) return 0
@@ -477,7 +508,7 @@ function MonthlyPaceHoverDetails({
   ]
 
   return (
-    <div className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 hidden w-72 -translate-x-1/2 rounded-[18px] border border-zinc-200/35 bg-white p-3 text-[12px] shadow-[0_1px_2px_rgba(0,0,0,0.025),0_12px_28px_rgba(0,0,0,0.08)] ring-1 ring-black/[0.02] group-hover:block group-focus-within:block">
+    <div className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 hidden w-72 -translate-x-1/2 rounded-[18px] border border-zinc-200/35 bg-white p-4 text-[12px] shadow-[0_1px_2px_rgba(0,0,0,0.025),0_12px_28px_rgba(0,0,0,0.08)] ring-1 ring-black/[0.02] group-hover:block group-focus-within:block">
       <div className="pb-2 text-[11px] font-normal text-zinc-400">Monthly pace</div>
       <div className="flex flex-col gap-1">
         {rows.map(({ label, value, valueClassName = 'text-zinc-900' }) => (
@@ -761,8 +792,11 @@ export function OverviewKpiRow({
           <MetricCard
             key={key}
             layout="kpi"
+            padding="md"
             label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
             labelClassName="vestry-type-small quant-overview-title"
+            contentClassName="!h-auto pt-2 pb-3"
+            className="ring-1 ring-black/[0.045] shadow-none"
           >
             <Skeleton className="h-12 w-full rounded-lg" />
           </MetricCard>
@@ -818,38 +852,37 @@ export function OverviewKpiRow({
           <MetricCard
             key={c.title}
             layout="kpi"
-            label={c.title}
+            padding="md"
+            label={<KpiTitle title={c.title} />}
             labelClassName="vestry-type-small quant-overview-title"
-            className="relative shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.055),0_8px_18px_-14px_rgba(0,0,0,0.13)]"
+            contentClassName="!h-auto pt-2 pb-3"
+            className="relative ring-1 ring-black/[0.045] shadow-none"
           >
-            <p
-              className={cn(
-                'vestry-type-money text-foreground',
-                isRunway && 'flex h-10 items-center'
-              )}
-            >
-              {isRunway ? (
-                <span className="tabular-nums">{runwayValue}</span>
-              ) : c.amount === null ? (
-                <span aria-label="Total unavailable">—</span>
-              ) : (
-                <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
-              )}
-            </p>
-            <div className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
-              {isRunway ? (
-                <span className="text-muted-foreground">{runway?.status || 'Unavailable'}</span>
-              ) : (
-                <KpiMomRow
-                  mom={c.mom}
-                  animatePct
-                  compareSuffix={
-                    'compareSuffix' in c && typeof c.compareSuffix === 'string'
-                      ? c.compareSuffix
-                      : undefined
-                  }
-                />
-              )}
+            <div className="flex h-7 min-w-0 items-center justify-between gap-3">
+              <p className="vestry-type-money min-w-0 text-foreground">
+                {isRunway ? (
+                  <span className="tabular-nums">{runwayValue}</span>
+                ) : c.amount === null ? (
+                  <span aria-label="Total unavailable">—</span>
+                ) : (
+                  <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
+                )}
+              </p>
+              <div className="flex min-h-4 shrink-0 items-center gap-x-1 text-[11px] font-normal tabular-nums">
+                {isRunway ? (
+                  <span className="text-muted-foreground">{runway?.status || 'Unavailable'}</span>
+                ) : (
+                  <KpiMomRow
+                    mom={c.mom}
+                    animatePct
+                    compareSuffix={
+                      'compareSuffix' in c && typeof c.compareSuffix === 'string'
+                        ? c.compareSuffix
+                        : undefined
+                    }
+                  />
+                )}
+              </div>
             </div>
           </MetricCard>
         )

@@ -268,6 +268,7 @@ export function BaselineDeltaChrome({
             y2={innerHeight}
             stroke={chartCssVars.grid}
             strokeWidth={1}
+            strokeOpacity={0.4}
           />
         )
       })}
@@ -281,6 +282,7 @@ export function BaselineDeltaChrome({
           y2={row.y}
           stroke={chartCssVars.grid}
           strokeWidth={1}
+          strokeOpacity={0.4}
         />
       ))}
 

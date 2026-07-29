@@ -2,7 +2,7 @@ import { moneyDisplayString } from '@/components/common/MoneyParts'
 import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { format } from 'date-fns'
-import { useMemo } from 'react'
+import { type ReactNode, useMemo } from 'react'
 
 const WEEKDAY_LABELS = [
   { key: 'mon', label: 'M' },
@@ -111,7 +111,26 @@ function heatLevel(amount: number, maxAmount: number): number {
   return 1
 }
 
-function heatCircleClass(level: number): string {
+type CompactCalendarHeatTone = 'orange' | 'muted'
+
+function heatCircleClass(level: number, tone: CompactCalendarHeatTone): string {
+  if (tone === 'muted') {
+    switch (level) {
+      case 5:
+        return 'bg-stone-500 text-white hover:bg-stone-600'
+      case 4:
+        return 'bg-stone-400 text-white hover:bg-stone-500'
+      case 3:
+        return 'bg-stone-300 text-stone-950 hover:bg-stone-400'
+      case 2:
+        return 'bg-stone-200 text-stone-950 hover:bg-stone-300'
+      case 1:
+        return 'bg-stone-100 text-stone-950 hover:bg-stone-200'
+      default:
+        return ''
+    }
+  }
+
   switch (level) {
     case 5:
       return 'bg-orange-500 text-white hover:bg-orange-600'
@@ -128,6 +147,41 @@ function heatCircleClass(level: number): string {
   }
 }
 
+function selectedCircleClass(tone: CompactCalendarHeatTone): string {
+  return tone === 'muted'
+    ? 'border-transparent ring-2 ring-stone-200'
+    : 'border-orange-600 ring-2 ring-orange-100'
+}
+
+function calendarDayAriaLabel({
+  hasDue,
+  dateLabel,
+  dueCount,
+  itemLabelSingular,
+  itemLabelPlural,
+  ariaSeparator,
+  allowEmptySelection,
+  isInMonth,
+}: {
+  hasDue: boolean
+  dateLabel: string
+  dueCount: number
+  itemLabelSingular: string
+  itemLabelPlural: string
+  ariaSeparator: string
+  allowEmptySelection: boolean
+  isInMonth: boolean
+}): string | undefined {
+  if (hasDue) {
+    const itemLabel = dueCount === 1 ? itemLabelSingular : itemLabelPlural
+    return `${dateLabel}${ariaSeparator}${dueCount} ${itemLabel}`
+  }
+  if (allowEmptySelection && isInMonth) {
+    return `${dateLabel}${ariaSeparator}no ${itemLabelPlural}`
+  }
+  return undefined
+}
+
 interface CompactCalendarDayButtonProps {
   date: Date
   dateKey: string
@@ -140,6 +194,7 @@ interface CompactCalendarDayButtonProps {
   itemLabelSingular: string
   itemLabelPlural: string
   ariaSeparator: string
+  heatTone: CompactCalendarHeatTone
   formatDateAriaLabel?: (date: Date, dateKey: string) => string
   onSelect: (dateKey: string) => void
 }
@@ -156,6 +211,7 @@ function CompactCalendarDayButton({
   itemLabelSingular,
   itemLabelPlural,
   ariaSeparator,
+  heatTone,
   formatDateAriaLabel,
   onSelect,
 }: CompactCalendarDayButtonProps) {
@@ -180,15 +236,16 @@ function CompactCalendarDayButton({
       disabled={!isSelectable}
       onClick={() => onSelect(dateKey)}
       aria-pressed={isSelected && isSelectable}
-      aria-label={
-        hasDue
-          ? `${dateLabel}${ariaSeparator}${dueItems.length} ${
-              dueItems.length === 1 ? itemLabelSingular : itemLabelPlural
-            }`
-          : allowEmptySelection && isInMonth
-            ? `${dateLabel}${ariaSeparator}no ${itemLabelPlural}`
-            : undefined
-      }
+      aria-label={calendarDayAriaLabel({
+        hasDue,
+        dateLabel,
+        dueCount: dueItems.length,
+        itemLabelSingular,
+        itemLabelPlural,
+        ariaSeparator,
+        allowEmptySelection,
+        isInMonth,
+      })}
       className={cn(
         'relative flex h-7 w-full items-center justify-center rounded-full text-muted-foreground',
         'disabled:pointer-events-none disabled:cursor-default disabled:opacity-100',
@@ -201,8 +258,8 @@ function CompactCalendarDayButton({
           isInMonth && !hasDue && 'text-foreground',
           !isInMonth && 'opacity-35',
           isToday && !hasDue && 'bg-zinc-100 font-medium',
-          hasDue && heatCircleClass(level),
-          isSelected && isSelectable && 'border-orange-600 ring-2 ring-orange-100'
+          hasDue && heatCircleClass(level, heatTone),
+          isSelected && isSelectable && selectedCircleClass(heatTone)
         )}
       >
         {date.getDate()}
@@ -223,7 +280,9 @@ export interface CompactSubscriptionCalendarProps {
   itemLabelSingular?: string
   itemLabelPlural?: string
   headerCountLabel?: string
+  headerSummary?: ReactNode
   ariaSeparator?: string
+  heatTone?: CompactCalendarHeatTone
   formatDateAriaLabel?: (date: Date, dateKey: string) => string
 }
 
@@ -239,7 +298,9 @@ export function CompactSubscriptionCalendar({
   itemLabelSingular = 'payment',
   itemLabelPlural = 'payments',
   headerCountLabel = 'charges',
+  headerSummary,
   ariaSeparator = ': ',
+  heatTone = 'orange',
   formatDateAriaLabel,
 }: CompactSubscriptionCalendarProps) {
   const today = useMemo(() => todayProp ?? new Date(), [todayProp])
@@ -259,7 +320,11 @@ export function CompactSubscriptionCalendar({
             {compactCalendarMonthLabel(monthDate)}
           </span>
           <span className="text-[11px] text-muted-foreground">
-            {dueCount} {headerCountLabel}
+            {headerSummary ?? (
+              <>
+                {dueCount} {headerCountLabel}
+              </>
+            )}
           </span>
         </div>
       ) : null}
@@ -291,6 +356,7 @@ export function CompactSubscriptionCalendar({
               itemLabelSingular={itemLabelSingular}
               itemLabelPlural={itemLabelPlural}
               ariaSeparator={ariaSeparator}
+              heatTone={heatTone}
               formatDateAriaLabel={formatDateAriaLabel}
               onSelect={onSelectDate}
             />

@@ -24,11 +24,10 @@ export function OverviewBudgetPaceCard({
     return (
       <MetricCard
         as="section"
+        padding="md"
         label="Monthly pace"
         labelClassName="vestry-type-small"
         className={cn('quant-overview-monthly-pace w-full', className)}
-        headerClassName="px-4"
-        contentClassName="px-4 pb-4 pt-2"
       >
         <Skeleton className="h-8 w-24 rounded-md bg-zinc-100" />
         <Skeleton className="mt-3 h-3 w-full rounded-sm bg-zinc-100" />
