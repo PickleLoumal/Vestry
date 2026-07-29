@@ -468,3 +468,44 @@ async def test_answer_verifier_withholds_invalid_value_markers_claim_locally(
     }
     assert result.answer.attribution.assessments[0].status == "unverifiable"
     assert context.emitter.events == ()
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_preserves_explicit_number_when_value_marker_fails() -> (
+    None
+):
+    from vestry.agents.guardian import GuardianAgent
+    from vestry.runtime.loop.execution import AnswerVerifier
+
+    context = _execution_context()
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-loop-execution",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown=(
+            "Observed count: 3 [value:e_00000000000000000000]."
+        ),
+        draft_visibility="user",
+        attribution_snapshot=snapshot,
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert result.record.status == "flagged"
+    assert result.answer.document.plain_text == "Observed count: 3."
+    assert "…" not in result.answer.document.plain_text
+    assert {issue.code for issue in result.answer.attribution.issues} == {
+        "BARE_QUANTITY",
+        "UNKNOWN_EVIDENCE_ALIAS",
+    }
+    claim_id = result.answer.attribution.claims[0].claim_id
+    assert all(
+        issue.claim_id == claim_id
+        for issue in result.answer.attribution.issues
+    )
+    assert result.answer.attribution.assessments[0].status in {
+        "unsupported",
+        "unverifiable",
+    }
+    assert context.emitter.events == ()

@@ -18,6 +18,7 @@ from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     EvidenceDraft,
 )
+from vestry.attribution.quantity_parser import parse_visible_quantities
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     ToolResultSnapshot,
@@ -541,6 +542,10 @@ _UNCLOSED_ATTRIBUTION_MARKER_RE = re.compile(
     r"\[(?P<kind>value|cite):[^\]\n]*(?=\n|$)",
     re.IGNORECASE,
 )
+_VALUE_MARKER_CLAUSE_BOUNDARY_RE = re.compile(
+    r"\.(?!\d)|[!?\u3002\uFF01\uFF1F;\uFF1B\n]"
+)
+_REMOVED_VALUE_MARKER_SENTINEL = "\u2063"
 _MARKDOWN_VALUE_WRAPPER = r"(?:\*\*|__|~~|\*|_)"
 _PREFIXED_VALUE_MARKER_RE = re.compile(
     r"\b(?P<unit>[A-Z]{3})[ \t]+"
@@ -602,6 +607,50 @@ def _dedupe_redundant_value_units(
     return _SUFFIXED_VALUE_MARKER_RE.sub(_replace, without_prefixes)
 
 
+def _marker_clause_has_explicit_quantity(
+    raw_markdown: str,
+    *,
+    marker_start: int,
+    marker_end: int,
+) -> bool:
+    previous_boundaries = tuple(
+        _VALUE_MARKER_CLAUSE_BOUNDARY_RE.finditer(
+            raw_markdown,
+            0,
+            marker_start,
+        )
+    )
+    clause_start = (
+        previous_boundaries[-1].end() if previous_boundaries else 0
+    )
+    next_boundary = _VALUE_MARKER_CLAUSE_BOUNDARY_RE.search(
+        raw_markdown,
+        marker_end,
+    )
+    clause_end = (
+        next_boundary.start() if next_boundary is not None else len(raw_markdown)
+    )
+    clause_without_marker = (
+        raw_markdown[clause_start:marker_start]
+        + raw_markdown[marker_end:clause_end]
+    )
+    return bool(parse_visible_quantities(clause_without_marker))
+
+
+def _remove_value_marker_sentinels(text: str) -> str:
+    sentinel = re.escape(_REMOVED_VALUE_MARKER_SENTINEL)
+    without_punctuation_gap = re.sub(
+        rf"[ \t]*{sentinel}[ \t]*(?=[.,;:!?\u3002\uFF01\uFF1F])",
+        "",
+        text,
+    )
+    return re.sub(
+        rf"[ \t]*{sentinel}[ \t]*",
+        " ",
+        without_punctuation_gap,
+    )
+
+
 def _project_answer_preview(
     raw_markdown: str,
     *,
@@ -634,6 +683,12 @@ def _project_answer_preview(
         alias = match.group("ids").strip()
         display = display_for_alias(alias)
         if display is None:
+            if _marker_clause_has_explicit_quantity(
+                visible_raw,
+                marker_start=match.start(),
+                marker_end=match.end(),
+            ):
+                return _REMOVED_VALUE_MARKER_SENTINEL
             return "…"
         return _display_without_repeated_prefix(
             display,
@@ -641,7 +696,9 @@ def _project_answer_preview(
             marker_start=match.start(),
         )
 
-    return MARKER_RE.sub(_replace_marker, visible_raw)
+    return _remove_value_marker_sentinels(
+        MARKER_RE.sub(_replace_marker, visible_raw)
+    )
 
 
 def _normalize_model_attribution_markers(
@@ -685,10 +742,17 @@ def _normalize_model_attribution_markers(
                     severity="warning",
                     message=(
                         "An exact value could not be bound to current-run evidence; "
-                        "the affected value was withheld."
+                        "the unsupported value marker was removed while any explicit "
+                        "visible number was preserved."
                     ),
                 )
             )
+            if _marker_clause_has_explicit_quantity(
+                raw_markdown,
+                marker_start=match.start(),
+                marker_end=match.end(),
+            ):
+                return _REMOVED_VALUE_MARKER_SENTINEL
             return "…"
 
         known = tuple(alias for alias in aliases if alias in known_aliases)
@@ -723,13 +787,21 @@ def _normalize_model_attribution_markers(
                 ),
             )
         )
-        return "…" if kind == "value" else ""
+        if kind != "value":
+            return ""
+        if _marker_clause_has_explicit_quantity(
+            normalized,
+            marker_start=match.start(),
+            marker_end=match.end(),
+        ):
+            return _REMOVED_VALUE_MARKER_SENTINEL
+        return "…"
 
     normalized = _UNCLOSED_ATTRIBUTION_MARKER_RE.sub(
         _replace_unclosed_marker,
         normalized,
     )
-    return normalized, tuple(issues)
+    return _remove_value_marker_sentinels(normalized), tuple(issues)
 
 
 def _retrieval_state_from_context(
@@ -2722,11 +2794,23 @@ def _bind_authoring_issues_to_claims(
     answer: AttributedAnswer,
     issues: tuple[AttributionIssue, ...],
 ) -> tuple[AttributionIssue, ...]:
-    """Attach withheld value-marker warnings to their smallest visible claim."""
+    """Attach value-marker warnings to their smallest visible numeric claim."""
 
-    unresolved_claim_ids = iter(
-        claim.claim_id for claim in answer.attribution.claims if "…" in claim.claim_text
-    )
+    bare_quantity_claim_ids = {
+        issue.claim_id
+        for issue in answer.attribution.issues
+        if issue.code == "BARE_QUANTITY" and issue.claim_id is not None
+    }
+    candidate_claim_ids: list[str] = []
+    for predicate in (
+        lambda claim: "…" in claim.claim_text,
+        lambda claim: claim.claim_id in bare_quantity_claim_ids,
+        lambda claim: bool(parse_visible_quantities(claim.claim_text)),
+    ):
+        for claim in answer.attribution.claims:
+            if predicate(claim) and claim.claim_id not in candidate_claim_ids:
+                candidate_claim_ids.append(claim.claim_id)
+    unresolved_claim_ids = iter(candidate_claim_ids)
     bound: list[AttributionIssue] = []
     for issue in issues:
         if issue.claim_id is not None or "value" not in issue.message.lower():
