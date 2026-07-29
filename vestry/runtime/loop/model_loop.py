@@ -10,6 +10,8 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
+import httpx
+
 from vestry.attribution.anchors import BLOCK_ANCHOR_SEPARATOR
 from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.infrastructure.clients.responses_types import (
@@ -131,7 +133,10 @@ class ProviderRetryPolicy:
             )
         )
         return bool(
-            explicit is True or status in retryable_statuses or retryable_transport
+            explicit is True
+            or isinstance(exc, httpx.TransportError)
+            or status in retryable_statuses
+            or retryable_transport
         )
 
     def delay_seconds(self, attempt: int, exc: BaseException) -> float | None:
