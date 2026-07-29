@@ -7,6 +7,7 @@ import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Literal
 
@@ -183,6 +184,45 @@ _GENERIC_CONTEXT_TOKENS = frozenset(
         "金额",
     }
 )
+_QUANTITY_IDENTITY_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "for",
+        "from",
+        "has",
+        "have",
+        "in",
+        "is",
+        "of",
+        "on",
+        "the",
+        "to",
+        "was",
+        "were",
+        "with",
+    }
+)
+_QUANTITY_IDENTITY_CANONICAL_TOKENS = {
+    "amounts": "amount",
+    "assets": "asset",
+    "counts": "count",
+    "dates": "date",
+    "expenses": "expense",
+    "liabilities": "liability",
+    "sums": "total",
+    "summed": "total",
+    "summing": "total",
+    "transactions": "transaction",
+    "sum": "total",
+}
+_CRITICAL_QUANTITY_SCOPE_FACETS = frozenset(
+    {"entity", "temporal", "scenario"}
+)
 
 
 class AttributionContractError(ValueError):
@@ -227,6 +267,8 @@ class _QuantityBindingCandidate:
     scenario_tokens: tuple[str, ...]
     measure_tokens: tuple[str, ...]
     aggregation_tokens: tuple[str, ...]
+    identity_phrases: tuple[str, ...]
+    identity_tokens: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -866,6 +908,10 @@ def _quantity_binding_candidates(
                     item,
                     facet="aggregation",
                 ),
+                identity_phrases=(
+                    _normalize_scope_phrase(item.label),
+                ),
+                identity_tokens=_quantity_identity_tokens(item.label),
             )
         )
     return {key: tuple(value) for key, value in grouped.items()}
@@ -934,6 +980,33 @@ def _scope_phrase_variants(
     normalized = _normalize_scope_phrase(value)
     variants = [normalized]
     if facet == "temporal":
+        date_range = re.fullmatch(
+            r"(?P<start>(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-"
+            r"(?:0[1-9]|[12]\d|3[01]))/"
+            r"(?P<end>(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-"
+            r"(?:0[1-9]|[12]\d|3[01]))",
+            value.strip(),
+        )
+        if date_range is not None:
+            try:
+                start = date.fromisoformat(date_range.group("start"))
+                end = date.fromisoformat(date_range.group("end"))
+            except ValueError:
+                pass
+            else:
+                variants.extend(_natural_date_range_variants(start, end))
+        full_date = re.fullmatch(
+            r"(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-"
+            r"(?:0[1-9]|[12]\d|3[01])",
+            value.strip(),
+        )
+        if full_date is not None:
+            try:
+                parsed_date = date.fromisoformat(value.strip())
+            except ValueError:
+                pass
+            else:
+                variants.extend(_natural_date_variants(parsed_date))
         year_month = re.fullmatch(
             r"(?P<year>(?:19|20)\d{2})-(?P<month>0?[1-9]|1[0-2])",
             value.strip(),
@@ -951,7 +1024,71 @@ def _scope_phrase_variants(
                     f"{year}年{month}月",
                 )
             )
-    return tuple(dict.fromkeys(variants))
+    return tuple(
+        dict.fromkeys(
+            _normalize_scope_phrase(variant)
+            for variant in variants
+            if variant
+        )
+    )
+
+
+def _natural_date_variants(value: date) -> tuple[str, ...]:
+    full_name, short_name = _MONTH_SCOPE_NAMES[value.month - 1]
+    day = value.day
+    year = value.year
+    return (
+        f"{full_name} {day}, {year}",
+        f"{full_name} {day} {year}",
+        f"{short_name} {day}, {year}",
+        f"{short_name} {day} {year}",
+        f"{day} {full_name} {year}",
+        f"{day} {short_name} {year}",
+        f"{year}年{value.month}月{day}日",
+        f"{year}年{value.month}月{day}号",
+    )
+
+
+def _natural_date_range_variants(start: date, end: date) -> tuple[str, ...]:
+    start_full, start_short = _MONTH_SCOPE_NAMES[start.month - 1]
+    end_full, end_short = _MONTH_SCOPE_NAMES[end.month - 1]
+    if start.year == end.year:
+        year = end.year
+        return (
+            f"{start_full} {start.day} to {end_full} {end.day}, {year}",
+            f"{start_short} {start.day} to {end_short} {end.day}, {year}",
+            f"{start_full} {start.day} through {end_full} {end.day}, {year}",
+            f"{start_full} {start.day} - {end_full} {end.day}, {year}",
+            f"{start_full} {start.day}\u2013{end_full} {end.day}, {year}",
+            (
+                f"{start_full} {start.day} to {end.day}, {year}"
+                if start.month == end.month
+                else ""
+            ),
+            (
+                f"{start_full} {start.day}\u2013{end.day}, {year}"
+                if start.month == end.month
+                else ""
+            ),
+            (
+                f"{year}年{start.month}月{start.day}日至"
+                f"{end.month}月{end.day}日"
+            ),
+        )
+    return (
+        (
+            f"{start_full} {start.day}, {start.year} to "
+            f"{end_full} {end.day}, {end.year}"
+        ),
+        (
+            f"{start_short} {start.day}, {start.year} to "
+            f"{end_short} {end.day}, {end.year}"
+        ),
+        (
+            f"{start.year}年{start.month}月{start.day}日至"
+            f"{end.year}年{end.month}月{end.day}日"
+        ),
+    )
 
 
 def _entity_scope_is_model_identifier(value: str) -> bool:
@@ -966,6 +1103,17 @@ def _entity_scope_is_model_identifier(value: str) -> bool:
 
 def _normalize_scope_phrase(value: str) -> str:
     return " ".join(value.strip().casefold().replace("_", " ").split())
+
+
+def _quantity_identity_tokens(value: str) -> tuple[str, ...]:
+    tokens: list[str] = []
+    for raw_token in _CONTEXT_TOKEN_RE.findall(value.casefold()):
+        if len(raw_token) < 2 or raw_token in _QUANTITY_IDENTITY_STOPWORDS:
+            continue
+        token = _QUANTITY_IDENTITY_CANONICAL_TOKENS.get(raw_token, raw_token)
+        if token not in tokens:
+            tokens.append(token)
+    return tuple(tokens)
 
 
 def _scope_phrase_is_present(phrase: str, normalized_line: str) -> bool:
@@ -1066,31 +1214,100 @@ def _quantity_binding_candidate_is_compatible(
     scope_owners: dict[str, dict[str, frozenset[str]]],
     require_scope: bool,
 ) -> bool:
+    return (
+        _quantity_binding_candidate_match_score(
+            candidate,
+            line=line,
+            scope_owners=scope_owners,
+            require_scope=require_scope,
+        )
+        is not None
+    )
+
+
+def _quantity_binding_candidate_match_score(
+    candidate: _QuantityBindingCandidate,
+    *,
+    line: str,
+    scope_owners: dict[str, dict[str, frozenset[str]]],
+    require_scope: bool,
+) -> tuple[int, int, int, int] | None:
     normalized_line = _normalize_scope_phrase(line)
     evidence_id = candidate.handle.evidence_id
     candidate_facets = _quantity_binding_candidate_facets(candidate)
     if not _structured_scope_is_compatible(candidate, line=line):
-        return False
-    if require_scope:
-        populated_facets = tuple(
-            phrases for _facet, phrases in candidate_facets if phrases
+        return None
+    facet_hits = {
+        facet: tuple(
+            phrase
+            for phrase in phrases
+            if _scope_phrase_is_present(phrase, normalized_line)
         )
-        if populated_facets and any(
-            not any(
-                _scope_phrase_is_present(phrase, normalized_line)
-                for phrase in phrases
-            )
-            for phrases in populated_facets
+        for facet, phrases in candidate_facets
+    }
+    for facet, phrases in candidate_facets:
+        if not phrases:
+            continue
+        if any(
+            _scope_phrase_is_present(phrase, normalized_line)
+            and evidence_id not in evidence_ids
+            for phrase, evidence_ids in scope_owners[facet].items()
         ):
-            return False
-    for facet_owners in scope_owners.values():
-        for phrase, evidence_ids in facet_owners.items():
-            if (
-                _scope_phrase_is_present(phrase, normalized_line)
-                and evidence_id not in evidence_ids
-            ):
-                return False
-    return True
+            return None
+    if not require_scope:
+        return (0, 0, 0, 0)
+
+    populated_critical_facets = tuple(
+        facet
+        for facet, phrases in candidate_facets
+        if facet in _CRITICAL_QUANTITY_SCOPE_FACETS and phrases
+    )
+    if any(not facet_hits[facet] for facet in populated_critical_facets):
+        return None
+
+    identity_phrase_hits = sum(
+        _scope_phrase_is_present(phrase, normalized_line)
+        for phrase in candidate.identity_phrases
+    )
+    identity_token_hits = len(
+        set(candidate.identity_tokens)
+        & set(_quantity_identity_tokens(normalized_line))
+    )
+    secondary_facet_hits = sum(
+        bool(facet_hits[facet])
+        for facet in ("measure", "aggregation")
+    )
+    populated_facets = tuple(
+        facet for facet, phrases in candidate_facets if phrases
+    )
+    if (
+        populated_facets
+        and not populated_critical_facets
+        and identity_phrase_hits == 0
+        and identity_token_hits < 2
+        and secondary_facet_hits == 0
+    ):
+        return None
+    return (
+        len(populated_critical_facets),
+        identity_phrase_hits,
+        identity_token_hits,
+        secondary_facet_hits,
+    )
+
+
+def _quantity_binding_candidate_semantic_key(
+    candidate: _QuantityBindingCandidate,
+) -> tuple[tuple[str, ...], ...]:
+    return (
+        candidate.entity_tokens,
+        candidate.temporal_tokens,
+        candidate.scenario_tokens,
+        candidate.measure_tokens,
+        candidate.aggregation_tokens,
+        candidate.identity_phrases,
+        candidate.identity_tokens,
+    )
 
 
 def _resolve_quantity_binding_candidate(
@@ -1099,17 +1316,37 @@ def _resolve_quantity_binding_candidate(
     line: str,
     scope_owners: dict[str, dict[str, frozenset[str]]],
 ) -> _QuantityBindingCandidate | None:
-    compatible = tuple(
-        candidate
+    scored = tuple(
+        (score, candidate)
         for candidate in candidates
-        if _quantity_binding_candidate_is_compatible(
-            candidate,
-            line=line,
-            scope_owners=scope_owners,
-            require_scope=True,
+        if (
+            score := _quantity_binding_candidate_match_score(
+                candidate,
+                line=line,
+                scope_owners=scope_owners,
+                require_scope=True,
+            )
         )
+        is not None
     )
-    return compatible[0] if len(compatible) == 1 else None
+    if not scored:
+        return None
+    representatives: dict[
+        tuple[tuple[str, ...], ...],
+        tuple[tuple[int, int, int, int], _QuantityBindingCandidate],
+    ] = {}
+    for score, candidate in scored:
+        representatives.setdefault(
+            _quantity_binding_candidate_semantic_key(candidate),
+            (score, candidate),
+        )
+    best_score = max(score for score, _candidate in representatives.values())
+    best = tuple(
+        candidate
+        for score, candidate in representatives.values()
+        if score == best_score
+    )
+    return best[0] if len(best) == 1 else None
 
 
 def _quantity_binding_protected_spans(

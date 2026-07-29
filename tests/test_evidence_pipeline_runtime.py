@@ -12,6 +12,7 @@ import json
 import os
 import uuid
 from collections.abc import AsyncGenerator
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -76,15 +77,17 @@ SESSION_ID = "stage5-evidence-pipeline-session"
 USER_ID = "stage5-evidence-pipeline-user"
 LEDGER_ID = "stage5-evidence-pipeline-ledger"
 CALL_ID = "stage5-balance-call"
+FIXTURE_BUSINESS_DATE = date(2026, 7, 28)
+FIXTURE_AS_OF = FIXTURE_BUSINESS_DATE.isoformat()
 QUERY = (
     "Call quant_get_balance with include_breakdown=false and report the four "
     "exact balance figures."
 )
 FINAL_TEXT = (
-    f"For ledger:{LEDGER_ID} on 2026-07-28, Net Worth is HKD 12,345.67. "
-    f"For ledger:{LEDGER_ID} on 2026-07-28, Total Assets are HKD 20,000.00. "
-    f"For ledger:{LEDGER_ID} on 2026-07-28, Total Liabilities are HKD 7,654.33. "
-    f"For ledger:{LEDGER_ID} on 2026-07-28, Liquid Assets are HKD 5,000.00."
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Net Worth is HKD 12,345.67. "
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Total Assets are HKD 20,000.00. "
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Total Liabilities are HKD 7,654.33. "
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Liquid Assets are HKD 5,000.00."
 )
 DISPLAY_VALUES = {
     "HKD 12,345.67",
@@ -92,6 +95,20 @@ DISPLAY_VALUES = {
     "HKD 7,654.33",
     "HKD 5,000.00",
 }
+
+
+def _freeze_fixture_business_date(monkeypatch: pytest.MonkeyPatch) -> None:
+    def resolver() -> date:
+        return FIXTURE_BUSINESS_DATE
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.tools.handlers.quant.ledger_business_date",
+        resolver,
+    )
+    monkeypatch.setattr(
+        "vestry.prompts.date_header.ledger_business_date",
+        resolver,
+    )
 
 
 class _BalanceRepository:
@@ -324,6 +341,13 @@ def _assert_pipeline_outcome(
     assert outcome.status is TurnStatus.COMPLETED
     assert repository.balance_reads == 1
     assert len(client.create_calls) == 2
+    system_messages = [
+        item
+        for item in client.create_calls[0]["input"]
+        if item.get("role") == "system"
+    ]
+    assert len(system_messages) == 1
+    assert f"Date: {FIXTURE_AS_OF}" in str(system_messages[0].get("content"))
     assert outcome.output is not None
     assert outcome.output.document.plain_text == FINAL_TEXT
     assert "…" not in outcome.output.document.plain_text
@@ -336,6 +360,7 @@ def _assert_pipeline_outcome(
     assert isinstance(event_output, dict)
     assert "availability" in event_output, event_output
     assert event_output["availability"] == "available"
+    assert event_output["query_scope"]["as_of"] == FIXTURE_AS_OF
     assert {
         entry["handle"]["display_value"] for entry in event_output["evidence"]
     } == DISPLAY_VALUES
@@ -399,7 +424,10 @@ def _assert_pipeline_outcome(
 
 
 @pytest.mark.asyncio
-async def test_registered_tool_reaches_canonical_visible_answer() -> None:
+async def test_registered_tool_reaches_canonical_visible_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _freeze_fixture_business_date(monkeypatch)
     repository = _BalanceRepository()
     client = _ScriptedResponsesClient()
     memory = _SnapshotMemorySpy()
@@ -500,6 +528,7 @@ class _LoopCoordinator:
 async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _freeze_fixture_business_date(monkeypatch)
     admin_dsn = os.getenv("VESTRY_TEST_RAG_POSTGRES_DSN", "").strip()
     if not admin_dsn:
         pytest.skip("Set VESTRY_TEST_RAG_POSTGRES_DSN for evidence integration")

@@ -34,11 +34,15 @@ _MONTH_NAME = (
     r"jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|"
     r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 )
+_MONTH_DAY = r"(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?"
 _CALENDAR_TOKEN_RE = re.compile(
     rf"(?<!\d)(?:"
-    rf"\d{{4}}[/-](?:0?[1-9]|1[0-2])(?:[/-](?:0?[1-9]|[12]\d|3[01]))?"
+    rf"{_MONTH_NAME}\s+{_MONTH_DAY}\s*"
+    rf"(?:to|through|until|[-\u2013\u2014])\s*"
+    rf"(?:{_MONTH_NAME}\s+)?{_MONTH_DAY},?\s+(?:19|20)\d{{2}}"
+    rf"|\d{{4}}[/-](?:0?[1-9]|1[0-2])(?:[/-](?:0?[1-9]|[12]\d|3[01]))?"
     rf"|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])(?:/\d{{2,4}})?"
-    rf"|{_MONTH_NAME}\s+(?:(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?"
+    rf"|{_MONTH_NAME}\s+(?:{_MONTH_DAY}"
     rf",?\s+)?(?:19|20)\d{{2}}"
     rf"|(?:19|20)\d{{2}}\s+{_MONTH_NAME}"
     rf"|(?:19|20)\d{{2}}\s*[- ]?\s*Q[1-4]"
