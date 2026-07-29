@@ -13,7 +13,6 @@ import { type ChatMention, chatMentionsEqual } from './mentions/types'
 
 /** Matches empty-state suggestion pill layout timing. */
 const COMPOSER_LAYOUT_EASE = [0.23, 1, 0.32, 1] as const
-const COMPOSER_PARENT_SYNC_DELAY_MS = 250
 const EMPTY_MENTIONS: ChatMention[] = []
 const NOOP_SET_MENTIONS = (_mentions: ChatMention[]) => {}
 
@@ -113,16 +112,11 @@ export const ChatInput = memo(function ChatInput({
     query: externalInput,
     mentions: externalMentions,
   })
-  const parentSyncTimeoutRef = useRef<number | null>(null)
 
   useEffect(() => {
     const current = payloadRef.current
     if (current.query === externalInput && chatMentionsEqual(current.mentions, externalMentions)) {
       return
-    }
-    if (parentSyncTimeoutRef.current !== null) {
-      window.clearTimeout(parentSyncTimeoutRef.current)
-      parentSyncTimeoutRef.current = null
     }
     payloadRef.current = { query: externalInput, mentions: externalMentions }
     setComposerInput(externalInput)
@@ -131,30 +125,21 @@ export const ChatInput = memo(function ChatInput({
     )
   }, [externalInput, externalMentions])
 
-  useEffect(
-    () => () => {
-      if (parentSyncTimeoutRef.current !== null) {
-        window.clearTimeout(parentSyncTimeoutRef.current)
-      }
-    },
-    []
-  )
-
-  const handleSendClick = useCallback(() => {
+  const submitCurrentPayload = useCallback(() => {
     const payload = payloadRef.current
     const q = String(payload.query ?? '')
     if (q.trim()) {
+      payloadRef.current = { query: '', mentions: EMPTY_MENTIONS }
+      setComposerInput('')
+      setComposerMentions(EMPTY_MENTIONS)
+      setInput('')
+      setMentions(EMPTY_MENTIONS)
       handleSend(payload)
     }
-  }, [handleSend])
+  }, [handleSend, setInput, setMentions])
 
-  const handleComposerSend = useCallback(() => {
-    const payload = payloadRef.current
-    const q = String(payload.query ?? '')
-    if (q.trim()) {
-      handleSend(payload)
-    }
-  }, [handleSend])
+  const handleSendClick = submitCurrentPayload
+  const handleComposerSend = submitCurrentPayload
 
   const handlePayloadChange = useCallback(
     (payload: { query: string; mentions: ChatMention[] }) => {
@@ -164,14 +149,8 @@ export const ChatInput = memo(function ChatInput({
       setComposerMentions((currentMentions) =>
         chatMentionsEqual(currentMentions, payload.mentions) ? currentMentions : payload.mentions
       )
-      if (parentSyncTimeoutRef.current !== null) {
-        window.clearTimeout(parentSyncTimeoutRef.current)
-      }
-      parentSyncTimeoutRef.current = window.setTimeout(() => {
-        parentSyncTimeoutRef.current = null
-        setMentions(payload.mentions)
-        setInput(payload.query)
-      }, COMPOSER_PARENT_SYNC_DELAY_MS)
+      setMentions(payload.mentions)
+      setInput(payload.query)
     },
     [setInput, setMentions]
   )
