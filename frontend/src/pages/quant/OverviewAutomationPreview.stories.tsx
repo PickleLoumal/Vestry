@@ -261,8 +261,6 @@ export const LatestRun: Story = {
     automations: expertAutomations,
     automation,
     run,
-    greetingName: 'Ramen',
-    dateLabel: 'MONDAY, JULY 27',
     skills: [
       {
         id: 'financial-modeling',
@@ -316,8 +314,6 @@ export const LatestRun: Story = {
         'Cash flow remains comfortably positive. Reserve the upcoming HKD 12,800 card payment first; the remaining surplus can move toward your emergency-fund target without tightening day-to-day spending.',
       created_at: '2026-07-27T00:01:00Z',
     },
-    onOpenRun: () => undefined,
-    onRunNow: () => undefined,
     kpiRow: briefingKpiRow,
   },
 }
@@ -328,7 +324,6 @@ export const NeedsApproval: Story = {
     automation,
     run: { ...run, status: 'needs_approval' },
     preview: null,
-    onOpenRun: () => undefined,
     kpiRow: briefingKpiRow,
   },
 }

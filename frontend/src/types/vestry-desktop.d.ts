@@ -56,6 +56,21 @@ export interface DesktopMenuBarPreferences {
   enabled: boolean
 }
 
+export type DesktopUpdateStatus =
+  | { phase: 'idle' | 'checking'; sequence: number }
+  | { phase: 'available'; sequence: number; version: string }
+  | {
+      phase: 'downloading'
+      sequence: number
+      version: string
+      percent: number
+      transferred: number
+      total: number
+      bytesPerSecond: number
+    }
+  | { phase: 'ready'; sequence: number; version: string }
+  | { phase: 'failed'; sequence: number }
+
 export type DesktopMenuBarBudgetSnapshot =
   | {
       availability: 'available'
@@ -122,6 +137,8 @@ export interface VestryDesktopApi {
     enabled: boolean
   }): Promise<DesktopMenuBarPreferences>
   updateMenuBarSnapshot(snapshot: DesktopMenuBarSnapshot): Promise<void>
+  getUpdateStatus(): Promise<DesktopUpdateStatus>
+  onUpdateStatus(callback: (status: DesktopUpdateStatus) => void): () => void
   onNavigate(callback: (path: string) => void): () => void
   onReportProblem(callback: () => void): () => void
   getBackendStatus(): Promise<DesktopBackendStatus | null>

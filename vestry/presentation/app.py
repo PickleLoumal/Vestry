@@ -239,6 +239,8 @@ def create_app() -> FastAPI:
         docs_url="/docs",
         redoc_url="/redoc",
     )
+    app.state.startup_complete = False
+    app.state.rag_schema_ok = False
 
     # Configure CORS from environment
     _configure_cors(app)
@@ -255,6 +257,8 @@ def create_app() -> FastAPI:
     if settings.is_public_site_runtime:
         app.include_router(landing.router, tags=["Landing"])
         app.include_router(landing.admin_router, tags=["Admin"])
+        app.state.startup_complete = True
+        app.state.rag_schema_ok = True
         logger.info("public_site_runtime_configured")
         return app
 
@@ -322,6 +326,8 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     async def startup_event():
         """Warm local services and start non-blocking provider transport prewarm."""
+        app.state.startup_complete = False
+        app.state.rag_schema_ok = False
         logger.info("startup_prewarm_begin")
         app.state.provider_transport_prewarm_task = asyncio.create_task(
             _prewarm_provider_transports(),
@@ -330,6 +336,12 @@ def create_app() -> FastAPI:
         try:
             await initialize_ledger_engine()
             db_ok = await health_check_ledger_db()
+            from vestry.presentation.dependencies.providers import (
+                initialize_required_rag_services,
+            )
+
+            await initialize_required_rag_services()
+            app.state.rag_schema_ok = True
             if settings.subscription_auto_post_enabled:
                 app.state.subscription_auto_post_task = asyncio.create_task(
                     _subscription_auto_post_loop()
@@ -395,10 +407,14 @@ def create_app() -> FastAPI:
             logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
         except Exception as e:
             logger.warning("startup_prewarm_failed", error=str(e))
+        finally:
+            app.state.startup_complete = True
 
     @app.on_event("shutdown")
     async def shutdown_event():
         """Clean up resources on shutdown."""
+        app.state.startup_complete = False
+        app.state.rag_schema_ok = False
         logger.info("shutdown_cleanup_begin")
         try:
             task = getattr(app.state, "subscription_auto_post_task", None)

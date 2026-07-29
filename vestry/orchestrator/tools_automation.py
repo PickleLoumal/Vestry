@@ -888,7 +888,10 @@ def make_automation_tool_defs(
         handler=memory_handler,
         description_builder=(
             "Required final step for every Automation attempt. Stage concise bullets "
-            "for this Automation's own memory.md before giving the final answer."
+            "for this Automation's own memory.md before giving the final answer. Do "
+            "not present the requested deliverable before this call; after it returns, "
+            "give the complete standalone deliverable rather than a completion status "
+            "or recap."
         ),
         semantics=ToolSemanticsSpec(
             is_enabled=_memory_tool_enabled,

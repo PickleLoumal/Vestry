@@ -9,6 +9,7 @@ API_PORT="${VESTRY_DESKTOP_API_PORT:-8642}"
 RENDERER_HOST="${VESTRY_DESKTOP_RENDERER_HOST:-localhost}"
 REQUESTED_RENDERER_PORT="${VESTRY_DESKTOP_RENDERER_PORT:-5173}"
 RENDERER_PATH="${VESTRY_DESKTOP_RENDERER_PATH:-/quant}"
+DESKTOP_STARTUP_TOKEN_FILE="${HOME}/Library/Application Support/Vestry-Dev/desktop_startup_token"
 if [[ "$RENDERER_PATH" != /* ]]; then
   RENDERER_PATH="/${RENDERER_PATH}"
 fi
@@ -63,9 +64,10 @@ fi
 echo "Starting Vite renderer at ${RENDERER_ORIGIN}"
 (
   cd "$REPO_ROOT/frontend"
-  VITE_VESTRY_RUNTIME_MODE=local_app \
+    VITE_VESTRY_RUNTIME_MODE=local_app \
     VITE_LOCAL_API_URL="http://127.0.0.1:${API_PORT}" \
     VESTRY_ADMIN_PROXY_TARGET="http://127.0.0.1:${API_PORT}" \
+    VESTRY_DESKTOP_STARTUP_TOKEN_FILE="$DESKTOP_STARTUP_TOKEN_FILE" \
     npm run dev -- --host "$RENDERER_HOST" --port "$RENDERER_PORT" --strictPort
 ) &
 vite_pid="$!"

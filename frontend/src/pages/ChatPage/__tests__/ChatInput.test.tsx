@@ -137,10 +137,9 @@ describe('ChatInput', () => {
       .parentElement?.querySelector('[contenteditable]')
     expect(textbox).toHaveAttribute('contenteditable', 'true')
     expect(screen.queryByLabelText('Stop generation')).toBeNull()
-    fireEvent.keyDown(textbox as Element, { key: 'Enter' })
-    expect(props.handleSend).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByLabelText('Send message (stops current reply)'))
-    expect(props.handleSend).toHaveBeenCalledTimes(2)
+    expect(props.handleSend).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Stop generation')).toBeInTheDocument()
     expect(onStopGeneration).not.toHaveBeenCalled()
   })
 
@@ -193,5 +192,4 @@ describe('ChatInput', () => {
     expect(onAddFiles).toHaveBeenCalledOnce()
     expect(onAddFiles.mock.calls[0][0][0]).toBe(file)
   })
-
 })

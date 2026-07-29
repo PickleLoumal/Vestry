@@ -32,6 +32,7 @@ from vestry.application.services.posthoc_verification import (
 )
 from vestry.application.services.proposal_models import document_to_proposal_group_api
 from vestry.application.services.proposals import ProposalVersionConflictError
+from vestry.application.services.session_history import SessionHistoryUnavailable
 from vestry.application.services.session_read_state import SessionReadStateService
 from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.attribution.posthoc_verification import (
@@ -1117,17 +1118,26 @@ async def get_sessions(
     Returns:
         Session rows ordered by most recent activity.
     """
-    if archived:
-        rows = await service.get_session_summaries(
-            limit=limit,
-            user_id=current_user.actor,
-            archived=True,
-        )
-    else:
-        rows = await service.get_session_summaries(
-            limit=limit,
-            user_id=current_user.actor,
-        )
+    try:
+        if archived:
+            rows = await service.get_session_summaries(
+                limit=limit,
+                user_id=current_user.actor,
+                archived=True,
+            )
+        else:
+            rows = await service.get_session_summaries(
+                limit=limit,
+                user_id=current_user.actor,
+            )
+    except SessionHistoryUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "session_history_unavailable",
+                "message": "Chat history is temporarily unavailable.",
+            },
+        ) from exc
     return [SessionSummary.model_validate(row) for row in rows]
 
 
@@ -1304,11 +1314,20 @@ async def get_session_history(
     Returns:
         List of interactions (query + response_summary) ordered by time.
     """
-    return await service.get_session_history(
-        session_id=session_id,
-        limit=limit,
-        user_id=current_user.actor,
-    )
+    try:
+        return await service.get_session_history(
+            session_id=session_id,
+            limit=limit,
+            user_id=current_user.actor,
+        )
+    except SessionHistoryUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "session_history_unavailable",
+                "message": "Chat history is temporarily unavailable.",
+            },
+        ) from exc
 
 
 @router.put(

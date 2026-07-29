@@ -40,6 +40,9 @@ function Harness() {
     <div>
       <span data-testid="status">{auth.status}</span>
       <span data-testid="email">{auth.me?.username ?? ''}</span>
+      <span data-testid="dream-capability">
+        {auth.me?.capabilities.dreamProfile ? 'enabled' : 'disabled'}
+      </span>
       <button type="button" onClick={() => auth.login('j@example.test', 'secret-password')}>
         login
       </button>
@@ -60,6 +63,10 @@ function meResponse() {
     is_admin: false,
     timezone: 'Asia/Hong_Kong',
     expires_in_seconds: null,
+    capabilities: {
+      curated_memory: true,
+      dream_profile: true,
+    },
   }
 }
 
@@ -122,6 +129,7 @@ describe('UserAuthContext Supabase auth', () => {
       expect.anything()
     )
     expect(screen.getByTestId('email').textContent).toBe('j@example.test')
+    expect(screen.getByTestId('dream-capability')).toHaveTextContent('enabled')
   })
 
   it('bootstraps and clears the local session in local-app mode', async () => {

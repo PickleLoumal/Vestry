@@ -426,11 +426,10 @@ export function MonthlyPaceCompactEmptyCard({
   return (
     <MetricCard
       as="section"
+      padding="md"
       label="Monthly pace"
       labelClassName="vestry-type-small"
       className={cn('relative w-full', className)}
-      headerClassName="px-4"
-      contentClassName="px-4 pb-4 pt-2"
     >
       <div className="flex min-w-0 flex-col">
         <div className="pointer-events-none select-none opacity-[0.38]" aria-hidden>
@@ -495,11 +494,10 @@ export function MonthlyPaceCompactCard({
   return (
     <MetricCard
       as="section"
+      padding="md"
       label="Monthly pace"
       labelClassName="vestry-type-small"
       className={cn('relative w-full', className)}
-      headerClassName="px-4"
-      contentClassName="px-4 pb-4 pt-2"
     >
       <div className="flex min-w-0 flex-col">
         <MonthlyPaceCompactHeadline

@@ -1,6 +1,7 @@
 import { useOptionalChatStream } from '@/components/chat/ChatStreamProvider'
 import { UnreadIndicator } from '@/components/common/UnreadIndicator'
 import { Button } from '@/components/ui/Button'
+import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import { Badge } from '@/components/ui/badge'
 import {
   DropdownMenu,
@@ -13,20 +14,21 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { cn } from '@/lib/utils'
-import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import { customFetch } from '@/shared/api'
 import type {
   SessionOrganizationResponse,
   SessionSummary,
   SessionTitleStatus,
 } from '@/shared/api/generated/model'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import {
+  Alert02Icon,
   Archive03Icon,
   Folder01Icon,
   Folder02Icon,
+  HashtagIcon,
   PinIcon,
   PinOffIcon,
-  HashtagIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -571,6 +573,8 @@ export function ChatSessionSidebar({
   const transcriptStore = chatStream?.store
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [sessionLoadError, setSessionLoadError] = useState<string | null>(null)
+  const [sessionLoadRetry, setSessionLoadRetry] = useState(0)
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const renameInputRef = useRef<HTMLInputElement>(null)
@@ -644,6 +648,7 @@ export function ChatSessionSidebar({
       requestController?.abort()
       const controller = new AbortController()
       requestController = controller
+      setSessionLoadError(null)
       try {
         const sessionSummaries = await customFetch<SessionSummary[]>(
           '/agents/sessions?limit=2000',
@@ -660,10 +665,12 @@ export function ChatSessionSidebar({
         }
 
         setSessions(sessionSummaries.map(normalizeSessionSummary))
+        setSessionLoadError(null)
         setIsLoading(false)
       } catch (error) {
         if (!controller.signal.aborted && requestId === requestSequence) {
           console.error('Failed to fetch sessions:', error)
+          setSessionLoadError('Chat history is temporarily unavailable.')
         }
       } finally {
         if (!cancelled && !controller.signal.aborted && requestId === requestSequence) {
@@ -680,7 +687,7 @@ export function ChatSessionSidebar({
       requestController?.abort()
       window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, fetchSessions)
     }
-  }, [currentSessionId, refreshTrigger])
+  }, [currentSessionId, refreshTrigger, sessionLoadRetry])
 
   const pendingTitleSessionIds = useMemo(
     () => sessions.filter(isPendingTitle).map((session) => session.id),
@@ -1236,6 +1243,35 @@ export function ChatSessionSidebar({
                   <Skeleton className={cn('h-2.5 rounded-full bg-zinc-200/60', width)} />
                 </div>
               ))
+            ) : sessionLoadError && sessions.length === 0 ? (
+              <div
+                className={cn(
+                  'flex flex-col items-center justify-center gap-3 text-center',
+                  embedded ? 'px-2.5 py-8' : 'px-6 py-12'
+                )}
+                role="alert"
+              >
+                <VestryStatusPill
+                  tone="warning"
+                  icon={
+                    <HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden />
+                  }
+                >
+                  {sessionLoadError}
+                </VestryStatusPill>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  aria-label="Retry loading chat history"
+                  onClick={() => {
+                    setIsLoading(true)
+                    setSessionLoadRetry((value) => value + 1)
+                  }}
+                >
+                  Retry
+                </Button>
+              </div>
             ) : filteredSessions.length === 0 ? (
               <div className={cn('py-8 text-center', embedded ? 'px-2.5' : 'px-6 py-12')}>
                 <p className="text-[12px] font-light text-zinc-300">No sessions found</p>

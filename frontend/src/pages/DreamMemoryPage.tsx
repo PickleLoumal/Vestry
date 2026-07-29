@@ -224,10 +224,15 @@ function ChangesMessage({ children }: { children: string }) {
 export function DreamMemoryPage() {
   const { me } = useUserAuth()
   const userId = me?.id ?? null
+  const dreamEnabled = me?.capabilities.dreamProfile === true
   const [searchParams, setSearchParams] = useSearchParams()
   const changesOpen = searchParams.get('view') === 'changes'
-  const dreamProfile = useDreamProfile(userId, { enabled: Boolean(userId) })
-  const dreamStatus = useDreamProfileStatus(userId, { enabled: Boolean(userId) })
+  const dreamProfile = useDreamProfile(userId, {
+    enabled: Boolean(userId && dreamEnabled),
+  })
+  const dreamStatus = useDreamProfileStatus(userId, {
+    enabled: Boolean(userId && dreamEnabled),
+  })
   const profile = dreamProfile.data ?? null
   const headRevisionId =
     dreamStatus.data?.current_revision_id ?? profile?.current_revision_id ?? null
@@ -258,7 +263,7 @@ export function DreamMemoryPage() {
       headRevisionId: comparisonTarget?.headRevisionId ?? null,
       baseRevisionId: comparisonTarget?.baseRevisionId ?? null,
     },
-    { enabled: changesOpen && comparisonTarget !== null }
+    { enabled: dreamEnabled && changesOpen && comparisonTarget !== null }
   )
   const { mutateAsync: markProfileSeen } = useMarkDreamProfileSeen(userId)
   const acknowledgedRevisionRef = useRef<string | null>(null)
@@ -298,6 +303,9 @@ export function DreamMemoryPage() {
   )
 
   const changesContent = (() => {
+    if (!dreamEnabled) {
+      return <ChangesMessage>Dream profile is unavailable in this installation.</ChangesMessage>
+    }
     if (!userId) return <ChangesMessage>Sign in to view Dream profile changes.</ChangesMessage>
     if (
       dreamProfile.isLoading ||
@@ -332,6 +340,19 @@ export function DreamMemoryPage() {
       </Suspense>
     )
   })()
+
+  if (!dreamEnabled) {
+    return (
+      <div className="flex h-full w-full flex-col overflow-hidden bg-white">
+        <AccountsWorkspaceHeader
+          breadcrumbs={[{ label: 'Memory', to: '/settings/memory' }, { label: 'Dream' }]}
+        />
+        <main className="min-h-0 min-w-0 flex-1">
+          <ChangesMessage>Dream profile is unavailable in this installation.</ChangesMessage>
+        </main>
+      </div>
+    )
+  }
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-white xl:flex-row">

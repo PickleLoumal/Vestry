@@ -1,5 +1,5 @@
 import type { AccountResponse } from '@/shared/api'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -27,17 +27,25 @@ async function selectOption(label: string, option: string) {
   await userEvent.click(screen.getByRole('button', { name: option }))
 }
 
+async function advanceCreateFormToDetails() {
+  const cardNumber = screen.getByLabelText('Card number')
+  fireEvent.change(cardNumber, { target: { value: '•••• •••• •••• 1234' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+  await screen.findByLabelText('Account name')
+}
+
 describe('AccountForm currency precision', () => {
   it('uses the JPY quantum and rejects a fractional opening balance', async () => {
     const onSubmit = renderCreateForm()
-    await userEvent.type(screen.getByLabelText('Account name'), 'JPY cash')
     await selectOption('Currency', 'JPY')
+    await advanceCreateFormToDetails()
+    await userEvent.type(screen.getByLabelText('Account name'), 'JPY cash')
 
-    const openingBalance = screen.getByLabelText('Opening balance')
+    const openingBalance = screen.getByLabelText('Balance')
     expect(openingBalance).toHaveAttribute('step', '1')
     await userEvent.clear(openingBalance)
     await userEvent.type(openingBalance, '100.5')
-    await userEvent.click(screen.getByRole('button', { name: 'Save account' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
     expect(onSubmit).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent(
@@ -47,13 +55,15 @@ describe('AccountForm currency precision', () => {
 
   it('preserves a valid CLF opening balance without rounding', async () => {
     const onSubmit = renderCreateForm()
-    await userEvent.type(screen.getByLabelText('Account name'), 'CLF cash')
     await selectOption('Currency', 'CLF')
+    await advanceCreateFormToDetails()
+    await userEvent.type(screen.getByLabelText('Account name'), 'CLF cash')
 
-    const openingBalance = screen.getByLabelText('Opening balance')
+    const openingBalance = screen.getByLabelText('Balance')
     expect(openingBalance).toHaveAttribute('step', '0.0001')
     await userEvent.clear(openingBalance)
     await userEvent.type(openingBalance, '1.2345')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save account' }))
 
     expect(onSubmit).toHaveBeenCalledWith(

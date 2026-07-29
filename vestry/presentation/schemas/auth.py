@@ -12,6 +12,13 @@ class UserLoginRequest(BaseModel):
     password: str = Field(min_length=8)
 
 
+class UserRuntimeCapabilities(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    curated_memory: bool = False
+    dream_profile: bool = False
+
+
 class UserMeResponse(BaseModel):
     model_config = ConfigDict(strict=False)
 
@@ -23,6 +30,9 @@ class UserMeResponse(BaseModel):
     is_admin: bool
     timezone: str
     expires_in_seconds: int | None = None
+    capabilities: UserRuntimeCapabilities = Field(
+        default_factory=UserRuntimeCapabilities
+    )
 
 
 class UserProfileUpdateRequest(BaseModel):

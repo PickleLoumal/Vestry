@@ -46,6 +46,7 @@ import {
   scrubSentryEvent,
 } from './sentry-scrub'
 import { SidecarManager, findAvailableLoopbackPort } from './sidecar'
+import type { DesktopUpdateState, DesktopUpdateStatus } from './update-status'
 import { setupAutoUpdater } from './updater'
 
 const isHeadlessCi =
@@ -201,6 +202,7 @@ let menuBarSnapshot: MenuBarSnapshot = EMPTY_MENU_BAR_SNAPSHOT
 let sidecar: SidecarManager | null = null
 let shuttingDown = false
 let pendingNavigationPath: string | null = null
+let desktopUpdateStatus: DesktopUpdateStatus = { phase: 'idle', sequence: 0 }
 
 // Matches the native inset used by Linear/Codex-style macOS window chrome.
 // Keep traffic-light geometry in the main process; renderer layout consumes
@@ -343,6 +345,19 @@ function createWindow(): BrowserWindow {
 function getLiveMainWindow(): BrowserWindow | null {
   const win = mainWindow
   return win && !win.isDestroyed() ? win : null
+}
+
+function publishDesktopUpdateStatus(state: DesktopUpdateState): void {
+  desktopUpdateStatus = {
+    ...state,
+    sequence: desktopUpdateStatus.sequence + 1,
+  } as DesktopUpdateStatus
+  const win = getLiveMainWindow()
+  if (!win) return
+  win.webContents.send('update:status', desktopUpdateStatus)
+  win.setProgressBar(
+    state.phase === 'downloading' ? Math.min(1, Math.max(0, state.percent / 100)) : -1
+  )
 }
 
 function focusOrCreateMainWindow(navigationPath?: string): void {
@@ -624,6 +639,7 @@ function registerIpc(): void {
   registerTrustedIpcHandler('menu-bar:snapshot:update', (_event, value: unknown) => {
     menuBarSnapshot = normalizeMenuBarSnapshot(value)
   })
+  registerTrustedIpcHandler('update:status:get', () => desktopUpdateStatus)
 
   registerTrustedIpcHandler('session-context-menu:show', (event, options: unknown) => {
     const window = BrowserWindow.fromWebContents(event.sender)
@@ -955,7 +971,8 @@ async function boot(): Promise<void> {
             tags: { stage: 'desktop_update' },
           })
         }
-      }
+      },
+      publishDesktopUpdateStatus
     ).catch(() => {
       if (readTelemetryPreferences().crashReports) {
         Sentry.captureMessage('Desktop updater setup failed', {
@@ -973,7 +990,7 @@ async function boot(): Promise<void> {
     const status = await sidecar.waitUntilReady()
     if (!status.apiPort) throw new Error('Backend reported ready without an API port')
     const backendUrl = `http://127.0.0.1:${status.apiPort}/`
-    await waitForHealth(`${backendUrl}health`)
+    await waitForHealth(`${backendUrl}ready`)
 
     const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? '/quant')
     pendingNavigationPath = null

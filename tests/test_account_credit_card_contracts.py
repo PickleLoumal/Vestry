@@ -132,6 +132,86 @@ async def test_account_structural_changes_reject_existing_balance_or_history() -
         await repo._assert_structural_change_allowed(_Session(), account=account)
 
 
+@pytest.mark.asyncio
+async def test_account_delete_allows_new_card_with_only_opening_balance(
+    monkeypatch,
+) -> None:
+    account = AccountModel(
+        id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        name="New card",
+        type="credit_card",
+        currency="HKD",
+        opening_balance=Decimal("-899"),
+        opening_balance_as_of=date(2026, 7, 29),
+        is_system=False,
+    )
+    deleted: list[AccountModel] = []
+
+    class _ScalarResult:
+        def first(self):
+            return account
+
+    class _ExecuteResult:
+        def scalars(self):
+            return _ScalarResult()
+
+    class _Session:
+        async def execute(self, _stmt):
+            return _ExecuteResult()
+
+        async def scalar(self, _stmt):
+            return 0
+
+        async def delete(self, target):
+            deleted.append(target)
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _Session()
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.account.session_scope",
+        _fake_session_scope,
+    )
+
+    result = await LedgerAccountRepository().delete_account(str(account.id))
+
+    assert result is True
+    assert deleted == [account]
+
+
+@pytest.mark.asyncio
+async def test_account_deletion_blocks_confirmed_but_not_derived_card_statements(
+) -> None:
+    account = AccountModel(
+        id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        name="New card",
+        type="credit_card",
+        currency="HKD",
+        opening_balance=Decimal("-899"),
+        opening_balance_as_of=date(2026, 7, 29),
+        is_system=False,
+    )
+
+    class _Session:
+        statement = None
+
+        async def scalar(self, statement):
+            self.statement = statement
+            return 0
+
+    session = _Session()
+    await LedgerAccountRepository()._assert_account_deletion_allowed(
+        session,
+        account=account,
+    )
+
+    assert session.statement is not None
+    assert "credit_card_statements.is_confirmed IS true" in str(session.statement)
+
+
 def test_account_create_request_accepts_credit_card_profile() -> None:
     request = AccountCreateRequest(
         name="HSBC Red",

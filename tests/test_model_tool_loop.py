@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from functools import wraps
 from pathlib import Path
 
+import httpx
 import pytest
 
 from vestry.infrastructure.clients.responses_types import (
@@ -35,6 +36,57 @@ class _FakeResponsesClient:
                 yield event
 
         return _generator()
+
+
+@pytest.mark.asyncio
+async def test_httpx_connect_error_is_retried_with_opaque_message() -> None:
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        ProviderRetryPolicy,
+        RuntimeTextDelta,
+    )
+
+    class OpaqueConnectErrorClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def create(self, **_kwargs: object) -> AsyncGenerator[object, None]:
+            self.calls += 1
+            attempt = self.calls
+
+            async def stream() -> AsyncGenerator[object, None]:
+                if attempt == 1:
+                    raise httpx.ConnectError("Application error")
+                yield ResponseTextDelta(text="recovered")
+                yield ResponseCompleted(
+                    response_id="resp-recovered",
+                    usage={},
+                    sources=[],
+                )
+
+            return stream()
+
+    client = OpaqueConnectErrorClient()
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            provider_retry_policy=ProviderRetryPolicy(
+                max_attempts=2,
+                base_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+        ).run(
+            model="qwen3-max-preview",
+            input=[{"role": "user", "content": "hello"}],
+            metadata={"provider": "qwen"},
+        )
+    ]
+
+    assert client.calls == 2
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
+        "recovered"
+    ]
 
 
 def test_model_tool_loop_hard_cut_removes_legacy_module_and_class() -> None:

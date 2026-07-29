@@ -74,9 +74,11 @@ test('desktop runtime keeps writable data and caches under dataHome', () => {
   const dataHome = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-runtime-env-'))
   const environment = desktopRuntimeEnvironment(dataHome, {
     PRESERVED_VALUE: 'yes',
+    QWEN_VERIFY_SSL: 'true',
   })
 
   assert.equal(environment.PRESERVED_VALUE, 'yes')
+  assert.equal(environment.QWEN_VERIFY_SSL, 'false')
   assert.equal(environment.VESTRY_DATA_HOME, dataHome)
   assert.equal(
     environment.VESTRY_SCOUT_MEMORY_ROOT,

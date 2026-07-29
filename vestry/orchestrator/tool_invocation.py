@@ -1,15 +1,24 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from jsonschema import Draft202012Validator
 
 from vestry.orchestrator.tool_contract import ToolDef
-from vestry.orchestrator.tool_pool import ToolRegistry
-from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    is_tool_admitted,
+)
+from vestry.orchestrator.tool_runtime_state import (
+    DiscoveredCapability,
+    ToolRuntimeState,
+)
 
 USE_TOOL_NAME = "use_tool"
+_DISCOVERY_GRANT_SOURCES = frozenset({"exact", "browse", "bm25"})
 
 
 class ToolInvocationResolutionError(ValueError):
@@ -41,6 +50,41 @@ class EffectiveToolCall:
     discovery_provenance: dict[str, Any] | None = None
 
 
+def validated_discovery_grant(
+    *,
+    raw_grant: Mapping[str, Any],
+    registry: ToolRegistry,
+    discovered_at_turn: int,
+) -> DiscoveredCapability | None:
+    """Bind a model-loop discovery grant to the current searchable catalog."""
+
+    try:
+        tool_ref = str(raw_grant["tool_ref"])
+        schema_digest = str(raw_grant["schema_digest"])
+        catalog_revision = str(raw_grant["catalog_revision"])
+        source = str(raw_grant["source"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    tool_def = registry.resolve_ref(tool_ref)
+    if (
+        discovered_at_turn < 0
+        or tool_def is None
+        or tool_def.catalog.exposure != "searchable"
+        or tool_ref != tool_def.tool_ref
+        or schema_digest != tool_def.schema_digest
+        or catalog_revision != registry.discovery_catalog_revision
+        or source not in _DISCOVERY_GRANT_SOURCES
+    ):
+        return None
+    return DiscoveredCapability(
+        tool_ref=tool_def.tool_ref,
+        schema_digest=tool_def.schema_digest,
+        catalog_revision=registry.discovery_catalog_revision,
+        discovered_at_turn=discovered_at_turn,
+        source=source,
+    )
+
+
 def resolve_effective_tool_call(
     *,
     call_id: str,
@@ -48,9 +92,14 @@ def resolve_effective_tool_call(
     wire_arguments: dict[str, Any],
     registry: ToolRegistry,
     runtime_state: ToolRuntimeState,
-    provider: str | None,
+    provider: str | None = None,
     enabled_tool_names: frozenset[str] = frozenset(),
+    request_ctx: ToolPoolRequest | None = None,
 ) -> EffectiveToolCall:
+    resolved_request = request_ctx or ToolPoolRequest(
+        provider=provider,
+        enabled_tool_names=enabled_tool_names,
+    )
     provenance: dict[str, Any] | None = None
     if wire_tool_name == USE_TOOL_NAME:
         tool_ref = wire_arguments.get("tool_ref")
@@ -118,6 +167,19 @@ def resolve_effective_tool_call(
                     "catalog_revision": registry.catalog_revision,
                 },
             )
+        if grant.catalog_revision != registry.discovery_catalog_revision:
+            raise ToolInvocationResolutionError(
+                "catalog_changed",
+                (
+                    "The capability catalog changed after discovery; search again "
+                    "before calling this capability."
+                ),
+                details={
+                    "tool_ref": tool_def.tool_ref,
+                    "granted_catalog_revision": grant.catalog_revision,
+                    "current_catalog_revision": registry.discovery_catalog_revision,
+                },
+            )
         provenance = grant.to_dict()
         tool_ref = tool_def.tool_ref
     else:
@@ -126,23 +188,12 @@ def resolve_effective_tool_call(
             raise ToolInvocationResolutionError(
                 "unknown_tool", f"Unknown tool {wire_tool_name!r}."
             )
-        if tool_def.catalog.exposure != "direct":
+        if tool_def.catalog.exposure == "searchable":
             raise ToolInvocationResolutionError(
                 "search_required",
                 (
                     f"Capability {tool_def.name!r} is searchable; discover it "
                     "with tool_search and call it through use_tool."
-                ),
-                details={"tool_ref": tool_def.tool_ref},
-            )
-        if enabled_tool_names and not any(
-            tool_def.matches_name(name) for name in enabled_tool_names
-        ):
-            raise ToolInvocationResolutionError(
-                "capability_not_admitted",
-                (
-                    f"Capability {tool_def.name!r} is outside this turn's "
-                    "durable admission snapshot."
                 ),
                 details={"tool_ref": tool_def.tool_ref},
             )
@@ -161,14 +212,44 @@ def resolve_effective_tool_call(
                 "readiness": tool_def.catalog.readiness,
             },
         )
-    if not tool_def.supports_provider(provider):
+    if not tool_def.supports_provider(resolved_request.provider):
         raise ToolInvocationResolutionError(
             "provider_incompatible",
             (
                 f"Capability {tool_def.tool_ref!r} is not compatible with "
-                f"provider {provider!r}."
+                f"provider {resolved_request.provider!r}."
             ),
-            details={"tool_ref": tool_def.tool_ref, "provider": provider},
+            details={
+                "tool_ref": tool_def.tool_ref,
+                "provider": resolved_request.provider,
+            },
+        )
+    admitted = is_tool_admitted(tool_def, resolved_request)
+    if (
+        not admitted
+        and wire_tool_name == USE_TOOL_NAME
+        and provenance is not None
+        and resolved_request.mode == "chat"
+        and resolved_request.automation_id is None
+    ):
+        # A versioned discovery grant is the bounded Chat escape hatch promised
+        # by tool_search/use_tool. Ignore only the explicit-name allowlist that
+        # projected the current direct schemas; every other request policy
+        # (disabled tools, native/internal exposure, provider support, and
+        # tool-owned enablement) remains in force.
+        admitted = is_tool_admitted(
+            tool_def,
+            resolved_request,
+            ignore_enabled_name_allowlist=True,
+        )
+    if not admitted:
+        raise ToolInvocationResolutionError(
+            "capability_not_admitted",
+            (
+                f"Capability {tool_def.name!r} is outside this turn's "
+                "durable admission snapshot."
+            ),
+            details={"tool_ref": tool_def.tool_ref},
         )
     schema = tool_def.input_schema or {"type": "object", "properties": {}}
     errors = sorted(
@@ -197,4 +278,5 @@ __all__ = [
     "EffectiveToolCall",
     "ToolInvocationResolutionError",
     "resolve_effective_tool_call",
+    "validated_discovery_grant",
 ]

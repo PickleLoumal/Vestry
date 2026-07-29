@@ -41,6 +41,11 @@ export interface CurrencyPickerProps {
   ariaLabel?: string
   /** Overrides the trigger chrome (e.g. denser form rows next to other selects). */
   triggerClassName?: string
+  /** Overrides the popover surface for constrained dialogs. */
+  contentClassName?: string
+  /** Overrides the scroll viewport height for constrained dialogs. */
+  menuClassName?: string
+  contentAlign?: 'start' | 'center' | 'end'
   onValueChange: (value: string) => void
 }
 
@@ -103,6 +108,9 @@ export function CurrencyPicker({
   dashed = false,
   ariaLabel,
   triggerClassName,
+  contentClassName,
+  menuClassName,
+  contentAlign,
   onValueChange,
 }: CurrencyPickerProps) {
   const [open, setOpen] = useState(false)
@@ -291,10 +299,7 @@ export function CurrencyPicker({
             )}
           >
             <span
-              className={cn(
-                'flex min-w-0 items-center',
-                triggerClassName ? 'gap-2' : 'gap-2.5'
-              )}
+              className={cn('flex min-w-0 items-center', triggerClassName ? 'gap-2' : 'gap-2.5')}
             >
               <CurrencyFlag
                 key={selected?.code ?? normalizedValue}
@@ -334,7 +339,7 @@ export function CurrencyPicker({
       </PopoverTrigger>
       <VestrySelectionMenuContent
         ref={popoverContentRef}
-        align={variant === 'settings' ? 'end' : 'start'}
+        align={contentAlign ?? (variant === 'settings' ? 'end' : 'start')}
         sideOffset={denseMenu ? 6 : 12}
         onWheelCapture={(event) => event.stopPropagation()}
         onTouchMoveCapture={(event) => event.stopPropagation()}
@@ -344,10 +349,16 @@ export function CurrencyPicker({
             ? 'w-56'
             : denseMenu
               ? 'w-[min(18rem,calc(100vw-2rem))]'
-              : 'w-[min(34rem,var(--radix-popover-trigger-width))]'
+              : 'w-[min(34rem,var(--radix-popover-trigger-width))]',
+          contentClassName
         )}
       >
-        <div className="flex max-h-[min(24rem,var(--radix-popover-content-available-height,24rem))] flex-col">
+        <div
+          className={cn(
+            'flex max-h-[min(24rem,var(--radix-popover-content-available-height,24rem))] flex-col',
+            menuClassName
+          )}
+        >
           <VestrySelectionMenuSearchInput
             autoFocus
             value={search}

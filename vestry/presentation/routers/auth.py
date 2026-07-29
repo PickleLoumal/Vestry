@@ -46,6 +46,7 @@ from vestry.presentation.schemas.auth import (
     UserLoginRequest,
     UserMeResponse,
     UserProfileUpdateRequest,
+    UserRuntimeCapabilities,
 )
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -63,6 +64,14 @@ def _product_auth_facade(memory: MemoryService | None) -> ProductAuthFacade:
         memory=memory,
         avatar_storage=build_avatar_storage(),
         supabase_product_auth_enabled=_supabase_product_auth_enabled(),
+    )
+
+
+def _runtime_capabilities() -> UserRuntimeCapabilities:
+    curated_enabled = bool(settings.use_curated_memory)
+    return UserRuntimeCapabilities(
+        curated_memory=curated_enabled,
+        dream_profile=curated_enabled,
     )
 
 
@@ -113,6 +122,7 @@ async def user_login(
         is_admin=user.is_admin,
         timezone=user.timezone,
         expires_in_seconds=USER_SESSION_TTL_SECONDS,
+        capabilities=_runtime_capabilities(),
     )
 
 
@@ -260,4 +270,5 @@ def _auth_user_response(user: ProductAuthUser | CurrentUser) -> UserMeResponse:
         is_admin=user.is_admin,
         timezone=user.timezone,
         expires_in_seconds=USER_SESSION_TTL_SECONDS,
+        capabilities=_runtime_capabilities(),
     )

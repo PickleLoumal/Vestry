@@ -30,6 +30,30 @@
         }
       }
     },
+    "/ready": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Readiness",
+        "description": "Report whether every required local runtime dependency is usable.",
+        "operationId": "readiness_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Readiness Ready Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/login": {
       "post": {
         "tags": [
@@ -18496,6 +18520,38 @@
         ],
         "title": "AutomationAttemptStatus"
       },
+      "AutomationAvatarDefinition": {
+        "properties": {
+          "variant": {
+            "type": "string",
+            "const": "marble",
+            "title": "Variant",
+            "default": "marble"
+          },
+          "seed": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Seed"
+          },
+          "colors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 3,
+            "title": "Colors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "seed",
+          "colors"
+        ],
+        "title": "AutomationAvatarDefinition"
+      },
       "AutomationCreateRequest": {
         "properties": {
           "name": {
@@ -18509,6 +18565,16 @@
             "maxLength": 50000,
             "minLength": 1,
             "title": "Instruction"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "triggers": {
             "$ref": "#/components/schemas/AutomationTriggerExpression"
@@ -18669,6 +18735,49 @@
         ],
         "title": "AutomationMemoryStatus"
       },
+      "AutomationMeta": {
+        "properties": {
+          "expert_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expert Name"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "avatar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationAvatarDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AutomationMeta"
+      },
       "AutomationResponse": {
         "properties": {
           "id": {
@@ -18687,6 +18796,9 @@
           "instruction": {
             "type": "string",
             "title": "Instruction"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/AutomationMeta"
           },
           "status": {
             "$ref": "#/components/schemas/AutomationStatus"
@@ -19106,6 +19218,16 @@
               }
             ],
             "title": "Instruction"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "triggers": {
             "anyOf": [
@@ -39141,6 +39263,9 @@
               }
             ],
             "title": "Expires In Seconds"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/UserRuntimeCapabilities"
           }
         },
         "type": "object",
@@ -39203,6 +39328,22 @@
           "username"
         ],
         "title": "UserProfileUpdateRequest"
+      },
+      "UserRuntimeCapabilities": {
+        "properties": {
+          "curated_memory": {
+            "type": "boolean",
+            "title": "Curated Memory",
+            "default": false
+          },
+          "dream_profile": {
+            "type": "boolean",
+            "title": "Dream Profile",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "UserRuntimeCapabilities"
       },
       "UserSkillPreferencesResponse": {
         "properties": {

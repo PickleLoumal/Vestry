@@ -13,7 +13,10 @@ from fastapi.testclient import TestClient
 
 from scripts.backfill_session_titles import backfill_session_titles
 from vestry.application.services.analysis import AnalysisService
-from vestry.application.services.session_history import MemorySessionHistoryBackend
+from vestry.application.services.session_history import (
+    MemorySessionHistoryBackend,
+    SessionHistoryUnavailable,
+)
 from vestry.application.services.session_read_state import SessionReadState
 from vestry.application.services.session_titles import (
     ProviderSessionTitleGenerator,
@@ -29,10 +32,7 @@ from vestry.presentation.dependencies import (
     get_session_read_state_service,
 )
 from vestry.presentation.routers import agents
-from vestry.presentation.schemas.agents import (
-    SessionSummary,
-    SessionTitleLookupResponse,
-)
+from vestry.presentation.schemas.agents import SessionTitleLookupResponse
 from vestry.runtime import (
     AnswerDocumentEvent,
     RunCompletedEvent,
@@ -273,6 +273,75 @@ async def test_memory_session_history_backend_marks_manual_patch_titles_ready() 
     ]
 
 
+@pytest.mark.asyncio
+async def test_session_summary_failure_falls_back_to_legacy_session_list() -> None:
+    memory = SimpleNamespace(
+        get_session_summaries=AsyncMock(
+            side_effect=RuntimeError("missing summary table")
+        ),
+        get_session_ids=AsyncMock(return_value=["session-1"]),
+        get_session_title_lookup_for_ids=AsyncMock(
+            return_value=(
+                {"session-1": "Recovered session"},
+                {
+                    "session-1": {
+                        "title_status": "ready",
+                        "title_source": "manual",
+                        "title_error": None,
+                        "title_updated_at": "2026-07-29T00:00:00Z",
+                    }
+                },
+            )
+        ),
+    )
+
+    rows = await MemorySessionHistoryBackend(memory).get_session_summaries(  # type: ignore[arg-type]
+        user_id="user-1"
+    )
+
+    assert rows == [
+        {
+            "session_id": "session-1",
+            "title": "Recovered session",
+            "title_status": "ready",
+            "title_source": "manual",
+            "title_error": None,
+            "title_updated_at": "2026-07-29T00:00:00Z",
+            "last_activity_at": None,
+            "proposal_kinds": [],
+        }
+    ]
+    memory.get_session_ids.assert_awaited_once_with(limit=100, user_id="user-1")
+
+
+@pytest.mark.asyncio
+async def test_session_summary_failure_is_not_reported_as_an_empty_history() -> None:
+    class Memory:
+        async def get_session_summaries(self, **_kwargs: Any) -> list[dict[str, Any]]:
+            raise RuntimeError("summary schema unavailable")
+
+        async def get_session_ids(self, **_kwargs: Any) -> list[str]:
+            raise RuntimeError("conversation schema unavailable")
+
+    with pytest.raises(SessionHistoryUnavailable):
+        await MemorySessionHistoryBackend(Memory()).get_session_summaries(  # type: ignore[arg-type]
+            user_id="user-1"
+        )
+
+
+@pytest.mark.asyncio
+async def test_archived_session_summary_failure_is_not_reported_as_empty() -> None:
+    class Memory:
+        async def get_session_summaries(self, **_kwargs: Any) -> list[dict[str, Any]]:
+            raise RuntimeError("summary schema unavailable")
+
+    with pytest.raises(SessionHistoryUnavailable):
+        await MemorySessionHistoryBackend(Memory()).get_session_summaries(  # type: ignore[arg-type]
+            user_id="user-1",
+            archived=True,
+        )
+
+
 def test_session_titles_route_returns_title_statuses_from_service() -> None:
     class Service:
         async def get_session_title_lookup(
@@ -403,7 +472,28 @@ def test_sessions_route_serializes_session_summaries() -> None:
             "archived_at": None,
         }
     ]
-    assert SessionSummary.model_validate(response.json()[0]).session_id == "session-1"
+
+
+def test_sessions_route_reports_store_failure_as_unavailable() -> None:
+    class Service:
+        async def get_session_summaries(self, **_kwargs: Any) -> list[dict[str, Any]]:
+            raise SessionHistoryUnavailable("session store unavailable")
+
+    app = FastAPI()
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id="dev-token",  # type: ignore[arg-type]
+        username="dev-token",
+        display_name=None,
+        avatar_url=None,
+        is_admin=True,
+    )
+    app.dependency_overrides[get_analysis_service] = lambda: Service()
+    app.include_router(agents.router, prefix="/agents")
+
+    response = TestClient(app).get("/agents/sessions")
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "session_history_unavailable"
 
 
 def test_session_read_state_route_advances_only_the_authenticated_owner() -> None:

@@ -163,6 +163,7 @@ class CapabilitySearchIndex:
 
 def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
     index = CapabilitySearchIndex(registry)
+    discovery_catalog_revision = registry.discovery_catalog_revision
 
     async def _tool_search(arguments: dict[str, Any]) -> dict[str, Any]:
         query = str(arguments.get("query") or "").strip()
@@ -184,7 +185,7 @@ def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
             {
                 "tool_ref": tool_def.tool_ref,
                 "schema_digest": tool_def.schema_digest,
-                "catalog_revision": registry.catalog_revision,
+                "catalog_revision": discovery_catalog_revision,
                 "source": "bm25"
                 if confidence not in {"exact", "browse"}
                 else confidence,
@@ -202,7 +203,7 @@ def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
             "namespace": namespace,
             "results": results,
             "discovery_grants": grants,
-            "catalog_revision": registry.catalog_revision,
+            "catalog_revision": discovery_catalog_revision,
             "confidence": confidence,
             "status": status,
             "next_offset": offset + len(results) if len(results) == limit else None,

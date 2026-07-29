@@ -379,6 +379,16 @@ def get_rag_store() -> RagStore | None:
         return None
 
 
+async def initialize_required_rag_services() -> None:
+    """Eagerly establish every schema required by chat and session history."""
+    memory = get_memory_service()
+    rag_store = get_rag_store()
+    if memory is None or rag_store is None:
+        raise RuntimeError("required RAG services are unavailable")
+    await memory.initialize()
+    await rag_store.initialize()
+
+
 @lru_cache(maxsize=1)
 def get_knowledge_store() -> KnowledgeStore | None:
     """

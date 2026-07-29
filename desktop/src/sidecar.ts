@@ -45,6 +45,10 @@ export function desktopRuntimeEnvironment(
     ...directories,
     VESTRY_DATA_HOME: dataHome,
     MPLBACKEND: 'Agg',
+    // VES-638 emergency beta workaround: the private Qwen endpoint currently
+    // presents an untrusted certificate for a different IP address. Remove
+    // this override as soon as the endpoint has a valid matching certificate.
+    QWEN_VERIFY_SSL: 'false',
   }
 }
 
@@ -62,6 +66,7 @@ const OPENAPI_METHODS = new Set([
 interface SidecarHealthProbe {
   reachable: boolean
   isVestry: boolean
+  ready: boolean
   protocol: number | null
   buildId: string | null
   apiRouteHash: string | null
@@ -149,7 +154,7 @@ export class SidecarManager {
    */
   async ensureReady(secretsEnv: Record<string, string | undefined>): Promise<void> {
     const apiPort = this.preferredApiPort()
-    const healthUrl = `http://127.0.0.1:${apiPort}/health`
+    const healthUrl = `http://127.0.0.1:${apiPort}/ready`
     let probe = await probeSidecar(healthUrl)
     const expectedBuildId = secretsEnv.VESTRY_DESKTOP_BUILD_ID ?? null
     const expectedApiRouteHash = this.expectedApiRouteHash()
@@ -203,7 +208,7 @@ export class SidecarManager {
    */
   async tryAttach(apiPort: number): Promise<boolean> {
     if (this.child || this.status.state === 'ready') return this.status.state === 'ready'
-    const probe = await probeSidecar(`http://127.0.0.1:${apiPort}/health`)
+    const probe = await probeSidecar(`http://127.0.0.1:${apiPort}/ready`)
     if (!isCompatibleSidecar(probe, null, this.expectedApiRouteHash())) return false
     this.attach(apiPort)
     return true
@@ -580,19 +585,11 @@ export function findAvailableLoopbackPort(): Promise<number> {
 async function probeSidecar(healthUrl: string): Promise<SidecarHealthProbe> {
   try {
     const response = await fetch(healthUrl, { signal: AbortSignal.timeout(1500) })
-    if (!response.ok) {
-      return {
-        reachable: true,
-        isVestry: false,
-        protocol: null,
-        buildId: null,
-        apiRouteHash: null,
-      }
-    }
-    const body = (await response.json()) as Record<string, unknown>
+    const body = (await response.json().catch(() => ({}))) as Record<string, unknown>
     return {
       reachable: true,
       isVestry: body.vestry_sidecar === true || typeof body.ledger_db_ok === 'boolean',
+      ready: response.ok && body.status !== 'unavailable',
       protocol:
         typeof body.desktop_sidecar_protocol === 'number'
           ? body.desktop_sidecar_protocol
@@ -604,6 +601,7 @@ async function probeSidecar(healthUrl: string): Promise<SidecarHealthProbe> {
     return {
       reachable: false,
       isVestry: false,
+      ready: false,
       protocol: null,
       buildId: null,
       apiRouteHash: null,
@@ -619,6 +617,7 @@ function isCompatibleSidecar(
   return (
     probe.reachable &&
     probe.isVestry &&
+    probe.ready &&
     probe.protocol === DESKTOP_SIDECAR_PROTOCOL &&
     (!expectedBuildId || probe.buildId === expectedBuildId) &&
     (!expectedApiRouteHash || probe.apiRouteHash === expectedApiRouteHash)

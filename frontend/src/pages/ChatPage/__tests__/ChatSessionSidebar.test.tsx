@@ -83,6 +83,24 @@ describe('ChatSessionSidebar', () => {
     Reflect.deleteProperty(window, 'vestryDesktop')
   })
 
+  it('distinguishes a failed history load from an empty history and allows retry', async () => {
+    apiMocks.customFetch
+      .mockRejectedValueOnce(new Error('session history unavailable'))
+      .mockResolvedValueOnce([sessionSummary({ id: 'recovered-session', title: 'Recovered chat' })])
+
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+
+    expect(await screen.findByText('Chat history is temporarily unavailable.')).toBeInTheDocument()
+    expect(screen.queryByText('No sessions found')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading chat history' }))
+
+    expect(await screen.findByText('Recovered chat')).toBeInTheDocument()
+    expect(screen.queryByText('Chat history is temporarily unavailable.')).not.toBeInTheDocument()
+  })
+
   it('renders pinned chats once in a dedicated section above ordinary chats', async () => {
     apiMocks.customFetch.mockResolvedValue([
       sessionSummary({ id: 'ordinary-session', title: 'Ordinary plan' }),

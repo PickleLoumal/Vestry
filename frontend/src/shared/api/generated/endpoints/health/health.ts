@@ -18,7 +18,7 @@ import type {
   UseQueryResult,
 } from '@tanstack/react-query'
 
-import type { HealthHealthGet200 } from '../../model'
+import type { HealthHealthGet200, ReadinessReadyGet200 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
@@ -135,6 +135,130 @@ export function useHealthHealthGet<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getHealthHealthGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * Report whether every required local runtime dependency is usable.
+ * @summary Readiness
+ */
+export type readinessReadyGetResponse200 = {
+  data: ReadinessReadyGet200
+  status: 200
+}
+
+export type readinessReadyGetResponseSuccess = readinessReadyGetResponse200 & {
+  headers: Headers
+}
+
+export type readinessReadyGetResponse = readinessReadyGetResponseSuccess
+
+export const getReadinessReadyGetUrl = () => {
+  return `/ready`
+}
+
+export const readinessReadyGet = async (
+  options?: RequestInit
+): Promise<readinessReadyGetResponse> => {
+  return customFetch<readinessReadyGetResponse>(getReadinessReadyGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
+}
+
+export const getReadinessReadyGetQueryKey = () => {
+  return [`/ready`] as const
+}
+
+export const getReadinessReadyGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readinessReadyGet>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessReadyGet>>, TError, TData>>
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getReadinessReadyGetQueryKey()
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof readinessReadyGet>>> = ({ signal }) =>
+    readinessReadyGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readinessReadyGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ReadinessReadyGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readinessReadyGet>>
+>
+export type ReadinessReadyGetQueryError = unknown
+
+export function useReadinessReadyGet<
+  TData = Awaited<ReturnType<typeof readinessReadyGet>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessReadyGet>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readinessReadyGet>>,
+          TError,
+          Awaited<ReturnType<typeof readinessReadyGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadinessReadyGet<
+  TData = Awaited<ReturnType<typeof readinessReadyGet>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessReadyGet>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readinessReadyGet>>,
+          TError,
+          Awaited<ReturnType<typeof readinessReadyGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadinessReadyGet<
+  TData = Awaited<ReturnType<typeof readinessReadyGet>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessReadyGet>>, TError, TData>>
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Readiness
+ */
+
+export function useReadinessReadyGet<
+  TData = Awaited<ReturnType<typeof readinessReadyGet>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessReadyGet>>, TError, TData>>
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getReadinessReadyGetQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>

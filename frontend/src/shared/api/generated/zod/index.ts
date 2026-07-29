@@ -17,6 +17,12 @@ Returns:
 export const healthHealthGetResponse = zod.record(zod.string(), zod.unknown())
 
 /**
+ * Report whether every required local runtime dependency is usable.
+ * @summary Readiness
+ */
+export const readinessReadyGetResponse = zod.record(zod.string(), zod.unknown())
+
+/**
  * @summary User Login
  */
 export const userLoginAuthLoginPostBodyUsernameMax = 80
@@ -28,6 +34,9 @@ export const userLoginAuthLoginPostBody = zod.object({
   password: zod.string().min(userLoginAuthLoginPostBodyPasswordMin),
 })
 
+export const userLoginAuthLoginPostResponseCapabilitiesCuratedMemoryDefault = false
+export const userLoginAuthLoginPostResponseCapabilitiesDreamProfileDefault = false
+
 export const userLoginAuthLoginPostResponse = zod.object({
   authenticated: zod.boolean(),
   id: zod.string(),
@@ -37,6 +46,12 @@ export const userLoginAuthLoginPostResponse = zod.object({
   is_admin: zod.boolean(),
   timezone: zod.string(),
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+  capabilities: zod
+    .object({
+      curated_memory: zod.boolean().optional(),
+      dream_profile: zod.boolean().optional(),
+    })
+    .optional(),
 })
 
 /**
@@ -47,6 +62,9 @@ export const syncUserSessionAuthSessionPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const syncUserSessionAuthSessionPostResponseCapabilitiesCuratedMemoryDefault = false
+export const syncUserSessionAuthSessionPostResponseCapabilitiesDreamProfileDefault = false
+
 export const syncUserSessionAuthSessionPostResponse = zod.object({
   authenticated: zod.boolean(),
   id: zod.string(),
@@ -56,6 +74,12 @@ export const syncUserSessionAuthSessionPostResponse = zod.object({
   is_admin: zod.boolean(),
   timezone: zod.string(),
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+  capabilities: zod
+    .object({
+      curated_memory: zod.boolean().optional(),
+      dream_profile: zod.boolean().optional(),
+    })
+    .optional(),
 })
 
 /**
@@ -66,6 +90,9 @@ export const userMeAuthMeGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const userMeAuthMeGetResponseCapabilitiesCuratedMemoryDefault = false
+export const userMeAuthMeGetResponseCapabilitiesDreamProfileDefault = false
+
 export const userMeAuthMeGetResponse = zod.object({
   authenticated: zod.boolean(),
   id: zod.string(),
@@ -75,6 +102,12 @@ export const userMeAuthMeGetResponse = zod.object({
   is_admin: zod.boolean(),
   timezone: zod.string(),
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+  capabilities: zod
+    .object({
+      curated_memory: zod.boolean().optional(),
+      dream_profile: zod.boolean().optional(),
+    })
+    .optional(),
 })
 
 /**
@@ -106,6 +139,9 @@ export const updateUserMeAuthMePatchBody = zod.object({
     .optional(),
 })
 
+export const updateUserMeAuthMePatchResponseCapabilitiesCuratedMemoryDefault = false
+export const updateUserMeAuthMePatchResponseCapabilitiesDreamProfileDefault = false
+
 export const updateUserMeAuthMePatchResponse = zod.object({
   authenticated: zod.boolean(),
   id: zod.string(),
@@ -115,6 +151,12 @@ export const updateUserMeAuthMePatchResponse = zod.object({
   is_admin: zod.boolean(),
   timezone: zod.string(),
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+  capabilities: zod
+    .object({
+      curated_memory: zod.boolean().optional(),
+      dream_profile: zod.boolean().optional(),
+    })
+    .optional(),
 })
 
 /**
@@ -129,6 +171,9 @@ export const uploadUserAvatarAuthMeAvatarPostBody = zod.object({
   file: zod.instanceof(File),
 })
 
+export const uploadUserAvatarAuthMeAvatarPostResponseCapabilitiesCuratedMemoryDefault = false
+export const uploadUserAvatarAuthMeAvatarPostResponseCapabilitiesDreamProfileDefault = false
+
 export const uploadUserAvatarAuthMeAvatarPostResponse = zod.object({
   authenticated: zod.boolean(),
   id: zod.string(),
@@ -138,6 +183,12 @@ export const uploadUserAvatarAuthMeAvatarPostResponse = zod.object({
   is_admin: zod.boolean(),
   timezone: zod.string(),
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+  capabilities: zod
+    .object({
+      curated_memory: zod.boolean().optional(),
+      dream_profile: zod.boolean().optional(),
+    })
+    .optional(),
 })
 
 /**
@@ -11631,6 +11682,16 @@ export const createAutomationAutomationsPostBodyNameMax = 255
 
 export const createAutomationAutomationsPostBodyInstructionMax = 50000
 
+export const createAutomationAutomationsPostBodyMetaExpertNameMaxOne = 120
+
+export const createAutomationAutomationsPostBodyMetaRoleMaxOne = 160
+
+export const createAutomationAutomationsPostBodyMetaAvatarVariantDefault = 'marble'
+export const createAutomationAutomationsPostBodyMetaAvatarSeedMax = 255
+
+export const createAutomationAutomationsPostBodyMetaAvatarColorsMin = 3
+export const createAutomationAutomationsPostBodyMetaAvatarColorsMax = 6
+
 export const createAutomationAutomationsPostBodyTriggersVersionDefault = 1
 export const createAutomationAutomationsPostBodyExecutionConfigProviderMaxOne = 64
 
@@ -11644,6 +11705,40 @@ export const createAutomationAutomationsPostBodyGrantsItemActionsMax = 1
 export const createAutomationAutomationsPostBody = zod.object({
   name: zod.string().min(1).max(createAutomationAutomationsPostBodyNameMax),
   instruction: zod.string().min(1).max(createAutomationAutomationsPostBodyInstructionMax),
+  meta: zod
+    .union([
+      zod.object({
+        expert_name: zod
+          .union([
+            zod.string().min(1).max(createAutomationAutomationsPostBodyMetaExpertNameMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        role: zod
+          .union([
+            zod.string().min(1).max(createAutomationAutomationsPostBodyMetaRoleMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        avatar: zod
+          .union([
+            zod.object({
+              variant: zod
+                .literal('marble')
+                .default(createAutomationAutomationsPostBodyMetaAvatarVariantDefault),
+              seed: zod.string().min(1).max(createAutomationAutomationsPostBodyMetaAvatarSeedMax),
+              colors: zod
+                .array(zod.string())
+                .min(createAutomationAutomationsPostBodyMetaAvatarColorsMin)
+                .max(createAutomationAutomationsPostBodyMetaAvatarColorsMax),
+            }),
+            zod.null(),
+          ])
+          .optional(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   triggers: zod.object({
     version: zod.number().default(createAutomationAutomationsPostBodyTriggersVersionDefault),
     root: zod.record(zod.string(), zod.unknown()),
@@ -11693,6 +11788,16 @@ export const listAutomationsAutomationsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const listAutomationsAutomationsGetResponseAutomationsItemMetaExpertNameMaxOne = 120
+
+export const listAutomationsAutomationsGetResponseAutomationsItemMetaRoleMaxOne = 160
+
+export const listAutomationsAutomationsGetResponseAutomationsItemMetaAvatarVariantDefault = 'marble'
+export const listAutomationsAutomationsGetResponseAutomationsItemMetaAvatarSeedMax = 255
+
+export const listAutomationsAutomationsGetResponseAutomationsItemMetaAvatarColorsMin = 3
+export const listAutomationsAutomationsGetResponseAutomationsItemMetaAvatarColorsMax = 6
+
 export const listAutomationsAutomationsGetResponseAutomationsItemTriggersVersionDefault = 1
 export const listAutomationsAutomationsGetResponseAutomationsItemExecutionConfigProviderMaxOne = 64
 
@@ -11710,6 +11815,48 @@ export const listAutomationsAutomationsGetResponse = zod.object({
       user_id: zod.string(),
       name: zod.string(),
       instruction: zod.string(),
+      meta: zod
+        .object({
+          expert_name: zod
+            .union([
+              zod
+                .string()
+                .min(1)
+                .max(listAutomationsAutomationsGetResponseAutomationsItemMetaExpertNameMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          role: zod
+            .union([
+              zod
+                .string()
+                .min(1)
+                .max(listAutomationsAutomationsGetResponseAutomationsItemMetaRoleMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          avatar: zod
+            .union([
+              zod.object({
+                variant: zod
+                  .literal('marble')
+                  .default(
+                    listAutomationsAutomationsGetResponseAutomationsItemMetaAvatarVariantDefault
+                  ),
+                seed: zod
+                  .string()
+                  .min(1)
+                  .max(listAutomationsAutomationsGetResponseAutomationsItemMetaAvatarSeedMax),
+                colors: zod
+                  .array(zod.string())
+                  .min(listAutomationsAutomationsGetResponseAutomationsItemMetaAvatarColorsMin)
+                  .max(listAutomationsAutomationsGetResponseAutomationsItemMetaAvatarColorsMax),
+              }),
+              zod.null(),
+            ])
+            .optional(),
+        })
+        .optional(),
       status: zod.enum(['active', 'paused', 'completed']),
       triggers: zod.object({
         version: zod
@@ -11848,6 +11995,16 @@ export const getAutomationAutomationsAutomationIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getAutomationAutomationsAutomationIdGetResponseMetaExpertNameMaxOne = 120
+
+export const getAutomationAutomationsAutomationIdGetResponseMetaRoleMaxOne = 160
+
+export const getAutomationAutomationsAutomationIdGetResponseMetaAvatarVariantDefault = 'marble'
+export const getAutomationAutomationsAutomationIdGetResponseMetaAvatarSeedMax = 255
+
+export const getAutomationAutomationsAutomationIdGetResponseMetaAvatarColorsMin = 3
+export const getAutomationAutomationsAutomationIdGetResponseMetaAvatarColorsMax = 6
+
 export const getAutomationAutomationsAutomationIdGetResponseTriggersVersionDefault = 1
 export const getAutomationAutomationsAutomationIdGetResponseExecutionConfigProviderMaxOne = 64
 
@@ -11863,6 +12020,43 @@ export const getAutomationAutomationsAutomationIdGetResponse = zod.object({
   user_id: zod.string(),
   name: zod.string(),
   instruction: zod.string(),
+  meta: zod
+    .object({
+      expert_name: zod
+        .union([
+          zod
+            .string()
+            .min(1)
+            .max(getAutomationAutomationsAutomationIdGetResponseMetaExpertNameMaxOne),
+          zod.null(),
+        ])
+        .optional(),
+      role: zod
+        .union([
+          zod.string().min(1).max(getAutomationAutomationsAutomationIdGetResponseMetaRoleMaxOne),
+          zod.null(),
+        ])
+        .optional(),
+      avatar: zod
+        .union([
+          zod.object({
+            variant: zod
+              .literal('marble')
+              .default(getAutomationAutomationsAutomationIdGetResponseMetaAvatarVariantDefault),
+            seed: zod
+              .string()
+              .min(1)
+              .max(getAutomationAutomationsAutomationIdGetResponseMetaAvatarSeedMax),
+            colors: zod
+              .array(zod.string())
+              .min(getAutomationAutomationsAutomationIdGetResponseMetaAvatarColorsMin)
+              .max(getAutomationAutomationsAutomationIdGetResponseMetaAvatarColorsMax),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+    })
+    .optional(),
   status: zod.enum(['active', 'paused', 'completed']),
   triggers: zod.object({
     version: zod
@@ -11928,6 +12122,16 @@ export const updateAutomationAutomationsAutomationIdPatchBodyNameMaxOne = 255
 
 export const updateAutomationAutomationsAutomationIdPatchBodyInstructionMaxOne = 50000
 
+export const updateAutomationAutomationsAutomationIdPatchBodyMetaExpertNameMaxOne = 120
+
+export const updateAutomationAutomationsAutomationIdPatchBodyMetaRoleMaxOne = 160
+
+export const updateAutomationAutomationsAutomationIdPatchBodyMetaAvatarVariantDefault = 'marble'
+export const updateAutomationAutomationsAutomationIdPatchBodyMetaAvatarSeedMax = 255
+
+export const updateAutomationAutomationsAutomationIdPatchBodyMetaAvatarColorsMin = 3
+export const updateAutomationAutomationsAutomationIdPatchBodyMetaAvatarColorsMax = 6
+
 export const updateAutomationAutomationsAutomationIdPatchBodyTriggersVersionDefault = 1
 export const updateAutomationAutomationsAutomationIdPatchBodyExecutionConfigProviderMaxOne = 64
 
@@ -11948,6 +12152,46 @@ export const updateAutomationAutomationsAutomationIdPatchBody = zod.object({
   instruction: zod
     .union([
       zod.string().min(1).max(updateAutomationAutomationsAutomationIdPatchBodyInstructionMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  meta: zod
+    .union([
+      zod.object({
+        expert_name: zod
+          .union([
+            zod
+              .string()
+              .min(1)
+              .max(updateAutomationAutomationsAutomationIdPatchBodyMetaExpertNameMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        role: zod
+          .union([
+            zod.string().min(1).max(updateAutomationAutomationsAutomationIdPatchBodyMetaRoleMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        avatar: zod
+          .union([
+            zod.object({
+              variant: zod
+                .literal('marble')
+                .default(updateAutomationAutomationsAutomationIdPatchBodyMetaAvatarVariantDefault),
+              seed: zod
+                .string()
+                .min(1)
+                .max(updateAutomationAutomationsAutomationIdPatchBodyMetaAvatarSeedMax),
+              colors: zod
+                .array(zod.string())
+                .min(updateAutomationAutomationsAutomationIdPatchBodyMetaAvatarColorsMin)
+                .max(updateAutomationAutomationsAutomationIdPatchBodyMetaAvatarColorsMax),
+            }),
+            zod.null(),
+          ])
+          .optional(),
+      }),
       zod.null(),
     ])
     .optional(),
@@ -12010,6 +12254,16 @@ export const updateAutomationAutomationsAutomationIdPatchBody = zod.object({
     .optional(),
 })
 
+export const updateAutomationAutomationsAutomationIdPatchResponseMetaExpertNameMaxOne = 120
+
+export const updateAutomationAutomationsAutomationIdPatchResponseMetaRoleMaxOne = 160
+
+export const updateAutomationAutomationsAutomationIdPatchResponseMetaAvatarVariantDefault = 'marble'
+export const updateAutomationAutomationsAutomationIdPatchResponseMetaAvatarSeedMax = 255
+
+export const updateAutomationAutomationsAutomationIdPatchResponseMetaAvatarColorsMin = 3
+export const updateAutomationAutomationsAutomationIdPatchResponseMetaAvatarColorsMax = 6
+
 export const updateAutomationAutomationsAutomationIdPatchResponseTriggersVersionDefault = 1
 export const updateAutomationAutomationsAutomationIdPatchResponseExecutionConfigProviderMaxOne = 64
 
@@ -12025,6 +12279,48 @@ export const updateAutomationAutomationsAutomationIdPatchResponse = zod.object({
   user_id: zod.string(),
   name: zod.string(),
   instruction: zod.string(),
+  meta: zod
+    .object({
+      expert_name: zod
+        .union([
+          zod
+            .string()
+            .min(1)
+            .max(updateAutomationAutomationsAutomationIdPatchResponseMetaExpertNameMaxOne),
+          zod.null(),
+        ])
+        .optional(),
+      role: zod
+        .union([
+          zod
+            .string()
+            .min(1)
+            .max(updateAutomationAutomationsAutomationIdPatchResponseMetaRoleMaxOne),
+          zod.null(),
+        ])
+        .optional(),
+      avatar: zod
+        .union([
+          zod.object({
+            variant: zod
+              .literal('marble')
+              .default(
+                updateAutomationAutomationsAutomationIdPatchResponseMetaAvatarVariantDefault
+              ),
+            seed: zod
+              .string()
+              .min(1)
+              .max(updateAutomationAutomationsAutomationIdPatchResponseMetaAvatarSeedMax),
+            colors: zod
+              .array(zod.string())
+              .min(updateAutomationAutomationsAutomationIdPatchResponseMetaAvatarColorsMin)
+              .max(updateAutomationAutomationsAutomationIdPatchResponseMetaAvatarColorsMax),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+    })
+    .optional(),
   status: zod.enum(['active', 'paused', 'completed']),
   triggers: zod.object({
     version: zod
@@ -12142,6 +12438,17 @@ export const pauseAutomationAutomationsAutomationIdPausePostHeader = zod.object(
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const pauseAutomationAutomationsAutomationIdPausePostResponseMetaExpertNameMaxOne = 120
+
+export const pauseAutomationAutomationsAutomationIdPausePostResponseMetaRoleMaxOne = 160
+
+export const pauseAutomationAutomationsAutomationIdPausePostResponseMetaAvatarVariantDefault =
+  'marble'
+export const pauseAutomationAutomationsAutomationIdPausePostResponseMetaAvatarSeedMax = 255
+
+export const pauseAutomationAutomationsAutomationIdPausePostResponseMetaAvatarColorsMin = 3
+export const pauseAutomationAutomationsAutomationIdPausePostResponseMetaAvatarColorsMax = 6
+
 export const pauseAutomationAutomationsAutomationIdPausePostResponseTriggersVersionDefault = 1
 export const pauseAutomationAutomationsAutomationIdPausePostResponseExecutionConfigProviderMaxOne = 64
 
@@ -12157,6 +12464,48 @@ export const pauseAutomationAutomationsAutomationIdPausePostResponse = zod.objec
   user_id: zod.string(),
   name: zod.string(),
   instruction: zod.string(),
+  meta: zod
+    .object({
+      expert_name: zod
+        .union([
+          zod
+            .string()
+            .min(1)
+            .max(pauseAutomationAutomationsAutomationIdPausePostResponseMetaExpertNameMaxOne),
+          zod.null(),
+        ])
+        .optional(),
+      role: zod
+        .union([
+          zod
+            .string()
+            .min(1)
+            .max(pauseAutomationAutomationsAutomationIdPausePostResponseMetaRoleMaxOne),
+          zod.null(),
+        ])
+        .optional(),
+      avatar: zod
+        .union([
+          zod.object({
+            variant: zod
+              .literal('marble')
+              .default(
+                pauseAutomationAutomationsAutomationIdPausePostResponseMetaAvatarVariantDefault
+              ),
+            seed: zod
+              .string()
+              .min(1)
+              .max(pauseAutomationAutomationsAutomationIdPausePostResponseMetaAvatarSeedMax),
+            colors: zod
+              .array(zod.string())
+              .min(pauseAutomationAutomationsAutomationIdPausePostResponseMetaAvatarColorsMin)
+              .max(pauseAutomationAutomationsAutomationIdPausePostResponseMetaAvatarColorsMax),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+    })
+    .optional(),
   status: zod.enum(['active', 'paused', 'completed']),
   triggers: zod.object({
     version: zod
@@ -12222,6 +12571,17 @@ export const resumeAutomationAutomationsAutomationIdResumePostHeader = zod.objec
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const resumeAutomationAutomationsAutomationIdResumePostResponseMetaExpertNameMaxOne = 120
+
+export const resumeAutomationAutomationsAutomationIdResumePostResponseMetaRoleMaxOne = 160
+
+export const resumeAutomationAutomationsAutomationIdResumePostResponseMetaAvatarVariantDefault =
+  'marble'
+export const resumeAutomationAutomationsAutomationIdResumePostResponseMetaAvatarSeedMax = 255
+
+export const resumeAutomationAutomationsAutomationIdResumePostResponseMetaAvatarColorsMin = 3
+export const resumeAutomationAutomationsAutomationIdResumePostResponseMetaAvatarColorsMax = 6
+
 export const resumeAutomationAutomationsAutomationIdResumePostResponseTriggersVersionDefault = 1
 export const resumeAutomationAutomationsAutomationIdResumePostResponseExecutionConfigProviderMaxOne = 64
 
@@ -12237,6 +12597,48 @@ export const resumeAutomationAutomationsAutomationIdResumePostResponse = zod.obj
   user_id: zod.string(),
   name: zod.string(),
   instruction: zod.string(),
+  meta: zod
+    .object({
+      expert_name: zod
+        .union([
+          zod
+            .string()
+            .min(1)
+            .max(resumeAutomationAutomationsAutomationIdResumePostResponseMetaExpertNameMaxOne),
+          zod.null(),
+        ])
+        .optional(),
+      role: zod
+        .union([
+          zod
+            .string()
+            .min(1)
+            .max(resumeAutomationAutomationsAutomationIdResumePostResponseMetaRoleMaxOne),
+          zod.null(),
+        ])
+        .optional(),
+      avatar: zod
+        .union([
+          zod.object({
+            variant: zod
+              .literal('marble')
+              .default(
+                resumeAutomationAutomationsAutomationIdResumePostResponseMetaAvatarVariantDefault
+              ),
+            seed: zod
+              .string()
+              .min(1)
+              .max(resumeAutomationAutomationsAutomationIdResumePostResponseMetaAvatarSeedMax),
+            colors: zod
+              .array(zod.string())
+              .min(resumeAutomationAutomationsAutomationIdResumePostResponseMetaAvatarColorsMin)
+              .max(resumeAutomationAutomationsAutomationIdResumePostResponseMetaAvatarColorsMax),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+    })
+    .optional(),
   status: zod.enum(['active', 'paused', 'completed']),
   triggers: zod.object({
     version: zod

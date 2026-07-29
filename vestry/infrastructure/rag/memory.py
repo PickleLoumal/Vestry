@@ -247,12 +247,12 @@ class MemoryService:
 
     async def initialize(self) -> None:
         """
-        Initialize the database connection pool and create table if needed.
+        Initialize the connection pool and establish the complete schema.
 
         Call this once at application startup.
         """
-        await self._ensure_pool()
-        # Table will be created on first connection use via _connection()
+        async with self._connection():
+            pass
         logger.info("memory_service_initialized", dsn=self._dsn.split("@")[-1])
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
@@ -370,12 +370,12 @@ class MemoryService:
                             AND document->>'revision' = attribution->>'revision'
                         )
                     )
-                ),
+                ) NOT VALID,
                 ADD CONSTRAINT rag_conversations_successful_answer CHECK (
                     success IS NOT TRUE
                     OR COALESCE(interaction_kind, 'chat_turn') <> 'chat_turn'
                     OR (document IS NOT NULL AND attribution IS NOT NULL)
-                )
+                ) NOT VALID
         """)
 
         await conn.execute("""
@@ -1554,12 +1554,12 @@ class MemoryService:
                             AND document->>'revision' = attribution->>'revision'
                         )
                     )
-                ),
+                ) NOT VALID,
                 ADD CONSTRAINT rag_memory_short_successful_answer CHECK (
                     success IS NOT TRUE
                     OR COALESCE(interaction_kind, 'chat_turn') <> 'chat_turn'
                     OR (document IS NOT NULL AND attribution IS NOT NULL)
-                )
+                ) NOT VALID
         """)
 
         if self._use_curated:
@@ -3587,7 +3587,13 @@ class MemoryService:
                 raise KeyError(interaction_id)
 
         adapter = TypeAdapter(RuntimeStreamEvent)
-        events = tuple(adapter.validate_python(record.event) for record in records)
+        # Event payloads came from PostgreSQL JSONB. Validate them through
+        # Pydantic's JSON path so JSON arrays are restored into the canonical
+        # frozen tuple fields used by AnswerDocument/Attribution snapshots.
+        events = tuple(
+            adapter.validate_json(json.dumps(record.event), strict=True)
+            for record in records
+        )
         terminal = next(
             (
                 event

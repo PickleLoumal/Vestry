@@ -2,6 +2,7 @@ import {
   Cancel01Icon,
   CheckmarkCircle02Icon,
   CreditCardIcon,
+  Delete02Icon,
   InformationCircleIcon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
@@ -46,6 +47,16 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -83,6 +94,7 @@ import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
 import currencyCodes from '@/shared/currency-codes.json'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
 import {
+  useDeleteAccountAccountsAccountIdDelete,
   useListAccountsAccountsGet,
   useUpdateAccountAccountsAccountIdPut,
 } from '@/shared/api/generated/endpoints/accounts/accounts'
@@ -1070,6 +1082,8 @@ export function AccountDetailPage() {
   const [settingsEditOpen, setSettingsEditOpen] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [metadataAccountName, setMetadataAccountName] = useState('')
   const [metadataCurrencyCode, setMetadataCurrencyCode] = useState('')
   const [metadataRole, setMetadataRole] = useState<'asset' | 'liability'>('asset')
@@ -1144,6 +1158,7 @@ export function AccountDetailPage() {
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const categoriesQuery = useCategories()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
+  const deleteAccount = useDeleteAccountAccountsAccountIdDelete()
   const accounts =
     accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
   const userCurrencyCodes = useMemo(() => {
@@ -1535,6 +1550,27 @@ export function AccountDetailPage() {
       setSettingsError(error instanceof Error ? error.message : 'Failed to update card settings.')
     } finally {
       setSettingsBusy(false)
+    }
+  }
+
+  async function submitAccountDeletion() {
+    if (!account || deleteAccount.isPending) return
+    setDeleteError(null)
+    try {
+      await deleteAccount.mutateAsync({ accountId: account.id })
+      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await invalidateLedgerDerivedQueries(queryClient)
+      toast.success('Account deleted.', { description: account.name })
+      setDeleteOpen(false)
+      navigate('/accounts', { replace: true })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setDeleteError(
+          'This account has financial history or active dependencies and cannot be deleted.'
+        )
+        return
+      }
+      setDeleteError(error instanceof Error ? error.message : 'Failed to delete account.')
     }
   }
 
@@ -3155,27 +3191,108 @@ export function AccountDetailPage() {
                 ) : null}
               </div>
 
-              <DialogFooter className="shrink-0 flex-row items-center justify-end gap-2 px-5 py-3 sm:space-x-0">
+              <DialogFooter className="shrink-0 flex-row items-center justify-between gap-2 px-5 py-3 sm:space-x-0">
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="destructive"
                   size="sm"
-                  onClick={() => setSettingsEditOpen(false)}
+                  onClick={() => {
+                    setSettingsEditOpen(false)
+                    setDeleteError(null)
+                    setDeleteOpen(true)
+                  }}
                   disabled={settingsBusy}
                 >
-                  Cancel
+                  <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
+                  Delete account
                 </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={submitAccountSettings}
-                  disabled={settingsBusy}
-                >
-                  {settingsBusy ? 'Saving...' : 'Save setup'}
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSettingsEditOpen(false)}
+                    disabled={settingsBusy}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={submitAccountSettings}
+                    disabled={settingsBusy}
+                  >
+                    {settingsBusy ? 'Saving...' : 'Save setup'}
+                  </Button>
+                </div>
               </DialogFooter>
             </DialogContent>
           </Dialog>
+
+          <AlertDialog
+            open={deleteOpen}
+            onOpenChange={(next) => {
+              if (deleteAccount.isPending) return
+              setDeleteOpen(next)
+              if (!next) setDeleteError(null)
+            }}
+          >
+            <AlertDialogContent
+              className="w-[min(92vw,440px)] max-w-none gap-0 rounded-[18px] p-0"
+              overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
+            >
+              <AlertDialogHeader className="space-y-1.5 px-5 pb-3 pt-5 text-left">
+                <AlertDialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-zinc-950">
+                  Delete account?
+                </AlertDialogTitle>
+                <AlertDialogDescription className="text-[13px] leading-5 text-zinc-500">
+                  <span className="font-medium text-zinc-800">{account.name}</span> will be
+                  permanently removed. Accounts with financial history or active dependencies
+                  cannot be deleted.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+
+              <div className="px-5 pb-4">
+                <div className="rounded-xl border border-red-100 bg-red-50/70 px-3 py-2.5 text-[12px] leading-5 text-red-700">
+                  This action cannot be undone.
+                </div>
+                {deleteError ? (
+                  <p role="alert" className="mt-3 text-[12px] leading-5 text-red-600">
+                    {deleteError}
+                  </p>
+                ) : null}
+              </div>
+
+              <AlertDialogFooter className="flex-row items-center justify-end gap-2 border-t border-zinc-100 px-5 py-3 sm:space-x-0">
+                <AlertDialogCancel asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={deleteAccount.isPending}
+                  >
+                    Keep account
+                  </Button>
+                </AlertDialogCancel>
+                <AlertDialogAction asChild>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    disabled={deleteAccount.isPending}
+                    aria-busy={deleteAccount.isPending}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      void submitAccountDeletion()
+                    }}
+                  >
+                    <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
+                    {deleteAccount.isPending ? 'Deleting…' : 'Delete permanently'}
+                  </Button>
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
 
           <BalanceReconciliationDialog
             open={balanceEditOpen}

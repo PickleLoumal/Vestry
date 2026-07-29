@@ -116,10 +116,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "==> waiting for /health on :${smoke_port}"
+echo "==> waiting for /ready on :${smoke_port}"
 ready=false
 for _ in {1..120}; do
-  if curl --fail --silent "http://127.0.0.1:${smoke_port}/health" >/dev/null; then
+  if curl --fail --silent "http://127.0.0.1:${smoke_port}/ready" >/dev/null; then
     ready=true
     break
   fi
@@ -148,10 +148,67 @@ curl --fail --silent --show-error \
   -H "Content-Type: application/json" \
   -X POST "http://127.0.0.1:${smoke_port}/auth/session" >/dev/null
 
-echo "==> GET /ledgers"
-curl --fail --silent --show-error \
+echo "==> GET /auth/me capability contract"
+auth_me_response="$(curl --fail --silent --show-error \
   -b "$cookie_jar" \
   -b "vestry_desktop_startup=${startup_token}" \
-  "http://127.0.0.1:${smoke_port}/ledgers" >/dev/null
+  "http://127.0.0.1:${smoke_port}/auth/me")"
+jq -e \
+  '.authenticated == true and (.capabilities | type == "object")' \
+  <<<"$auth_me_response" >/dev/null
+
+echo "==> GET /ledgers"
+ledger_response="$(curl --fail --silent --show-error \
+  -b "$cookie_jar" \
+  -b "vestry_desktop_startup=${startup_token}" \
+  "http://127.0.0.1:${smoke_port}/ledgers")"
+jq -e '.items | type == "array"' <<<"$ledger_response" >/dev/null
+
+echo "==> POST /accounts/ seeded currency path"
+account_response="$(curl --fail --silent --show-error \
+  -b "$cookie_jar" \
+  -b "vestry_desktop_startup=${startup_token}" \
+  -H "Content-Type: application/json" \
+  -X POST "http://127.0.0.1:${smoke_port}/accounts/" \
+  --data "$(jq -cn '{
+    name: "Vestry packaged smoke cash",
+    account_type: "asset",
+    currency_code: "HKD",
+    opening_balance: 123.45
+  }')")"
+jq -e \
+  '.success == true
+   and .account.name == "Vestry packaged smoke cash"
+   and .account.currency_code == "HKD"' \
+  <<<"$account_response" >/dev/null
+
+echo "==> GET /accounts/ verifies persisted seeded data"
+accounts_response="$(curl --fail --silent --show-error \
+  -b "$cookie_jar" \
+  -b "vestry_desktop_startup=${startup_token}" \
+  "http://127.0.0.1:${smoke_port}/accounts/")"
+jq -e \
+  'any(.data[]; .name == "Vestry packaged smoke cash" and .currency_code == "HKD")' \
+  <<<"$accounts_response" >/dev/null
+
+smoke_month="$(date +%Y-%m)"
+smoke_date="$(date +%F)"
+echo "==> GET /budgets/plan"
+budget_response="$(curl --fail --silent --show-error \
+  -b "$cookie_jar" \
+  -b "vestry_desktop_startup=${startup_token}" \
+  "http://127.0.0.1:${smoke_port}/budgets/plan?month=${smoke_month}&as_of_date=${smoke_date}")"
+jq -e \
+  '.availability == "available" or .availability == "unavailable"' \
+  <<<"$budget_response" >/dev/null
+
+echo "==> GET /agents/sessions"
+sessions_response="$(curl --fail --silent --show-error \
+  -b "$cookie_jar" \
+  -b "vestry_desktop_startup=${startup_token}" \
+  "http://127.0.0.1:${smoke_port}/agents/sessions?limit=25")"
+jq -e \
+  'if type == "array" then true else error("session history response must be an array") end' \
+  <<<"$sessions_response" >/dev/null
 
 echo "==> smoke OK"

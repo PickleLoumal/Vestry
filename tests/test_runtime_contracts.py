@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -15,6 +18,8 @@ from vestry.attribution import (
     EvidenceDraft,
 )
 from vestry.attribution.contracts import AttributionIssue
+from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.rag.models import Interaction
 from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -27,12 +32,14 @@ from vestry.runtime import (
     RunError,
     RunFailedEvent,
     RunOutput,
+    RunStartedEvent,
     RuntimeStreamEvent,
     TokenUsage,
     ToolResultEvent,
     VerificationEvent,
     WorkActivityEvent,
 )
+from vestry.runtime.chat_run_events import ChatRunEventRecord, ChatRunEventStore
 from vestry.runtime.json_types import freeze_json_object
 
 
@@ -310,6 +317,90 @@ def test_run_completed_event_carries_the_same_typed_snapshot() -> None:
 
     assert isinstance(round_trip, RunCompletedEvent)
     assert round_trip.output.attribution.graph_hash == answer.attribution.graph_hash
+
+
+@pytest.mark.asyncio
+async def test_completed_interaction_recovery_rehydrates_jsonb_tuple_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answer = _answer()
+    run_id = "run-recovery"
+    session_id = "session-recovery"
+    created_at = datetime(2026, 7, 29, tzinfo=timezone.utc)
+    started = RunStartedEvent(
+        run_id=run_id,
+        sequence=0,
+        input="Recover this persisted answer.",
+    )
+    completed = RunCompletedEvent(
+        run_id=run_id,
+        sequence=1,
+        output=RunOutput(document=answer.document, attribution=answer.attribution),
+    )
+    records = [
+        ChatRunEventRecord(
+            global_seq=index + 1,
+            run_id=run_id,
+            session_id=session_id,
+            user_id="user-recovery",
+            seq=index,
+            item_kind="emitted_event",
+            event=event.model_dump(mode="json"),
+            created_at=created_at,
+        )
+        for index, event in enumerate((started, completed))
+    ]
+
+    class Connection:
+        async def fetchval(self, *_args: object) -> bool:
+            return True
+
+        async def fetchrow(self, *_args: object) -> None:
+            return None
+
+    connection = Connection()
+    memory = MemoryService(
+        use_voyage_embeddings=False,
+        use_tiered_memory=False,
+        default_user_id="user-recovery",
+    )
+    stored: Interaction | None = None
+
+    @asynccontextmanager
+    async def use_connection() -> AsyncIterator[Connection]:
+        yield connection
+
+    async def list_events(
+        _store: ChatRunEventStore,
+        **_kwargs: object,
+    ) -> list[ChatRunEventRecord]:
+        return records
+
+    async def store_interaction(
+        interaction: Interaction,
+        **_kwargs: object,
+    ) -> None:
+        nonlocal stored
+        stored = interaction
+
+    async def get_interaction(**_kwargs: object) -> Interaction:
+        assert stored is not None
+        return stored
+
+    monkeypatch.setattr(memory, "_connection", use_connection)
+    monkeypatch.setattr(ChatRunEventStore, "list_events", list_events)
+    monkeypatch.setattr(memory, "_store_to_conversations", store_interaction)
+    monkeypatch.setattr(memory, "get_interaction", get_interaction)
+
+    recovered = await memory.recover_completed_interaction_from_events(
+        session_id=session_id,
+        interaction_id=run_id,
+        user_id="user-recovery",
+    )
+
+    assert recovered.query == "Recover this persisted answer."
+    assert recovered.document == answer.document
+    assert recovered.attribution == answer.attribution
 
 
 def test_run_failed_event_carries_usage_consumed_before_the_terminal_error() -> None:

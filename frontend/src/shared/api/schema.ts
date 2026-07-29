@@ -27,6 +27,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Readiness
+         * @description Report whether every required local runtime dependency is usable.
+         */
+        get: operations["readiness_ready_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -3995,12 +4015,26 @@ export interface components {
          * @enum {string}
          */
         AutomationAttemptStatus: "running" | "needs_approval" | "succeeded" | "failed" | "cancelled";
+        /** AutomationAvatarDefinition */
+        AutomationAvatarDefinition: {
+            /**
+             * Variant
+             * @default marble
+             * @constant
+             */
+            variant: "marble";
+            /** Seed */
+            seed: string;
+            /** Colors */
+            colors: string[];
+        };
         /** AutomationCreateRequest */
         AutomationCreateRequest: {
             /** Name */
             name: string;
             /** Instruction */
             instruction: string;
+            meta?: components["schemas"]["AutomationMeta"] | null;
             triggers: components["schemas"]["AutomationTriggerExpression"];
             execution_config?: components["schemas"]["AutomationExecutionConfig"];
             /** Grants */
@@ -4059,6 +4093,14 @@ export interface components {
          * @enum {string}
          */
         AutomationMemoryStatus: "pending" | "staged" | "appended" | "failed";
+        /** AutomationMeta */
+        AutomationMeta: {
+            /** Expert Name */
+            expert_name?: string | null;
+            /** Role */
+            role?: string | null;
+            avatar?: components["schemas"]["AutomationAvatarDefinition"] | null;
+        };
         /** AutomationResponse */
         AutomationResponse: {
             /**
@@ -4072,6 +4114,7 @@ export interface components {
             name: string;
             /** Instruction */
             instruction: string;
+            meta?: components["schemas"]["AutomationMeta"];
             status: components["schemas"]["AutomationStatus"];
             triggers: components["schemas"]["AutomationTriggerExpression"];
             execution_config: components["schemas"]["AutomationExecutionConfig"];
@@ -4231,6 +4274,7 @@ export interface components {
             name?: string | null;
             /** Instruction */
             instruction?: string | null;
+            meta?: components["schemas"]["AutomationMeta"] | null;
             triggers?: components["schemas"]["AutomationTriggerExpression"] | null;
             execution_config?: components["schemas"]["AutomationExecutionConfig"] | null;
             /** Grants */
@@ -11554,6 +11598,7 @@ export interface components {
             timezone: string;
             /** Expires In Seconds */
             expires_in_seconds?: number | null;
+            capabilities?: components["schemas"]["UserRuntimeCapabilities"];
         };
         /** UserProfileUpdateRequest */
         UserProfileUpdateRequest: {
@@ -11565,6 +11610,19 @@ export interface components {
             avatar_url?: string | null;
             /** Timezone */
             timezone?: string | null;
+        };
+        /** UserRuntimeCapabilities */
+        UserRuntimeCapabilities: {
+            /**
+             * Curated Memory
+             * @default false
+             */
+            curated_memory: boolean;
+            /**
+             * Dream Profile
+             * @default false
+             */
+            dream_profile: boolean;
         };
         /** UserSkillPreferencesResponse */
         UserSkillPreferencesResponse: {
@@ -11617,6 +11675,28 @@ export interface components {
 export type $defs = Record<string, never>;
 export interface operations {
     health_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    readiness_ready_get: {
         parameters: {
             query?: never;
             header?: never;

@@ -57,6 +57,10 @@ const USER = {
   avatar_url: null,
   is_admin: false,
   timezone: 'Asia/Hong_Kong',
+  capabilities: {
+    curated_memory: true,
+    dream_profile: true,
+  },
 }
 
 const DREAM_PROFILE = {
@@ -112,6 +116,33 @@ describe('DreamMemoryPage', () => {
   afterEach(() => {
     globalThis.fetch = ORIGINAL_FETCH
     setWorkerRenderOptions.mockClear()
+  })
+
+  it('does not call Dream endpoints when the authenticated runtime does not advertise support', async () => {
+    const requestedUrls: string[] = []
+    globalThis.fetch = makeFetchRouter([
+      {
+        match: (url: string) => {
+          requestedUrls.push(url)
+          return url.endsWith('/auth/me')
+        },
+        handler: () =>
+          jsonResponse(200, {
+            ...USER,
+            capabilities: {
+              curated_memory: false,
+              dream_profile: false,
+            },
+          }),
+      },
+    ])
+
+    renderPage()
+
+    expect(
+      await screen.findByText('Dream profile is unavailable in this installation.')
+    ).toBeInTheDocument()
+    expect(requestedUrls.some((url) => url.includes('/memory/dream/'))).toBe(false)
   })
 
   it('keeps Dream profile editing and points runtime controls to Automations', async () => {

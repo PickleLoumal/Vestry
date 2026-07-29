@@ -1879,18 +1879,18 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          71,
-          98,
-          115,
-          211,
-          857
+          66,
+          93,
+          110,
+          206,
+          832
         ]
       },
       {
         "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
         "lines": [
-          772,
-          1027
+          634,
+          881
         ]
       },
       {
@@ -2106,8 +2106,8 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          618,
-          732
+          665,
+          779
         ]
       },
       {
@@ -2147,20 +2147,20 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          268,
-          279,
-          293,
-          302,
-          464,
-          471,
-          518,
-          545
+          269,
+          280,
+          294,
+          303,
+          465,
+          472,
+          519,
+          546
         ]
       },
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          486
+          480
         ]
       }
     ]
@@ -2626,7 +2626,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          880
+          927
         ]
       },
       {
@@ -2644,7 +2644,7 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          411
+          412
         ]
       },
       {
@@ -2754,7 +2754,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          824
+          871
         ]
       },
       {
@@ -2850,10 +2850,10 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          401,
-          426,
-          568,
-          591
+          402,
+          427,
+          569,
+          592
         ]
       },
       {
@@ -2944,7 +2944,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          366
+          380
         ]
       },
       {
@@ -3020,7 +3020,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          502
+          549
         ]
       },
       {
@@ -3187,7 +3187,7 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          408
+          409
         ]
       },
       {
@@ -3282,7 +3282,7 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          683
+          677
         ]
       },
       {
@@ -3635,7 +3635,7 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          487
+          481
         ]
       }
     ]
@@ -3699,8 +3699,8 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          598,
-          712
+          645,
+          759
         ]
       },
       {
@@ -3882,6 +3882,82 @@
     ]
   },
   {
+    "signature": "font-medium",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 13,
+    "sources": [
+      {
+        "source": "src/components/contracts/DeepContextCard.tsx",
+        "lines": [
+          86
+        ]
+      },
+      {
+        "source": "src/components/contracts/TacticalActionCard.tsx",
+        "lines": [
+          79
+        ]
+      },
+      {
+        "source": "src/components/layout/AppLayout.tsx",
+        "lines": [
+          408,
+          820
+        ]
+      },
+      {
+        "source": "src/components/memory/MemoryCreateDialog.tsx",
+        "lines": [
+          156
+        ]
+      },
+      {
+        "source": "src/components/subscriptions/CompactSubscriptionCalendar.tsx",
+        "lines": [
+          203
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "lines": [
+          247
+        ]
+      },
+      {
+        "source": "src/components/ui/calendar.tsx",
+        "lines": [
+          121,
+          131
+        ]
+      },
+      {
+        "source": "src/components/ui/field.tsx",
+        "lines": [
+          32
+        ]
+      },
+      {
+        "source": "src/components/ui/table.tsx",
+        "lines": [
+          46
+        ]
+      },
+      {
+        "source": "src/components/ui/VestrySelectionPill.tsx",
+        "lines": [
+          27
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          396
+        ]
+      }
+    ]
+  },
+  {
     "signature": "font-medium text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
@@ -4004,76 +4080,6 @@
     ]
   },
   {
-    "signature": "font-medium",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 12,
-    "sources": [
-      {
-        "source": "src/components/contracts/DeepContextCard.tsx",
-        "lines": [
-          86
-        ]
-      },
-      {
-        "source": "src/components/contracts/TacticalActionCard.tsx",
-        "lines": [
-          79
-        ]
-      },
-      {
-        "source": "src/components/layout/AppLayout.tsx",
-        "lines": [
-          408,
-          820
-        ]
-      },
-      {
-        "source": "src/components/memory/MemoryCreateDialog.tsx",
-        "lines": [
-          156
-        ]
-      },
-      {
-        "source": "src/components/subscriptions/CompactSubscriptionCalendar.tsx",
-        "lines": [
-          203
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          247
-        ]
-      },
-      {
-        "source": "src/components/ui/calendar.tsx",
-        "lines": [
-          121,
-          131
-        ]
-      },
-      {
-        "source": "src/components/ui/field.tsx",
-        "lines": [
-          32
-        ]
-      },
-      {
-        "source": "src/components/ui/table.tsx",
-        "lines": [
-          46
-        ]
-      },
-      {
-        "source": "src/components/ui/VestrySelectionPill.tsx",
-        "lines": [
-          27
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[10px] text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
@@ -4182,7 +4188,7 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          662
+          656
         ]
       },
       {
@@ -4238,6 +4244,40 @@
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
           594
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[12px] font-medium text-zinc-600",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 11,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/AskQuestionCard.tsx",
+        "lines": [
+          309,
+          487
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/shared/ProposalDecisionPills.tsx",
+        "lines": [
+          61
+        ]
+      },
+      {
+        "source": "src/features/automations/AutomationFormDialog.tsx",
+        "lines": [
+          402,
+          417,
+          434,
+          449,
+          516,
+          538,
+          555,
+          597
         ]
       }
     ]
@@ -4552,7 +4592,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          454
+          501
         ]
       },
       {
@@ -4613,38 +4653,6 @@
     ]
   },
   {
-    "signature": "text-[12px] font-medium text-zinc-600",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 9,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/AskQuestionCard.tsx",
-        "lines": [
-          309,
-          487
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/shared/ProposalDecisionPills.tsx",
-        "lines": [
-          61
-        ]
-      },
-      {
-        "source": "src/features/automations/AutomationFormDialog.tsx",
-        "lines": [
-          388,
-          402,
-          469,
-          491,
-          508,
-          550
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[12px] font-medium tracking-[-0.01em] text-zinc-700",
     "kind": "utility",
     "scope": "Core application",
@@ -4692,6 +4700,58 @@
         "source": "src/pages/MemoryManagerPage.tsx",
         "lines": [
           113
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[13px] leading-5 text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 9,
+    "sources": [
+      {
+        "source": "src/components/goals/SavingsGoalArchiveDialog.tsx",
+        "lines": [
+          345,
+          413,
+          458
+        ]
+      },
+      {
+        "source": "src/components/goals/SavingsGoalCreateDialog.tsx",
+        "lines": [
+          701
+        ]
+      },
+      {
+        "source": "src/components/memory/MemoryDeleteDialog.tsx",
+        "lines": [
+          89
+        ]
+      },
+      {
+        "source": "src/components/memory/MemoryDetailDialog.tsx",
+        "lines": [
+          46
+        ]
+      },
+      {
+        "source": "src/components/ui/workspace-form-dialog.tsx",
+        "lines": [
+          130
+        ]
+      },
+      {
+        "source": "src/features/automations/AutomationCard.tsx",
+        "lines": [
+          116
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          188
         ]
       }
     ]
@@ -4819,7 +4879,7 @@
       {
         "source": "src/pages/quant/index.tsx",
         "lines": [
-          67
+          63
         ]
       },
       {
@@ -4881,8 +4941,8 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          435,
-          563
+          482,
+          610
         ]
       },
       {
@@ -4935,52 +4995,6 @@
           398,
           410,
           430
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[13px] leading-5 text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 8,
-    "sources": [
-      {
-        "source": "src/components/goals/SavingsGoalArchiveDialog.tsx",
-        "lines": [
-          345,
-          413,
-          458
-        ]
-      },
-      {
-        "source": "src/components/goals/SavingsGoalCreateDialog.tsx",
-        "lines": [
-          701
-        ]
-      },
-      {
-        "source": "src/components/memory/MemoryDeleteDialog.tsx",
-        "lines": [
-          89
-        ]
-      },
-      {
-        "source": "src/components/memory/MemoryDetailDialog.tsx",
-        "lines": [
-          46
-        ]
-      },
-      {
-        "source": "src/components/ui/workspace-form-dialog.tsx",
-        "lines": [
-          130
-        ]
-      },
-      {
-        "source": "src/features/automations/AutomationCard.tsx",
-        "lines": [
-          116
         ]
       }
     ]
@@ -5155,6 +5169,52 @@
         "source": "src/pages/SkillsPage.tsx",
         "lines": [
           532
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-xs leading-5 text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 8,
+    "sources": [
+      {
+        "source": "src/components/desktop/DesktopUpdateProgress.tsx",
+        "lines": [
+          66
+        ]
+      },
+      {
+        "source": "src/components/feedback/BetaFeedbackProvider.tsx",
+        "lines": [
+          372
+        ]
+      },
+      {
+        "source": "src/components/goals/SavingsGoalCreateDialog.tsx",
+        "lines": [
+          385,
+          469
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportCategoriesConfirm.tsx",
+        "lines": [
+          521,
+          532
+        ]
+      },
+      {
+        "source": "src/pages/ProfilePage.tsx",
+        "lines": [
+          450
+        ]
+      },
+      {
+        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "lines": [
+          365
         ]
       }
     ]
@@ -5384,7 +5444,7 @@
       {
         "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
         "lines": [
-          804
+          666
         ]
       },
       {
@@ -5511,46 +5571,6 @@
     ]
   },
   {
-    "signature": "text-xs leading-5 text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 7,
-    "sources": [
-      {
-        "source": "src/components/feedback/BetaFeedbackProvider.tsx",
-        "lines": [
-          372
-        ]
-      },
-      {
-        "source": "src/components/goals/SavingsGoalCreateDialog.tsx",
-        "lines": [
-          385,
-          469
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportCategoriesConfirm.tsx",
-        "lines": [
-          521,
-          532
-        ]
-      },
-      {
-        "source": "src/pages/ProfilePage.tsx",
-        "lines": [
-          450
-        ]
-      },
-      {
-        "source": "src/pages/ToolPlaygroundPage.tsx",
-        "lines": [
-          365
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-xs text-muted-foreground",
     "kind": "utility",
     "scope": "Core application",
@@ -5643,11 +5663,11 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          441,
-          485,
-          518,
-          528,
-          564
+          488,
+          532,
+          565,
+          575,
+          611
         ]
       },
       {
@@ -5872,7 +5892,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          411
+          458
         ]
       },
       {
@@ -5898,8 +5918,8 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          602,
-          716
+          649,
+          763
         ]
       },
       {
@@ -6338,7 +6358,7 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          191
+          186
         ]
       }
     ]
@@ -6445,9 +6465,9 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          685,
-          774,
-          860
+          732,
+          821,
+          907
         ]
       },
       {
@@ -6506,7 +6526,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          801
+          848
         ]
       },
       {
@@ -6579,33 +6599,6 @@
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
           681
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[12px] text-white",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 4,
-    "sources": [
-      {
-        "source": "src/features/categories/CategoriesToolbar.tsx",
-        "lines": [
-          107
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportAccountsMergeBulkBar.tsx",
-        "lines": [
-          53
-        ]
-      },
-      {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
-        "lines": [
-          611,
-          621
         ]
       }
     ]
@@ -6695,10 +6688,10 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          344,
-          434,
-          460,
-          556
+          345,
+          435,
+          461,
+          557
         ]
       }
     ]
@@ -6866,10 +6859,10 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          626,
-          641,
-          740,
-          742
+          673,
+          688,
+          787,
+          789
         ]
       }
     ]
@@ -7244,22 +7237,6 @@
     ]
   },
   {
-    "signature": "font-medium uppercase tracking-[0.13em] text-zinc-400",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 3,
-    "sources": [
-      {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
-        "lines": [
-          458,
-          502,
-          535
-        ]
-      }
-    ]
-  },
-  {
     "signature": "font-mono text-[13px] font-medium tabular-nums text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
@@ -7485,9 +7462,9 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          676,
-          770,
-          857
+          723,
+          817,
+          904
         ]
       }
     ]
@@ -7507,8 +7484,8 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          604,
-          643
+          598,
+          637
         ]
       }
     ]
@@ -7534,7 +7511,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          631
+          678
         ]
       }
     ]
@@ -7653,9 +7630,9 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          593,
-          708,
-          796
+          640,
+          755,
+          843
         ]
       }
     ]
@@ -7904,9 +7881,9 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          381,
-          425,
-          543
+          395,
+          472,
+          590
         ]
       }
     ]
@@ -8393,8 +8370,8 @@
       {
         "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
         "lines": [
-          755,
-          1013
+          617,
+          867
         ]
       }
     ]
@@ -8554,7 +8531,7 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          226
+          227
         ]
       },
       {
@@ -8692,6 +8669,21 @@
     ]
   },
   {
+    "signature": "font-medium uppercase tracking-[0.13em] text-zinc-400",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          279,
+          324
+        ]
+      }
+    ]
+  },
+  {
     "signature": "font-mono",
     "kind": "utility",
     "scope": "Core application",
@@ -8761,7 +8753,7 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          599
+          593
         ]
       }
     ]
@@ -9027,6 +9019,26 @@
     ]
   },
   {
+    "signature": "text-[10px] font-medium text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
+        "lines": [
+          1008
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          441
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[10px] font-medium text-zinc-800",
     "kind": "utility",
     "scope": "Core application",
@@ -9151,7 +9163,7 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          850
+          839
         ]
       }
     ]
@@ -9470,7 +9482,7 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          403
+          404
         ]
       },
       {
@@ -9517,6 +9529,26 @@
     ]
   },
   {
+    "signature": "text-[12px] text-white",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/features/categories/CategoriesToolbar.tsx",
+        "lines": [
+          107
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportAccountsMergeBulkBar.tsx",
+        "lines": [
+          53
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[12px] text-zinc-600 hover:text-zinc-950",
     "kind": "utility",
     "scope": "Core application",
@@ -9531,7 +9563,7 @@
       {
         "source": "src/pages/quant/OverviewAutomationPreview.tsx",
         "lines": [
-          630
+          421
         ]
       }
     ]
@@ -9587,26 +9619,6 @@
         "lines": [
           325,
           528
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[13px] font-medium text-foreground",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
-        "lines": [
-          494
-        ]
-      },
-      {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
-        "lines": [
-          699
         ]
       }
     ]
@@ -9830,8 +9842,8 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          608,
-          647
+          602,
+          641
         ]
       }
     ]
@@ -10025,13 +10037,13 @@
       {
         "source": "src/pages/quant/index.tsx",
         "lines": [
-          97
+          88
         ]
       },
       {
         "source": "src/pages/quant/OverviewAutomationPreview.tsx",
         "lines": [
-          646
+          437
         ]
       }
     ]
@@ -10075,28 +10087,13 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          363
+          377
         ]
       },
       {
         "source": "src/features/csv-import/CsvImportWorkspace.tsx",
         "lines": [
           1242
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[26px] font-medium leading-tight tracking-[-0.035em] text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
-        "lines": [
-          461,
-          505
         ]
       }
     ]
@@ -10152,6 +10149,21 @@
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
           825
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[28px] font-medium leading-tight tracking-[-0.035em] text-zinc-950 sm:text-[30px]",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          283,
+          328
         ]
       }
     ]
@@ -11687,7 +11699,7 @@
       {
         "source": "src/pages/quant/OverviewAutomationPreview.tsx",
         "lines": [
-          468
+          291
         ]
       }
     ]
@@ -11855,7 +11867,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          481
+          528
         ]
       }
     ]
@@ -12715,20 +12727,6 @@
     ]
   },
   {
-    "signature": "text-[10px] font-medium text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
-        "lines": [
-          1008
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[10px] font-medium text-zinc-600 hover:text-zinc-950",
     "kind": "utility",
     "scope": "Core application",
@@ -12737,7 +12735,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          634
+          681
         ]
       }
     ]
@@ -12905,7 +12903,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          870
+          917
         ]
       }
     ]
@@ -12919,7 +12917,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          524
+          571
         ]
       }
     ]
@@ -13191,20 +13189,6 @@
     ]
   },
   {
-    "signature": "text-[11px] font-medium text-white",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
-        "lines": [
-          650
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[11px] font-medium text-zinc-500 hover:text-zinc-800",
     "kind": "utility",
     "scope": "Core application",
@@ -13283,7 +13267,7 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          389
+          390
         ]
       }
     ]
@@ -13521,7 +13505,7 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          248
+          249
         ]
       }
     ]
@@ -13871,7 +13855,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          438
+          485
         ]
       }
     ]
@@ -13928,20 +13912,6 @@
         "source": "src/components/subscriptions/SubscriptionAmountStack.tsx",
         "lines": [
           76
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[12px] text-muted-foreground",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
-        "lines": [
-          704
         ]
       }
     ]
@@ -14059,15 +14029,15 @@
     ]
   },
   {
-    "signature": "text-[13px] font-medium tabular-nums text-foreground",
+    "signature": "text-[13px] font-medium text-foreground",
     "kind": "utility",
     "scope": "Core application",
     "count": 1,
     "sources": [
       {
-        "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
+        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
         "lines": [
-          707
+          494
         ]
       }
     ]
@@ -14096,6 +14066,20 @@
         "source": "src/features/onboarding/OnboardingCompletion.tsx",
         "lines": [
           298
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[13px] font-medium text-zinc-400",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          491
         ]
       }
     ]
@@ -14179,7 +14163,7 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          370
+          371
         ]
       }
     ]
@@ -14283,20 +14267,6 @@
     ]
   },
   {
-    "signature": "text-[13px] leading-5 text-zinc-800",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
-        "lines": [
-          367
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[13px] leading-5 text-zinc-900 [&::-webkit-datetime-edit]:leading-5",
     "kind": "utility",
     "scope": "Core application",
@@ -14347,7 +14317,7 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          358
+          359
         ]
       }
     ]
@@ -14487,7 +14457,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          509
+          556
         ]
       }
     ]
@@ -14599,7 +14569,7 @@
       {
         "source": "src/pages/quant/OverviewAutomationPreview.tsx",
         "lines": [
-          333
+          174
         ]
       }
     ]
@@ -15103,7 +15073,7 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          337
+          338
         ]
       }
     ]
@@ -15467,7 +15437,7 @@
       {
         "source": "src/features/automations/AutomationFormDialog.tsx",
         "lines": [
-          680
+          727
         ]
       }
     ]
@@ -15887,7 +15857,7 @@
       {
         "source": "src/pages/quant/OverviewAutomationPreview.tsx",
         "lines": [
-          471
+          294
         ]
       }
     ]
@@ -16461,7 +16431,7 @@
       {
         "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          577
+          578
         ]
       }
     ]
@@ -16817,7 +16787,7 @@
     ]
   },
   {
-    "signature": "text-pretty text-[22px] font-medium leading-[1.3] tracking-[-0.032em] text-zinc-950 sm:text-[25px]",
+    "signature": "text-pretty text-[22px] leading-[1.3] tracking-[-0.032em] text-zinc-950 sm:text-[25px]",
     "kind": "utility",
     "scope": "Core application",
     "count": 1,
@@ -16825,7 +16795,7 @@
       {
         "source": "src/pages/quant/OverviewAutomationPreview.tsx",
         "lines": [
-          600
+          395
         ]
       }
     ]
@@ -17288,6 +17258,20 @@
         "source": "src/pages/AiModelsPage.tsx",
         "lines": [
           206
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-sm font-medium tracking-[-0.01em] text-zinc-900",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/components/desktop/DesktopUpdateProgress.tsx",
+        "lines": [
+          48
         ]
       }
     ]
@@ -17867,6 +17851,20 @@
     ]
   },
   {
+    "signature": "text-xs font-medium tabular-nums text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/components/desktop/DesktopUpdateProgress.tsx",
+        "lines": [
+          51
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-xs font-medium text-inherit",
     "kind": "utility",
     "scope": "Core application",
@@ -18211,7 +18209,7 @@
       {
         "source": "src/pages/quant/OverviewAutomationPreview.tsx",
         "lines": [
-          474
+          297
         ]
       }
     ]
@@ -18366,62 +18364,6 @@
         "source": "src/components/ui/VestrySelectionPill.tsx",
         "lines": [
           24
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "font-size: 22px",
-    "kind": "css",
-    "scope": "Electron shell",
-    "count": 1,
-    "sources": [
-      {
-        "source": "desktop/src/main.ts",
-        "lines": [
-          225
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "font-weight: 600",
-    "kind": "css",
-    "scope": "Electron shell",
-    "count": 1,
-    "sources": [
-      {
-        "source": "desktop/src/main.ts",
-        "lines": [
-          225
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "font: 15px/1.5 -apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif",
-    "kind": "css",
-    "scope": "Electron shell",
-    "count": 1,
-    "sources": [
-      {
-        "source": "desktop/src/main.ts",
-        "lines": [
-          221
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "letter-spacing: -0.02em",
-    "kind": "css",
-    "scope": "Electron shell",
-    "count": 1,
-    "sources": [
-      {
-        "source": "desktop/src/main.ts",
-        "lines": [
-          225
         ]
       }
     ]

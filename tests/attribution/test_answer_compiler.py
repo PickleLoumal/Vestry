@@ -721,6 +721,235 @@ def test_bare_quantity_binding_uses_explicit_measure_to_disambiguate() -> None:
     ]
 
 
+def test_natural_dates_disambiguate_repeated_transaction_amounts() -> None:
+    run = AttributionRun.open(
+        run_id="run-natural-transaction-dates",
+        session_id="session-a",
+    )
+    july_23, july_27 = run.ingest_tool_result(
+        call_id="call-transactions",
+        tool_name="ledger_transactions_query",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Boreal subscription expense (2026-07-23)",
+                display_value="HKD 428.75",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("428.75"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="transaction_amount",
+                    entity_scope="transaction:subscription",
+                    temporal_scope="2026-07-23",
+                ),
+                source_revision="ledger-v1",
+                locator="transactions.subscription.amount",
+                metadata={
+                    "account_name": "Boreal operating cash",
+                    "transaction_description": "Boreal subscription",
+                },
+            ),
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Boreal storage expense (2026-07-27)",
+                display_value="HKD 428.75",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("428.75"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="transaction_amount",
+                    entity_scope="transaction:storage",
+                    temporal_scope="2026-07-27",
+                ),
+                source_revision="ledger-v1",
+                locator="transactions.storage.amount",
+                metadata={
+                    "account_name": "Boreal operating cash",
+                    "transaction_description": "Boreal storage",
+                },
+            ),
+        ),
+    )
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            "- The Boreal operating cash expense transaction on July 23, 2026 "
+            "amounts to HKD 428.75.\n"
+            "- The Boreal operating cash expense transaction on July 27, 2026 "
+            "amounts to HKD 428.75."
+        ),
+        evidence=run.freeze(),
+    )
+
+    assert {
+        binding.evidence_id
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    } == {july_23.evidence_id, july_27.evidence_id}
+    assert not [
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+    ]
+
+
+def test_natural_date_range_and_label_semantics_bind_paginated_count() -> None:
+    run = AttributionRun.open(
+        run_id="run-paginated-count",
+        session_id="session-a",
+    )
+    handles = []
+    for page in (1, 2):
+        handles.extend(
+            run.ingest_tool_result(
+                call_id=f"call-page-{page}",
+                tool_name="ledger_transactions_query",
+                drafts=(
+                    EvidenceDraft(
+                        source="ledger",
+                        kind="fact",
+                        label="Matched transaction count (Boreal)",
+                        display_value="3",
+                        quantity=CanonicalQuantity(
+                            decimal_value=Decimal("3"),
+                            dimension="count",
+                            canonical_unit="count",
+                            measure="transaction_count",
+                            entity_scope="ledger:actor-a",
+                            temporal_scope="2026-07-23/2026-07-28",
+                        ),
+                        source_revision=f"ledger-page-{page}",
+                        locator=f"page.{page}.matched_count",
+                    ),
+                    EvidenceDraft(
+                        source="ledger",
+                        kind="fact",
+                        label="Distinct transaction dates (Boreal)",
+                        display_value="3",
+                        quantity=CanonicalQuantity(
+                            decimal_value=Decimal("3"),
+                            dimension="count",
+                            canonical_unit="count",
+                            measure="transaction_activity_date_count",
+                            entity_scope="ledger:actor-a",
+                            temporal_scope="2026-07-23/2026-07-28",
+                        ),
+                        source_revision=f"ledger-page-{page}",
+                        locator=f"page.{page}.distinct_date_count",
+                    ),
+                ),
+            )
+        )
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            "The Boreal operating cash account has 3 matched expense transactions "
+            'with "Boreal" in HKD from July 23 to July 28, 2026.'
+        ),
+        evidence=run.freeze(),
+    )
+
+    bound_ids = {
+        binding.evidence_id
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    }
+    assert bound_ids == {handles[0].evidence_id}
+    assert bound_ids.isdisjoint(
+        {handles[1].evidence_id, handles[3].evidence_id}
+    )
+    assert not [
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+    ]
+
+
+def test_formula_output_binding_ignores_input_labels_in_same_clause() -> None:
+    run = AttributionRun.open(
+        run_id="run-formula-natural-output",
+        session_id="session-a",
+    )
+    handles = run.ingest_tool_result(
+        call_id="call-formula",
+        tool_name="quant_eval_formula",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Boreal expense one",
+                display_value="HKD 100.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="expense_one",
+                ),
+                source_revision="ledger-v1",
+                locator="expenses.one",
+            ),
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Boreal expense two",
+                display_value="HKD 50.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("50.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="expense_two",
+                ),
+                source_revision="ledger-v1",
+                locator="expenses.two",
+            ),
+            EvidenceDraft(
+                source="calc",
+                kind="calculation",
+                label="Boreal expense total",
+                display_value="HKD 150.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("150.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="calc-v1",
+                locator="expenses.total",
+                derivation=EvidenceDerivationDraft(
+                    expression="x0 + x1",
+                    inputs=(
+                        EvidenceDerivationInput(locator="expenses.one"),
+                        EvidenceDerivationInput(locator="expenses.two"),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            "Boreal expense one and Boreal expense two sum to HKD 150.00."
+        ),
+        evidence=run.freeze(),
+    )
+
+    value_bindings = {
+        binding.evidence_id
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    }
+    assert value_bindings == {handles[2].evidence_id}
+    assert compiled.attribution.assessments[0].status == "verified_derived"
+    assert not [
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+    ]
+
+
 def test_bare_quantity_binding_accepts_catalog_scope_suffix_but_stays_local() -> None:
     run = AttributionRun.open(
         run_id="run-catalog-scope-suffix",

@@ -208,18 +208,31 @@ function ActivityTableHeader({
   allSelected,
   someSelected,
   visibleIds,
+  showAccount,
+  showCategory,
+  headerSurface,
   onToggleSelectAll,
 }: {
   selectionEnabled: boolean
   allSelected: boolean
   someSelected: boolean
   visibleIds: string[]
+  showAccount: boolean
+  showCategory: boolean
+  headerSurface: boolean
   onToggleSelectAll?: (ids: string[]) => void
 }) {
+  const headerCellClassName = cn(
+    ACTIVITY_HEADER_CELL_CLASS,
+    headerSurface && 'border-b-0 bg-zinc-50 first:rounded-l-[10px] last:rounded-r-[10px]'
+  )
   return (
     <thead>
       <tr>
-        <th scope="col" className={cn(ACTIVITY_HEADER_CELL_CLASS, 'group/header pl-0')}>
+        <th
+          scope="col"
+          className={cn(headerCellClassName, 'group/header', headerSurface ? 'pl-3' : 'pl-0')}
+        >
           {selectionEnabled ? (
             <CategorySelectionCheckbox
               checked={allSelected ? true : someSelected ? 'indeterminate' : false}
@@ -233,16 +246,23 @@ function ActivityTableHeader({
           ) : null}
           Date
         </th>
-        <th scope="col" className={ACTIVITY_HEADER_CELL_CLASS}>
+        <th scope="col" className={headerCellClassName}>
           Transaction
         </th>
-        <th scope="col" className={ACTIVITY_HEADER_CELL_CLASS}>
-          Account
-        </th>
-        <th scope="col" className={ACTIVITY_HEADER_CELL_CLASS}>
-          Category
-        </th>
-        <th scope="col" className={cn(ACTIVITY_HEADER_CELL_CLASS, 'pr-0 text-right')}>
+        {showAccount ? (
+          <th scope="col" className={headerCellClassName}>
+            Account
+          </th>
+        ) : null}
+        {showCategory ? (
+          <th scope="col" className={headerCellClassName}>
+            Category
+          </th>
+        ) : null}
+        <th
+          scope="col"
+          className={cn(headerCellClassName, 'text-right', headerSurface ? 'pr-3' : 'pr-0')}
+        >
           Amount
         </th>
       </tr>
@@ -250,24 +270,36 @@ function ActivityTableHeader({
   )
 }
 
-function ActivityLoadingRows() {
+function ActivityLoadingRows({
+  showAccount,
+  showCategory,
+  headerSurface,
+}: {
+  showAccount: boolean
+  showCategory: boolean
+  headerSurface: boolean
+}) {
   return (
     <tbody aria-label="Loading recent activity">
       {ACTIVITY_LOADING_ROW_IDS.map((rowId) => (
         <tr key={rowId} className="h-11">
-          <td className="px-2 pl-0">
+          <td className={cn('px-2', headerSurface ? 'pl-3' : 'pl-0')}>
             <Skeleton className="h-3 w-10 rounded-sm bg-zinc-100" />
           </td>
           <td className="px-2">
             <Skeleton className="h-3 w-36 rounded-sm bg-zinc-100" />
           </td>
-          <td className="px-2">
-            <Skeleton className="h-5 w-24 rounded-full bg-zinc-100" />
-          </td>
-          <td className="px-2">
-            <Skeleton className="h-3 w-24 rounded-sm bg-zinc-100" />
-          </td>
-          <td className="px-2 pr-0">
+          {showAccount ? (
+            <td className="px-2">
+              <Skeleton className="h-5 w-24 rounded-full bg-zinc-100" />
+            </td>
+          ) : null}
+          {showCategory ? (
+            <td className="px-2">
+              <Skeleton className="h-3 w-24 rounded-sm bg-zinc-100" />
+            </td>
+          ) : null}
+          <td className={cn('px-2', headerSurface ? 'pr-3' : 'pr-0')}>
             <Skeleton className="ml-auto h-3 w-20 rounded-sm bg-zinc-100" />
           </td>
         </tr>
@@ -289,6 +321,9 @@ export function TransactionActivityTable({
   buttonRefs,
   horizontalScroll = false,
   edgeBleed = false,
+  showAccount = true,
+  showCategory = true,
+  headerSurface = false,
   className,
 }: {
   transactions: TransactionResponse[]
@@ -304,6 +339,9 @@ export function TransactionActivityTable({
   horizontalScroll?: boolean
   /** Extend row states into the owning list gutter without changing column alignment. */
   edgeBleed?: boolean
+  showAccount?: boolean
+  showCategory?: boolean
+  headerSurface?: boolean
   className?: string
 }) {
   const accountsById = useMemo(() => {
@@ -340,25 +378,43 @@ export function TransactionActivityTable({
     >
       <table
         aria-label="Transaction activity"
-        className="w-full min-w-[760px] table-fixed border-separate border-spacing-0 bg-white text-[13px]"
+        className={cn(
+          'w-full table-fixed border-separate border-spacing-0 bg-white text-[13px]',
+          showAccount || showCategory ? 'min-w-[760px]' : null
+        )}
         data-transaction-activity-table
       >
-        <colgroup>
-          <col className="w-[72px]" />
-          <col className="w-[30%]" />
-          <col className="w-[24%]" />
-          <col className="w-[22%]" />
-          <col className="w-[18%]" />
-        </colgroup>
+        {showAccount || showCategory ? (
+          <colgroup>
+            <col className="w-[72px]" />
+            <col className="w-[30%]" />
+            {showAccount ? <col className="w-[24%]" /> : null}
+            {showCategory ? <col className="w-[22%]" /> : null}
+            <col className="w-[18%]" />
+          </colgroup>
+        ) : (
+          <colgroup>
+            <col className="w-[18%]" />
+            <col className="w-[44%]" />
+            <col className="w-[38%]" />
+          </colgroup>
+        )}
         <ActivityTableHeader
           selectionEnabled={selectionEnabled}
           allSelected={allSelected}
           someSelected={someSelected}
           visibleIds={visibleIds}
+          showAccount={showAccount}
+          showCategory={showCategory}
+          headerSurface={headerSurface}
           onToggleSelectAll={onToggleSelectAll}
         />
         {loading ? (
-          <ActivityLoadingRows />
+          <ActivityLoadingRows
+            showAccount={showAccount}
+            showCategory={showCategory}
+            headerSurface={headerSurface}
+          />
         ) : (
           <tbody>
             {transactions.map((transaction) => {
@@ -424,7 +480,12 @@ export function TransactionActivityTable({
                         : '[&>td:first-child]:rounded-bl-[10px] [&>td:last-child]:rounded-br-[10px]')
                   )}
                 >
-                  <td className="relative px-2 py-2 pl-0 tabular-nums text-zinc-600">
+                  <td
+                    className={cn(
+                      'relative px-2 py-2 tabular-nums text-zinc-600',
+                      headerSurface ? 'pl-3' : 'pl-0'
+                    )}
+                  >
                     {selectionEnabled ? (
                       <CategorySelectionCheckbox
                         checked={selected}
@@ -472,13 +533,22 @@ export function TransactionActivityTable({
                       </span>
                     )}
                   </td>
-                  <td className="min-w-0 px-2 py-2">
-                    <ActivityAccountCell transaction={transaction} accountsById={accountsById} />
-                  </td>
-                  <td className="min-w-0 truncate px-2 py-2 text-zinc-900">
-                    {category ?? <span className="text-zinc-300">{EMPTY_VALUE_MARK}</span>}
-                  </td>
-                  <td className="min-w-0 px-2 py-2 pr-0 text-right tabular-nums">
+                  {showAccount ? (
+                    <td className="min-w-0 px-2 py-2">
+                      <ActivityAccountCell transaction={transaction} accountsById={accountsById} />
+                    </td>
+                  ) : null}
+                  {showCategory ? (
+                    <td className="min-w-0 truncate px-2 py-2 text-zinc-900">
+                      {category ?? <span className="text-zinc-300">{EMPTY_VALUE_MARK}</span>}
+                    </td>
+                  ) : null}
+                  <td
+                    className={cn(
+                      'min-w-0 px-2 py-2 text-right tabular-nums',
+                      headerSurface ? 'pr-3' : 'pr-0'
+                    )}
+                  >
                     <ActivityAmountCell transaction={transaction} amountBasis={amountBasis} />
                   </td>
                 </tr>

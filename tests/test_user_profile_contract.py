@@ -29,6 +29,25 @@ from vestry.presentation.schemas.auth import UserLoginRequest, UserProfileUpdate
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_user_auth_response_advertises_optional_runtime_capabilities(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(auth_router.settings, "use_curated_memory", True)
+    user = SimpleNamespace(
+        id=uuid4(),
+        username="user@example.test",
+        display_name="User",
+        avatar_url=None,
+        is_admin=False,
+        timezone="Asia/Hong_Kong",
+    )
+
+    response = auth_router._auth_user_response(user)
+
+    assert response.capabilities.curated_memory is True
+    assert response.capabilities.dream_profile is True
+
+
 def test_user_profile_schema_is_owned_by_alembic_migration() -> None:
     migration = ROOT / "alembic/versions/20260503_0027_user_profile_fields.py"
     assert migration.exists()

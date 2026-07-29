@@ -1189,6 +1189,8 @@ export interface AccountTransactionCreateFormProps {
   categories: CategoryRecord[]
   transaction?: TransactionResponse | null
   initialCategoryId?: string | null
+  /** Preselect the type for a create draft; ignored when editing an existing row. */
+  initialType?: TransactionType | null
   initialTag?: string | null
   fxRates?: MarketQuote[]
   fxRatesLoading?: boolean
@@ -1207,6 +1209,7 @@ export function AccountTransactionCreateForm({
   categories,
   transaction,
   initialCategoryId,
+  initialType: requestedType,
   initialTag,
   fxRates,
   fxRatesLoading = false,
@@ -1232,6 +1235,7 @@ export function AccountTransactionCreateForm({
   )
   const initialType: TransactionType =
     transactionType ??
+    requestedType ??
     (initialCategory?.type === 'income' || initialCategory?.type === 'expense'
       ? initialCategory.type
       : 'expense')
