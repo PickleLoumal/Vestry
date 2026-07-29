@@ -16,6 +16,10 @@ on:
         required: true
         default: 10
         type: number
+      accepted_recovery_source_sha:
+        description: Previously Accepted source SHA to recover without rebuilding or resubmitting
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -37,6 +41,8 @@ jobs:
     outputs:
       version: ${{ steps.release_version.outputs.version }}
       tag: ${{ steps.release_version.outputs.tag }}
+      source_sha: ${{ steps.release_version.outputs.source_sha }}
+      accepted_recovery_requested: ${{ steps.release_version.outputs.accepted_recovery_requested }}
 
     steps:
       - name: Check out repository
@@ -51,6 +57,8 @@ jobs:
 
       - name: Validate the single release version
         id: release_version
+        env:
+          ACCEPTED_RECOVERY_SOURCE_SHA: ${{ inputs.accepted_recovery_source_sha || '' }}
         run: |
           set -euo pipefail
 
@@ -65,17 +73,43 @@ jobs:
           fi
           node desktop/scripts/sync-release-version.mjs --check "$version"
 
+          source_sha="$GITHUB_SHA"
+          accepted_recovery_requested=false
+          if [[ -n "$ACCEPTED_RECOVERY_SOURCE_SHA" ]]; then
+            [[ "$ACCEPTED_RECOVERY_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || {
+              echo "Accepted recovery source SHA must be a full lowercase commit SHA" >&2
+              exit 1
+            }
+            git cat-file -e "${ACCEPTED_RECOVERY_SOURCE_SHA}^{commit}"
+            git merge-base --is-ancestor "$ACCEPTED_RECOVERY_SOURCE_SHA" "$GITHUB_SHA" || {
+              echo "Accepted recovery source must be an ancestor of the workflow commit" >&2
+              exit 1
+            }
+            recovery_version="$(
+              git show "${ACCEPTED_RECOVERY_SOURCE_SHA}:VERSION" |
+                tr -d '[:space:]'
+            )"
+            test "$recovery_version" = "$version" || {
+              echo "Accepted recovery source version $recovery_version does not match $version" >&2
+              exit 1
+            }
+            source_sha="$ACCEPTED_RECOVERY_SOURCE_SHA"
+            accepted_recovery_requested=true
+          fi
+
           tag="v${version}"
           if git rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null; then
             tagged_commit="$(git rev-list -n 1 "$tag")"
-            if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
-              echo "$tag already points to $tagged_commit; bump VERSION before releasing $GITHUB_SHA" >&2
+            if [[ "$tagged_commit" != "$source_sha" ]]; then
+              echo "$tag already points to $tagged_commit; bump VERSION before releasing $source_sha" >&2
               exit 1
             fi
           fi
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "accepted_recovery_requested=$accepted_recovery_requested" >> "$GITHUB_OUTPUT"
 
   package-macos:
     name: Build, notarize, verify and publish macOS ${{ inputs.channel || 'beta' }}
@@ -88,6 +122,7 @@ jobs:
       RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
       RELEASE_REPOSITORY: PickleLoumal/Vestry-Releases
       RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+      RELEASE_SOURCE_SHA: ${{ needs.prepare-release.outputs.source_sha }}
       VESTRY_RELEASE_ROOT: ${{ vars.VESTRY_RELEASE_ROOT }}
 
     steps:
@@ -142,7 +177,7 @@ jobs:
           chmod 700 "$VESTRY_RELEASE_ROOT"
 
           repository_key="${GITHUB_REPOSITORY//\//-}"
-          state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${GITHUB_SHA}/${RELEASE_CHANNEL}"
+          state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${RELEASE_SOURCE_SHA}/${RELEASE_CHANNEL}"
           runtime_cache_root="${VESTRY_RELEASE_ROOT}/cache/runtime"
           release_probe_root="${VESTRY_RELEASE_ROOT}/probes/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           mkdir -p "$state_dir" "$runtime_cache_root" "$release_probe_root"
@@ -152,11 +187,30 @@ jobs:
             echo "VESTRY_NOTARIZATION_STATE=${state_dir}/notarization.json"
             echo "VESTRY_NOTARIZATION_ARCHIVE=${state_dir}/Vestry.app.zip"
             echo "VESTRY_NOTARIZATION_LOG=${state_dir}/notarization-log.json"
-            echo "VESTRY_NOTARIZATION_SOURCE_SHA=${GITHUB_SHA}"
+            echo "VESTRY_NOTARIZATION_SOURCE_SHA=${RELEASE_SOURCE_SHA}"
             echo "VESTRY_NOTARIZATION_CHANNEL=${RELEASE_CHANNEL}"
             echo "VESTRY_RUNTIME_CACHE_ROOT=${runtime_cache_root}"
             echo "VESTRY_RELEASE_PROBE_ROOT=${release_probe_root}"
           } >> "$GITHUB_ENV"
+
+      - name: Validate requested Accepted recovery state
+        if: needs.prepare-release.outputs.accepted_recovery_requested == 'true'
+        run: |
+          set -euo pipefail
+          jq -e \
+            --arg source "$RELEASE_SOURCE_SHA" \
+            --arg channel "$RELEASE_CHANNEL" \
+            '
+              .sourceSha == $source
+              and .releaseChannel == $channel
+              and .status == "Accepted"
+              and .stapled == true
+              and (.submissionId | type == "string" and length > 0)
+            ' \
+            "$VESTRY_NOTARIZATION_STATE" >/dev/null || {
+              echo "Requested recovery state is not Accepted, stapled, and source-bound" >&2
+              exit 1
+            }
 
       - name: Restore interrupted signed application
         id: notarization-resume
@@ -165,6 +219,15 @@ jobs:
           node desktop/scripts/notarize-macos.mjs \
             --restore-if-available \
             "desktop/release/mac-arm64/Vestry.app"
+
+      - name: Require requested Accepted recovery
+        if: needs.prepare-release.outputs.accepted_recovery_requested == 'true'
+        run: |
+          set -euo pipefail
+          test "${{ steps.notarization-resume.outputs.restored }}" = "true" || {
+            echo "Requested Accepted recovery state was unavailable; refusing to rebuild or resubmit" >&2
+            exit 1
+          }
 
       - name: Restore deterministic desktop runtime
         id: desktop-runtime-cache
@@ -202,8 +265,8 @@ jobs:
             exit 1
           fi
           tagged_commit="$(git rev-list -n 1 "$RELEASE_TAG" 2>/dev/null || true)"
-          if [[ -n "$tagged_commit" && "$tagged_commit" != "$GITHUB_SHA" ]]; then
-            echo "Release tag $RELEASE_TAG points to $tagged_commit, not workflow commit $GITHUB_SHA." >&2
+          if [[ -n "$tagged_commit" && "$tagged_commit" != "$RELEASE_SOURCE_SHA" ]]; then
+            echo "Release tag $RELEASE_TAG points to $tagged_commit, not release source $RELEASE_SOURCE_SHA." >&2
             exit 1
           fi
           version="${RELEASE_TAG#v}"
@@ -311,7 +374,7 @@ jobs:
           version="${RELEASE_VERSION}"
           test "$(node -p 'require("./desktop/package.json").version')" = "$version"
           echo "VITE_SENTRY_RELEASE=com.vestry.desktop@${version}" >> "$GITHUB_ENV"
-          echo "VITE_BUILD_SHA=${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "VITE_BUILD_SHA=${RELEASE_SOURCE_SHA}" >> "$GITHUB_ENV"
 
       - name: Assemble sidecar and upload renderer source maps
         if: steps.notarization-resume.outputs.restored != 'true'
@@ -621,7 +684,7 @@ jobs:
             printf '%s\n' \
               "Signed and notarized Vestry ${tag} for the ${RELEASE_CHANNEL} update channel." \
               "" \
-              "Build provenance: ${GITHUB_SHA}" > "$notes_file"
+              "Build provenance: ${RELEASE_SOURCE_SHA}" > "$notes_file"
             release_args=(
               --repo "$RELEASE_REPOSITORY"
               --target "$RELEASE_DEFAULT_BRANCH"
@@ -641,15 +704,15 @@ jobs:
           tag="$RELEASE_TAG"
           tagged_commit="$(git rev-list -n 1 "$tag" 2>/dev/null || true)"
           if [[ -n "$tagged_commit" ]]; then
-            test "$tagged_commit" = "$GITHUB_SHA" || {
-              echo "$tag already points to $tagged_commit, not verified commit $GITHUB_SHA" >&2
+            test "$tagged_commit" = "$RELEASE_SOURCE_SHA" || {
+              echo "$tag already points to $tagged_commit, not verified source $RELEASE_SOURCE_SHA" >&2
               exit 1
             }
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "$tag" "$GITHUB_SHA"
+          git tag "$tag" "$RELEASE_SOURCE_SHA"
           git push origin "$tag"
 
   linear-release:
@@ -660,6 +723,7 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, vestry-release]
     env:
       RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
+      RELEASE_SOURCE_SHA: ${{ needs.prepare-release.outputs.source_sha }}
       VESTRY_RELEASE_ROOT: ${{ vars.VESTRY_RELEASE_ROOT }}
 
     steps:
@@ -702,10 +766,10 @@ jobs:
             exit 1
           }
           repository_key="${GITHUB_REPOSITORY//\//-}"
-          state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${GITHUB_SHA}/${RELEASE_CHANNEL}"
+          state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${RELEASE_SOURCE_SHA}/${RELEASE_CHANNEL}"
           export VESTRY_NOTARIZATION_STATE="${state_dir}/notarization.json"
           export VESTRY_NOTARIZATION_ARCHIVE="${state_dir}/Vestry.app.zip"
-          export VESTRY_NOTARIZATION_SOURCE_SHA="$GITHUB_SHA"
+          export VESTRY_NOTARIZATION_SOURCE_SHA="$RELEASE_SOURCE_SHA"
           export VESTRY_NOTARIZATION_CHANNEL="$RELEASE_CHANNEL"
           node desktop/scripts/notarize-macos.mjs \
             --cleanup-state \

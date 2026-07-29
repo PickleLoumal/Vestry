@@ -598,9 +598,31 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
     main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
 
     assert 'test "$GITHUB_REF" = "refs/heads/main"' in workflow
-    assert "VESTRY_NOTARIZATION_SOURCE_SHA=${GITHUB_SHA}" in workflow
+    assert "accepted_recovery_source_sha:" in workflow
+    assert '[[ "$ACCEPTED_RECOVERY_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]' in workflow
+    assert (
+        'git merge-base --is-ancestor "$ACCEPTED_RECOVERY_SOURCE_SHA" "$GITHUB_SHA"'
+        in workflow
+    )
+    assert 'git show "${ACCEPTED_RECOVERY_SOURCE_SHA}:VERSION"' in workflow
+    assert "RELEASE_SOURCE_SHA: ${{ needs.prepare-release.outputs.source_sha }}" in workflow
+    assert "VESTRY_NOTARIZATION_SOURCE_SHA=${RELEASE_SOURCE_SHA}" in workflow
     assert "VESTRY_NOTARIZATION_CHANNEL=${RELEASE_CHANNEL}" in workflow
+    assert "Validate requested Accepted recovery state" in workflow
+    assert '.status == "Accepted"' in workflow
+    assert ".stapled == true" in workflow
+    assert (
+        "Requested recovery state is not Accepted, stapled, and source-bound"
+        in workflow
+    )
     assert "steps.notarization-resume.outputs.restored != 'true'" in workflow
+    assert "Require requested Accepted recovery" in workflow
+    assert (
+        "Requested Accepted recovery state was unavailable; refusing to rebuild or resubmit"
+        in workflow
+    )
+    assert "Build provenance: ${RELEASE_SOURCE_SHA}" in workflow
+    assert 'git tag "$tag" "$RELEASE_SOURCE_SHA"' in workflow
     assert "Persisted Apple submission" in notarizer
     assert "archive SHA-256 mismatch" in notarizer
     assert "Resuming Apple notarization submission" in notarizer
