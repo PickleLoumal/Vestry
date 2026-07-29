@@ -64,6 +64,10 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { normalizeOpeningBalanceForAccountType } from './accountSemantics'
+import {
+  CreateAccountMorphingForm,
+  type CreateAccountMorphingSubmitData,
+} from './CreateAccountMorphingForm'
 
 /** Months of cash-flow history requested for the deepscan KPIs (API max 60). */
 const ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS = 60
@@ -387,30 +391,40 @@ export function AccountsPage() {
       >
         <DialogContent
           showClose={false}
-          className="flex max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[640px] flex-col gap-0 overflow-hidden p-0"
+          className={cn(
+            'flex max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0',
+            accountModal === 'create'
+              ? 'max-w-[384px] rounded-3xl border bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_12px_36px_-16px_rgba(0,0,0,0.22)]'
+              : 'max-w-[640px]'
+          )}
           overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
         >
-          <DialogHeader className={workspaceAccountFormStyles.header}>
-            <DialogTitle className={workspaceAccountFormStyles.title}>
-              {accountModal === 'create' ? 'New account' : 'Edit account'}
-            </DialogTitle>
-            <DialogDescription className={workspaceAccountFormStyles.description}>
-              {accountModal === 'create'
-                ? 'Add an account to your ledger. Values apply on save.'
-                : 'Update account metadata. Balance is not changed here.'}
-            </DialogDescription>
-            <DialogClose asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Close"
-                className={workspaceAccountFormStyles.close}
-              >
-                <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
-              </Button>
-            </DialogClose>
-          </DialogHeader>
+          {accountModal === 'create' ? (
+            <>
+              <DialogTitle className="sr-only">New account</DialogTitle>
+              <DialogDescription className="sr-only">
+                Add an account to your ledger.
+              </DialogDescription>
+            </>
+          ) : (
+            <DialogHeader className={workspaceAccountFormStyles.header}>
+              <DialogTitle className={workspaceAccountFormStyles.title}>Edit account</DialogTitle>
+              <DialogDescription className={workspaceAccountFormStyles.description}>
+                Update account metadata. Balance is not changed here.
+              </DialogDescription>
+              <DialogClose asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close"
+                  className={workspaceAccountFormStyles.close}
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
+                </Button>
+              </DialogClose>
+            </DialogHeader>
+          )}
           {accountModal && canonicalLedger ? (
             <AccountForm
               key={accountModal === 'create' ? 'create' : accountModal.id}
@@ -625,6 +639,15 @@ export function AccountForm({
     if (value.trim() && currencyAmountInputToWire(value, currencyCode) === null) {
       setMoneyError(currencyPrecisionError(field, currencyCode))
     }
+  }
+
+  if (!account) {
+    return (
+      <CreateAccountMorphingForm
+        accounts={accounts}
+        onSubmit={onSubmit as (data: CreateAccountMorphingSubmitData) => void | Promise<void>}
+      />
+    )
   }
 
   return (

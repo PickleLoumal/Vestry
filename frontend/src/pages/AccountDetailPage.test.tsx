@@ -30,6 +30,7 @@ const accountHooks = vi.hoisted(() => {
     otherAccounts: [] as Record<string, unknown>[],
     transactions: [] as Record<string, unknown>[],
     updateAccount: { mutateAsync: vi.fn() },
+    deleteAccount: { mutateAsync: vi.fn(), isPending: false },
   }
 })
 
@@ -39,6 +40,7 @@ vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
     data: { data: [accountHooks.account, ...accountHooks.otherAccounts] },
   }),
   useUpdateAccountAccountsAccountIdPut: () => accountHooks.updateAccount,
+  useDeleteAccountAccountsAccountIdDelete: () => accountHooks.deleteAccount,
 }))
 
 vi.mock('@/components/transactions/api', () => ({
@@ -93,6 +95,7 @@ function renderAccountDetailPage() {
       <MemoryRouter initialEntries={['/accounts/acct_cash']}>
         <Routes>
           <Route path="/accounts/:id" element={<AccountDetailPage />} />
+          <Route path="/accounts" element={<div>Accounts</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -102,6 +105,7 @@ function renderAccountDetailPage() {
 describe('AccountDetailPage', () => {
   beforeEach(() => {
     accountHooks.updateAccount.mutateAsync.mockReset()
+    accountHooks.deleteAccount.mutateAsync.mockReset()
     vi.mocked(customFetch).mockReset()
     vi.mocked(customFetch).mockResolvedValue([])
     accountHooks.otherAccounts = []
@@ -123,6 +127,29 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
+  })
+
+  it('deletes an account through an explicit confirmation dialog', async () => {
+    accountHooks.deleteAccount.mutateAsync.mockResolvedValue({
+      data: { success: true, message: 'Account deleted successfully' },
+      status: 200,
+    })
+    renderAccountDetailPage()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete account' }))
+
+    const confirmation = screen.getByRole('alertdialog')
+    expect(within(confirmation).getByText('Cash account')).toBeInTheDocument()
+    expect(within(confirmation).getByText('This action cannot be undone.')).toBeInTheDocument()
+
+    await userEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }))
+
+    await waitFor(() => {
+      expect(accountHooks.deleteAccount.mutateAsync).toHaveBeenCalledWith({
+        accountId: 'acct_cash',
+      })
+    })
   })
 
   it('opens the reconcile balance dialog and prefills the current balance', async () => {

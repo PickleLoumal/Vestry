@@ -1,0 +1,922 @@
+import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
+import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
+import { CurrencyPicker } from '@/components/common/CurrencyPicker'
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import {
+  VestrySearchableSelection,
+  VestrySelectionMenuContent,
+  VestrySelectionMenuOption,
+} from '@/components/ui/vestry-selection-menu'
+import {
+  workspaceAccountFormControlClassName,
+  workspaceAccountFormSelectTriggerClassName,
+  workspaceFormLabelClassName,
+} from '@/components/ui/workspace-form-dialog'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
+import { cn } from '@/lib/utils'
+import type { AccountCreateRequest, AccountResponse } from '@/shared/api'
+import currencyCodes from '@/shared/currency-codes.json'
+import {
+  currencyAmountInputToWire,
+  currencyInputStep,
+  currencyMinorUnits,
+  formatCurrencyAmountForWire,
+} from '@/shared/currencyMoney'
+import { CheckmarkCircle02Icon, LockIcon, WalletCardsIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
+
+import { normalizeOpeningBalanceForAccountType } from './accountSemantics'
+
+const EASE = [0.22, 1, 0.36, 1] as const
+const EASE_ICON = [0.2, 0, 0, 1] as const
+const CURRENCIES = currencyCodes as string[]
+
+export type CreateAccountKind = 'asset' | 'liability' | 'credit_card'
+export type CreateAccountCardNetwork =
+  | 'generic'
+  | 'visa'
+  | 'mastercard'
+  | 'amex'
+  | 'unionpay'
+  | 'jcb'
+
+const ACCOUNT_KIND_OPTIONS = [
+  { value: 'asset', label: 'Assets' },
+  { value: 'liability', label: 'Liability' },
+  { value: 'credit_card', label: 'Credit card' },
+] as const
+
+const CARD_NETWORK_OPTIONS = [
+  { value: 'generic', label: 'Default' },
+  { value: 'visa', label: 'Visa' },
+  { value: 'mastercard', label: 'Mastercard' },
+  { value: 'amex', label: 'Amex' },
+  { value: 'unionpay', label: 'UnionPay' },
+  { value: 'jcb', label: 'JCB' },
+] as const
+
+const AUTOPAY_MODE_OPTIONS = [
+  { value: 'off', label: 'Off' },
+  { value: 'minimum_due', label: 'Minimum due' },
+  { value: 'statement_balance', label: 'Statement balance' },
+  { value: 'full_balance', label: 'Full balance' },
+] as const
+
+const MINIMUM_PAYMENT_RULE_OPTIONS = [
+  { value: 'issuer_default', label: 'Full statement balance fallback' },
+  { value: 'fixed_amount', label: 'Fixed amount' },
+] as const
+
+type MinimumPaymentRule = 'issuer_default' | 'fixed_amount'
+type CreditCardProfilePayload = NonNullable<AccountCreateRequest['credit_card']> & {
+  default_funding_account_id?: string
+}
+type SeedStatementPayload = {
+  statement_balance: number
+  closing_date: string
+  due_date: string
+  minimum_due: number
+}
+
+export interface CreateAccountMorphingSubmitData {
+  name: string
+  accountType: CreateAccountKind
+  currencyCode: string
+  openingBalance?: number
+  openingBalanceAsOf?: string
+  includeNetWorth?: boolean
+  notes?: string
+  cardNetwork: CreateAccountCardNetwork
+  cardLast4?: string | null
+  creditCard?: CreditCardProfilePayload
+  seedStatement?: SeedStatementPayload
+}
+
+interface CreateAccountMorphingFormProps {
+  accounts: AccountResponse[]
+  onSubmit: (data: CreateAccountMorphingSubmitData) => void | Promise<void>
+}
+
+const MORPH_INPUT = cn(workspaceAccountFormControlClassName, 'w-full')
+const MORPH_SELECT_TRIGGER = cn(workspaceAccountFormSelectTriggerClassName, 'w-full')
+
+function parseOptionalNumber(value: string): number | undefined {
+  if (!value.trim()) return undefined
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+function parseMoney(value: string, currency: string): number | undefined {
+  if (!value.trim()) return undefined
+  const wire = currencyAmountInputToWire(value, currency)
+  return wire === null ? undefined : Number(wire)
+}
+
+function moneyPrecisionMessage(field: string, currency: string): string {
+  return `${field} must use at most ${currencyMinorUnits(currency)} decimal places for ${currency}.`
+}
+
+function formatMaskedNumber(last4: string): string {
+  return `•••• •••• •••• ${last4.padEnd(4, '•')}`
+}
+
+function StepField({
+  label,
+  htmlFor,
+  error,
+  children,
+  className,
+}: {
+  label: string
+  htmlFor?: string
+  error?: string | null
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <div className={cn('flex flex-col gap-1.5', className)}>
+      <Label htmlFor={htmlFor} className={workspaceFormLabelClassName}>
+        {label}
+      </Label>
+      {children}
+      {error ? (
+        <motion.p
+          role="alert"
+          className="text-xs text-destructive"
+          initial={{ opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
+          {error}
+        </motion.p>
+      ) : null}
+    </div>
+  )
+}
+
+function SummaryRow({
+  label,
+  children,
+  emphasized = false,
+}: {
+  label: string
+  children: ReactNode
+  emphasized?: boolean
+}) {
+  return (
+    <div
+      className={cn(
+        'flex justify-between gap-4 py-[0.4375rem] text-[0.8125rem] [&+&]:border-t',
+        emphasized && 'font-semibold'
+      )}
+    >
+      <dt className={emphasized ? 'text-foreground' : 'text-muted-foreground'}>{label}</dt>
+      <dd className="min-w-0 text-right font-medium text-foreground">{children}</dd>
+    </div>
+  )
+}
+
+export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountMorphingFormProps) {
+  const { currency: reportingCurrency } = useReportingCurrency()
+  const timezone = useProfileTimezone()
+  const reducedMotion = useReducedMotion()
+  const [step, setStep] = useState(0)
+  const [direction, setDirection] = useState(1)
+  const [maxStep, setMaxStep] = useState(0)
+  const [status, setStatus] = useState<'idle' | 'processing'>('idle')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [shake, setShake] = useState(false)
+
+  const [name, setName] = useState('')
+  const [accountKind, setAccountKind] = useState<CreateAccountKind>('asset')
+  const [currencyCode, setCurrencyCode] = useState(reportingCurrency ?? '')
+  const [cardNetwork, setCardNetwork] = useState<CreateAccountCardNetwork>('generic')
+  const [cardLast4, setCardLast4] = useState('')
+  const [openingBalance, setOpeningBalance] = useState('')
+  const [notes, setNotes] = useState('')
+  const [creditLimit, setCreditLimit] = useState('')
+  const [statementDay, setStatementDay] = useState('')
+  const [paymentDueDay, setPaymentDueDay] = useState('')
+  const [autopayMode, setAutopayMode] = useState<
+    'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
+  >('off')
+  const [minimumPaymentRule, setMinimumPaymentRule] = useState<MinimumPaymentRule>('issuer_default')
+  const [minimumPaymentFixedAmount, setMinimumPaymentFixedAmount] = useState('')
+  const [defaultFundingAccountId, setDefaultFundingAccountId] = useState('none')
+
+  const [typeMenuOpen, setTypeMenuOpen] = useState(false)
+  const [brandMenuOpen, setBrandMenuOpen] = useState(false)
+  const [minimumRuleOpen, setMinimumRuleOpen] = useState(false)
+  const [fundingMenuOpen, setFundingMenuOpen] = useState(false)
+
+  const panelRef = useRef<HTMLDivElement>(null)
+  const cardNumberInputRef = useRef<HTMLInputElement>(null)
+  const accountNameId = useId()
+  const cardNumberId = useId()
+  const balanceId = useId()
+  const notesId = useId()
+
+  const isCreditCard = accountKind === 'credit_card'
+  const moneyStep = currencyInputStep(currencyCode)
+  const fundingAccounts = accounts.filter((candidate) => candidate.type === 'asset')
+  const selectedFundingAccount = fundingAccounts.find(
+    (candidate) => candidate.id === defaultFundingAccountId
+  )
+  const userCurrencyCodes = useMemo(() => {
+    const codes = new Set<string>()
+    for (const value of [reportingCurrency, ...accounts.map((item) => item.currency_code)]) {
+      const code = value?.trim().toUpperCase()
+      if (code && CURRENCIES.includes(code)) codes.add(code)
+    }
+    return [...codes]
+  }, [accounts, reportingCurrency])
+
+  useEffect(() => {
+    if (!currencyCode && reportingCurrency) setCurrencyCode(reportingCurrency)
+  }, [currencyCode, reportingCurrency])
+
+  useEffect(() => {
+    if (step !== 0) return undefined
+    const frame = requestAnimationFrame(() => {
+      const input = cardNumberInputRef.current
+      if (!input) return
+      input.focus({ preventScroll: true })
+      input.setSelectionRange(input.value.length, input.value.length)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [step])
+
+  const clearError = (key: string) => {
+    if (!errors[key]) return
+    setErrors((current) => {
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+  }
+
+  const navigate = (next: number) => {
+    if (next === step || status !== 'idle') return
+    const nextDirection = next > step ? 1 : -1
+    setDirection(nextDirection)
+    setStep(next)
+    setMaxStep((current) => Math.max(current, next))
+    requestAnimationFrame(() =>
+      panelRef.current?.querySelector<HTMLElement>('input, button')?.focus({
+        preventScroll: true,
+      })
+    )
+  }
+
+  const validateStep = (current: number) => {
+    const nextErrors: Record<string, string> = {}
+    if (current === 0) {
+      if (cardLast4.length !== 4) nextErrors.cardLast4 = 'Enter the last 4 digits'
+      if (!currencyCode) nextErrors.currency = 'Choose a currency'
+    }
+    if (current === 1) {
+      if (!name.trim()) nextErrors.name = 'Required'
+      if (
+        openingBalance.trim() &&
+        currencyAmountInputToWire(openingBalance, currencyCode) === null
+      ) {
+        nextErrors.openingBalance = moneyPrecisionMessage(
+          isCreditCard ? 'Current amount owed' : 'Opening balance',
+          currencyCode
+        )
+      }
+      for (const [key, field, value] of [
+        ['creditLimit', 'Credit limit', creditLimit],
+        ['fixedMinimum', 'Fixed minimum payment amount', minimumPaymentFixedAmount],
+      ] as const) {
+        if (value.trim() && currencyAmountInputToWire(value, currencyCode) === null) {
+          nextErrors[key] = moneyPrecisionMessage(field, currencyCode)
+        }
+      }
+    }
+    return nextErrors
+  }
+
+  const handlePrimary = () => {
+    const nextErrors = validateStep(step)
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors((current) => ({ ...current, ...nextErrors }))
+      setShake(true)
+      requestAnimationFrame(() =>
+        panelRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus({
+          preventScroll: true,
+        })
+      )
+      return
+    }
+    navigate(step + 1)
+  }
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (step !== 2 || status !== 'idle') return
+    const parsedOpeningBalance = parseMoney(openingBalance, currencyCode) ?? 0
+    const parsedCreditLimit = parseMoney(creditLimit, currencyCode)
+    const parsedFixedMinimum = parseMoney(minimumPaymentFixedAmount, currencyCode)
+
+    setStatus('processing')
+    try {
+      await onSubmit({
+        name: name.trim(),
+        accountType: accountKind,
+        currencyCode,
+        openingBalance: normalizeOpeningBalanceForAccountType(accountKind, parsedOpeningBalance),
+        openingBalanceAsOf: getLocalDateKey(new Date(), timezone),
+        includeNetWorth: true,
+        notes: notes.trim() || undefined,
+        cardNetwork,
+        cardLast4: cardLast4 || null,
+        creditCard: isCreditCard
+          ? {
+              credit_limit: parsedCreditLimit,
+              statement_day: parseOptionalNumber(statementDay),
+              payment_due_day: parseOptionalNumber(paymentDueDay),
+              autopay_mode: autopayMode,
+              minimum_payment_rule: minimumPaymentRule,
+              minimum_payment_fixed_amount: parsedFixedMinimum,
+              default_funding_account_id:
+                defaultFundingAccountId === 'none' ? undefined : defaultFundingAccountId,
+            }
+          : undefined,
+      })
+    } finally {
+      setStatus('idle')
+    }
+  }
+
+  const renderBrandPicker = () => (
+    <Popover open={brandMenuOpen} onOpenChange={setBrandMenuOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label="Card brand"
+          aria-expanded={brandMenuOpen}
+          className="min-w-12 px-2 text-black/40 hover:bg-black/[0.04] hover:text-black/70"
+        >
+          <AccountNetworkMark
+            account={{ card_network: cardNetwork }}
+            iconSize={20}
+            paintedHeight={cardNetwork === 'visa' ? 13 : 18}
+            className="max-w-12"
+          />
+        </Button>
+      </PopoverTrigger>
+      <VestrySelectionMenuContent align="end" sideOffset={6} className="w-48 py-1">
+        {CARD_NETWORK_OPTIONS.map((option) => (
+          <VestrySelectionMenuOption
+            key={option.value}
+            label={
+              <span className="flex items-center gap-3">
+                <span className="grid w-8 place-items-center">
+                  <AccountNetworkMark
+                    account={{ card_network: option.value }}
+                    muted
+                    iconSize={17}
+                    paintedHeight={option.value === 'visa' ? 11 : 15}
+                  />
+                </span>
+                <span>{option.label}</span>
+              </span>
+            }
+            selected={cardNetwork === option.value}
+            onSelect={() => {
+              setCardNetwork(option.value)
+              setBrandMenuOpen(false)
+            }}
+          />
+        ))}
+      </VestrySelectionMenuContent>
+    </Popover>
+  )
+
+  const renderStep = (current: number) => {
+    if (current === 0) {
+      return (
+        <>
+          <StepField label="Card number" htmlFor={cardNumberId} error={errors.cardLast4}>
+            <div className="relative">
+              <label
+                htmlFor={cardNumberId}
+                className={cn(
+                  MORPH_INPUT,
+                  'flex cursor-text items-center pr-10 font-medium tabular-nums tracking-[0.04em]',
+                  errors.cardLast4 &&
+                    'border-destructive outline-2 outline-destructive/20 outline-offset-0'
+                )}
+              >
+                <span aria-hidden="true" className="shrink-0">
+                  •••• •••• ••••
+                </span>
+                <input
+                  ref={cardNumberInputRef}
+                  id={cardNumberId}
+                  aria-label="Card number"
+                  className="ml-[0.75ch] w-[5ch] shrink-0 bg-transparent p-0 font-medium text-foreground tabular-nums outline-none placeholder:text-zinc-400"
+                  value={cardLast4}
+                  placeholder="1234"
+                  maxLength={4}
+                  onChange={(event) => {
+                    setCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))
+                    clearError('cardLast4')
+                  }}
+                  onFocus={(event) => {
+                    const input = event.currentTarget
+                    requestAnimationFrame(() =>
+                      input.setSelectionRange(input.value.length, input.value.length)
+                    )
+                  }}
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="cc-number"
+                  spellCheck={false}
+                  aria-invalid={errors.cardLast4 ? 'true' : undefined}
+                />
+              </label>
+              <motion.span
+                className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-emerald-600"
+                animate={
+                  cardLast4.length === 4
+                    ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
+                    : { opacity: 0, scale: 0.25, filter: 'blur(4px)' }
+                }
+                transition={{ duration: 0.25, ease: EASE_ICON }}
+              >
+                <HugeiconsIcon
+                  icon={CheckmarkCircle02Icon}
+                  size={16}
+                  strokeWidth={2.2}
+                  aria-hidden
+                />
+              </motion.span>
+            </div>
+          </StepField>
+
+          <div className="grid grid-cols-2 gap-3">
+            <StepField label="Type">
+              <Popover open={typeMenuOpen} onOpenChange={setTypeMenuOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label="Type"
+                    aria-expanded={typeMenuOpen}
+                    className={MORPH_SELECT_TRIGGER}
+                  >
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {ACCOUNT_KIND_OPTIONS.find((option) => option.value === accountKind)?.label ??
+                        'Select type'}
+                    </span>
+                    <HugeiconsIcon icon={ArrowDown01Icon} size={13} aria-hidden />
+                  </Button>
+                </PopoverTrigger>
+                <VestrySelectionMenuContent
+                  align="start"
+                  sideOffset={6}
+                  className="w-[var(--radix-popover-trigger-width)] py-1"
+                >
+                  {ACCOUNT_KIND_OPTIONS.map((option) => (
+                    <VestrySelectionMenuOption
+                      key={option.value}
+                      label={option.label}
+                      selected={option.value === accountKind}
+                      onSelect={() => {
+                        setAccountKind(option.value)
+                        setTypeMenuOpen(false)
+                      }}
+                    />
+                  ))}
+                </VestrySelectionMenuContent>
+              </Popover>
+            </StepField>
+            <StepField label="Currency" error={errors.currency}>
+              <CurrencyPicker
+                id="currency-select"
+                ariaLabel="Currency"
+                variant="settings"
+                contentAlign="start"
+                contentClassName="!w-[var(--radix-popover-trigger-width)] min-w-0 rounded-xl"
+                menuClassName="!max-h-56"
+                currencyCodes={CURRENCIES}
+                userCurrencyCodes={userCurrencyCodes}
+                value={currencyCode}
+                onValueChange={(value) => {
+                  setCurrencyCode(value)
+                  clearError('currency')
+                }}
+                triggerClassName={cn(MORPH_SELECT_TRIGGER, 'min-w-0')}
+              />
+            </StepField>
+          </div>
+        </>
+      )
+    }
+
+    if (current === 1) {
+      return (
+        <>
+          <StepField label="Account name" htmlFor={accountNameId} error={errors.name}>
+            <input
+              id={accountNameId}
+              className={MORPH_INPUT}
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value)
+                clearError('name')
+              }}
+              placeholder="e.g. HSBC Mastercard"
+              autoComplete="off"
+              aria-invalid={errors.name ? 'true' : undefined}
+            />
+          </StepField>
+
+          {!isCreditCard ? (
+            <StepField label="Balance" htmlFor={balanceId} error={errors.openingBalance}>
+              <input
+                id={balanceId}
+                className={cn(MORPH_INPUT, 'tabular-nums')}
+                type="number"
+                inputMode="decimal"
+                step={moneyStep}
+                value={openingBalance}
+                onChange={(event) => {
+                  setOpeningBalance(event.target.value)
+                  clearError('openingBalance')
+                }}
+                placeholder={`e.g. ${formatCurrencyAmountForWire(0, currencyCode)}`}
+                aria-invalid={errors.openingBalance ? 'true' : undefined}
+              />
+            </StepField>
+          ) : null}
+
+          {isCreditCard ? (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <StepField label="Current owed" htmlFor={balanceId} error={errors.openingBalance}>
+                  <input
+                    id={balanceId}
+                    className={cn(MORPH_INPUT, 'tabular-nums')}
+                    type="number"
+                    inputMode="decimal"
+                    step={moneyStep}
+                    value={openingBalance}
+                    onChange={(event) => {
+                      setOpeningBalance(event.target.value)
+                      clearError('openingBalance')
+                    }}
+                    placeholder={`e.g. ${formatCurrencyAmountForWire(0, currencyCode)}`}
+                    aria-invalid={errors.openingBalance ? 'true' : undefined}
+                  />
+                </StepField>
+                <StepField label="Credit limit" error={errors.creditLimit}>
+                  <input
+                    aria-label="Credit limit"
+                    className={cn(MORPH_INPUT, 'tabular-nums')}
+                    type="number"
+                    min="0"
+                    step={moneyStep}
+                    value={creditLimit}
+                    onChange={(event) => {
+                      setCreditLimit(event.target.value)
+                      clearError('creditLimit')
+                    }}
+                    placeholder="e.g. 50000"
+                    aria-invalid={errors.creditLimit ? 'true' : undefined}
+                  />
+                </StepField>
+                <StepField label="Statement day">
+                  <input
+                    aria-label="Statement day"
+                    className={cn(MORPH_INPUT, 'tabular-nums')}
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={statementDay}
+                    onChange={(event) => setStatementDay(event.target.value)}
+                    placeholder="1–31"
+                  />
+                </StepField>
+                <StepField label="Payment due day">
+                  <input
+                    aria-label="Payment due day"
+                    className={cn(MORPH_INPUT, 'tabular-nums')}
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={paymentDueDay}
+                    onChange={(event) => setPaymentDueDay(event.target.value)}
+                    placeholder="1–31"
+                  />
+                </StepField>
+                <StepField label="Autopay">
+                  <VestrySearchableSelection
+                    id="credit-card-autopay-mode"
+                    ariaLabel="Autopay"
+                    value={autopayMode}
+                    onValueChange={(value) =>
+                      setAutopayMode(
+                        value as 'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
+                      )
+                    }
+                    options={[...AUTOPAY_MODE_OPTIONS]}
+                    placeholder="Autopay mode"
+                    searchPlaceholder="Search autopay"
+                    emptyText="No autopay mode found"
+                    triggerClassName={MORPH_SELECT_TRIGGER}
+                  />
+                </StepField>
+                <StepField label="Funding account">
+                  <Popover open={fundingMenuOpen} onOpenChange={setFundingMenuOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label="Funding account"
+                        className={MORPH_SELECT_TRIGGER}
+                      >
+                        <HugeiconsIcon
+                          icon={WalletCardsIcon}
+                          size={15}
+                          className="text-zinc-400"
+                          aria-hidden
+                        />
+                        <span className="min-w-0 flex-1 truncate text-left">
+                          {selectedFundingAccount?.name ?? 'No default'}
+                        </span>
+                        <HugeiconsIcon icon={ArrowDown01Icon} size={13} aria-hidden />
+                      </Button>
+                    </PopoverTrigger>
+                    <VestrySelectionMenuContent
+                      align="start"
+                      sideOffset={6}
+                      className="w-[var(--radix-popover-trigger-width)] py-1"
+                    >
+                      <VestrySelectionMenuOption
+                        label="No default"
+                        selected={defaultFundingAccountId === 'none'}
+                        onSelect={() => {
+                          setDefaultFundingAccountId('none')
+                          setFundingMenuOpen(false)
+                        }}
+                      />
+                      {fundingAccounts.map((candidate) => (
+                        <AccountVestrySelectionOption
+                          key={candidate.id}
+                          account={candidate}
+                          selected={candidate.id === defaultFundingAccountId}
+                          value={candidate.currency_code}
+                          onSelect={() => {
+                            setDefaultFundingAccountId(candidate.id)
+                            setFundingMenuOpen(false)
+                          }}
+                        />
+                      ))}
+                    </VestrySelectionMenuContent>
+                  </Popover>
+                </StepField>
+                <StepField label="Minimum payment rule" className="col-span-2">
+                  <Popover open={minimumRuleOpen} onOpenChange={setMinimumRuleOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label="Minimum payment rule"
+                        className={MORPH_SELECT_TRIGGER}
+                      >
+                        <span className="min-w-0 flex-1 truncate text-left">
+                          {MINIMUM_PAYMENT_RULE_OPTIONS.find(
+                            (option) => option.value === minimumPaymentRule
+                          )?.label ?? 'Select rule'}
+                        </span>
+                        <HugeiconsIcon icon={ArrowDown01Icon} size={13} aria-hidden />
+                      </Button>
+                    </PopoverTrigger>
+                    <VestrySelectionMenuContent
+                      align="start"
+                      sideOffset={6}
+                      className="w-[var(--radix-popover-trigger-width)] py-1"
+                    >
+                      {MINIMUM_PAYMENT_RULE_OPTIONS.map((option) => (
+                        <VestrySelectionMenuOption
+                          key={option.value}
+                          label={option.label}
+                          selected={option.value === minimumPaymentRule}
+                          onSelect={() => {
+                            setMinimumPaymentRule(option.value)
+                            setMinimumRuleOpen(false)
+                          }}
+                        />
+                      ))}
+                    </VestrySelectionMenuContent>
+                  </Popover>
+                </StepField>
+              </div>
+
+              {minimumPaymentRule === 'fixed_amount' ? (
+                <StepField label="Fixed minimum payment amount" error={errors.fixedMinimum}>
+                  <input
+                    aria-label="Fixed minimum payment amount"
+                    className={cn(MORPH_INPUT, 'tabular-nums')}
+                    type="number"
+                    min={moneyStep}
+                    step={moneyStep}
+                    value={minimumPaymentFixedAmount}
+                    onChange={(event) => {
+                      setMinimumPaymentFixedAmount(event.target.value)
+                      clearError('fixedMinimum')
+                    }}
+                    aria-invalid={errors.fixedMinimum ? 'true' : undefined}
+                  />
+                </StepField>
+              ) : null}
+            </>
+          ) : null}
+
+          <StepField label="Notes" htmlFor={notesId}>
+            <textarea
+              id={notesId}
+              className={cn(MORPH_INPUT, 'h-auto min-h-16 resize-none py-2')}
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              placeholder="Optional account details, numbers, or purpose..."
+              rows={2}
+            />
+          </StepField>
+        </>
+      )
+    }
+
+    return (
+      <>
+        <dl className="flex flex-col">
+          <SummaryRow label="Account">{name.trim()}</SummaryRow>
+          <SummaryRow label="Type">
+            {ACCOUNT_KIND_OPTIONS.find((option) => option.value === accountKind)?.label}
+          </SummaryRow>
+          <SummaryRow label="Card">
+            {CARD_NETWORK_OPTIONS.find((option) => option.value === cardNetwork)?.label} ••••{' '}
+            {cardLast4}
+          </SummaryRow>
+          <SummaryRow label="Currency">{currencyCode}</SummaryRow>
+          <SummaryRow label={isCreditCard ? 'Current owed' : 'Balance'} emphasized>
+            <span className="tabular-nums">
+              {openingBalance || '0'} {currencyCode}
+            </span>
+          </SummaryRow>
+        </dl>
+        <p className="text-xs text-muted-foreground/70">
+          The account will be added to your ledger when you save.
+        </p>
+      </>
+    )
+  }
+
+  const tabs = ['Card', 'Details', 'Confirm']
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="max-h-[calc(100dvh-2rem)] min-h-0 overflow-y-auto overscroll-contain p-4 scroll-pb-4 scrollbar-hide"
+    >
+      <div className="mx-auto w-full max-w-[22rem]">
+        <div className="relative">
+          <div className="relative mb-4 [perspective:62.5rem]">
+            <motion.div
+              className="relative aspect-[1.586] [transform-style:preserve-3d]"
+              layout
+              transition={{ duration: reducedMotion ? 0 : 0.6, ease: EASE }}
+            >
+              <div className="absolute inset-0 flex flex-col justify-between overflow-hidden rounded-lg bg-gradient-to-br from-zinc-50 via-zinc-100 to-zinc-50 p-[1.125rem] text-[#111] shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_2px_6px_-3px_rgba(0,0,0,0.08)]">
+                <div className="flex items-start justify-between">
+                  <span className="h-6 w-8 rounded-md bg-zinc-300/80" />
+                  <span className="pointer-events-auto">{renderBrandPicker()}</span>
+                </div>
+                <div className="flex gap-[0.75ch] text-[1.0625rem] tracking-[0.06em] tabular-nums">
+                  {formatMaskedNumber(cardLast4)}
+                </div>
+                <div className="flex items-end justify-between gap-4">
+                  <span className="vestry-type-small min-w-0 truncate font-medium">
+                    {name.trim() || 'Your account'}
+                  </span>
+                  <span className="vestry-type-small shrink-0 font-medium text-black/40">
+                    {currencyCode || 'CUR'}
+                  </span>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+
+          <nav
+            className="relative mb-4 grid grid-cols-3 rounded-full bg-muted p-1"
+            aria-label="Account setup steps"
+          >
+            <motion.span
+              className="absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-background shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)]"
+              animate={{ x: `${step * 100}%` }}
+              transition={{ duration: reducedMotion ? 0 : 0.38, ease: EASE }}
+              aria-hidden
+            />
+            {tabs.map((label, index) => (
+              <Button
+                key={label}
+                type="button"
+                variant="ghost"
+                size="sm"
+                className={cn(
+                  'relative z-[1] h-8 rounded-full text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                  step === index ? 'text-foreground' : 'text-muted-foreground'
+                )}
+                aria-current={step === index ? 'step' : undefined}
+                disabled={index === step || index > maxStep || status !== 'idle'}
+                onClick={() => navigate(index)}
+              >
+                {label}
+              </Button>
+            ))}
+          </nav>
+
+          <motion.div
+            className="relative overflow-hidden"
+            layout="size"
+            transition={{ duration: reducedMotion ? 0 : 0.38, ease: EASE }}
+          >
+            <AnimatePresence initial={false} mode="popLayout" custom={direction}>
+              <motion.div
+                key={step}
+                ref={panelRef}
+                custom={direction}
+                initial={
+                  reducedMotion ? false : { opacity: 0, x: direction * 16, filter: 'blur(3px)' }
+                }
+                animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+                exit={
+                  reducedMotion
+                    ? undefined
+                    : { opacity: 0, x: direction * -12, filter: 'blur(2px)' }
+                }
+                transition={{ duration: reducedMotion ? 0 : 0.38, ease: EASE }}
+                className="flex flex-col gap-3.5 p-0.5"
+              >
+                {renderStep(step)}
+              </motion.div>
+            </AnimatePresence>
+          </motion.div>
+
+          <div className="mt-4 flex items-center justify-end gap-2">
+            {step > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={status !== 'idle'}
+                onClick={() => navigate(step - 1)}
+              >
+                Back
+              </Button>
+            ) : null}
+            <motion.div
+              animate={shake ? { x: [0, -4, 4, -4, 4, 0] } : { x: 0 }}
+              transition={{ duration: 0.32, ease: 'easeInOut' }}
+              onAnimationComplete={() => setShake(false)}
+            >
+              <Button
+                type={step === 2 ? 'submit' : 'button'}
+                size="sm"
+                disabled={status !== 'idle'}
+                aria-busy={status === 'processing'}
+                onClick={step === 2 ? undefined : handlePrimary}
+              >
+                {step === 2 ? (
+                  <>
+                    <HugeiconsIcon icon={LockIcon} data-icon="inline-start" aria-hidden />
+                    {status === 'processing' ? 'Saving…' : 'Save account'}
+                  </>
+                ) : (
+                  'Continue'
+                )}
+              </Button>
+            </motion.div>
+          </div>
+        </div>
+        <output className="sr-only" aria-live="polite">
+          {status === 'processing' ? 'Saving account' : `Step ${step + 1} of 3: ${tabs[step]}`}
+        </output>
+      </div>
+    </form>
+  )
+}

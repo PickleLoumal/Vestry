@@ -148,9 +148,12 @@ import matplotlib
 
 from vestry.agents.quant.agent import QuantAgent
 from vestry.agents.scout.memory import ScoutMemory
+from vestry.ledger.currencies import supported_currency_codes
 
 if matplotlib.get_backend().lower() != "agg":
     raise RuntimeError(f"desktop matplotlib backend is not headless: {matplotlib.get_backend()}")
+if "HKD" not in supported_currency_codes():
+    raise RuntimeError("packaged backend currency catalog is unavailable")
 
 agent = QuantAgent()
 for engine_name in (

@@ -184,6 +184,19 @@ def test_python_standalone_uses_upstream_macos_architecture_names() -> None:
     assert "curl --proto '=https' --tlsv1.2" in prepare
 
 
+def test_packaged_backend_verifies_its_self_contained_currency_catalog() -> None:
+    prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
+        encoding="utf-8"
+    )
+    verifier = (ROOT / "desktop/scripts/verify-runtime-resources.sh").read_text(
+        encoding="utf-8"
+    )
+
+    assert "frontend/src/shared/currency-codes.json" not in prepare
+    assert "from vestry.ledger.currencies import supported_currency_codes" in verifier
+    assert 'if "HKD" not in supported_currency_codes()' in verifier
+
+
 def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     runtime_input = (

@@ -11,8 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 
-
-_CATALOG_PATH = Path(__file__).resolve().parents[2] / "frontend/src/shared/currency-codes.json"
+_CATALOG_PATH = Path(__file__).with_name("currency-codes.json")
 
 # ISO 4217 minor-unit exceptions. Codes not listed use the standard two units.
 _ZERO_MINOR_UNIT_CODES = frozenset(
