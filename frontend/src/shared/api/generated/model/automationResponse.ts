@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AutomationMeta } from './automationMeta'
 import type { AutomationStatus } from './automationStatus'
 import type { AutomationTriggerExpression } from './automationTriggerExpression'
 import type { AutomationExecutionConfig } from './automationExecutionConfig'
@@ -17,6 +18,7 @@ export interface AutomationResponse {
   user_id: string
   name: string
   instruction: string
+  meta?: AutomationMeta
   status: AutomationStatus
   triggers: AutomationTriggerExpression
   execution_config: AutomationExecutionConfig

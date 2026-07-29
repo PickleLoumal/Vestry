@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AutomationCreateRequestMeta } from './automationCreateRequestMeta'
 import type { AutomationTriggerExpression } from './automationTriggerExpression'
 import type { AutomationExecutionConfig } from './automationExecutionConfig'
 import type { AutomationGrant } from './automationGrant'
@@ -20,6 +21,7 @@ export interface AutomationCreateRequest {
    * @maxLength 50000
    */
   instruction: string
+  meta?: AutomationCreateRequestMeta
   triggers: AutomationTriggerExpression
   execution_config?: AutomationExecutionConfig
   grants?: AutomationGrant[]

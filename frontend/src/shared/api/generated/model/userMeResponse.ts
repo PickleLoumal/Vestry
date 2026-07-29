@@ -8,6 +8,7 @@
 import type { UserMeResponseDisplayName } from './userMeResponseDisplayName'
 import type { UserMeResponseAvatarUrl } from './userMeResponseAvatarUrl'
 import type { UserMeResponseExpiresInSeconds } from './userMeResponseExpiresInSeconds'
+import type { UserRuntimeCapabilities } from './userRuntimeCapabilities'
 
 export interface UserMeResponse {
   authenticated: boolean
@@ -18,4 +19,5 @@ export interface UserMeResponse {
   is_admin: boolean
   timezone: string
   expires_in_seconds?: UserMeResponseExpiresInSeconds
+  capabilities?: UserRuntimeCapabilities
 }

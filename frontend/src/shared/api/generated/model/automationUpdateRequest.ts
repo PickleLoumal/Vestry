@@ -7,6 +7,7 @@
  */
 import type { AutomationUpdateRequestName } from './automationUpdateRequestName'
 import type { AutomationUpdateRequestInstruction } from './automationUpdateRequestInstruction'
+import type { AutomationUpdateRequestMeta } from './automationUpdateRequestMeta'
 import type { AutomationUpdateRequestTriggers } from './automationUpdateRequestTriggers'
 import type { AutomationUpdateRequestExecutionConfig } from './automationUpdateRequestExecutionConfig'
 import type { AutomationUpdateRequestGrants } from './automationUpdateRequestGrants'
@@ -14,6 +15,7 @@ import type { AutomationUpdateRequestGrants } from './automationUpdateRequestGra
 export interface AutomationUpdateRequest {
   name?: AutomationUpdateRequestName
   instruction?: AutomationUpdateRequestInstruction
+  meta?: AutomationUpdateRequestMeta
   triggers?: AutomationUpdateRequestTriggers
   execution_config?: AutomationUpdateRequestExecutionConfig
   grants?: AutomationUpdateRequestGrants
