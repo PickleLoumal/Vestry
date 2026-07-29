@@ -519,7 +519,11 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert '"http://127.0.0.1:${smoke_port}/auth/me"' in smoke_script
     assert '"http://127.0.0.1:${smoke_port}/ledgers"' in smoke_script
     assert 'name: "Vestry packaged smoke cash"' in smoke_script
-    assert '"http://127.0.0.1:${smoke_port}/accounts/"' in smoke_script
+    account_write = smoke_script.split(
+        'echo "==> POST /accounts/ seeded currency path"', maxsplit=1
+    )[1].split('echo "==> GET /accounts/ verifies persisted seeded data"', maxsplit=1)[0]
+    assert '-H "X-Vestry-User: 1"' in account_write
+    assert '"http://127.0.0.1:${smoke_port}/accounts/"' in account_write
     assert '/budgets/plan?month=${smoke_month}&as_of_date=${smoke_date}' in smoke_script
     assert '/agents/sessions?limit=25' in smoke_script
     assert "session history response must be an array" in smoke_script
