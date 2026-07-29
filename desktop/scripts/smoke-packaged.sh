@@ -168,6 +168,7 @@ echo "==> POST /accounts/ seeded currency path"
 account_response="$(curl --fail --silent --show-error \
   -b "$cookie_jar" \
   -b "vestry_desktop_startup=${startup_token}" \
+  -H "X-Vestry-User: 1" \
   -H "Content-Type: application/json" \
   -X POST "http://127.0.0.1:${smoke_port}/accounts/" \
   --data "$(jq -cn '{
