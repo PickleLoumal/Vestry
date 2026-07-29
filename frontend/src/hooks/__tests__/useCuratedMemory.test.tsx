@@ -1,8 +1,14 @@
+import { UserApiError } from '@/lib/userClient'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import type { PropsWithChildren } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { useCuratedList, useDreamProfile } from '../useCuratedMemory'
+import {
+  dreamProfileStatusRefetchInterval,
+  shouldRetryDreamProfileStatus,
+  useCuratedList,
+  useDreamProfile,
+} from '../useCuratedMemory'
 
 const ORIGINAL_FETCH = globalThis.fetch
 
@@ -64,5 +70,15 @@ describe('useCuratedMemory', () => {
 
     await waitFor(() => expect(result.current.data?.user_id).toBe('alice'))
     expect(calls).toEqual(['/memory/dream/profile'])
+  })
+
+  it('stops retrying and polling when curated memory is disabled', () => {
+    const disabled = new UserApiError(409, 'curated memory is disabled', {
+      detail: 'curated memory is disabled',
+    })
+
+    expect(shouldRetryDreamProfileStatus(0, disabled)).toBe(false)
+    expect(dreamProfileStatusRefetchInterval(disabled, 15_000)).toBe(false)
+    expect(dreamProfileStatusRefetchInterval(null, 15_000)).toBe(15_000)
   })
 })

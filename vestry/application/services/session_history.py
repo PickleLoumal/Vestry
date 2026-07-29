@@ -14,6 +14,10 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+class SessionHistoryUnavailable(RuntimeError):
+    """The durable chat/session store could not provide a trustworthy result."""
+
+
 class SessionHistoryBackend(Protocol):
     async def get_sessions(
         self,
@@ -147,13 +151,13 @@ class MemorySessionHistoryBackend:
         user_id: str | None = None,
     ) -> list[str]:
         if self._memory is None:
-            return []
+            raise SessionHistoryUnavailable("memory service unavailable")
 
         try:
             return await self._memory.get_session_ids(limit=limit, user_id=user_id)
         except Exception as exc:
             logger.warning("session_list_failed", error=str(exc))
-            return []
+            raise SessionHistoryUnavailable("session list unavailable") from exc
 
     async def get_session_summaries(
         self,
@@ -163,14 +167,29 @@ class MemorySessionHistoryBackend:
         archived: bool = False,
     ) -> list[dict[str, Any]]:
         if self._memory is None:
+            raise SessionHistoryUnavailable("memory service unavailable")
+
+        lookup = getattr(self._memory, "get_session_summaries", None)
+        summary_lookup_failed = False
+        if callable(lookup):
+            try:
+                return await lookup(limit=limit, user_id=user_id, archived=archived)
+            except Exception as exc:
+                summary_lookup_failed = True
+                logger.warning(
+                    "session_summary_lookup_failed",
+                    error=str(exc),
+                    fallback="legacy_session_list",
+                )
+
+        if archived:
+            if summary_lookup_failed:
+                raise SessionHistoryUnavailable(
+                    "archived session summaries unavailable"
+                )
             return []
 
         try:
-            lookup = getattr(self._memory, "get_session_summaries", None)
-            if callable(lookup):
-                return await lookup(limit=limit, user_id=user_id, archived=archived)
-            if archived:
-                return []
             session_ids = await self.get_sessions(limit=limit, user_id=user_id)
             titles, statuses = await self.get_session_title_lookup(
                 session_ids,
@@ -197,7 +216,9 @@ class MemorySessionHistoryBackend:
             ]
         except Exception as exc:
             logger.warning("session_summary_lookup_failed", error=str(exc))
-            return []
+            if isinstance(exc, SessionHistoryUnavailable):
+                raise
+            raise SessionHistoryUnavailable("session summaries unavailable") from exc
 
     async def get_session_history(
         self,
@@ -207,7 +228,7 @@ class MemorySessionHistoryBackend:
         user_id: str | None = None,
     ) -> list[dict[str, Any]]:
         if self._memory is None:
-            return []
+            raise SessionHistoryUnavailable("memory service unavailable")
 
         try:
             history_fn = getattr(
@@ -257,7 +278,7 @@ class MemorySessionHistoryBackend:
                 error=str(exc),
                 session_id=session_id,
             )
-            return []
+            raise SessionHistoryUnavailable("session history unavailable") from exc
 
     async def delete_session(
         self,

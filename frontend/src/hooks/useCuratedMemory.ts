@@ -5,7 +5,7 @@
  * intentionally owns only curated-memory, profile, and profile-signal APIs.
  */
 
-import { userClient, userFetch } from '@/lib/userClient'
+import { UserApiError, userClient, userFetch } from '@/lib/userClient'
 import type {
   CreateCuratedRequest,
   CreateCuratedResponse,
@@ -61,6 +61,21 @@ function buildQuery(params: object): string {
   return qs ? `?${qs}` : ''
 }
 
+function isCuratedMemoryDisabled(error: unknown): boolean {
+  return error instanceof UserApiError && error.status === 409
+}
+
+export function shouldRetryDreamProfileStatus(failureCount: number, error: unknown): boolean {
+  return !isCuratedMemoryDisabled(error) && failureCount < 3
+}
+
+export function dreamProfileStatusRefetchInterval(
+  error: unknown,
+  requestedInterval: number | false
+): number | false {
+  return isCuratedMemoryDisabled(error) ? false : requestedInterval
+}
+
 export function useCuratedList(
   params: { memory_type?: string | null; limit?: number | null },
   options?: { enabled?: boolean }
@@ -110,13 +125,16 @@ export function useDreamProfileStatus(
   userId: string | null,
   options?: { enabled?: boolean; refetchInterval?: number | false }
 ) {
+  const requestedRefetchInterval = options?.refetchInterval ?? 15_000
   return useQuery({
     queryKey: curatedKeys.dreamStatus(userId),
     queryFn: () =>
       userClient.get<DreamProfileStatusResponse>(`${MEMORY_BASE}/dream/profile/status`),
     enabled: (options?.enabled ?? true) && Boolean(userId),
     staleTime: 10_000,
-    refetchInterval: options?.refetchInterval ?? 15_000,
+    retry: shouldRetryDreamProfileStatus,
+    refetchInterval: (query) =>
+      dreamProfileStatusRefetchInterval(query.state.error, requestedRefetchInterval),
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
   })

@@ -23,6 +23,12 @@ export interface UserMe {
   isAdmin: boolean
   timezone: string
   expiresInSeconds?: number | null
+  capabilities: UserRuntimeCapabilities
+}
+
+export interface UserRuntimeCapabilities {
+  curatedMemory: boolean
+  dreamProfile: boolean
 }
 
 export interface UserProfileUpdate {
@@ -41,6 +47,10 @@ interface UserMeResponse {
   is_admin: boolean
   timezone: string
   expires_in_seconds?: number | null
+  capabilities?: {
+    curated_memory?: boolean
+    dream_profile?: boolean
+  }
 }
 
 function toUserMe(response: UserMeResponse): UserMe {
@@ -55,6 +65,10 @@ function toUserMe(response: UserMeResponse): UserMe {
     isAdmin: response.is_admin,
     timezone,
     expiresInSeconds: response.expires_in_seconds,
+    capabilities: {
+      curatedMemory: response.capabilities?.curated_memory === true,
+      dreamProfile: response.capabilities?.dream_profile === true,
+    },
   }
 }
 
