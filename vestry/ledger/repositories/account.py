@@ -359,6 +359,68 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         if funding.type != "asset":
             raise ValueError("default_funding_account_id must be an asset account")
 
+    @staticmethod
+    def _account_dependency_ids(
+        account_id,
+        *,
+        confirmed_statements_only: bool,
+    ):
+        statement_ids = select(CreditCardStatementModel.id).where(
+            CreditCardStatementModel.account_id == account_id
+        )
+        if confirmed_statements_only:
+            statement_ids = statement_ids.where(
+                CreditCardStatementModel.is_confirmed.is_(True)
+            )
+
+        return union_all(
+            select(TransactionModel.id).where(
+                or_(
+                    TransactionModel.account_id == account_id,
+                    TransactionModel.counter_account_id == account_id,
+                )
+            ),
+            select(PostingModel.id).where(PostingModel.account_id == account_id),
+            statement_ids,
+            select(AccountReconciliationModel.id).where(
+                AccountReconciliationModel.account_id == account_id
+            ),
+            select(SubscriptionModel.id).where(
+                SubscriptionModel.account_id == account_id
+            ),
+            select(InstallmentModel.id).where(
+                InstallmentModel.account_id == account_id
+            ),
+            select(GoalSavingsProfileModel.goal_id).where(
+                GoalSavingsProfileModel.funding_account_id == account_id
+            ),
+            select(GoalFundingSourceModel.id).where(
+                GoalFundingSourceModel.source_account_id == account_id
+            ),
+            select(CreditCardProfileModel.id).where(
+                CreditCardProfileModel.default_funding_account_id == account_id
+            ),
+            select(AccountModel.id).where(
+                AccountModel.linked_account_id == account_id
+            ),
+        )
+
+    async def _dependency_count(
+        self,
+        session,
+        *,
+        account_id,
+        confirmed_statements_only: bool,
+    ) -> int:
+        dependency_ids = self._account_dependency_ids(
+            account_id,
+            confirmed_statements_only=confirmed_statements_only,
+        ).subquery()
+        dependency_count = await session.scalar(
+            select(func.count()).select_from(dependency_ids)
+        )
+        return int(dependency_count or 0)
+
     async def _assert_structural_change_allowed(
         self,
         session,
@@ -372,43 +434,37 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 "financial history exists"
             )
 
-        dependency_ids = union_all(
-            select(TransactionModel.id).where(
-                or_(
-                    TransactionModel.account_id == account.id,
-                    TransactionModel.counter_account_id == account.id,
-                )
-            ),
-            select(PostingModel.id).where(PostingModel.account_id == account.id),
-            select(CreditCardStatementModel.id).where(
-                CreditCardStatementModel.account_id == account.id
-            ),
-            select(AccountReconciliationModel.id).where(
-                AccountReconciliationModel.account_id == account.id
-            ),
-            select(SubscriptionModel.id).where(
-                SubscriptionModel.account_id == account.id
-            ),
-            select(InstallmentModel.id).where(
-                InstallmentModel.account_id == account.id
-            ),
-            select(GoalSavingsProfileModel.goal_id).where(
-                GoalSavingsProfileModel.funding_account_id == account.id
-            ),
-            select(GoalFundingSourceModel.id).where(
-                GoalFundingSourceModel.source_account_id == account.id
-            ),
-            select(CreditCardProfileModel.id).where(
-                CreditCardProfileModel.default_funding_account_id == account.id
-            ),
-        ).subquery()
-        dependency_count = await session.scalar(
-            select(func.count()).select_from(dependency_ids)
-        )
-        if int(dependency_count or 0) > 0:
+        if (
+            await self._dependency_count(
+                session,
+                account_id=account.id,
+                confirmed_statements_only=False,
+            )
+            > 0
+        ):
             raise ValueError(
                 "Account currency and type cannot change after "
                 "financial history exists"
+            )
+
+    async def _assert_account_deletion_allowed(
+        self,
+        session,
+        *,
+        account: AccountModel,
+    ) -> None:
+        """Block deletion only for durable history or external dependencies."""
+        if (
+            await self._dependency_count(
+                session,
+                account_id=account.id,
+                confirmed_statements_only=True,
+            )
+            > 0
+        ):
+            raise ValueError(
+                "Account has financial history or active dependencies and "
+                "cannot be deleted"
             )
 
     async def create_account(
@@ -935,7 +991,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             if account.is_system:
                 raise ValueError("System accounts cannot be deleted")
             try:
-                await self._assert_structural_change_allowed(
+                await self._assert_account_deletion_allowed(
                     session,
                     account=account,
                 )
