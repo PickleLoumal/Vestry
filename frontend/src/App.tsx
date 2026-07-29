@@ -2,6 +2,7 @@ import { RequireUser } from '@/components/auth/RequireUser'
 import { UserDataCacheBoundary } from '@/components/auth/UserDataCacheBoundary'
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
 import { DesktopMenuBarBridge } from '@/components/desktop/DesktopMenuBarBridge'
+import { DesktopUpdateProgress } from '@/components/desktop/DesktopUpdateProgress'
 import { DevProfiler } from '@/components/dev/PerformanceMonitor'
 import { BetaFeedbackProvider } from '@/components/feedback/BetaFeedbackProvider'
 import { Toaster } from '@/components/ui/sonner'
@@ -233,6 +234,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <DesktopNavigationBridge />
+        <DesktopUpdateProgress />
         <AdminAuthProvider>
           <UserAuthProvider>
             <BetaFeedbackProvider>

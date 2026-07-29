@@ -1,16 +1,41 @@
+import { readFileSync } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import path from 'node:path'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { type ProxyOptions, defineConfig } from 'vite'
 import openApiContract from './src/shared/api/openapi.json'
-import { collectDevProxyPrefixes } from './vite.api-proxy'
+import { collectDevProxyPrefixes, mergeDesktopStartupCookie } from './vite.api-proxy'
 
 const apiProxyTarget = process.env.VESTRY_ADMIN_PROXY_TARGET || 'http://127.0.0.1:8000'
-const apiProxy = {
+const desktopStartupTokenFile = process.env.VESTRY_DESKTOP_STARTUP_TOKEN_FILE?.trim()
+
+function readDesktopStartupToken(): string {
+  if (!desktopStartupTokenFile) return ''
+  try {
+    return readFileSync(desktopStartupTokenFile, 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
+
+const configureDesktopStartupAuthorization: ProxyOptions['configure'] = (proxy) => {
+  const attachCookie = (
+    proxyRequest: import('node:http').ClientRequest,
+    request: IncomingMessage
+  ) => {
+    const cookie = mergeDesktopStartupCookie(request.headers.cookie, readDesktopStartupToken())
+    if (cookie) proxyRequest.setHeader('cookie', cookie)
+  }
+  proxy.on('proxyReq', attachCookie)
+  proxy.on('proxyReqWs', attachCookie)
+}
+
+const apiProxy: ProxyOptions = {
   target: apiProxyTarget,
   changeOrigin: true,
   secure: false,
+  configure: configureDesktopStartupAuthorization,
   bypass: (req: IncomingMessage) => {
     if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {
       return '/index.html'
@@ -20,19 +45,17 @@ const apiProxy = {
 }
 
 const apiProxyRules = Object.fromEntries(
-  collectDevProxyPrefixes(Object.keys(openApiContract.paths)).map((prefix) => [
-    prefix,
-    apiProxy,
-  ])
+  collectDevProxyPrefixes(Object.keys(openApiContract.paths)).map((prefix) => [prefix, apiProxy])
 )
 
 // VES-168: the chat runtime is a WebSocket. Proxy the upgrade to FastAPI with
 // `ws: true`; no `bypass` (that index.html shortcut would break the handshake).
-const wsProxy = {
+const wsProxy: ProxyOptions = {
   target: apiProxyTarget.replace(/^http/, 'ws'),
   changeOrigin: true,
   secure: false,
   ws: true,
+  configure: configureDesktopStartupAuthorization,
 }
 
 // https://vite.dev/config/

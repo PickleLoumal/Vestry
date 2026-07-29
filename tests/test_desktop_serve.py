@@ -216,12 +216,17 @@ def test_desktop_startup_guard_rejects_requests_without_cookie(
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/ready")
+    async def ready() -> dict[str, str]:
+        return {"status": "ready"}
+
     @app.get("/accounts")
     async def accounts() -> dict[str, str]:
         return {"status": "private"}
 
     client = TestClient(app)
     assert client.get("/health").status_code == 200
+    assert client.get("/ready").status_code == 200
     assert client.get("/accounts").status_code == 403
     assert (
         client.get(

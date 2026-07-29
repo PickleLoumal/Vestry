@@ -10,9 +10,10 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from vestry.ledger import health_check_ledger_db
+from vestry.ledger.currencies import supported_currency_codes
 
 router = APIRouter()
 DESKTOP_SIDECAR_PROTOCOL = 3
@@ -44,6 +45,13 @@ def _api_route_hash(request: Request) -> str:
     return digest
 
 
+def _runtime_resources_ok() -> bool:
+    try:
+        return "HKD" in supported_currency_codes()
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return False
+
+
 @router.get("/health")
 async def health(request: Request) -> dict[str, Any]:
     """
@@ -58,6 +66,31 @@ async def health(request: Request) -> dict[str, Any]:
         "status": "ok" if ledger_db_ok else "degraded",
         "timestamp": datetime.now(timezone.utc),
         "ledger_db_ok": ledger_db_ok,
+        "vestry_sidecar": True,
+        "desktop_sidecar_protocol": DESKTOP_SIDECAR_PROTOCOL,
+        "desktop_build_id": os.environ.get("VESTRY_DESKTOP_BUILD_ID"),
+        "api_route_hash": _api_route_hash(request),
+    }
+
+
+@router.get("/ready")
+async def readiness(request: Request, response: Response) -> dict[str, Any]:
+    """Report whether every required local runtime dependency is usable."""
+    checks = {
+        "ledger_db": await health_check_ledger_db(),
+        "rag_schema": bool(getattr(request.app.state, "rag_schema_ok", False)),
+        "runtime_resources": _runtime_resources_ok(),
+        "startup_complete": bool(
+            getattr(request.app.state, "startup_complete", False)
+        ),
+    }
+    ready = all(checks.values())
+    if not ready:
+        response.status_code = 503
+    return {
+        "status": "ready" if ready else "unavailable",
+        "timestamp": datetime.now(timezone.utc),
+        "checks": checks,
         "vestry_sidecar": True,
         "desktop_sidecar_protocol": DESKTOP_SIDECAR_PROTOCOL,
         "desktop_build_id": os.environ.get("VESTRY_DESKTOP_BUILD_ID"),

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { DESKTOP_NAVIGATION_CHANNELS, type DesktopNavigationState } from './navigation'
 import type { MenuBarSnapshot } from './menu-bar-content'
+import type { DesktopUpdateStatus } from './update-status'
 
 export type { DesktopNavigationState } from './navigation'
 
@@ -86,6 +87,14 @@ const api = {
 
   updateMenuBarSnapshot: (snapshot: MenuBarSnapshot): Promise<void> =>
     ipcRenderer.invoke('menu-bar:snapshot:update', snapshot),
+
+  getUpdateStatus: (): Promise<DesktopUpdateStatus> => ipcRenderer.invoke('update:status:get'),
+
+  onUpdateStatus: (callback: (status: DesktopUpdateStatus) => void): (() => void) => {
+    const handler = (_event: unknown, status: DesktopUpdateStatus) => callback(status)
+    ipcRenderer.on('update:status', handler)
+    return () => ipcRenderer.removeListener('update:status', handler)
+  },
 
   onNavigate: (callback: (path: string) => void): (() => void) => {
     const handler = (_event: unknown, navigationPath: unknown) => {

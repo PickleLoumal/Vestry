@@ -4,6 +4,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { AppConfig } from './paths'
 import { resolveUpdatePolicy, type UpdateChannel } from './update-policy'
+import { downloadingUpdateState, type DesktopUpdateState } from './update-status'
 
 function appendUpdateLog(logFile: string, event: string, fields: Record<string, unknown> = {}): void {
   try {
@@ -23,7 +24,8 @@ export async function setupAutoUpdater(
   config: NonNullable<AppConfig['updates']>,
   mainWindow: BrowserWindow,
   logFile: string,
-  onFailure: () => void
+  onFailure: () => void,
+  onStatusChange: (status: DesktopUpdateState) => void
 ): Promise<void> {
   const channel: UpdateChannel = config.channel === 'stable' ? 'stable' : 'beta'
   const policy = resolveUpdatePolicy(channel)
@@ -41,9 +43,16 @@ export async function setupAutoUpdater(
   autoUpdater.allowPrerelease = policy.allowPrerelease
   autoUpdater.channel = policy.feedChannel
 
-  autoUpdater.on('checking-for-update', () => appendUpdateLog(logFile, 'checking'))
+  let availableVersion = ''
+
+  autoUpdater.on('checking-for-update', () => {
+    appendUpdateLog(logFile, 'checking')
+    onStatusChange({ phase: 'checking' })
+  })
   autoUpdater.on('update-available', (info) => {
+    availableVersion = info.version
     appendUpdateLog(logFile, 'available', { version: info.version, channel })
+    onStatusChange({ phase: 'available', version: info.version })
     void dialog
       .showMessageBox(mainWindow, {
         type: 'info',
@@ -59,26 +68,32 @@ export async function setupAutoUpdater(
       .then((result) => {
         if (result.response !== 1) return
         appendUpdateLog(logFile, 'download-requested', { version: info.version })
+        onStatusChange(downloadingUpdateState(info.version, { percent: 0 }))
         void autoUpdater.downloadUpdate().catch(() => {
           appendUpdateLog(logFile, 'download-rejected', { version: info.version })
+          onStatusChange({ phase: 'failed' })
           onFailure()
         })
       })
   })
-  autoUpdater.on('update-not-available', (info) =>
+  autoUpdater.on('update-not-available', (info) => {
     appendUpdateLog(logFile, 'current', { version: info.version, channel })
-  )
-  autoUpdater.on('download-progress', (progress) =>
+    onStatusChange({ phase: 'idle' })
+  })
+  autoUpdater.on('download-progress', (progress) => {
     appendUpdateLog(logFile, 'download-progress', {
       percent: Math.round(progress.percent),
     })
-  )
+    onStatusChange(downloadingUpdateState(availableVersion, progress))
+  })
   autoUpdater.on('error', () => {
     appendUpdateLog(logFile, 'failed', { channel })
+    onStatusChange({ phase: 'failed' })
     onFailure()
   })
   autoUpdater.on('update-downloaded', (info) => {
     appendUpdateLog(logFile, 'downloaded', { version: info.version, channel })
+    onStatusChange({ phase: 'ready', version: info.version })
     void dialog
       .showMessageBox(mainWindow, {
         type: 'info',

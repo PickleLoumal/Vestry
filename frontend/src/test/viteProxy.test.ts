@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { collectDevProxyPrefixes, collectOpenApiProxyPrefixes } from '../../vite.api-proxy'
+import {
+  collectDevProxyPrefixes,
+  collectOpenApiProxyPrefixes,
+  mergeDesktopStartupCookie,
+} from '../../vite.api-proxy'
 import openApiContract from '../shared/api/openapi.json'
 
 describe('Vite API proxy', () => {
@@ -37,5 +41,27 @@ describe('Vite API proxy', () => {
     expect(openApiContract.paths).not.toHaveProperty('/uploads')
     expect(openApiPrefixes).not.toContain('/uploads')
     expect(devPrefixes).toContain('/uploads')
+  })
+
+  it('adds desktop startup authorization without dropping the browser session', () => {
+    const token = 'a'.repeat(43)
+
+    expect(mergeDesktopStartupCookie('vestry_user_session=session-1', token)).toBe(
+      `vestry_user_session=session-1; vestry_desktop_startup=${token}`
+    )
+  })
+
+  it('replaces a stale startup cookie and rejects malformed tokens', () => {
+    const token = 'b'.repeat(43)
+
+    expect(
+      mergeDesktopStartupCookie(
+        'vestry_desktop_startup=stale; vestry_user_session=session-1',
+        token
+      )
+    ).toBe(`vestry_user_session=session-1; vestry_desktop_startup=${token}`)
+    expect(mergeDesktopStartupCookie('vestry_user_session=session-1', 'not-a-token')).toBe(
+      'vestry_user_session=session-1'
+    )
   })
 })

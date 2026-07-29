@@ -1,4 +1,21 @@
 /** Derive stable first-segment proxy keys from the generated FastAPI contract. */
+const DESKTOP_STARTUP_COOKIE = 'vestry_desktop_startup'
+const DESKTOP_STARTUP_TOKEN_PATTERN = /^[0-9A-Za-z_-]{43}$/
+
+export function mergeDesktopStartupCookie(
+  cookieHeader: string | undefined,
+  token: string
+): string | undefined {
+  if (!DESKTOP_STARTUP_TOKEN_PATTERN.test(token)) return cookieHeader
+
+  const cookies = (cookieHeader ?? '')
+    .split(';')
+    .map((cookie) => cookie.trim())
+    .filter((cookie) => cookie && !cookie.startsWith(`${DESKTOP_STARTUP_COOKIE}=`))
+  cookies.push(`${DESKTOP_STARTUP_COOKIE}=${token}`)
+  return cookies.join('; ')
+}
+
 export function collectOpenApiProxyPrefixes(paths: Iterable<string>): string[] {
   const apiPaths = new Set(paths)
   const prefixes = new Set<string>()

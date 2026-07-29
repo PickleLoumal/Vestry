@@ -428,7 +428,7 @@ def _announce(tag: str, **fields: object) -> None:
 
 
 def install_desktop_startup_guard(app: Any) -> None:
-    """Require the Electron-issued session token for every non-health request."""
+    """Require the Electron-issued session token for every non-probe request."""
     from fastapi import Request
     from fastapi.responses import JSONResponse
 
@@ -438,7 +438,7 @@ def install_desktop_startup_guard(app: Any) -> None:
 
     @app.middleware("http")
     async def require_desktop_startup_token(request: Request, call_next: Any) -> Any:
-        if request.url.path == "/health":
+        if request.url.path in {"/health", "/ready"}:
             return await call_next(request)
         supplied = request.cookies.get(_DESKTOP_STARTUP_COOKIE, "")
         if not supplied or not hmac.compare_digest(supplied, expected):

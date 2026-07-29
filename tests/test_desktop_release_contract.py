@@ -375,12 +375,17 @@ def test_desktop_sentry_initializes_dormant_before_electron_ready() -> None:
 
 def test_desktop_sidecar_protocol_matches_across_processes() -> None:
     sidecar = (ROOT / "desktop/src/sidecar.ts").read_text(encoding="utf-8")
+    main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
     health = (ROOT / "vestry/presentation/routers/health.py").read_text(
         encoding="utf-8"
     )
+    smoke = (ROOT / "desktop/scripts/smoke-packaged.sh").read_text(encoding="utf-8")
 
     assert "DESKTOP_SIDECAR_PROTOCOL = 3" in sidecar
     assert "DESKTOP_SIDECAR_PROTOCOL = 3" in health
+    assert "`http://127.0.0.1:${apiPort}/ready`" in sidecar
+    assert "await waitForHealth(`${backendUrl}ready`)" in main
+    assert 'http://127.0.0.1:${smoke_port}/ready' in smoke
 
 
 def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
@@ -511,7 +516,13 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     )
     assert 'SUPABASE_URL="$SMOKE_SUPABASE_URL"' in smoke_script
     assert '-X POST "http://127.0.0.1:${smoke_port}/auth/session"' in smoke_script
+    assert '"http://127.0.0.1:${smoke_port}/auth/me"' in smoke_script
     assert '"http://127.0.0.1:${smoke_port}/ledgers"' in smoke_script
+    assert 'name: "Vestry packaged smoke cash"' in smoke_script
+    assert '"http://127.0.0.1:${smoke_port}/accounts/"' in smoke_script
+    assert '/budgets/plan?month=${smoke_month}&as_of_date=${smoke_date}' in smoke_script
+    assert '/agents/sessions?limit=25' in smoke_script
+    assert "session history response must be an array" in smoke_script
     assert "remove_work_dir()" in smoke_script
     assert 'if rm -rf "$work_dir" 2>/dev/null; then' in smoke_script
     assert "failed to remove smoke home after PostgreSQL shutdown" in smoke_script
