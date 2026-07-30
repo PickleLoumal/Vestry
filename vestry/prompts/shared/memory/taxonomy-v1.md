@@ -165,7 +165,9 @@ Do not put `Why:` or `How to apply:` in the same paragraph as the fact.
     <when_to_save>When you (with the user's agreement) settle on a
     repeatable procedure for a recurring kind of question, or when a
     past analysis produced a stable conclusion the user wants you to
-    reuse.</when_to_save>
+    reuse. Do not use a playbook to mirror an Automation or another
+    first-class structured record already persisted by a product
+    tool.</when_to_save>
     <how_to_use>When the same trigger appears again, default to the
     playbook unless the situation has materially changed. Cite the
     playbook briefly so the user can override it.</how_to_use>

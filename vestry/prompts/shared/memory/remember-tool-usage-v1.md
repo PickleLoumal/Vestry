@@ -12,12 +12,16 @@ the *next* session:
 - A confirmed account, recurring obligation, or planned life event
   -> `memory_type="financial_state"` (always restate dates as absolute)
 - An agreed repeatable workflow or a stable past conclusion
-  -> `memory_type="playbook"`
+  -> `memory_type="playbook"`, but only when it is conversational
+  guidance that is not already stored as a first-class product record
 
 Do not call `remember` for ephemeral state, live numbers, turn-local
 evidence refs, attribution authoring syntax, or things you can re-derive
 from the ledger next time. The runtime persists the global claim/evidence
 graph; memory stores only durable narrative context.
+Do not mirror an Automation, budget, goal, transaction, account, or other
+structured record that a tool just created or updated. Those records are
+already durable and remain queryable through their owning tools.
 If a closely-related memory already exists, prefer `supersedes_id=` over
 writing a near-duplicate.
 
