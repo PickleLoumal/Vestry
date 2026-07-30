@@ -1,6 +1,5 @@
-import { transactionKeys } from '@/components/transactions/api'
 import type { Automation, AutomationRun } from '@/features/automations/types'
-import type { QuantReport } from '@/shared/api/types'
+import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
@@ -13,42 +12,56 @@ const storybookQueryClient = new QueryClient({
   },
 })
 
-storybookQueryClient.setQueryData(
-  transactionKeys.summary({
-    startDate: undefined,
-    endDate: undefined,
-    tag: undefined,
-    categoryId: undefined,
-    tagOperator: 'any',
-    categoryOperator: 'any',
-  }),
-  {
-    income: 58_420,
-    expense: 40_020,
-  }
-)
-
-const quantReport = {
-  metrics: {
-    net_worth: {
-      net_worth: 1_286_400,
-      reporting_currency: 'HKD',
-    },
-    survival_runway: {
-      months: 8.6,
-      state: 'finite',
-      status: 'Safe',
-    },
-    cash_flow: [],
-    monthly_snapshots: [
-      { month: '2026-06', net_worth: 1_248_000 },
-      { month: '2026-07', net_worth: 1_286_400 },
-    ],
+const overviewPeriod: QuantOverviewPeriodResponse = {
+  start_date: '2026-04-30',
+  end_date: '2026-07-30',
+  previous_start_date: '2026-01-29',
+  previous_end_date: '2026-04-29',
+  reporting_currency: 'HKD',
+  position_granularity: 'month',
+  flow_granularity: 'month',
+  positions: [],
+  flows: [],
+  net_worth: {
+    current: 1_286_400,
+    baseline: 1_248_000,
+    absolute_change: 38_400,
+    percentage_change: 3.08,
+    percentage_state: 'available',
+    percentage_unavailable_reason: null,
+    basis: 'range_start',
   },
-} as QuantReport
+  liquid_assets: {
+    current: 420_000,
+    baseline: 380_000,
+    absolute_change: 40_000,
+    percentage_change: 10.53,
+    percentage_state: 'available',
+    percentage_unavailable_reason: null,
+    basis: 'range_start',
+  },
+  income: {
+    current: 58_420,
+    baseline: 52_000,
+    absolute_change: 6420,
+    percentage_change: 12.35,
+    percentage_state: 'available',
+    percentage_unavailable_reason: null,
+    basis: 'prior_period',
+  },
+  expense: {
+    current: 40_020,
+    baseline: 43_000,
+    absolute_change: -2980,
+    percentage_change: -6.93,
+    percentage_state: 'available',
+    percentage_unavailable_reason: null,
+    basis: 'prior_period',
+  },
+}
 
 const briefingKpiRow = (
-  <OverviewKpiRow report={quantReport} isLoading={false} reportingCurrency="HKD" />
+  <OverviewKpiRow period={overviewPeriod} isLoading={false} reportingCurrency="HKD" />
 )
 
 const automation: Automation = {
