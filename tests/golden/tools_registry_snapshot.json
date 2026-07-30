@@ -1365,7 +1365,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: list recurring subscriptions and conservative duplicate groups. Use this for 'what subscriptions do I have' and 'which subscriptions are duplicated' instead of subscription_search unless the user is preparing a subscription edit. Each current recurring charge is returned beside its cadence and evidence alias. The ledger amount is not an external annual-plan quote: an exact annual offer requires its own evidence-producing source before quant_eval_formula may use it.",
+        "description": "Read-only: list recurring subscriptions and conservative duplicate groups. Use this for 'what subscriptions do I have' and 'which subscriptions are duplicated' instead of subscription_search unless the user is preparing a subscription edit. Each current recurring charge is returned beside its cadence and evidence ref. The ledger amount is not an external annual-plan quote: an exact annual offer requires its own evidence-producing source before quant_eval_formula may use it.",
         "name": "ledger_subscriptions_read",
         "parameters": {
           "additionalProperties": false,
@@ -1428,7 +1428,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. When pagination.has_more is true, call this same tool again with the exact pagination.next_cursor and unchanged filters; tool_result_fetch does not accept evidence aliases and is not a transaction pagination mechanism. For cross-currency queries, keep sort_by='transaction_date'; amount sorting or filtering requires exactly one currencies_any value. This tool returns source transactions and match counts only; use quant_get_expenses for category/time aggregation and quant_eval_formula for arithmetic over returned rows. It also returns an evidence-backed count of distinct calendar dates containing matches. Those are transaction activity dates—not verified meetings—and must not be reported as a meeting count unless the user explicitly supplies that assumption.",
+        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. When pagination.has_more is true, call this same tool again with the exact pagination.next_cursor and unchanged filters; tool_result_fetch does not accept evidence refs and is not a transaction pagination mechanism. For cross-currency queries, keep sort_by='transaction_date'; amount sorting or filtering requires exactly one currencies_any value. This tool returns source transactions and match counts only; use its evidence-backed period_totals for monthly sums/counts when the match set is complete, quant_get_expenses for category aggregation, and quant_eval_formula for any remaining arithmetic. Never tally or sum returned rows in model reasoning. It also returns an evidence-backed count of distinct calendar dates containing matches. Those are transaction activity dates—not verified meetings—and must not be reported as a meeting count unless the user explicitly supplies that assumption.",
         "name": "ledger_transactions_query",
         "parameters": {
           "additionalProperties": false,
@@ -2994,7 +2994,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:0a8e4343fcf90c650066004e5d2bb9075b7ce04a308a275285ea9550adc69f4e",
+        "schema_digest": "sha256:f44768006e0ac889fcf21afcc5e17c0a7901121c51831a253c9c34a4d9339bd2",
         "tool_ref": "propose_budget_plan@1"
       },
       "display": {
@@ -3028,7 +3028,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Create 1-3 approval-gated complete replacement snapshots for an existing effective monthly budget plan. Each scenario must include every root category and every budget tag returned by budget_get_plan, including unchanged and zero allocations. Pass the source revision and scope fingerprint from that read so stale or cross-scope proposals are rejected. This tool validates snapshots; it does not calculate targets, classify fixed spending, fill missing allocations, or mutate the ledger before approval.",
+        "description": "Create 1-3 approval-gated monthly budget snapshots. This supports both the first plan and complete replacement snapshots of an existing plan. For replacements, each scenario must include every root category and budget tag returned by budget_get_plan, including unchanged and zero allocations. Pass the scope fingerprint from that read, and pass its source revision when one exists, so stale or cross-scope proposals are rejected. This tool validates snapshots; it does not calculate targets, classify fixed spending, fill missing allocations, or mutate the ledger before approval.",
         "name": "propose_budget_plan",
         "parameters": {
           "additionalProperties": false,
@@ -3038,7 +3038,7 @@
               "type": "string"
             },
             "base_source_revision": {
-              "description": "source_revision returned by budget_get_plan.",
+              "description": "source_revision returned by budget_get_plan. Omit only when that read reports no_effective_plan.",
               "type": "string"
             },
             "memo": {
@@ -3124,7 +3124,6 @@
           "required": [
             "month",
             "as_of",
-            "base_source_revision",
             "scope_fingerprint",
             "scenarios"
           ],
@@ -4262,7 +4261,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:d67e9b43e542499676c78d86de087e89e893f12fb9c0cb26100ecd7e89a82045",
+        "schema_digest": "sha256:4b9300e7942aee0e09ccfd4efefc366d6a340f8b6d01a7ddce73a453dc52be84",
         "tool_ref": "quant_eval_formula@1"
       },
       "display": {
@@ -4298,7 +4297,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total). Every financial input must be passed in extra_context with its current-turn evidence alias; the calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns the computed value with an evidence alias. Cite that alias directly, never invent a call id, and never claim a failed result was evaluated successfully.",
+        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total). Every financial input must be passed in extra_context with its current-turn evidence ref; the calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Batch every derived number intended for the final answer into as few calls as possible, and publish only returned results. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns the computed value with an evidence ref. Select that ref directly, never invent a call id, and never claim a failed result was evaluated successfully.",
         "name": "quant_eval_formula",
         "parameters": {
           "additionalProperties": false,
@@ -4333,8 +4332,8 @@
                     "description": "ISO end date for analysis_horizon.",
                     "type": "string"
                   },
-                  "evidence_alias": {
-                    "pattern": "^e_[a-f0-9]{20}$",
+                  "evidence_ref": {
+                    "pattern": "^v[1-9][0-9]*$",
                     "type": "string"
                   },
                   "provenance": {
@@ -4357,7 +4356,7 @@
                 ],
                 "type": "object"
               },
-              "description": "Named inputs. Financial quantities require evidence_alias. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses dimension=scalar, provenance=unit_conversion, conversion=ratio_to_percentage, and value=100. Annual/monthly conversion uses value=12, dimension=month, provenance=unit_conversion, conversion=months_per_year. Bare formula literals other than 0 and 1 are rejected.",
+              "description": "Named inputs. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
               "type": "object"
             },
             "formulas": {
@@ -4558,7 +4557,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:1927795f38bc8be691a14e2541002dacdc4ddd09478baeef10d82f78dfb39530",
+        "schema_digest": "sha256:e9f44c002576da330cd738abe56c745f10e67f35f9be62a7a0e3b20fdf629293",
         "tool_ref": "quant_get_budget_diagnostics@1"
       },
       "display": {
@@ -4605,7 +4604,7 @@
             },
             "detail": {
               "default": "summary",
-              "description": "summary groups decision statistics per category; monthly also projects each complete-month sample with its evidence alias.",
+              "description": "summary groups decision statistics per category; monthly also projects each complete-month sample with its evidence ref.",
               "enum": [
                 "summary",
                 "monthly"
@@ -4702,7 +4701,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:c9d0a305fefefb3fe02fe1efeb3c3003a71320b8304784ed8938469f3f6267b7",
+        "schema_digest": "sha256:ef5d18687f1b0a98b19705b78edb1b061b7b85c1504fe55fcd4c5dde4fe8832d",
         "tool_ref": "quant_get_expenses@1"
       },
       "display": {
@@ -4790,7 +4789,7 @@
             },
             "period": {
               "default": "last_month",
-              "description": "Relative window when start_date/end_date are omitted: last_month, this_month, ytd, last_3_months, last_N_complete_months (for example last_3_complete_months), last_year, or all_time.",
+              "description": "Relative window when start_date/end_date are omitted: last_month, this_month, ytd, last_<N>_months, last_<N>_complete_months (for example last_6_months or last_3_complete_months), last_year, or all_time.",
               "type": "string"
             },
             "sort_by": {
@@ -4887,7 +4886,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:2dd8fb3cc60432641a8113a4023078b28743ddb2edb24d65a9244908723256d2",
+        "schema_digest": "sha256:dc591f82b7be400669fd0084cd8a4fca2a932aad8a123fca34229d166917037e",
         "tool_ref": "quant_get_income@1"
       },
       "display": {
@@ -4975,7 +4974,7 @@
             },
             "period": {
               "default": "last_month",
-              "description": "Relative window: last_month, this_month, ytd, last_3_months, last_year, all_time (matching quant_get_expenses).",
+              "description": "Relative window: last_month, this_month, ytd, last_<N>_months, last_<N>_complete_months, last_year, or all_time (matching quant_get_expenses).",
               "type": "string"
             },
             "sort_by": {
@@ -5607,7 +5606,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:f45073b5e82b599be0d35bd14cb6effbbde650681bbb6a5865d7168054b77726",
+        "schema_digest": "sha256:d93796df10b7da44e0bf806d6a532c640d3d5dc5102e32dafe2dca0ee70ac20b",
         "tool_ref": "tool_result_fetch@1"
       },
       "display": {
@@ -5647,7 +5646,7 @@
           "additionalProperties": false,
           "properties": {
             "reference_id": {
-              "description": "Reference id from a prior tool_result_reference payload. It always starts with tr_. Never pass an evidence alias that starts with e_; paginate a source tool with its cursor instead.",
+              "description": "Reference id from a prior tool_result_reference payload. It always starts with tr_. Never pass a vN evidence ref; paginate a source tool with its cursor instead.",
               "pattern": "^tr_[A-Za-z0-9_-]+$",
               "type": "string"
             },
@@ -6252,7 +6251,7 @@
         "permission_class": "dynamic",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:903fa490b634351612ce1c3964e30bfbdcca51b584f2951920fc819d20ea32a0",
+        "schema_digest": "sha256:2f1fc81cd0fa93f98450fc732a2cbf63f61d365a1942610bbbb75e1380497d77",
         "tool_ref": "use_tool@1"
       },
       "display": {
@@ -6286,14 +6285,14 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Call a searchable capability previously returned by tool_search. Pass its exact tool_ref and schema-valid arguments.",
+        "description": "Call a searchable capability previously returned by tool_search. Pass its exact tool_ref and schema-valid arguments as a nested object, never as a JSON string.",
         "name": "use_tool",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "arguments": {
               "additionalProperties": true,
-              "description": "Arguments conforming exactly to the searched capability input_schema.",
+              "description": "A nested JSON object conforming exactly to the searched capability input_schema. Never JSON-encode this object as a string.",
               "type": "object"
             },
             "tool_ref": {
