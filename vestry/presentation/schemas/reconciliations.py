@@ -63,6 +63,19 @@ class TargetBalanceReconcileRequest(BaseModel):
     def _validate_money_fields(cls, v: str) -> str:
         return _normalize_money_string(v)
 
+    @field_validator("date", mode="before")
+    @classmethod
+    def _parse_iso_date_from_json(cls, value: object) -> object:
+        # FastAPI decodes JSON before Pydantic validation. Under strict mode,
+        # the resulting Python string is not coerced to ``date`` even though
+        # the same wire value works through ``model_validate_json``.
+        if isinstance(value, str):
+            try:
+                return Date.fromisoformat(value)
+            except ValueError:
+                return value
+        return value
+
     @model_validator(mode="after")
     def _validate_currency_minor_units(self) -> TargetBalanceReconcileRequest:
         currency = normalize_currency_code(self.currency)

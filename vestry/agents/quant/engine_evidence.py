@@ -12,12 +12,12 @@ import ast
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from vestry.agents.quant.evidence_contract import (
+    materialize_quant_observations as _materialize_observations,
+)
 from vestry.attribution.scope import canonical_scope_payload
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
-)
-from vestry.attribution.tool_evidence import (
-    materialize_observations as _materialize_observations,
 )
 
 

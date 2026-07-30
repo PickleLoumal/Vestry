@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from vestry.presentation.schemas.reconciliations import TargetBalanceReconcileRequest
@@ -40,6 +42,31 @@ def test_reconcile_request_parses_the_json_date_shape() -> None:
     )
 
     assert request.date == date(2026, 7, 18)
+
+
+def test_reconcile_http_request_accepts_the_frontend_iso_date_shape() -> None:
+    app = FastAPI()
+
+    @app.post("/reconcile")
+    async def reconcile(
+        request: TargetBalanceReconcileRequest,
+    ) -> dict[str, object]:
+        return request.model_dump(mode="json")
+
+    response = TestClient(app).post(
+        "/reconcile",
+        json={
+            "target_balance": "0",
+            "currency": "HKD",
+            "expected_current_balance": "78888.00",
+            "idempotency_key": "34e3e5e3-f155-4ad4-af41-77244b508a54",
+            "date": "2026-07-29",
+            "notes": None,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["date"] == "2026-07-29"
 
 
 @pytest.mark.parametrize(

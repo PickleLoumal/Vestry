@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
@@ -254,6 +255,25 @@ class LedgerTransactionQueryItem(BaseModel):
         return self
 
 
+class LedgerTransactionPeriodTotal(BaseModel):
+    """Deterministic aggregate over the rows returned on this query page."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    period: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}$")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    amount: str
+    count: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def validate_total(self) -> LedgerTransactionPeriodTotal:
+        value = Decimal(self.amount)
+        if not value.is_finite():
+            raise ValueError("transaction period total must be finite")
+        date.fromisoformat(f"{self.period}-01")
+        return self
+
+
 class LedgerTransactionMatchFrontier(BaseModel):
     """Complete generation-time identity frontier used to prove match counts."""
 
@@ -291,6 +311,9 @@ class LedgerTransactionsQueryResponse(BaseModel):
     source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
     match_frontier: LedgerTransactionMatchFrontier
     items: list[LedgerTransactionQueryItem]
+    returned_period_totals: list[LedgerTransactionPeriodTotal] = Field(
+        default_factory=list
+    )
     matched_count: int = Field(ge=0)
     distinct_transaction_dates: list[str]
     distinct_transaction_date_count: int = Field(ge=0)
@@ -301,12 +324,58 @@ class LedgerTransactionsQueryResponse(BaseModel):
     )
     has_more: bool
 
+    @model_validator(mode="before")
+    @classmethod
+    def fill_legacy_period_totals(cls, value: Any) -> Any:
+        if not isinstance(value, Mapping) or "returned_period_totals" in value:
+            return value
+        totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
+        for raw_item in value.get("items") or []:
+            if not isinstance(raw_item, Mapping):
+                continue
+            transaction_date = str(raw_item.get("transaction_date") or "")
+            currency = str(raw_item.get("currency") or "").upper()
+            if len(transaction_date) < 7 or not currency:
+                continue
+            key = (transaction_date[:7], currency)
+            amount, count = totals.get(key, (Decimal("0"), 0))
+            totals[key] = (
+                amount + Decimal(str(raw_item.get("amount"))),
+                count + 1,
+            )
+        return {
+            **value,
+            "returned_period_totals": [
+                {
+                    "period": period,
+                    "currency": currency,
+                    "amount": format(amount, "f"),
+                    "count": count,
+                }
+                for (period, currency), (amount, count) in sorted(totals.items())
+            ],
+        }
+
     @model_validator(mode="after")
     def validate_result(self) -> LedgerTransactionsQueryResponse:
         if self.scope_fingerprint != self.query_scope.scope_fingerprint:
             raise ValueError("transaction query result scope mismatch")
         if self.returned_count != len(self.items):
             raise ValueError("transaction query returned_count mismatch")
+        expected_period_totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
+        for item in self.items:
+            key = (item.transaction_date[:7], item.currency)
+            amount, count = expected_period_totals.get(
+                key,
+                (Decimal("0"), 0),
+            )
+            expected_period_totals[key] = (amount + Decimal(item.amount), count + 1)
+        declared_period_totals = {
+            (total.period, total.currency): (Decimal(total.amount), total.count)
+            for total in self.returned_period_totals
+        }
+        if declared_period_totals != expected_period_totals:
+            raise ValueError("transaction query returned period totals mismatch")
         if self.source_revision != self.match_frontier.source_revision:
             raise ValueError("transaction query source revision mismatch")
         if self.matched_count != len(self.match_frontier.record_keys):
@@ -417,6 +486,7 @@ def ledger_transaction_query_output_schema() -> dict[str, Any]:
 __all__ = [
     "LedgerTransactionCursor",
     "LedgerTransactionMatchFrontier",
+    "LedgerTransactionPeriodTotal",
     "LedgerTransactionQueryArgumentError",
     "LedgerTransactionQueryItem",
     "LedgerTransactionQueryScope",

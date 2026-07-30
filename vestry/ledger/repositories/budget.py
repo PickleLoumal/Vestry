@@ -80,6 +80,8 @@ TAG_BUDGET_ALIAS_LOOKUP = {
 class LedgerBudgetRepository(LedgerRepositoryBase):
     """Basic budget CRUD for week/month/year budgeting."""
 
+    NO_EFFECTIVE_PLAN_REVISION = "no-effective-budget-plan"
+
     def _get_fx_service(self) -> LedgerFxService:
         return LedgerFxService(self._ledger_id)
 
@@ -230,7 +232,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 current_revision = self._plan_source_revision(
                     current_rows,
                     base_currency,
-                )
+                ) or self.NO_EFFECTIVE_PLAN_REVISION
                 if current_revision != expected_source_revision:
                     raise ValueError(
                         "budget plan changed after proposal creation; "

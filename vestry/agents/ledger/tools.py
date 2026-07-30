@@ -2977,14 +2977,15 @@ def create_ledger_proposal_tools(
         _function_tool(
             name="propose_budget_plan",
             description=(
-                "Create 1-3 approval-gated complete replacement snapshots for an existing "
-                "effective monthly budget plan. Each scenario must include every root "
-                "category and every "
-                "budget tag returned by budget_get_plan, including unchanged and zero "
-                "allocations. Pass the source revision and scope fingerprint from that "
-                "read so stale or cross-scope proposals are rejected. This tool validates "
-                "snapshots; it does not calculate targets, classify fixed spending, fill "
-                "missing allocations, or mutate the ledger before approval."
+                "Create 1-3 approval-gated monthly budget snapshots. This supports both "
+                "the first plan and complete replacement snapshots of an existing plan. For "
+                "replacements, each scenario must include every root category and budget "
+                "tag returned by budget_get_plan, including unchanged and zero "
+                "allocations. Pass the scope fingerprint from that read, and pass its "
+                "source revision when one exists, so stale or cross-scope proposals are "
+                "rejected. This tool validates snapshots; it does not calculate targets, "
+                "classify fixed spending, fill missing allocations, or mutate the ledger "
+                "before approval."
             ),
             parameters={
                 "type": "object",
@@ -2999,7 +3000,10 @@ def create_ledger_proposal_tools(
                     },
                     "base_source_revision": {
                         "type": "string",
-                        "description": "source_revision returned by budget_get_plan.",
+                        "description": (
+                            "source_revision returned by budget_get_plan. Omit only when "
+                            "that read reports no_effective_plan."
+                        ),
                     },
                     "scope_fingerprint": {
                         "type": "string",
@@ -3058,7 +3062,6 @@ def create_ledger_proposal_tools(
                 "required": [
                     "month",
                     "as_of",
-                    "base_source_revision",
                     "scope_fingerprint",
                     "scenarios",
                 ],
@@ -3516,18 +3519,28 @@ def create_ledger_proposal_tools(
         entries: list[dict[str, Any]] = []
         repo = LedgerBudgetRepository()
         current_plan = await repo.get_plan(month=month, as_of_date=as_of)
-        if current_plan.get("availability") != "available":
-            raise ValueError(
-                "no effective budget plan exists; create an initial plan before "
-                "proposing a reallocation"
-            )
-        expected_revision = str(current_plan.get("source_revision") or "").strip()
+        availability = current_plan.get("availability")
+        if availability not in {"available", "unavailable"}:
+            raise ValueError("budget plan availability is invalid; call budget_get_plan again")
+        is_initial_plan = availability == "unavailable"
+        if is_initial_plan:
+            expected_revision = repo.NO_EFFECTIVE_PLAN_REVISION
+        else:
+            expected_revision = str(current_plan.get("source_revision") or "").strip()
         expected_scope = str(current_plan.get("scope_fingerprint") or "").strip()
         if not expected_revision or not expected_scope:
             raise ValueError("budget plan provenance is incomplete; call budget_get_plan again")
         provided_revision = str(arguments.get("base_source_revision") or "").strip()
         provided_scope = str(arguments.get("scope_fingerprint") or "").strip()
-        if provided_revision != expected_revision:
+        if is_initial_plan and provided_revision not in {
+            "",
+            repo.NO_EFFECTIVE_PLAN_REVISION,
+        }:
+            raise ValueError(
+                "budget plan source revision does not match the empty plan; "
+                "call budget_get_plan again"
+            )
+        if not is_initial_plan and provided_revision != expected_revision:
             raise ValueError(
                 "budget plan source revision is stale; call budget_get_plan again"
             )
@@ -3535,7 +3548,16 @@ def create_ledger_proposal_tools(
             raise ValueError(
                 "budget plan scope fingerprint does not match; call budget_get_plan again"
             )
-        baseline = _budget_plan_baseline_from_plan(current_plan)
+        baseline = (
+            {
+                "total_amount": 0.0,
+                "currency": scenarios[0]["currency"],
+                "allocations": [],
+                "tag_allocations": [],
+            }
+            if is_initial_plan
+            else _budget_plan_baseline_from_plan(current_plan)
+        )
         required_category_ids = {
             str(row.get("category_id") or "").strip()
             for row in baseline["allocations"]
@@ -3569,11 +3591,11 @@ def create_ledger_proposal_tools(
                 str(row.get("tag") or "").strip()
                 for row in scenario["tag_allocations"]
             }
-            if scenario_category_ids != required_category_ids:
+            if not is_initial_plan and scenario_category_ids != required_category_ids:
                 raise ValueError(
                     "each scenario must contain the complete root-category snapshot"
                 )
-            if scenario_tags != required_tags:
+            if not is_initial_plan and scenario_tags != required_tags:
                 raise ValueError(
                     "each scenario must contain the complete budget-tag snapshot"
                 )

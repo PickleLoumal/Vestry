@@ -6,12 +6,12 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from vestry.agents.quant.evidence_contract import (
+    materialize_quant_observations as _materialize_observations,
+)
 from vestry.attribution.scope import canonical_scope_payload
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
-)
-from vestry.attribution.tool_evidence import (
-    materialize_observations as _materialize_observations,
 )
 
 # Cap category observations so the evidence catalog stays usable.
@@ -71,8 +71,8 @@ def _display_currency_amount(amount: Decimal, currency: str) -> str:
     return f"{amount:,.2f} {currency}"
 
 
-def _display_percent(value: Decimal) -> str:
-    return f"{value:.1f}%"
+def _display_percent(value: Decimal, *, decimal_places: int = 1) -> str:
+    return f"{value:.{decimal_places}f}%"
 
 
 def _clean_metadata(raw: dict[str, Any]) -> dict[str, str]:
@@ -138,6 +138,152 @@ def _coerce_int(value: Any) -> int | None:
         return None
 
 
+def _append_period_comparison_evidence(
+    rows: list[dict[str, Any]],
+    breakdown: dict[str, Any],
+    *,
+    total_key: str,
+    total_locator: str,
+    metric_id: str,
+    metric_label: str,
+    currency: str,
+    api_endpoint: str,
+) -> None:
+    comparison = breakdown.get("comparison")
+    if not isinstance(comparison, dict):
+        return
+
+    current_start = str(comparison.get("current_start_date") or "").strip()
+    current_end = str(comparison.get("current_end_date") or "").strip()
+    previous_start = str(comparison.get("previous_start_date") or "").strip()
+    previous_end = str(comparison.get("previous_end_date") or "").strip()
+    exact_bounds = (current_start, current_end, previous_start, previous_end)
+    if not all(exact_bounds):
+        return
+    if (
+        current_start != str(breakdown.get("start_date") or "").strip()
+        or current_end != str(breakdown.get("end_date") or "").strip()
+    ):
+        return
+
+    current_total = _coerce_decimal(breakdown.get(total_key))
+    previous_total = _coerce_decimal(comparison.get("prev_total"))
+    change_amount = _coerce_decimal(comparison.get("change_amount"))
+    change_percentage = _coerce_decimal(comparison.get("change_pct"))
+    if current_total is None or previous_total is None or change_amount is None:
+        return
+
+    comparison_locator = total_locator.rsplit(".", 1)[0] + ".comparison"
+    comparison_mode = str(comparison.get("compare_to") or "").strip()
+    comparison_period_id = (
+        f"{current_start}/{current_end}::vs::{previous_start}/{previous_end}"
+    )
+    common_metadata = _clean_metadata(
+        {
+            "comparison_mode": comparison_mode,
+            "current_period_start_date": current_start,
+            "current_period_end_date": current_end,
+            "previous_period_start_date": previous_start,
+            "previous_period_end_date": previous_end,
+            "period_id": comparison_period_id,
+            "aggregation": "sum",
+            "scope_relation": "comparison",
+        }
+    )
+    previous_total_locator = f"{comparison_locator}.prev_total"
+
+    rows.append(
+        {
+            "source": "quant",
+            "kind": "metric",
+            "label": f"Previous Total {metric_label}",
+            "numeric_value": previous_total,
+            "display_value": _display_currency_amount(previous_total, currency),
+            "unit": "currency",
+            "currency": currency,
+            "scope": "user_financial",
+            "locator": previous_total_locator,
+            "api_endpoint": api_endpoint,
+            "group": f"{metric_id}_comparison",
+            "metric_id": metric_id,
+            "period_id": f"{previous_start}/{previous_end}",
+            "aggregation": "sum",
+            "metadata": {
+                "metric_type": metric_id,
+                "period": f"{previous_start}_to_{previous_end}",
+                "period_start_date": previous_start,
+                "period_end_date": previous_end,
+                "comparison_mode": comparison_mode,
+                "aggregation": "sum",
+            },
+        }
+    )
+    rows.append(
+        {
+            "source": "calc",
+            "kind": "derived",
+            "label": f"{metric_label} Change",
+            "numeric_value": change_amount,
+            "display_value": _display_currency_amount(change_amount, currency),
+            "unit": "currency",
+            "currency": currency,
+            "scope": "derived",
+            "locator": f"{comparison_locator}.change_amount",
+            "api_endpoint": api_endpoint,
+            "group": f"{metric_id}_comparison",
+            "metric_id": f"{metric_id}_change_amount",
+            "period_id": comparison_period_id,
+            "aggregation": "sum",
+            "metadata": {
+                "metric_type": f"{metric_id}_change_amount",
+                **common_metadata,
+            },
+            "derivation": {
+                "expression": "x0 - x1",
+                "evaluator_version": "decimal-expression-v1",
+                "inputs": (
+                    {"locator": total_locator},
+                    {"locator": previous_total_locator},
+                ),
+            },
+        }
+    )
+    if previous_total <= 0 or change_percentage is None:
+        return
+    rows.append(
+        {
+            "source": "calc",
+            "kind": "derived",
+            "label": f"{metric_label} Change Rate",
+            "numeric_value": change_percentage,
+            "display_value": _display_percent(
+                change_percentage,
+                decimal_places=2,
+            ),
+            "unit": "percent",
+            "scope": "derived",
+            "locator": f"{comparison_locator}.change_pct",
+            "api_endpoint": api_endpoint,
+            "group": f"{metric_id}_comparison",
+            "metric_id": f"{metric_id}_change_percentage",
+            "period_id": comparison_period_id,
+            "aggregation": "sum",
+            "metadata": {
+                "metric_type": f"{metric_id}_change_percentage",
+                **common_metadata,
+            },
+            "derivation": {
+                "expression": "round((x0 - x1) / x1 * 100, 2)",
+                "evaluator_version": "decimal-expression-v1",
+                "inputs": (
+                    {"locator": total_locator},
+                    {"locator": previous_total_locator},
+                ),
+            },
+        }
+    )
+
+
 def _append_income_breakdown_evidence(
     rows: list[dict[str, Any]],
     breakdown: dict[str, Any],
@@ -171,9 +317,25 @@ def _append_income_breakdown_evidence(
                 "locator": "income_breakdown.total_income",
                 "api_endpoint": "ledger_sql/get_income_by_period",
                 "group": "income_total",
-                "metadata": {"metric_type": "income_total", **period_metadata},
+                "aggregation": "sum",
+                "metadata": {
+                    "metric_type": "income_total",
+                    "aggregation": "sum",
+                    **period_metadata,
+                },
             }
         )
+
+    _append_period_comparison_evidence(
+        rows,
+        breakdown,
+        total_key="total_income",
+        total_locator="income_breakdown.total_income",
+        metric_id="income_total",
+        metric_label="Income",
+        currency=currency,
+        api_endpoint="ledger_sql/get_income_by_period",
+    )
 
     sources = breakdown.get("sources") or []
     if not isinstance(sources, list):
@@ -306,9 +468,11 @@ def _append_expense_breakdown_evidence(
             "locator": "expense_breakdown.total_expense",
             "api_endpoint": "ledger_sql/get_expenses_by_period",
             "group": "expense_total",
+            "aggregation": "sum",
             "metadata": _clean_metadata(
                 {
                     "metric_type": "expense_total",
+                    "aggregation": "sum",
                     "period": period,
                     "period_start_date": period_start_date,
                     "period_end_date": period_end_date,
@@ -320,6 +484,17 @@ def _append_expense_breakdown_evidence(
         if calculation_context:
             total_evidence["calculation_method"] = calculation_context
         rows.append(total_evidence)
+
+    _append_period_comparison_evidence(
+        rows,
+        breakdown,
+        total_key="total_expense",
+        total_locator="expense_breakdown.total_expense",
+        metric_id="expense_total",
+        metric_label="Expense",
+        currency=currency,
+        api_endpoint="ledger_sql/get_expenses_by_period",
+    )
 
     categories = breakdown.get("categories") or []
     if not isinstance(categories, list):

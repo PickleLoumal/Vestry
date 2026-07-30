@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import unicodedata
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Literal
 
+from vestry.attribution.contracts import (
+    AUTHORING_RECORD_METADATA_KEY,
+    CanonicalLiteral,
+    LiteralSemanticKey,
+)
 from vestry.attribution.scope import canonical_scope_payload
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
@@ -51,6 +56,7 @@ def _add_currency_evidence(
     aggregation: str | None = None,
     per_unit: str | None = None,
     measure: str | None = None,
+    metric_id: str | None = None,
     derivation: dict[str, Any] | None = None,
     raw_fields: Any | None = None,
 ) -> None:
@@ -78,6 +84,7 @@ def _add_currency_evidence(
             "aggregation": aggregation,
             "per_unit": per_unit,
             "measure": measure,
+            "metric_id": metric_id,
             "derivation": derivation,
             "raw_fields": raw_fields,
         }
@@ -131,6 +138,52 @@ def _add_scalar_evidence(
     )
 
 
+def _add_literal_evidence(
+    rows: list[dict[str, Any]],
+    *,
+    label: str,
+    value: Any,
+    datatype: Literal["string", "date", "datetime", "boolean", "identifier"],
+    field_id: str,
+    entity_id: str,
+    locator: str,
+    api_endpoint: str,
+    calculation_method: str,
+    group: str,
+    metadata: dict[str, Any] | None = None,
+    period_id: str | None = None,
+    raw_fields: Any | None = None,
+) -> None:
+    lexical_value = str(value or "").strip()
+    if not lexical_value:
+        return
+    rows.append(
+        {
+            "source": "ledger",
+            "kind": "context",
+            "label": label,
+            "display_value": lexical_value,
+            "literal": CanonicalLiteral(
+                lexical_value=lexical_value,
+                datatype=datatype,
+                semantic_key=LiteralSemanticKey(
+                    field_id=field_id,
+                    entity_id=entity_id,
+                    period_id=period_id,
+                ),
+            ),
+            "scope": "user_financial",
+            "locator": locator,
+            "api_endpoint": api_endpoint,
+            "calculation_method": calculation_method,
+            "confidence": 1.0,
+            "group": group,
+            "metadata": metadata,
+            "raw_fields": raw_fields,
+        }
+    )
+
+
 def _safe_name(value: Any, fallback: str) -> str:
     text = str(value or "").strip()
     return text or fallback
@@ -147,6 +200,43 @@ def _canonical_tag(value: Any) -> str:
 def _clean_metadata(raw: dict[str, Any]) -> dict[str, Any] | None:
     cleaned = {key: value for key, value in raw.items() if value not in (None, "")}
     return cleaned or None
+
+
+_TRANSACTION_AUTHORING_FIELDS = (
+    ("transaction_date", "Date"),
+    ("description", "Description"),
+    ("amount", "Amount"),
+)
+
+
+def _with_authoring_record_field(
+    metadata: dict[str, Any],
+    *,
+    schema_id: str,
+    record_id: str,
+    field_id: str,
+    collection_id: str | None = None,
+    collection_label: str | None = None,
+) -> dict[str, Any]:
+    """Attach a producer-owned record schema without interpreting prose."""
+
+    field_ids = tuple(field[0] for field in _TRANSACTION_AUTHORING_FIELDS)
+    field_labels = {field[0]: field[1] for field in _TRANSACTION_AUTHORING_FIELDS}
+    if not record_id or field_id not in field_labels:
+        return metadata
+    return {
+        **metadata,
+        AUTHORING_RECORD_METADATA_KEY: {
+            "schema_id": schema_id,
+            "record_id": record_id,
+            "field_id": field_id,
+            "field_label": field_labels[field_id],
+            "field_order": field_ids.index(field_id),
+            "required_field_ids": list(field_ids),
+            "collection_id": collection_id,
+            "collection_label": collection_label,
+        },
+    }
 
 
 def _metadata_with_account_identity(
@@ -345,6 +435,40 @@ def extract_transactions_query_evidence(
             measure="transaction_activity_date_count",
         )
 
+    query_entity_id = (
+        f"transaction_query:{payload.get('scope_fingerprint') or 'unscoped'}"
+    )
+    for date_idx, activity_date in enumerate(
+        payload.get("distinct_transaction_dates") or []
+    ):
+        _add_literal_evidence(
+            rows,
+            label=(
+                f"Matched transaction date ({text_query})"
+                if text_query
+                else "Matched transaction date"
+            ),
+            value=activity_date,
+            datatype="date",
+            field_id="distinct_transaction_date",
+            entity_id=query_entity_id,
+            period_id=str(activity_date),
+            locator=f"distinct_transaction_dates.{date_idx}",
+            api_endpoint="tool:ledger_transactions_query",
+            calculation_method=(
+                "Canonical distinct transaction date returned by the ledger query"
+            ),
+            group="transaction_query_activity_dates",
+            metadata=_clean_metadata(
+                {
+                    "text_query": text_query,
+                    "source_record_key": str(activity_date),
+                    "source_revision": payload.get("source_revision"),
+                }
+            ),
+            raw_fields=activity_date,
+        )
+
     for idx, item in enumerate(payload.get("items") or []):
         if not isinstance(item, dict):
             continue
@@ -375,6 +499,53 @@ def extract_transactions_query_evidence(
         label = f"{description} {transaction_type or 'transaction'}"
         if tx_date:
             label = f"{label} ({tx_date})"
+        transaction_entity_id = f"transaction:{transaction_id}"
+        authoring_record_kwargs = {
+            "schema_id": "ledger.transaction.v1",
+            "record_id": transaction_id,
+            "collection_id": str(payload.get("scope_fingerprint") or "").strip()
+            or None,
+            "collection_label": text_query or None,
+        }
+        _add_literal_evidence(
+            rows,
+            label=f"{description} description",
+            value=description,
+            datatype="string",
+            field_id="description",
+            entity_id=transaction_entity_id,
+            locator=f"items.{idx}.description",
+            api_endpoint="tool:ledger_transactions_query",
+            calculation_method="Canonical ledger transaction description",
+            group="transaction_query_items",
+            metadata=_with_authoring_record_field(
+                metadata,
+                field_id="description",
+                **authoring_record_kwargs,
+            ),
+            period_id=tx_date or None,
+            raw_fields=item,
+        )
+        if tx_date:
+            _add_literal_evidence(
+                rows,
+                label=f"{description} transaction date",
+                value=tx_date,
+                datatype="date",
+                field_id="transaction_date",
+                entity_id=transaction_entity_id,
+                locator=f"items.{idx}.transaction_date",
+                api_endpoint="tool:ledger_transactions_query",
+                calculation_method="Canonical ledger transaction date",
+                group="transaction_query_items",
+                metadata=_with_authoring_record_field(
+                    metadata,
+                    field_id="transaction_date",
+                    **authoring_record_kwargs,
+                ),
+                period_id=tx_date,
+                raw_fields=item,
+            )
         _add_currency_evidence(
             rows,
             label=label,
@@ -384,11 +555,103 @@ def extract_transactions_query_evidence(
             api_endpoint="tool:ledger_transactions_query",
             calculation_method="Canonical ledger transaction amount",
             group="transaction_query_items",
-            metadata=metadata,
+            metadata=_with_authoring_record_field(
+                metadata,
+                field_id="amount",
+                **authoring_record_kwargs,
+            ),
             temporal_scope=tx_date or None,
-            entity_scope=f"transaction:{transaction_id}",
+            entity_scope=transaction_entity_id,
             measure="transaction_amount",
             raw_fields=item,
+        )
+
+    for total_idx, total in enumerate(payload.get("returned_period_totals") or []):
+        if not isinstance(total, dict):
+            continue
+        period = str(total.get("period") or "").strip()
+        currency = str(total.get("currency") or "").strip().upper()
+        input_locators = tuple(
+            f"items.{item_idx}.amount"
+            for item_idx, item in enumerate(payload.get("items") or [])
+            if isinstance(item, dict)
+            and str(item.get("transaction_date") or "").startswith(f"{period}-")
+            and str(item.get("currency") or "").strip().upper() == currency
+            and _coerce_decimal(item.get("amount")) is not None
+        )
+        if not period or not currency or not input_locators:
+            continue
+        derivation = {
+            "expression": " + ".join(
+                f"x{input_index}" for input_index in range(len(input_locators))
+            ),
+            "evaluator_version": "decimal-expression-v1",
+            "inputs": tuple({"locator": locator} for locator in input_locators),
+        }
+        aggregate_entity = (
+            f"transaction_query:{payload.get('scope_fingerprint')}:{period}:{currency}"
+        )
+        label_prefix = (
+            f"Matched transactions ({text_query})"
+            if text_query
+            else "Matched transactions"
+        )
+        _add_currency_evidence(
+            rows,
+            label=f"{label_prefix} total for {period}",
+            value=total.get("amount"),
+            currency=currency,
+            locator=f"returned_period_totals.{total_idx}.amount",
+            api_endpoint="tool:ledger_transactions_query",
+            calculation_method=(
+                "Deterministic sum of returned transaction amounts by month "
+                "and currency"
+            ),
+            group="transaction_query_period_totals",
+            kind="derived",
+            metadata=_clean_metadata(
+                {
+                    "metric_type": "transaction_query_amount_total",
+                    "entity_id": aggregate_entity,
+                    "period_id": period,
+                    "text_query": text_query,
+                    "currency": currency,
+                    "returned_page_complete": payload.get("has_more") is False,
+                    "transaction_count": total.get("count"),
+                }
+            ),
+            temporal_scope=period,
+            entity_scope=aggregate_entity,
+            aggregation="sum",
+            measure="transaction_amount",
+            metric_id="transaction_amount_total",
+            derivation=derivation,
+        )
+        _add_scalar_evidence(
+            rows,
+            label=f"{label_prefix} count for {period}",
+            value=total.get("count"),
+            display_value=str(total.get("count")),
+            unit="count",
+            locator=f"returned_period_totals.{total_idx}.count",
+            api_endpoint="tool:ledger_transactions_query",
+            calculation_method=(
+                "Count of returned transactions by month and currency"
+            ),
+            group="transaction_query_period_totals",
+            metadata=_clean_metadata(
+                {
+                    "metric_type": "transaction_query_period_count",
+                    "entity_id": aggregate_entity,
+                    "period_id": period,
+                    "text_query": text_query,
+                    "currency": currency,
+                    "returned_page_complete": payload.get("has_more") is False,
+                }
+            ),
+            temporal_scope=period,
+            entity_scope=aggregate_entity,
+            measure="transaction_count",
         )
 
     return _materialize_observations(rows)

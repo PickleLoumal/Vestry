@@ -66,7 +66,8 @@ class LedgerRepositoryBase:
         """
         Resolve canonical ledger UUID.
 
-        - Uses explicitly configured repository ledger_id only when it exists.
+        - Requires an explicitly configured repository ledger_id to exist and
+          belong to the configured owner.
         - Falls back to the first existing ledger (canonical singleton).
         - Auto-creates a default ledger when none exists.
         """
@@ -78,6 +79,7 @@ class LedgerRepositoryBase:
             explicit_exists = await session.scalar(query)
             if explicit_exists is not None:
                 return explicit
+            raise ValueError("Ledger not found")
 
         existing_query = (
             select(LedgerModel).order_by(LedgerModel.created_at.asc()).limit(1)
