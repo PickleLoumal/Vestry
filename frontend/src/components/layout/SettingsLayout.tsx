@@ -1,120 +1,17 @@
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
+import {
+  type SettingsNavItem,
+  buildSettingsSections,
+} from '@/components/layout/settingsNavigation'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
 import { isLocalAppMode } from '@/shared/api/runtime'
-import {
-  AiBrowserIcon,
-  Analytics01Icon,
-  Archive03Icon,
-  Book03Icon,
-  ComputerIcon,
-  DashboardSpeed01Icon,
-  FileImportIcon,
-  Key01Icon,
-  Knowledge02Icon,
-  Layers01Icon,
-  LayoutAlignLeftIcon,
-  SecurityCheckIcon,
-  UserCircleIcon,
-} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import '@/components/ui/GlobalNav.css'
 
-type SidebarIcon = typeof UserCircleIcon
-
-type SettingsNavItem = {
-  text: string
-  href: string
-  icon: SidebarIcon
-  /** Prefix match for nested routes (e.g. /settings/memory/dream → Memory). */
-  activePrefix?: string
-}
-
-type SettingsNavSection = {
-  title: string
-  items: SettingsNavItem[]
-}
-
 const SETTINGS_SIDEBAR_WIDTH = 248
-
-function buildSettingsSections(
-  showTools: boolean,
-  showDesktopSettings: boolean
-): SettingsNavSection[] {
-  const aiItems: SettingsNavItem[] = [
-    { text: 'AI models', href: '/settings/ai-models', icon: AiBrowserIcon },
-    {
-      text: 'API Keys',
-      href: '/settings/ai-providers',
-      icon: Key01Icon,
-    },
-    { text: 'AI usage', href: '/settings/ai-usage', icon: Analytics01Icon },
-    { text: 'Skills', href: '/settings/skills', icon: Knowledge02Icon },
-    {
-      text: 'Memory',
-      href: '/settings/memory',
-      icon: Book03Icon,
-      activePrefix: '/settings/memory',
-    },
-    ...(showTools
-      ? [
-          {
-            text: 'Tools',
-            href: '/settings/tools',
-            icon: LayoutAlignLeftIcon,
-          } satisfies SettingsNavItem,
-        ]
-      : []),
-  ]
-
-  return [
-    ...(showDesktopSettings
-      ? [
-          {
-            title: 'App',
-            items: [
-              {
-                text: 'Desktop app',
-                href: '/settings/desktop',
-                icon: ComputerIcon,
-              },
-            ],
-          } satisfies SettingsNavSection,
-        ]
-      : []),
-    {
-      title: 'Personal',
-      items: [
-        { text: 'Profile', href: '/settings/profile', icon: UserCircleIcon },
-        { text: 'Privacy and diagnostics', href: '/settings/privacy', icon: SecurityCheckIcon },
-      ],
-    },
-    {
-      title: 'Finance',
-      items: [
-        { text: 'Categories', href: '/settings/categories', icon: Layers01Icon },
-        { text: 'Budgeting', href: '/settings/budgeting', icon: DashboardSpeed01Icon },
-        { text: 'CSV imports', href: '/settings/imports/csv', icon: FileImportIcon },
-      ],
-    },
-    {
-      title: 'AI',
-      items: aiItems,
-    },
-    {
-      title: 'Archived',
-      items: [
-        {
-          text: 'Archived chats',
-          href: '/settings/archived-chats',
-          icon: Archive03Icon,
-        },
-      ],
-    },
-  ]
-}
 
 function isSettingsItemActive(item: SettingsNavItem, pathname: string) {
   if (item.activePrefix) {

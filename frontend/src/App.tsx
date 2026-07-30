@@ -200,6 +200,7 @@ function AppContent() {
                 <Route path="/changelog" element={<ChangelogPage />} />
                 <Route path="/accounts" element={<AccountsPage />} />
                 <Route path="/accounts/:id" element={<AccountDetailPage />} />
+                <Route path="/budgeting" element={<BudgetingPage />} />
                 <Route path="/installments" element={<InstallmentsPage />} />
                 <Route path="/subscriptions" element={<SubscriptionsPage />} />
                 <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
@@ -213,7 +214,6 @@ function AppContent() {
                 <Route path="ai-providers" element={<AiProviderKeysPage />} />
                 <Route path="ai-usage" element={<AiUsagePage />} />
                 <Route path="categories" element={<CategoriesPage />} />
-                <Route path="budgeting" element={<BudgetingPage />} />
                 <Route path="imports/csv" element={<CsvImportPage />} />
                 <Route path="skills" element={<SkillsPage />} />
                 <Route path="memory" element={<MemoryManagerPage />} />

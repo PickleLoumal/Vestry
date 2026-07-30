@@ -13,6 +13,7 @@ import { useUnreadAutomationRunCount } from '@/features/automations/hooks'
 import { useDreamProfileStatus } from '@/hooks/useCuratedMemory'
 import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { cn } from '@/lib/utils'
 import {
   CHAT_SESSION_TAG_FILTERS,
@@ -26,10 +27,12 @@ import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
   BookOpen02Icon,
+  BubbleChatIcon,
   Calendar03Icon,
   CreditCardChangeIcon,
   DashboardSpeed01Icon,
   Home03Icon,
+  HelpCircleIcon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
   LogoutSquare01Icon,
@@ -54,6 +57,7 @@ import type {
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import '@/components/ui/GlobalNav.css'
+import { AppGlobalSearch } from '@/components/layout/AppGlobalSearch'
 import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar'
 import { DesktopNavigationControls } from '@/components/layout/DesktopNavigationControls'
 import type {
@@ -322,6 +326,7 @@ function buildSidebarSections({
         { text: 'Overview', href: '/quant', icon: Home03Icon },
         { text: 'Transactions', href: '/transactions', icon: TransactionIcon },
         { text: 'Accounts', href: '/accounts', icon: WalletCardsIcon },
+        { text: 'Budgeting', href: '/budgeting', icon: DashboardSpeed01Icon },
         { text: 'Goals', href: '/goals', icon: Target02Icon },
         { text: 'Subscriptions', href: '/subscriptions', icon: Calendar03Icon },
         { text: 'Installments', href: '/installments', icon: CreditCardChangeIcon },
@@ -345,6 +350,7 @@ function SidebarProfileFooter({
   })
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+  const [helpMenuOpen, setHelpMenuOpen] = useState(false)
 
   const avatarUrl = me?.avatarUrl?.trim() ?? ''
 
@@ -434,17 +440,6 @@ function SidebarProfileFooter({
         </Link>
       ) : null}
       <Link
-        to="/settings/budgeting"
-        className={accountMenuItemClass}
-        onClick={() => {
-          setAccountMenuOpen(false)
-          onNavigate()
-        }}
-      >
-        <HugeiconsIcon icon={DashboardSpeed01Icon} size={15} strokeWidth={1.6} aria-hidden />
-        Budget
-      </Link>
-      <Link
         to="/settings/profile"
         className={accountMenuItemClass}
         onClick={() => {
@@ -501,7 +496,13 @@ function SidebarProfileFooter({
 
   return (
     <div className="flex min-h-11 shrink-0 items-center gap-1 px-2 py-1">
-      <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
+      <Popover
+        open={accountMenuOpen}
+        onOpenChange={(open) => {
+          setAccountMenuOpen(open)
+          if (open) setHelpMenuOpen(false)
+        }}
+      >
         <PopoverTrigger asChild>
           <button
             type="button"
@@ -522,6 +523,55 @@ function SidebarProfileFooter({
           className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
         >
           {accountMenuBody}
+        </VestrySelectionMenuContent>
+      </Popover>
+      <Popover
+        open={helpMenuOpen}
+        onOpenChange={(open) => {
+          setHelpMenuOpen(open)
+          if (open) setAccountMenuOpen(false)
+        }}
+      >
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            title="Help"
+            aria-label="Help"
+            className="flex size-8 shrink-0 items-center justify-center rounded-[10px] text-zinc-500 outline-none ring-offset-[#FCFCFC] transition-colors hover:bg-zinc-200/30 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-400"
+          >
+            <HugeiconsIcon icon={HelpCircleIcon} size={18} strokeWidth={1.7} aria-hidden />
+          </button>
+        </PopoverTrigger>
+        <VestrySelectionMenuContent
+          align="end"
+          side="top"
+          sideOffset={8}
+          className="w-40 pt-1 pb-1"
+        >
+          <VestrySelectionMenuOption
+            label="Contact us"
+            selected={false}
+            showCheck={false}
+            icon={<HugeiconsIcon icon={BubbleChatIcon} size={15} strokeWidth={1.6} />}
+            onSelect={() => {
+              setHelpMenuOpen(false)
+              requestBetaFeedback('help_menu')
+            }}
+          />
+          <VestrySelectionMenuOption
+            label="Docs"
+            selected={false}
+            showCheck={false}
+            icon={<HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} />}
+            onSelect={() => {
+              setHelpMenuOpen(false)
+              window.open(
+                'https://vestry-docs.vercel.app/docs',
+                '_blank',
+                'noopener,noreferrer'
+              )
+            }}
+          />
         </VestrySelectionMenuContent>
       </Popover>
     </div>
@@ -603,15 +653,23 @@ function SidebarNavSections({
   sections,
   collapsed = false,
   currentSessionId = '',
+  className,
 }: {
   pathname: string
   onNavigate: () => void
   sections: SidebarSection[]
   collapsed?: boolean
   currentSessionId?: string
+  className?: string
 }) {
   return (
-    <div className={cn('flex shrink-0 flex-col gap-4 pb-1 pt-3', collapsed ? 'px-4' : 'px-2')}>
+    <div
+      className={cn(
+        'flex shrink-0 flex-col gap-4 pb-1 pt-3',
+        collapsed ? 'px-4' : 'px-2',
+        className
+      )}
+    >
       {sections.map((section, sectionIndex) => (
         <div
           key={section.title ?? `sidebar-block-${sectionIndex}-${section.items[0]?.href}`}
@@ -862,12 +920,16 @@ function DesktopSidebarPeek({
   pathname,
   sections,
   onNavigate,
+  marketData,
+  marketLoading,
 }: {
   apiRef: MutableRefObject<DesktopSidebarPeekApi | null>
   sidebarWidth: number
   pathname: string
   sections: SidebarSection[]
   onNavigate: () => void
+  marketData?: MarketDataResponse | null
+  marketLoading: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
@@ -968,16 +1030,20 @@ function DesktopSidebarPeek({
         onPointerEnter={openPeek}
         onPointerLeave={scheduleClosePeek}
       >
-        {mounted ? (
-          <div className="flex h-full min-h-0 w-full min-w-0 flex-col pb-2">
+        <div className="flex h-full min-h-0 w-full min-w-0 flex-col pb-2">
+          <div className="shrink-0 px-2 pt-3">
+            <AppGlobalSearch marketData={marketData} marketLoading={marketLoading} />
+          </div>
+          {mounted ? (
             <SidebarNavSections
               pathname={pathname}
               onNavigate={onNavigate}
               sections={sections}
               collapsed={false}
+              className="pt-2"
             />
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </aside>
     </>
   )
@@ -1345,6 +1411,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           pathname={location.pathname}
           sections={sidebarSections}
           onNavigate={handlePrimaryNavigate}
+          marketData={marketData}
+          marketLoading={marketLoading}
         />
       ) : null}
       {/* ==========================================
@@ -1440,12 +1508,25 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             {/* Collapsed desktop: nav lives in DesktopSidebarPeek only. */}
             {!(isDesktopShell && sidebarCollapsed) ? (
               <>
+                <div
+                  className={cn(
+                    'shrink-0 pt-3',
+                    sidebarCollapsed && !isDesktopShell ? 'px-4' : 'px-2'
+                  )}
+                >
+                  <AppGlobalSearch
+                    marketData={marketData}
+                    marketLoading={marketLoading}
+                    collapsed={sidebarCollapsed && !isDesktopShell}
+                  />
+                </div>
                 <SidebarNavSections
                   pathname={location.pathname}
                   onNavigate={handlePrimaryNavigate}
                   sections={sidebarSections}
                   collapsed={sidebarCollapsed && !isDesktopShell}
                   currentSessionId={activeSidebarSessionId}
+                  className="pt-2"
                 />
                 {!(sidebarCollapsed && !isDesktopShell) ? (
                   <div className="group/chat-list flex min-h-0 flex-1 flex-col px-2">
@@ -1483,13 +1564,13 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           ========================================== */}
         <div
           style={mainColumnStyle}
-          className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#FCFCFC] pr-2 pb-2 md:pt-2 md:z-10"
+          className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#FCFCFC] pr-2 pb-2 md:z-10"
         >
           {/* TopBar below titlebar chrome (z-400). Shell is pointer-events-none
               so it never covers the toggle; chips/drag-gap re-enable hits. */}
           <div
             className={cn(
-              'relative z-40 shrink-0 overflow-visible pb-0 md:hidden',
+              'relative z-40 shrink-0 overflow-visible pb-0',
               isDesktopShell ? 'pointer-events-none pt-[5px] md:z-[310]' : 'pt-2.5 md:z-[100]'
             )}
           >
@@ -1510,12 +1591,14 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                   onOpenMobileMenu={toggleMobileMenu}
                 />
               </div>
-              <div
-                className={cn(
-                  'hidden h-9 min-w-3 flex-1 md:block',
-                  isDesktopShell && 'pointer-events-auto electron-drag-region'
-                )}
-              />
+              <div className="hidden min-w-[192px] flex-1 items-center md:flex">
+                <div
+                  className={cn(
+                    'h-9 min-w-3 w-full',
+                    isDesktopShell && 'pointer-events-auto electron-drag-region'
+                  )}
+                />
+              </div>
               <AppLayoutSpendToolbar className="electron-no-drag pointer-events-auto relative hidden h-9 w-auto min-w-0 shrink-0 md:flex" />
             </div>
           </div>
