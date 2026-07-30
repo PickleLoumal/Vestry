@@ -107,6 +107,9 @@ validated input
 - Serialize `date`, `datetime`, `Decimal`, UUID, and Pydantic models at the
   event/wire boundary. Keep canonical Decimal/date types inside calculations
   and hashing until then.
+- Keep raw financial Decimal identity separate from presentation. A Quant
+  producer may declare exact whole-unit or decimal-place quantization, but the
+  compiler must never infer nearest-value tolerance.
 - Verify canonical source hashes remain stable across JSON-safe transport.
 - Reject malformed tool output at the adapter with a clear tool-local failure;
   do not create “evidence generated, event failed” half-success.
@@ -175,9 +178,15 @@ Rules:
 - Derived evidence lists all input evidence IDs and the formula/method.
 - Output quantity identity is derived and checked, not supplied optimistically.
 - Output scope matches input scopes unless explicitly a comparison.
+- Cross-period difference/growth/mean outputs require one typed metric/entity
+  series, distinct fact periods, an explicit comparison relation, and a
+  deterministic formula. Visible rounding is a presentation transform, not
+  the formula output identity.
 - Reject only the invalid formula in a batch; retain valid sibling results.
 - Never let a Dream/memory number enter a ledger formula as an untyped scalar.
   Convert it to a source-preserving alias first.
+- Historical Dream/profile evidence never auto-binds as current ledger truth;
+  require an explicit handle and preserve its authority class.
 
 ## Duplicate Transactions And Reconciliation
 
@@ -216,6 +225,7 @@ When asked to analyze a local account/ledger:
 - [ ] Model view is bounded but not semantically empty.
 - [ ] Budget includes availability, effective date, source type, and `as_of`.
 - [ ] Formula input/output units and scopes are checked.
+- [ ] Canonical financial Decimals are not replaced by rounded display values.
 - [ ] Depleted and missing-baseline branches cannot produce false Safe/Healthy.
 - [ ] Duplicate confidence canonical/display units agree.
 - [ ] A real active-runtime replay verifies evidence and answer quality.

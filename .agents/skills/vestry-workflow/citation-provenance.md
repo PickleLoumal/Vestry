@@ -80,12 +80,16 @@ boundaries.
 Every evidence-backed quantity or fact should carry the applicable fields:
 
 - stable evidence ID;
-- semantic metric/fact ID;
+- typed semantic identity: metric, entity, fact period, aggregation, scenario,
+  and canonical unit;
 - canonical value and JSON-safe serialized value;
 - explicit quantity identity: currency, percentage, ratio, count, duration,
   date, or scalar;
 - human display value;
+- zero or more producer-declared deterministic presentation transforms
+  (operation, quantum, rounding mode, notation scale, and exact display value);
 - source kind and source revision/content hash;
+- source authority class kept separate from semantic identity;
 - locator into the immutable source snapshot;
 - actor/entity/ledger scope;
 - analysis `scope_fingerprint` including ledger identity;
@@ -120,8 +124,10 @@ not each piece in isolation.
 ## Claim And Marker Contract
 
 - Every standalone tool-derived number in the answer, including headings,
-  tables, captions, and comparison labels, is written as the exact canonical
-  display value required by `fact-citation`, with identifying scope beside it.
+  tables, captions, and comparison labels, is written as the canonical display
+  value required by `fact-citation`, with identifying scope beside it. The
+  compiler may accept another producer-declared deterministic presentation,
+  but the prompt does not ask the model to improvise one.
 - Narrative/source citations and numeric value bindings remain distinct where
   the renderer/contract distinguishes them.
 - Headings and Markdown table cells go through the same citation-aware renderer
@@ -147,13 +153,17 @@ inside the existing `AnswerAttributor` path against the current canonical
 - Do not add a parallel evidence ledger, recovery graph, shadow publication
   path, or duplicated alias/value catalog at the tool frontier. In particular,
   a bounded catalog that claims to be complete after truncation is invalid.
-- A first binding requires an exact canonical decimal identity, explicit
-  matching unit/currency, and one uniquely resolvable candidate. Evidence with
-  entity/category/account scope additionally requires that scope in the same
-  answer line or table row.
+- A first binding requires either the raw canonical Decimal or one exact
+  producer-declared deterministic presentation, an explicit matching
+  unit/currency, compatible typed semantic identity, current-run source
+  authority, and one uniquely resolvable candidate. There is no epsilon,
+  nearest-value, truncation, or compiler-invented rounding rule.
+- Narrative scope comes from the atomic clause. Table scope additionally comes
+  from the row header and column header, so repeated values remain
+  distinguishable by entity and fact period.
 - Preserve established-value reuse: when an earlier `[value:alias]` has already
-  bound a quantity, a later exact or supported rounded copy may reuse it when
-  no conflicting known scope is stated.
+  bound a quantity, a later raw or producer-declared presentation may reuse it
+  when no conflicting known scope is stated.
 - If the later text explicitly names another known entity/category/account
   scope, do not reuse the earlier binding even when the visible number matches.
   Numeric equality never overrides a scope conflict.
@@ -167,6 +177,9 @@ inside the existing `AnswerAttributor` path against the current canonical
   the value or fail the whole answer for an authoring omission.
 - Continue to fail closed for source snapshot, graph closure, evidence hash,
   formula identity, or other true integrity corruption.
+- Historical Dream/profile quantities never gain automatic current-ledger
+  authority from matching text or numbers. They require an explicit current-run
+  handle and retain their historical source class.
 
 ## Formula And Quantity Semantics
 
@@ -180,6 +193,11 @@ Validate dimensional identity before publishing derived evidence.
   only that inputs match each other is insufficient.
 - Cross-period/entity comparisons require an explicit comparison contract, not
   a forged same-scope fingerprint.
+- A comparison table may materialize a difference, growth rate, or mean only
+  when its row premises share one typed metric/entity identity, carry distinct
+  explicit fact periods, and the column header names the operation. Preserve
+  the exact derived Decimal; record any visible rounding as a deterministic
+  presentation transform.
 - Formula literals that represent user-provided financial values first become
   evidence aliases tied to the current run/source snapshot.
 - An alias must match its canonical evidence value and unit before use.
@@ -253,8 +271,11 @@ rendering before cache is suspected.
 - [ ] Headings and tables render numeric bindings.
 - [ ] Bare tool quantities are repaired only through the existing compiler and
       current canonical snapshot.
-- [ ] First bindings require exact value/unit/scope identity; repeated bindings
-      reject explicit scope conflicts without breaking safe citation reuse.
+- [ ] First bindings require raw or producer-declared presentation identity,
+      typed semantics, current-run authority, unit, and scope; repeated
+      bindings reject explicit scope conflicts.
+- [ ] Row and column headers scope table values and named comparison outputs.
+- [ ] Historical profile values require explicit handles for numeric authority.
 - [ ] No duplicate alias/value frontier catalog or parallel evidence path was
       introduced.
 - [ ] Ambiguous authoring uses the existing claim confidence contract instead
