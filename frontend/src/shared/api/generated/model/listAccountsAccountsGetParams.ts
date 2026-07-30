@@ -8,4 +8,5 @@
 
 export type ListAccountsAccountsGetParams = {
   account_type?: string | null
+  archived?: boolean
 }

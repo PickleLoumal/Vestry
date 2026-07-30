@@ -22,6 +22,7 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
+  AccountArchiveResponse,
   AccountCreateRequest,
   AccountCreateResponse,
   AccountDeleteResponse,
@@ -2530,6 +2531,228 @@ export const useCreateAccountAccountsPost = <TError = HTTPValidationError, TCont
   TContext
 > => {
   const mutationOptions = getCreateAccountAccountsPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Archive an account without deleting its financial history.
+ * @summary Archive Account
+ */
+export type archiveAccountAccountsAccountIdArchivePostResponse200 = {
+  data: AccountArchiveResponse
+  status: 200
+}
+
+export type archiveAccountAccountsAccountIdArchivePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type archiveAccountAccountsAccountIdArchivePostResponseSuccess =
+  archiveAccountAccountsAccountIdArchivePostResponse200 & {
+    headers: Headers
+  }
+export type archiveAccountAccountsAccountIdArchivePostResponseError =
+  archiveAccountAccountsAccountIdArchivePostResponse422 & {
+    headers: Headers
+  }
+
+export type archiveAccountAccountsAccountIdArchivePostResponse =
+  | archiveAccountAccountsAccountIdArchivePostResponseSuccess
+  | archiveAccountAccountsAccountIdArchivePostResponseError
+
+export const getArchiveAccountAccountsAccountIdArchivePostUrl = (accountId: string) => {
+  return `/accounts/${accountId}/archive`
+}
+
+export const archiveAccountAccountsAccountIdArchivePost = async (
+  accountId: string,
+  options?: RequestInit
+): Promise<archiveAccountAccountsAccountIdArchivePostResponse> => {
+  return customFetch<archiveAccountAccountsAccountIdArchivePostResponse>(
+    getArchiveAccountAccountsAccountIdArchivePostUrl(accountId),
+    {
+      ...options,
+      method: 'POST',
+    }
+  )
+}
+
+export const getArchiveAccountAccountsAccountIdArchivePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof archiveAccountAccountsAccountIdArchivePost>>,
+    TError,
+    { accountId: string },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof archiveAccountAccountsAccountIdArchivePost>>,
+  TError,
+  { accountId: string },
+  TContext
+> => {
+  const mutationKey = ['archiveAccountAccountsAccountIdArchivePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof archiveAccountAccountsAccountIdArchivePost>>,
+    { accountId: string }
+  > = (props) => {
+    const { accountId } = props ?? {}
+
+    return archiveAccountAccountsAccountIdArchivePost(accountId)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ArchiveAccountAccountsAccountIdArchivePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof archiveAccountAccountsAccountIdArchivePost>>
+>
+
+export type ArchiveAccountAccountsAccountIdArchivePostMutationError = HTTPValidationError
+
+/**
+ * @summary Archive Account
+ */
+export const useArchiveAccountAccountsAccountIdArchivePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof archiveAccountAccountsAccountIdArchivePost>>,
+      TError,
+      { accountId: string },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof archiveAccountAccountsAccountIdArchivePost>>,
+  TError,
+  { accountId: string },
+  TContext
+> => {
+  const mutationOptions = getArchiveAccountAccountsAccountIdArchivePostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Restore a previously archived account.
+ * @summary Restore Account
+ */
+export type restoreAccountAccountsAccountIdRestorePostResponse200 = {
+  data: AccountArchiveResponse
+  status: 200
+}
+
+export type restoreAccountAccountsAccountIdRestorePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type restoreAccountAccountsAccountIdRestorePostResponseSuccess =
+  restoreAccountAccountsAccountIdRestorePostResponse200 & {
+    headers: Headers
+  }
+export type restoreAccountAccountsAccountIdRestorePostResponseError =
+  restoreAccountAccountsAccountIdRestorePostResponse422 & {
+    headers: Headers
+  }
+
+export type restoreAccountAccountsAccountIdRestorePostResponse =
+  | restoreAccountAccountsAccountIdRestorePostResponseSuccess
+  | restoreAccountAccountsAccountIdRestorePostResponseError
+
+export const getRestoreAccountAccountsAccountIdRestorePostUrl = (accountId: string) => {
+  return `/accounts/${accountId}/restore`
+}
+
+export const restoreAccountAccountsAccountIdRestorePost = async (
+  accountId: string,
+  options?: RequestInit
+): Promise<restoreAccountAccountsAccountIdRestorePostResponse> => {
+  return customFetch<restoreAccountAccountsAccountIdRestorePostResponse>(
+    getRestoreAccountAccountsAccountIdRestorePostUrl(accountId),
+    {
+      ...options,
+      method: 'POST',
+    }
+  )
+}
+
+export const getRestoreAccountAccountsAccountIdRestorePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restoreAccountAccountsAccountIdRestorePost>>,
+    TError,
+    { accountId: string },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof restoreAccountAccountsAccountIdRestorePost>>,
+  TError,
+  { accountId: string },
+  TContext
+> => {
+  const mutationKey = ['restoreAccountAccountsAccountIdRestorePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof restoreAccountAccountsAccountIdRestorePost>>,
+    { accountId: string }
+  > = (props) => {
+    const { accountId } = props ?? {}
+
+    return restoreAccountAccountsAccountIdRestorePost(accountId)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type RestoreAccountAccountsAccountIdRestorePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof restoreAccountAccountsAccountIdRestorePost>>
+>
+
+export type RestoreAccountAccountsAccountIdRestorePostMutationError = HTTPValidationError
+
+/**
+ * @summary Restore Account
+ */
+export const useRestoreAccountAccountsAccountIdRestorePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof restoreAccountAccountsAccountIdRestorePost>>,
+      TError,
+      { accountId: string },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof restoreAccountAccountsAccountIdRestorePost>>,
+  TError,
+  { accountId: string },
+  TContext
+> => {
+  const mutationOptions = getRestoreAccountAccountsAccountIdRestorePostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

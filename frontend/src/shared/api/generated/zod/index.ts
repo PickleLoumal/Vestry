@@ -3835,6 +3835,10 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .optional()
           .describe('Ledger reporting currency used for current_balance_reporting.'),
         opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+        archived_at: zod
+          .union([zod.string().datetime({}), zod.null()])
+          .optional()
+          .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
         include_net_worth: zod.boolean().describe('Include in net worth'),
         is_system: zod
@@ -4675,6 +4679,10 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .optional()
       .describe('Ledger reporting currency used for current_balance_reporting.'),
     opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+    archived_at: zod
+      .union([zod.string().datetime({}), zod.null()])
+      .optional()
+      .describe('When this account was archived; null for active accounts.'),
     account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
     include_net_worth: zod.boolean().describe('Include in net worth'),
     is_system: zod
@@ -4976,6 +4984,10 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .optional()
               .describe('Ledger reporting currency used for current_balance_reporting.'),
             opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+            archived_at: zod
+              .union([zod.string().datetime({}), zod.null()])
+              .optional()
+              .describe('When this account was archived; null for active accounts.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
             is_system: zod
@@ -5162,8 +5174,11 @@ Returns:
     List of accounts.
  * @summary List Accounts
  */
+export const listAccountsAccountsGetQueryArchivedDefault = false
+
 export const listAccountsAccountsGetQueryParams = zod.object({
   account_type: zod.union([zod.string(), zod.null()]).optional(),
+  archived: zod.boolean().optional(),
 })
 
 export const listAccountsAccountsGetHeader = zod.object({
@@ -5352,6 +5367,10 @@ export const createAccountAccountsPostResponse = zod
               .optional()
               .describe('Ledger reporting currency used for current_balance_reporting.'),
             opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+            archived_at: zod
+              .union([zod.string().datetime({}), zod.null()])
+              .optional()
+              .describe('When this account was archived; null for active accounts.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
             is_system: zod
@@ -5500,6 +5519,422 @@ export const createAccountAccountsPostResponse = zod
     message: zod.string().describe('Status message'),
   })
   .describe('Response schema for account creation.')
+
+/**
+ * Archive an account without deleting its financial history.
+ * @summary Archive Account
+ */
+export const archiveAccountAccountsAccountIdArchivePostParams = zod.object({
+  account_id: zod.string().describe('Ledger account ID'),
+})
+
+export const archiveAccountAccountsAccountIdArchivePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountIsSystemDefault = false
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardIssuerMaxOne = 255
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitMinOne = 0
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardStatementDayMaxOne = 31
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPaymentDueDayMaxOne = 31
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMinOne = 0
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMaxOne = 100
+
+export const archiveAccountAccountsAccountIdArchivePostResponse = zod
+  .object({
+    success: zod.boolean().describe('Whether the operation succeeded'),
+    account: zod
+      .object({
+        id: zod.string().describe('Ledger account ID'),
+        name: zod.string().describe('Account name'),
+        type: zod.string().describe('Primary account type (asset, liability, or credit_card)'),
+        currency_code: zod.string().describe('Currency code'),
+        current_balance: zod
+          .number()
+          .describe(
+            'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
+          ),
+        current_balance_reporting: zod
+          .union([zod.number(), zod.null()])
+          .optional()
+          .describe('Current balance converted to the ledger reporting currency.'),
+        reporting_currency: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Ledger reporting currency used for current_balance_reporting.'),
+        opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+        archived_at: zod
+          .union([zod.string().datetime({}), zod.null()])
+          .optional()
+          .describe('When this account was archived; null for active accounts.'),
+        account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
+        include_net_worth: zod.boolean().describe('Include in net worth'),
+        is_system: zod
+          .boolean()
+          .optional()
+          .describe('Whether this account is managed by a Vestry system workflow'),
+        system_purpose: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('System workflow that owns this account, when applicable'),
+        notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+        card_network: zod
+          .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
+          .describe('Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'),
+        card_last4: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Safe display-only last four digits of the payment card'),
+        credit_card: zod
+          .union([
+            zod.object({
+              issuer: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardIssuerMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              credit_limit: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              statement_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardStatementDayMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              payment_due_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPaymentDueDayMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              autopay_mode: zod
+                .union([
+                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+                  zod.null(),
+                ])
+                .optional(),
+              minimum_payment_rule: zod
+                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
+                .optional(),
+              minimum_payment_fixed_amount: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+              repayment_behavior: zod
+                .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+                .optional(),
+              apr: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMinOne
+                    )
+                    .max(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+              installment_outstanding_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Remaining installment commitments not yet posted into the ledger balance'
+                ),
+              total_exposure_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Combined card exposure = current owed + unposted installment commitments'
+                ),
+              available_credit: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Remaining available credit after current balance and installment commitments'
+                ),
+              utilization_pct: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Credit utilization percentage including installment commitments'),
+              next_statement_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Backend-calculated open-cycle statement amount as of today'),
+              next_statement_new_charges: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Open-cycle net new charges (excludes carryover from prior cycles)'),
+              next_statement_cycle_start: zod
+                .union([zod.string(), zod.null()])
+                .optional()
+                .describe('Inclusive start date for the open statement cycle'),
+              next_statement_cycle_end: zod
+                .union([zod.string(), zod.null()])
+                .optional()
+                .describe('Statement closing date for the open cycle'),
+            }),
+            zod.null(),
+          ])
+          .optional()
+          .describe('Credit-card specific profile metadata and derived indicators'),
+        last_activity_date: zod
+          .union([zod.string().date(), zod.null()])
+          .optional()
+          .describe(
+            'Most recent ledger transaction date where this account is the primary or counterparty account.'
+          ),
+      })
+      .describe('Response schema for account data.'),
+    message: zod.string().describe('Status message'),
+  })
+  .describe('Response schema for account archive and restore operations.')
+
+/**
+ * Restore a previously archived account.
+ * @summary Restore Account
+ */
+export const restoreAccountAccountsAccountIdRestorePostParams = zod.object({
+  account_id: zod.string().describe('Ledger account ID'),
+})
+
+export const restoreAccountAccountsAccountIdRestorePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountIsSystemDefault = false
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardIssuerMaxOne = 255
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitMinOne = 0
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardStatementDayMaxOne = 31
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPaymentDueDayMaxOne = 31
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMinOne = 0
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMaxOne = 100
+
+export const restoreAccountAccountsAccountIdRestorePostResponse = zod
+  .object({
+    success: zod.boolean().describe('Whether the operation succeeded'),
+    account: zod
+      .object({
+        id: zod.string().describe('Ledger account ID'),
+        name: zod.string().describe('Account name'),
+        type: zod.string().describe('Primary account type (asset, liability, or credit_card)'),
+        currency_code: zod.string().describe('Currency code'),
+        current_balance: zod
+          .number()
+          .describe(
+            'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
+          ),
+        current_balance_reporting: zod
+          .union([zod.number(), zod.null()])
+          .optional()
+          .describe('Current balance converted to the ledger reporting currency.'),
+        reporting_currency: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Ledger reporting currency used for current_balance_reporting.'),
+        opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+        archived_at: zod
+          .union([zod.string().datetime({}), zod.null()])
+          .optional()
+          .describe('When this account was archived; null for active accounts.'),
+        account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
+        include_net_worth: zod.boolean().describe('Include in net worth'),
+        is_system: zod
+          .boolean()
+          .optional()
+          .describe('Whether this account is managed by a Vestry system workflow'),
+        system_purpose: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('System workflow that owns this account, when applicable'),
+        notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+        card_network: zod
+          .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
+          .describe('Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'),
+        card_last4: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Safe display-only last four digits of the payment card'),
+        credit_card: zod
+          .union([
+            zod.object({
+              issuer: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardIssuerMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              credit_limit: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              statement_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardStatementDayMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              payment_due_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPaymentDueDayMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              autopay_mode: zod
+                .union([
+                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+                  zod.null(),
+                ])
+                .optional(),
+              minimum_payment_rule: zod
+                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
+                .optional(),
+              minimum_payment_fixed_amount: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+              repayment_behavior: zod
+                .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+                .optional(),
+              apr: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMinOne
+                    )
+                    .max(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+              installment_outstanding_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Remaining installment commitments not yet posted into the ledger balance'
+                ),
+              total_exposure_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Combined card exposure = current owed + unposted installment commitments'
+                ),
+              available_credit: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Remaining available credit after current balance and installment commitments'
+                ),
+              utilization_pct: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Credit utilization percentage including installment commitments'),
+              next_statement_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Backend-calculated open-cycle statement amount as of today'),
+              next_statement_new_charges: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Open-cycle net new charges (excludes carryover from prior cycles)'),
+              next_statement_cycle_start: zod
+                .union([zod.string(), zod.null()])
+                .optional()
+                .describe('Inclusive start date for the open statement cycle'),
+              next_statement_cycle_end: zod
+                .union([zod.string(), zod.null()])
+                .optional()
+                .describe('Statement closing date for the open cycle'),
+            }),
+            zod.null(),
+          ])
+          .optional()
+          .describe('Credit-card specific profile metadata and derived indicators'),
+        last_activity_date: zod
+          .union([zod.string().date(), zod.null()])
+          .optional()
+          .describe(
+            'Most recent ledger transaction date where this account is the primary or counterparty account.'
+          ),
+      })
+      .describe('Response schema for account data.'),
+    message: zod.string().describe('Status message'),
+  })
+  .describe('Response schema for account archive and restore operations.')
 
 /**
  * List all categories.

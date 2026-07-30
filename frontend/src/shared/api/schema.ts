@@ -1119,6 +1119,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{account_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Account
+         * @description Archive an account without deleting its financial history.
+         */
+        post: operations["archive_account_accounts__account_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Account
+         * @description Restore a previously archived account.
+         */
+        post: operations["restore_account_accounts__account_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/categories": {
         parameters: {
             query?: never;
@@ -3291,6 +3331,24 @@ export interface components {
             half_over_half_trend_pct?: number | null;
         };
         /**
+         * AccountArchiveResponse
+         * @description Response schema for account archive and restore operations.
+         */
+        AccountArchiveResponse: {
+            /**
+             * Success
+             * @description Whether the operation succeeded
+             */
+            success: boolean;
+            /** @description Updated account data */
+            account: components["schemas"]["AccountResponse"];
+            /**
+             * Message
+             * @description Status message
+             */
+            message: string;
+        };
+        /**
          * AccountCreateRequest
          * @description Request schema for creating an account.
          */
@@ -3482,6 +3540,11 @@ export interface components {
             reporting_currency?: string | null;
             /** Opening Balance As Of */
             opening_balance_as_of?: string | null;
+            /**
+             * Archived At
+             * @description When this account was archived; null for active accounts.
+             */
+            archived_at?: string | null;
             /**
              * Account Role
              * @description Account role
@@ -13937,6 +14000,7 @@ export interface operations {
         parameters: {
             query?: {
                 account_type?: string | null;
+                archived?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -13994,6 +14058,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_account_accounts__account_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountArchiveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_account_accounts__account_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountArchiveResponse"];
                 };
             };
             /** @description Validation Error */

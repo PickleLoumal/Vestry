@@ -8,6 +8,7 @@
 import type { AccountResponseCurrentBalanceReporting } from './accountResponseCurrentBalanceReporting'
 import type { AccountResponseReportingCurrency } from './accountResponseReportingCurrency'
 import type { AccountResponseOpeningBalanceAsOf } from './accountResponseOpeningBalanceAsOf'
+import type { AccountResponseArchivedAt } from './accountResponseArchivedAt'
 import type { AccountResponseAccountRole } from './accountResponseAccountRole'
 import type { AccountResponseSystemPurpose } from './accountResponseSystemPurpose'
 import type { AccountResponseNotes } from './accountResponseNotes'
@@ -35,6 +36,8 @@ export interface AccountResponse {
   /** Ledger reporting currency used for current_balance_reporting. */
   reporting_currency?: AccountResponseReportingCurrency
   opening_balance_as_of?: AccountResponseOpeningBalanceAsOf
+  /** When this account was archived; null for active accounts. */
+  archived_at?: AccountResponseArchivedAt
   /** Account role */
   account_role?: AccountResponseAccountRole
   /** Include in net worth */
