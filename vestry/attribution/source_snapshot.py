@@ -172,6 +172,16 @@ class ToolResultSnapshot(AttributionModel):
             and str(argument_ledger_id) != self.ledger_id
         ):
             raise ValueError("tool result snapshot ledger_id mismatch")
+        query_scope = self.canonical_payload.get("query_scope")
+        payload_ledger_id = (
+            query_scope.get("ledger_id") if isinstance(query_scope, Mapping) else None
+        )
+        if (
+            self.ledger_id is not None
+            and payload_ledger_id not in (None, "")
+            and str(payload_ledger_id) != self.ledger_id
+        ):
+            raise ValueError("tool result snapshot query_scope ledger_id mismatch")
         return self
 
 

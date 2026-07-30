@@ -796,6 +796,283 @@ def test_natural_dates_disambiguate_repeated_transaction_amounts() -> None:
     ]
 
 
+def test_chinese_report_inherits_heading_and_run_temporal_scope() -> None:
+    run = AttributionRun.open(
+        run_id="run-chinese-report-scope",
+        session_id="session-a",
+    )
+    live_scope = {"scope_payload": {"as_of": "2026-07-29"}}
+    net_worth, liquid_assets = run.ingest_tool_result(
+        call_id="call-balance",
+        tool_name="quant_get_balance",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Net Worth",
+                display_value="HKD 89,155.21",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("89155.21"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="net_worth",
+                    temporal_scope="2026-07-29",
+                ),
+                source_revision="balance-v1",
+                locator="balance.net_worth",
+                metadata=live_scope,
+            ),
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Liquid Assets",
+                display_value="HKD 98,768.09",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("98768.09"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="liquid_assets",
+                    temporal_scope="2026-07-29",
+                ),
+                source_revision="balance-v1",
+                locator="balance.liquid_assets",
+                metadata=live_scope,
+            ),
+        ),
+    )
+    today_spend = run.ingest_tool_result(
+        call_id="call-expenses",
+        tool_name="quant_get_expenses",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Daily spending",
+                display_value="HKD 125.30",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("125.30"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="expense_total",
+                    temporal_scope="2026-07-29",
+                ),
+                source_revision="expenses-v1",
+                locator="expense_breakdown.total",
+                metadata=live_scope,
+            ),
+        ),
+    )[0]
+    utilization, remaining = run.ingest_tool_result(
+        call_id="call-budget",
+        tool_name="budget_analyze_execution",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Budget utilization",
+                display_value="95.03%",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("95.03"),
+                    dimension="percentage",
+                    canonical_unit="percent",
+                    measure="budget_utilization",
+                    temporal_scope="2026-07",
+                ),
+                source_revision="budget-v1",
+                locator="summary.utilization",
+                metadata=live_scope,
+            ),
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Budget remaining",
+                display_value="HKD 1,242.98",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("1242.98"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="budget_remaining",
+                    temporal_scope="2026-07",
+                ),
+                source_revision="budget-v1",
+                locator="summary.remaining",
+                metadata=live_scope,
+            ),
+        ),
+    )
+    same_amount_today, hevy = run.ingest_tool_result(
+        call_id="call-upcoming",
+        tool_name="ledger_upcoming_payments_read",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Today dining",
+                display_value="HKD 94.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("94.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="transaction_amount",
+                    temporal_scope="2026-07-29",
+                ),
+                source_revision="payments-v1",
+                locator="payments.today.amount",
+                metadata={
+                    **live_scope,
+                    "transaction_description": "Dining",
+                },
+            ),
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Hevy upcoming payment",
+                display_value="HKD 94.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("94.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="payment_amount",
+                    temporal_scope="2026-08-01",
+                ),
+                source_revision="payments-v1",
+                locator="payments.hevy.amount",
+                metadata={
+                    **live_scope,
+                    "account_name": "Visa Gold",
+                    "transaction_description": "Hevy",
+                },
+            ),
+        ),
+    )
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown=(
+            "# 7月29日 CFO 每日财务监控简报\n\n"
+            "**资产负债快照**：净资产 HKD 89,155.21，"  # noqa: RUF001
+            "流动资产 HKD 98,768.09。\n\n"
+            "**消费**：今日消费 HKD 125.30。\n\n"  # noqa: RUF001
+            "**预算执行**：本月预算使用率 95.03%，"  # noqa: RUF001
+            "七月预算剩余 HKD 1,242.98。\n\n"
+            "## 8 月 1 日到期付款\n\n"
+            "**到期付款**：Visa Gold 的 Hevy 扣款为 HKD 94.00。"  # noqa: RUF001
+        ),
+        evidence=run.freeze(),
+    )
+
+    bound_ids = {
+        binding.evidence_id
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    }
+    assert bound_ids == {
+        net_worth.evidence_id,
+        liquid_assets.evidence_id,
+        today_spend.evidence_id,
+        utilization.evidence_id,
+        remaining.evidence_id,
+        hevy.evidence_id,
+    }
+    assert same_amount_today.evidence_id not in bound_ids
+    bare_messages = tuple(
+        issue.message
+        for issue in compiled.attribution.issues
+        if issue.code == "BARE_QUANTITY"
+    )
+    assert all(
+        surface not in message
+        for surface in (
+            "HKD 89,155.21",
+            "HKD 98,768.09",
+            "HKD 125.30",
+            "95.03%",
+            "HKD 1,242.98",
+            "HKD 94.00",
+        )
+        for message in bare_messages
+    )
+
+
+def test_compatible_live_source_beats_less_scoped_dream_profile_value() -> None:
+    run = AttributionRun.open(
+        run_id="run-live-over-dream",
+        session_id="session-a",
+    )
+    dream = run.ingest_tool_result(
+        call_id="memory:dream-profile",
+        tool_name="dream_profile_context",
+        drafts=(
+            EvidenceDraft(
+                source="user",
+                kind="fact",
+                label="Dream profile amount",
+                display_value="502.27 HKD",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("502.27"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="dream-v1",
+                locator="dream.bytes/10:20",
+            ),
+        ),
+    )[0]
+    ledger = run.ingest_tool_result(
+        call_id="call-upcoming",
+        tool_name="ledger_upcoming_payments_read",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Pulse June installment",
+                display_value="HKD 502.27",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("502.27"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    measure="payment_amount",
+                    temporal_scope="2026-08-18",
+                ),
+                source_revision="payments-v1",
+                locator="payments.pulse.amount",
+                metadata={
+                    "scope_payload": {"as_of": "2026-07-29"},
+                    "account_name": "Pulse HKD",
+                    "transaction_description": "6月分期",
+                },
+            ),
+        ),
+    )[0]
+
+    compiled = AnswerAttributor.compile(
+        raw_markdown="8 月 18 日 6月分期 502.27 HKD（Pulse HKD）到期。",  # noqa: RUF001
+        evidence=run.freeze(),
+    )
+
+    bound_ids = {
+        binding.evidence_id
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
+        if binding.value_mention_ids
+    }
+    assert bound_ids == {ledger.evidence_id}
+    assert dream.evidence_id not in bound_ids
+    assert all(
+        "502.27 HKD" not in issue.message
+        for issue in compiled.attribution.issues
+        if issue.code == "BARE_QUANTITY"
+    )
+
+
 def test_natural_date_range_and_label_semantics_bind_paginated_count() -> None:
     run = AttributionRun.open(
         run_id="run-paginated-count",
@@ -1167,7 +1444,7 @@ def test_spelled_out_quarter_and_year_are_not_bare_quantities() -> None:
     ]
 
 
-def test_repeated_rounded_currency_copy_renders_canonical_value_binding() -> None:
+def test_repeated_undeclared_rounded_currency_copies_remain_visible() -> None:
     run = AttributionRun.open(run_id="run-rounded", session_id="session-a")
     handle = run.ingest_tool_result(
         call_id="call-1",
@@ -1199,12 +1476,17 @@ def test_repeated_rounded_currency_copy_renders_canonical_value_binding() -> Non
     )
 
     assert compiled.document.plain_text == (
-        "月均 4,779.92 HKD。后文按月均 4,779.92 HKD 制定预算。摘要再写约 4,779.92 HKD。"
+        "月均 4,779.92 HKD。后文按月均 4,780 HKD 制定预算。"
+        "摘要再写约 4.8K HKD。"
     )
-    assert len(compiled.attribution.citation_groups) == 3
-    assert not [
-        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
-    ]
+    assert len(compiled.attribution.citation_groups) == 1
+    assert len(
+        [
+            issue
+            for issue in compiled.attribution.issues
+            if issue.code == "BARE_QUANTITY"
+        ]
+    ) == 2
 
 
 def test_ambiguous_repeated_amount_remains_unbound() -> None:
@@ -1887,6 +2169,63 @@ def test_headings_table_headers_and_month_axes_are_not_claims() -> None:
         if issue.code == "BARE_QUANTITY"
     ]
     assert all("4" not in message and "5" not in message for message in bare_surfaces)
+
+
+def test_guardian_uses_claim_spans_instead_of_reparsing_layout_ordinals() -> None:
+    run = AttributionRun.open(
+        run_id="run-structural-ordinal",
+        session_id="session-a",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-income",
+        tool_name="quant_get_income",
+        drafts=[
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Income",
+                display_value="HKD 100.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="income-v1",
+                locator="income.total",
+            )
+        ],
+    )[0]
+
+    attributed = AnswerAttributor.compile(
+        raw_markdown=(
+            "**1. Income summary**\n"
+            f"Income was [value:{handle.alias}]."
+        ),
+        evidence=run.freeze(),
+    )
+    guardian = GuardianAgent().validate(attributed)
+
+    assert all(issue.code != "BARE_QUANTITY" for issue in guardian.issues)
+    assert guardian.is_valid is True
+
+    unsupported = AnswerAttributor.compile(
+        raw_markdown="**1. Income summary**\nIncome was HKD 99.00.",
+        evidence=AttributionRun.open(
+            run_id="run-structural-ordinal-unsupported",
+            session_id="session-a",
+        ).freeze(),
+    )
+    unsupported_guardian = GuardianAgent().validate(unsupported)
+    bare_messages = [
+        issue.message
+        for issue in unsupported_guardian.issues
+        if issue.code == "BARE_QUANTITY"
+    ]
+
+    assert bare_messages == [
+        "Visible quantity 'HKD 99.00' is not owned by an evidence_value node."
+    ]
 
 
 def test_transaction_table_rank_date_and_card_last4_are_not_bare_quantities() -> None:

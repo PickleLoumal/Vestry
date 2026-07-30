@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
 
-from vestry.attribution import AttributionRun
+from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.attribution.contracts import (
+    AttributionGraphSnapshot,
+    CanonicalLiteral,
     CanonicalQuantity,
     EvidenceDraft,
     EvidenceIdentity,
+    LiteralSemanticKey,
 )
 from vestry.attribution.run import EvidenceIdentityConflict
 
@@ -44,6 +49,54 @@ def test_evidence_identity_is_run_scoped_and_quantity_is_decimal_on_the_wire() -
             dimension="currency",
             canonical_unit="HKD",
             currency="HKD",
+        )
+
+
+def test_typed_literal_is_exact_and_mutually_exclusive_with_quantity() -> None:
+    literal = CanonicalLiteral(
+        lexical_value="2026-07-05",
+        datatype="date",
+        semantic_key=LiteralSemanticKey(
+            field_id="transaction_date",
+            entity_id="transaction:tx-1",
+            period_id="2026-07-05",
+        ),
+    )
+    draft = EvidenceDraft(
+        source="ledger",
+        kind="fact",
+        label="Transaction date",
+        display_value="2026-07-05",
+        literal=literal,
+        source_revision="ledger-v1",
+        locator="items.0.transaction_date",
+    )
+
+    assert draft.literal == literal
+    with pytest.raises(ValidationError, match="display_value"):
+        EvidenceDraft(
+            source="ledger",
+            kind="fact",
+            label="Transaction date",
+            display_value="2026年7月5日",
+            literal=literal,
+            source_revision="ledger-v1",
+            locator="items.0.transaction_date",
+        )
+    with pytest.raises(ValidationError, match="both a quantity and a literal"):
+        EvidenceDraft(
+            source="ledger",
+            kind="fact",
+            label="Invalid mixed value",
+            display_value="2026-07-05",
+            literal=literal,
+            quantity=CanonicalQuantity(
+                decimal_value=Decimal("1"),
+                dimension="count",
+                canonical_unit="count",
+            ),
+            source_revision="ledger-v1",
+            locator="items.0.transaction_date",
         )
 
 
@@ -144,6 +197,51 @@ def test_cross_turn_evidence_keeps_global_identity_and_gets_a_new_local_alias() 
     snapshot = current.freeze()
     assert snapshot.run_id == "run-current"
     assert snapshot.evidence[0].origin_run_id == "run-previous"
+
+
+def test_graph_hash_accepts_legacy_defaults_but_authenticates_new_semantics() -> None:
+    run = AttributionRun.open(run_id="run-legacy", session_id="session-legacy")
+    handle = run.ingest_tool_result(
+        call_id="call-legacy",
+        tool_name="ledger",
+        drafts=[_cash_balance_draft(locator="accounts.cash.balance")],
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Cash is [value:{handle.alias}].",
+        evidence=run.freeze(),
+    )
+    legacy = answer.attribution.model_dump(mode="json")
+    for item in legacy["evidence"]:
+        item.pop("source_authority")
+        item.pop("presentations")
+        item.pop("literal")
+        if item["quantity"] is not None:
+            item["quantity"].pop("semantic_key")
+    legacy["graph_hash"] = _payload_hash(
+        {key: value for key, value in legacy.items() if key != "graph_hash"}
+    )
+
+    restored = AttributionGraphSnapshot.model_validate_json(
+        json.dumps(legacy, ensure_ascii=False)
+    )
+
+    assert restored.graph_hash == legacy["graph_hash"]
+
+    legacy["evidence"][0]["source_authority"] = "historical_profile"
+    with pytest.raises(ValidationError, match="hash mismatch"):
+        AttributionGraphSnapshot.model_validate_json(
+            json.dumps(legacy, ensure_ascii=False)
+        )
+
+
+def _payload_hash(payload: object) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _cash_balance_draft(*, locator: str) -> EvidenceDraft:

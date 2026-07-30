@@ -8,6 +8,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from pydantic import ValidationError
+
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     normalize_ask_user_question_arguments,
@@ -882,6 +884,17 @@ def _cancelled_output(tool_name: str) -> dict[str, Any]:
 
 
 def _execution_error_output(tool_name: str, exc: Exception) -> dict[str, Any]:
+    if isinstance(exc, ValidationError):
+        return {
+            "error": True,
+            "kind": "tool_error",
+            "error_code": "tool_contract_validation",
+            "tool_name": tool_name,
+            "summary": (
+                f"{tool_name} rejected invalid structured data. "
+                "Revise the arguments using its declared schema."
+            ),
+        }
     return {
         "error": True,
         "kind": "tool_error",

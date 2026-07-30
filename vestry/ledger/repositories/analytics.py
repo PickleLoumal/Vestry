@@ -558,11 +558,15 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return None
 
     async def get_net_worth(
-        self, avg_monthly_expense: float | None = None
+        self,
+        avg_monthly_expense: float | None = None,
+        *,
+        as_of: date | None = None,
     ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             base_currency = await self._reporting_currency(session, ledger_id)
+            position_date = as_of or ledger_business_date()
 
             active_goal_account_ids = select(
                 GoalSavingsProfileModel.funding_account_id
@@ -570,8 +574,17 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 GoalSavingsProfileModel.ledger_id == ledger_id,
                 GoalSavingsProfileModel.active_binding.is_(True),
             )
+            active_account_clause = (
+                AccountModel.archived_at.is_(None)
+                if as_of is None
+                else or_(
+                    AccountModel.archived_at.is_(None),
+                    func.date(AccountModel.archived_at) > position_date,
+                )
+            )
             stmt = select(AccountModel).where(
                 AccountModel.ledger_id == ledger_id,
+                active_account_clause,
                 or_(
                     AccountModel.is_system.is_(False),
                     and_(
@@ -586,6 +599,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
                 accounts=accounts,
+                as_of=position_date,
             )
             rate_cache: dict[tuple[str, str, str], Decimal] = {}
 
@@ -616,7 +630,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     amount=raw_balance,
                     currency=account.currency,
                     base_currency=base_currency,
-                    as_of=ledger_business_date(),
+                    as_of=position_date,
                     session=session,
                     ledger_id=ledger_id,
                     rate_cache=rate_cache,
@@ -2578,13 +2592,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         }
                     )
 
+            published_total = Decimal(str(round(total_value, 2)))
             result: dict[str, Any] = {
                 "period": period_label,
                 "start_date": (
                     start_bound.isoformat() if start_bound is not None else None
                 ),
                 "end_date": end_bound.isoformat() if end_bound is not None else None,
-                total_key: round(total_value, 2),
+                total_key: float(published_total),
                 list_key: list_items,
                 "currency": currency,
                 "filters": {
@@ -2621,16 +2636,34 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         exclude_categories=exclude_set,
                         category_match=category_match,
                     )
-                change_pct = (
-                    ((total_value - prev_total) / prev_total * 100)
-                    if prev_total > 0
-                    else 0.0
+                published_prev_total = Decimal(str(round(prev_total, 2)))
+                published_change_amount = published_total - published_prev_total
+                published_change_pct = (
+                    (
+                        published_change_amount
+                        / published_prev_total
+                        * Decimal("100")
+                    ).quantize(Decimal("0.01"))
+                    if published_prev_total > 0
+                    else Decimal("0.00")
                 )
                 result["comparison"] = {
                     "compare_to": compare_to,
-                    "prev_total": round(prev_total, 2),
-                    "change_pct": round(change_pct, 2),
-                    "change_amount": round(total_value - prev_total, 2),
+                    "current_start_date": (
+                        start_bound.isoformat() if start_bound is not None else None
+                    ),
+                    "current_end_date": (
+                        end_bound.isoformat() if end_bound is not None else None
+                    ),
+                    "previous_start_date": (
+                        prev_start.isoformat() if prev_start is not None else None
+                    ),
+                    "previous_end_date": (
+                        prev_end.isoformat() if prev_end is not None else None
+                    ),
+                    "prev_total": float(published_prev_total),
+                    "change_pct": float(published_change_pct),
+                    "change_amount": float(published_change_amount),
                 }
 
             if include_transactions:
@@ -2826,39 +2859,72 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             return None, date.fromisoformat(end_date), f"until_{end_date}"
 
         today = self._today()
-        normalized = (period or "last_month").lower()
+        normalized = (period or "last_month").strip().lower()
         if normalized == "all_time":
             return None, None, "all_time"
-        if normalized.startswith("last_") and normalized.endswith("_complete_months"):
-            raw_months = normalized.removeprefix("last_").removesuffix(
-                "_complete_months"
-            )
+        period_parts = normalized.split("_")
+        if (
+            len(period_parts) == 3
+            and period_parts[0] == "last"
+            and period_parts[2] == "months"
+        ):
             try:
-                month_count = max(1, int(raw_months))
+                month_count = int(period_parts[1])
             except ValueError:
-                month_count = 1
-            start_of_this_month = date(today.year, today.month, 1)
-            last_day_prev_month = start_of_this_month - timedelta(days=1)
-            start = self._start_of_month(
-                self._shift_months(last_day_prev_month, month_count - 1)
-            )
-            return start, last_day_prev_month, f"last_{month_count}_complete_months"
+                month_count = 0
+            if month_count > 0:
+                window = CashFlowWindow.resolve(
+                    mode=CashFlowWindowMode.TRAILING_MONTHS,
+                    months=month_count,
+                    as_of=today,
+                )
+                return (
+                    window.start_date,
+                    window.end_date,
+                    f"last_{month_count}_months",
+                )
+        if (
+            len(period_parts) == 4
+            and period_parts[0] == "last"
+            and period_parts[2:] == ["complete", "months"]
+        ):
+            try:
+                month_count = int(period_parts[1])
+            except ValueError:
+                month_count = 0
+            if month_count > 0:
+                window = CashFlowWindow.resolve(
+                    mode=CashFlowWindowMode.COMPLETE_MONTHS,
+                    months=month_count,
+                    as_of=today,
+                )
+                return (
+                    window.start_date,
+                    window.end_date,
+                    f"last_{month_count}_complete_months",
+                )
         if normalized == "ytd":
             return date(today.year, 1, 1), today, "ytd"
         if normalized == "this_month":
             start = date(today.year, today.month, 1)
             return start, today, "this_month"
-        if normalized == "last_3_months":
-            start = self._start_of_month(self._shift_months(today, 2))
-            return start, today, "last_3_months"
         if normalized == "last_year":
             start = self._start_of_month(self._shift_months(today, 11))
             return start, today, "last_year"
-        # default last_month
-        start_of_this_month = date(today.year, today.month, 1)
-        last_day_prev_month = start_of_this_month - timedelta(days=1)
-        start_prev_month = date(last_day_prev_month.year, last_day_prev_month.month, 1)
-        return start_prev_month, last_day_prev_month, "last_month"
+        if normalized == "last_month":
+            start_of_this_month = date(today.year, today.month, 1)
+            last_day_prev_month = start_of_this_month - timedelta(days=1)
+            start_prev_month = date(
+                last_day_prev_month.year,
+                last_day_prev_month.month,
+                1,
+            )
+            return start_prev_month, last_day_prev_month, "last_month"
+        raise ValueError(
+            "Unsupported period token. Use last_month, this_month, ytd, "
+            "last_<N>_months, last_<N>_complete_months, last_year, all_time, "
+            "or provide start_date/end_date."
+        )
 
     def _comparison_bounds(
         self,

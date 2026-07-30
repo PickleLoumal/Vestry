@@ -7,6 +7,7 @@ import json
 
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
+    EvidenceAuthorityClass,
     EvidenceDraft,
     EvidenceHandle,
     EvidenceIdentity,
@@ -109,6 +110,13 @@ class AttributionRun:
                     tool_name=tool_name,
                     draft=draft,
                 )
+                source_authority = (
+                    draft.source_authority
+                    or _default_source_authority(
+                        tool_name=tool_name,
+                        draft=draft,
+                    )
+                )
                 candidate = EvidenceItem(
                     evidence_id=identity.evidence_id,
                     origin_run_id=self._run_id,
@@ -119,10 +127,13 @@ class AttributionRun:
                     label=draft.label,
                     display_value=draft.display_value,
                     quantity=draft.quantity,
+                    literal=draft.literal,
                     source_revision=draft.source_revision,
                     locator=draft.locator,
                     captured_at=draft.captured_at,
                     confidence=draft.confidence,
+                    source_authority=source_authority,
+                    presentations=draft.presentations,
                     fingerprint=content_fingerprint,
                     source_span_ids=(f"{identity.evidence_id}:source-span:1",),
                     metadata=draft.metadata,
@@ -222,7 +233,11 @@ class AttributionRun:
         value_payload = (
             draft.quantity.model_dump(mode="json")
             if draft.quantity is not None
-            else draft.display_value
+            else (
+                draft.literal.model_dump(mode="json")
+                if draft.literal is not None
+                else draft.display_value
+            )
         )
         value_hash = hashlib.sha256(
             json.dumps(
@@ -550,6 +565,21 @@ def _evidence_content_fingerprint(
             sort_keys=True,
         ).encode("utf-8")
     ).hexdigest()
+
+
+def _default_source_authority(
+    *,
+    tool_name: str,
+    draft: EvidenceDraft,
+) -> EvidenceAuthorityClass:
+    normalized = tool_name.strip().casefold()
+    if normalized.startswith("dream_profile") or normalized.startswith("memory:"):
+        return "historical_profile"
+    if normalized == "user_input":
+        return "user_current_turn"
+    if draft.kind == "calculation" or normalized == "deterministic_formula_resolver":
+        return "current_run_derivation"
+    return "current_run_live"
 
 
 __all__ = [

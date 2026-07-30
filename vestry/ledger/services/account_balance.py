@@ -8,12 +8,18 @@ APIs and analytics stay aligned.
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import and_, case, func, or_, select
 
-from vestry.ledger.models import AccountModel, JournalEntryModel, PostingModel, TransactionModel
+from vestry.ledger.models import (
+    AccountModel,
+    JournalEntryModel,
+    PostingModel,
+    TransactionModel,
+)
 
 
 def _activity_after_opening_balance_clause(
@@ -21,8 +27,15 @@ def _activity_after_opening_balance_clause(
     accounts: list[AccountModel],
     account_column,
     activity_date_column,
+    activity_recorded_at_column,
 ):
-    """Scope each account's activity to after its end-of-day opening snapshot."""
+    """Scope activity using both its economic date and system-recorded time.
+
+    ``opening_balance_as_of`` remains the business-date boundary. For accounts
+    created under the precise snapshot contract, activity recorded after the
+    balance snapshot also counts even when the user backdates it to that date
+    or earlier.
+    """
     unrestricted_ids = []
     dated_conditions = []
     for account in accounts:
@@ -30,10 +43,17 @@ def _activity_after_opening_balance_clause(
         if opening_date is None:
             unrestricted_ids.append(account.id)
             continue
+        recorded_at = getattr(account, "opening_balance_recorded_at", None)
+        activity_after_snapshot = activity_date_column > opening_date
+        if recorded_at is not None:
+            activity_after_snapshot = or_(
+                activity_after_snapshot,
+                activity_recorded_at_column > recorded_at,
+            )
         dated_conditions.append(
             and_(
                 account_column == account.id,
-                activity_date_column > opening_date,
+                activity_after_snapshot,
             )
         )
     if unrestricted_ids:
@@ -46,10 +66,24 @@ async def compute_account_balances(
     session,
     ledger_id: uuid.UUID,
     accounts: list[AccountModel],
+    as_of: date | None = None,
 ) -> dict[Any, Decimal]:
-    """Compute per-account balances in account currency (no FX)."""
-    balances: dict[Any, Decimal] = {account.id: account.opening_balance for account in accounts}
+    """Compute per-account balances in account currency (no FX), optionally as of a date."""
+    eligible_accounts = [
+        account
+        for account in accounts
+        if as_of is None
+        or getattr(account, "opening_balance_as_of", None) is None
+        or account.opening_balance_as_of <= as_of
+    ]
+    balances: dict[Any, Decimal] = {
+        account.id: account.opening_balance for account in eligible_accounts
+    }
     account_ids = set(balances.keys())
+    transaction_as_of_clause = TransactionModel.date <= as_of if as_of is not None else True
+    journal_as_of_clause = (
+        JournalEntryModel.occurred_at <= as_of if as_of is not None else True
+    )
 
     outgoing_rows = (
         await session.execute(
@@ -70,10 +104,13 @@ async def compute_account_balances(
             .where(
                 TransactionModel.ledger_id == ledger_id,
                 TransactionModel.journal_entry_id.is_(None),
+                TransactionModel.account_id.in_(account_ids) if account_ids else False,
+                transaction_as_of_clause,
                 _activity_after_opening_balance_clause(
-                    accounts=accounts,
+                    accounts=eligible_accounts,
                     account_column=TransactionModel.account_id,
                     activity_date_column=TransactionModel.date,
+                    activity_recorded_at_column=TransactionModel.created_at,
                 )
                 if account_ids
                 else True,
@@ -95,10 +132,15 @@ async def compute_account_balances(
                 TransactionModel.journal_entry_id.is_(None),
                 TransactionModel.type == "transfer",
                 TransactionModel.counter_account_id.is_not(None),
+                TransactionModel.counter_account_id.in_(account_ids)
+                if account_ids
+                else False,
+                transaction_as_of_clause,
                 _activity_after_opening_balance_clause(
-                    accounts=accounts,
+                    accounts=eligible_accounts,
                     account_column=TransactionModel.counter_account_id,
                     activity_date_column=TransactionModel.date,
+                    activity_recorded_at_column=TransactionModel.created_at,
                 )
                 if account_ids
                 else True,
@@ -122,10 +164,13 @@ async def compute_account_balances(
             .where(
                 JournalEntryModel.ledger_id == ledger_id,
                 JournalEntryModel.status == "posted",
+                PostingModel.account_id.in_(account_ids) if account_ids else False,
+                journal_as_of_clause,
                 _activity_after_opening_balance_clause(
-                    accounts=accounts,
+                    accounts=eligible_accounts,
                     account_column=PostingModel.account_id,
                     activity_date_column=JournalEntryModel.occurred_at,
+                    activity_recorded_at_column=JournalEntryModel.created_at,
                 )
                 if account_ids
                 else True,

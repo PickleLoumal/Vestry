@@ -151,6 +151,12 @@ class AccountModel(Base):
         Numeric(24, 4), nullable=False, default=Decimal("0")
     )
     opening_balance_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    opening_balance_recorded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     include_in_net_worth: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True
     )

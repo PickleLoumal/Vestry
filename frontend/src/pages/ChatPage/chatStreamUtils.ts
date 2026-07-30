@@ -105,6 +105,26 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
 const runtimeDisplayLabel = (display: unknown, fallback: string): string =>
   normalizeToolDisplay(display)?.label ?? fallback
 
+/**
+ * Tool failures may be replayed from sessions created before backend error
+ * projection was hardened. Never render their free-form summary/label: it can
+ * contain provider arguments, validation internals, or implementation details.
+ */
+export const safeRuntimeToolResultDisplay = (event: ToolResultEvent) => {
+  const display = normalizeToolDisplay(event.display)
+  if (!display || event.status !== 'error') {
+    return display
+  }
+  const userFacingName = isNonEmptyString(display.user_facing_name)
+    ? display.user_facing_name.trim()
+    : humanizeRuntimeLabel(event.tool_name)
+  return {
+    ...display,
+    state: 'error' as const,
+    label: `Failed ${userFacingName}`,
+  }
+}
+
 const stringFromUnknownRecord = (
   record: Record<string, unknown> | null | undefined,
   key: string
@@ -175,7 +195,7 @@ const withAttributedSourceMetadata = (
 }
 
 export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<string, unknown> => {
-  const display = normalizeToolDisplay(event.display)
+  const display = safeRuntimeToolResultDisplay(event)
   const output = isPlainRecord(event.output) ? event.output : null
   const rememberSummary = rememberToolSavedSummary(event.tool_name, output)
   const meta: Record<string, unknown> = {
@@ -188,8 +208,15 @@ export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<str
   if (event.output_index != null) meta.output_index = event.output_index
   if (event.provider_turn != null) meta.provider_turn = event.provider_turn
 
-  if (isNonEmptyString(event.summary)) {
+  if (event.status !== 'error' && isNonEmptyString(event.summary)) {
     meta.summary = event.summary.trim()
+  }
+  if (event.status === 'error') {
+    const errorCode =
+      stringFromUnknownRecord(output, 'error_code') ?? stringFromUnknownRecord(output, 'error_type')
+    if (errorCode) {
+      meta.error_code = errorCode
+    }
   }
   if (rememberSummary) {
     meta.summary = rememberSummary
@@ -484,11 +511,12 @@ export const runtimeEventToThinkingTimeline = (
         ),
       ]
 
-    case 'tool_result':
+    case 'tool_result': {
+      const display = safeRuntimeToolResultDisplay(event)
       return [
         buildRuntimeLog(
           runtimeDisplayLabel(
-            event.display,
+            display,
             event.status === 'error' ? `Failed ${event.tool_name}` : `Completed ${event.tool_name}`
           ),
           'orchestrator',
@@ -496,6 +524,7 @@ export const runtimeEventToThinkingTimeline = (
           metadataForRuntimeToolResult(event)
         ),
       ]
+    }
 
     case 'verification': {
       const evidenceCount = event.checked_mention_count

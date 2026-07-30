@@ -152,6 +152,20 @@ describe('AccountDetailPage', () => {
     })
   })
 
+  it('offers reversible archive separately from permanent deletion', async () => {
+    renderAccountDetailPage()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Archive account' }))
+
+    await waitFor(() => {
+      expect(customFetch).toHaveBeenCalledWith('/accounts/acct_cash/archive', {
+        method: 'POST',
+      })
+    })
+    expect(accountHooks.deleteAccount.mutateAsync).not.toHaveBeenCalled()
+  })
+
   it('opens the reconcile balance dialog and prefills the current balance', async () => {
     renderAccountDetailPage()
 

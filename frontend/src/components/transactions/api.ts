@@ -132,10 +132,33 @@ export const quantKeys = {
     ] as const,
   categoryMatrix: (params: { months: number; tag?: string | null }) =>
     ['quant', 'category-matrix', params.months, params.tag ?? null] as const,
+  position: (asOf: string | null) => ['quant', 'position', asOf] as const,
 }
 
 /** Shared Overview horizon so shell and page consumers reuse one deepscan request. */
 export const QUANT_OVERVIEW_CASH_FLOW_MONTHS = 60
+
+export type QuantPosition = {
+  as_of: string
+  net_worth: number
+  liquid_assets: number
+  reporting_currency: string
+}
+
+/** Stock KPIs at an inclusive business-date boundary. */
+export function useQuantPosition(asOf: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: quantKeys.position(asOf ?? null),
+    queryFn: () => {
+      if (!asOf) throw new Error('Quant position requires an as-of date')
+      return customFetch<QuantPosition>(`/quant/position?as_of=${encodeURIComponent(asOf)}`, {
+        method: 'GET',
+      })
+    },
+    enabled: enabled && Boolean(asOf),
+    staleTime: 5 * 60_000,
+  })
+}
 
 /**
  * Fetch transactions with pagination and optional date filtering.

@@ -84,7 +84,7 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "Always-loaded internal protocols" in section
     assert "`fact-citation`" in section
     assert "## Evidence authoring contract" in section
-    assert "canonical display value exactly as shown" in section
+    assert "**Emit every producer value through a short placeholder.**" in section
     assert "[value:<alias>]" not in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
     # No recommendations passed -> no "Recommended for this turn" block.
@@ -122,8 +122,8 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
         UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert (
-        "write its canonical display value exactly as shown; do not call another "
-        "calculator merely to wrap it" in UNIFIED_AGENT_SYSTEM_PROMPT
+        "use that producer result; do not call another calculator merely to wrap it"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert (
         "When you must combine existing Evidence inputs into a new exact result"
@@ -142,22 +142,27 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
     assert "`fact-citation` (already loaded)" in prompt
     assert "## Evidence authoring contract" in prompt
-    assert "**Render canonical values directly.**" in prompt
+    assert "**Emit every producer value through a short placeholder.**" in prompt
+    assert "The server renders the canonical display value" in " ".join(
+        prompt.split()
+    )
     assert "**Keep scope inside the value's claim.**" in prompt
     assert (
         "entity, account/category, measure, aggregation, time, scenario, and "
         "field labels" in " ".join(prompt.split())
     )
     assert "same natural-language clause" in prompt
-    assert "not copied catalog syntax such as `field=...`" in prompt
-    assert (
-        "**Use value handles only when the runtime explicitly requests one.**"
-        in prompt
+    assert "not catalog syntax such as `field=...`" in prompt
+    assert "**Select refs; never invent them.**" in prompt
+    assert "For every tool-backed amount" in " ".join(prompt.split())
+    assert "do not copy that number or unit into the template" in " ".join(
+        prompt.split()
     )
+    assert "Copy one complete `vN`" in " ".join(prompt.split())
     assert "**Cite qualitative claims.**" in prompt
-    assert "**Derived values still come from tools.**" in prompt
-    assert "**Never use numeric placeholders.**" in prompt
-    assert "**Exact values use value handles.**" not in prompt
+    assert "**Make derivations reproducible.**" in prompt
+    assert "**Attribution failure never hides a known value.**" in prompt
+    assert "preserve the value for an explicit unverified fallback" in prompt
     assert "**Never hand-write an unbound exact value.**" not in prompt
     assert "[value:e_a1b2c3d4e5f60718293a]" not in prompt
     assert "ToolResultSnapshot" not in prompt
@@ -250,28 +255,35 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert result.get("error") is not True
     assert result.get("summary") == "Learning fact citation skill"
     assert "protocol_markdown" in result
-    assert "canonical display value exactly as shown" in result["protocol_markdown"]
+    assert "**Emit every producer value through a short placeholder.**" in (
+        result["protocol_markdown"]
+    )
     assert "[value:<alias>]" not in result["protocol_markdown"]
-    assert "[cite:" in result["protocol_markdown"]
+    assert "{{cite:vN,vM}}" in result["protocol_markdown"]
     assert result.get("skill_id") == "fact-citation"
     protocol = result["protocol_markdown"]
-    assert SkillRegistry.default().get("fact-citation").version == "8"
-    assert "**Render canonical values directly.**" in protocol
-    assert "**Keep scope inside the value's claim.**" in protocol
-    assert "same natural-language clause" in protocol
-    assert "not copied catalog syntax such as `field=...`" in protocol
-    assert (
-        "**Use value handles only when the runtime explicitly requests one.**"
-        in protocol
-    )
-    assert "**Cite qualitative claims.**" in protocol
-    assert "separated by commas, and close with `]`" in protocol
-    assert "keep the canonical number visible and unbound" in " ".join(
+    assert SkillRegistry.default().get("fact-citation").version == "15"
+    assert "**Emit every producer value through a short placeholder.**" in protocol
+    assert "The server renders the canonical display value" in " ".join(
         protocol.split()
     )
-    assert "**Derived values still come from tools.**" in protocol
-    assert "**Never use numeric placeholders.**" in protocol
-    assert "**Exact values use value handles.**" not in protocol
+    assert "**Keep scope inside the value's claim.**" in protocol
+    assert "same natural-language clause" in protocol
+    assert "not catalog syntax such as `field=...`" in protocol
+    assert "**Select refs; never invent them.**" in protocol
+    assert "For every tool-backed amount" in " ".join(protocol.split())
+    assert "do not copy that number or unit into the template" in " ".join(
+        protocol.split()
+    )
+    assert "Copy one complete `vN`" in " ".join(protocol.split())
+    assert "**Cite qualitative claims.**" in protocol
+    assert "{{cite:vN,vM}}" in protocol
+    assert "**Make derivations reproducible.**" in protocol
+    assert "sums, subtotals, averages, ratios, growth rates, differences" in (
+        " ".join(protocol.split())
+    )
+    assert "**Attribution failure never hides a known value.**" in protocol
+    assert "preserve the value for an explicit unverified fallback" in protocol
     assert "**Never hand-write an unbound exact value.**" not in protocol
     assert "ToolResultSnapshot" not in protocol
     assert "AttributionGraphSnapshot" not in protocol
@@ -336,7 +348,7 @@ async def test_skill_tool_loads_travel_budget() -> None:
 def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
     relative_path: str,
 ) -> None:
-    """A later-loaded domain skill must not contradict fact-citation v8."""
+    """A later-loaded domain skill must not contradict fact-citation v15."""
 
     text = (Path(__file__).parents[1] / relative_path).read_text(encoding="utf-8")
     normalized = " ".join(text.split())
@@ -351,7 +363,7 @@ def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "8"),
+        ("fact-citation", "15"),
         ("travel-budget", "7"),
         ("goal-builder", "2"),
         ("mkt-yfinance-data", "3"),

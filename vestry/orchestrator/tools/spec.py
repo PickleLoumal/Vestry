@@ -339,12 +339,14 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "category when the user asks about a person or free-text description. "
             "When pagination.has_more is true, call this same tool again with the exact "
             "pagination.next_cursor and unchanged filters; tool_result_fetch does not "
-            "accept evidence aliases and is not a transaction pagination mechanism. "
+            "accept evidence refs and is not a transaction pagination mechanism. "
             "For cross-currency queries, keep sort_by='transaction_date'; amount "
             "sorting or filtering requires exactly one currencies_any value. "
             "This tool returns source transactions and match counts only; use "
-            "quant_get_expenses for category/time aggregation and quant_eval_formula "
-            "for arithmetic over returned rows. It also returns an evidence-backed "
+            "its evidence-backed period_totals for monthly sums/counts when the "
+            "match set is complete, quant_get_expenses for category aggregation, "
+            "and quant_eval_formula for any remaining arithmetic. Never tally or "
+            "sum returned rows in model reasoning. It also returns an evidence-backed "
             "count of distinct calendar dates containing matches. Those are transaction "
             "activity dates—not verified meetings—and must not be reported as a meeting "
             "count unless the user explicitly supplies that assumption."
@@ -494,7 +496,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "groups. Use this for 'what subscriptions do I have' and 'which "
             "subscriptions are duplicated' instead of subscription_search unless the "
             "user is preparing a subscription edit. Each current recurring charge is "
-            "returned beside its cadence and evidence alias. The ledger amount is not "
+            "returned beside its cadence and evidence ref. The ledger amount is not "
             "an external annual-plan quote: an exact annual offer requires its own "
             "evidence-producing source before quant_eval_formula may use it."
         ),
@@ -666,8 +668,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "default": "last_month",
                     "description": (
                         "Relative window when start_date/end_date are omitted: last_month, "
-                        "this_month, ytd, last_3_months, last_N_complete_months "
-                        "(for example last_3_complete_months), last_year, or all_time."
+                        "this_month, ytd, last_<N>_months, "
+                        "last_<N>_complete_months (for example last_6_months or "
+                        "last_3_complete_months), last_year, or all_time."
                     ),
                 },
                 "start_date": {
@@ -755,8 +758,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "default": "last_month",
                     "description": (
-                        "Relative window: last_month, this_month, ytd, last_3_months, "
-                        "last_year, all_time (matching quant_get_expenses)."
+                        "Relative window: last_month, this_month, ytd, "
+                        "last_<N>_months, last_<N>_complete_months, last_year, "
+                        "or all_time (matching quant_get_expenses)."
                     ),
                 },
                 "start_date": {
@@ -873,7 +877,7 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "default": "summary",
                     "description": (
                         "summary groups decision statistics per category; monthly also "
-                        "projects each complete-month sample with its evidence alias."
+                        "projects each complete-month sample with its evidence ref."
                     ),
                 },
             },
@@ -1008,8 +1012,10 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         description=(
             "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, "
             "remaining÷days, percent-of-total). Every financial input must be passed in "
-            "extra_context with its current-turn evidence alias; the calculator never reads "
+            "extra_context with its current-turn evidence ref; the calculator never reads "
             "the ledger itself. Semantic constants must use a replayable typed provenance. "
+            "Batch every derived number intended for the final answer into as few calls as "
+            "possible, and publish only returned results. "
             "Use the months_per_year unit conversion for annual/monthly arithmetic; do "
             "not construct 12 from repeated literal 1 values. "
             "Inputs, scopes, and declared outputs are dimension-checked; "
@@ -1019,8 +1025,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "per-formula expected values enable sanity / regression comparison against a "
             "reference number—not user goals. Discovering or loading this tool only exposes "
             "its schema; it does not execute a calculation. A calculation succeeded only "
-            "when this tool call returns the computed value with an evidence alias. Cite "
-            "that alias directly, never invent a call id, and never claim a failed result "
+            "when this tool call returns the computed value with an evidence ref. Select "
+            "that ref directly, never invent a call id, and never claim a failed result "
             "was evaluated successfully."
         ),
         parameters={
@@ -1103,9 +1109,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "additionalProperties": False,
                         "properties": {
                             "value": {"type": "number"},
-                            "evidence_alias": {
+                            "evidence_ref": {
                                 "type": "string",
-                                "pattern": "^e_[a-f0-9]{20}$",
+                                "pattern": "^v[1-9][0-9]*$",
                             },
                             "dimension": {
                                 "type": "string",
@@ -1135,12 +1141,14 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "required": ["value"],
                     },
                     "description": (
-                        "Named inputs. Financial quantities require evidence_alias. A remaining "
+                        "Named inputs. Financial quantities require evidence_ref. A remaining "
                         "day count instead requires dimension=day, provenance=analysis_horizon, "
                         "start_date, end_date, and day_count; ratio-to-percent conversion uses "
-                        "dimension=scalar, provenance=unit_conversion, conversion=ratio_to_percentage, "
-                        "and value=100. Annual/monthly conversion uses value=12, dimension=month, "
-                        "provenance=unit_conversion, conversion=months_per_year. Bare formula "
+                        "provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; "
+                        "dimension defaults deterministically to scalar and a conflicting explicit "
+                        "dimension is rejected. Annual/monthly conversion uses value=12, "
+                        "provenance=unit_conversion, conversion=months_per_year; dimension defaults "
+                        "deterministically to month. Bare formula "
                         "literals other than 0 and 1 are rejected."
                     ),
                 },
@@ -2431,7 +2439,10 @@ def _use_tool_def() -> ToolDef:
                 "arguments": {
                     "type": "object",
                     "additionalProperties": True,
-                    "description": "Arguments conforming exactly to the searched capability input_schema.",
+                    "description": (
+                        "A nested JSON object conforming exactly to the searched "
+                        "capability input_schema. Never JSON-encode this object as a string."
+                    ),
                 },
             },
             "required": ["tool_ref", "arguments"],
@@ -2442,7 +2453,9 @@ def _use_tool_def() -> ToolDef:
         # lifecycle or duplicate post-processing.
         handler=None,
         description_builder=(
-            "Call a searchable capability previously returned by tool_search. Pass its exact tool_ref and schema-valid arguments."
+            "Call a searchable capability previously returned by tool_search. "
+            "Pass its exact tool_ref and schema-valid arguments as a nested object, "
+            "never as a JSON string."
         ),
         catalog=ToolCatalogSpec(
             namespace="runtime",
@@ -2481,8 +2494,8 @@ def _tool_result_fetch_def() -> ToolDef:
                     "pattern": "^tr_[A-Za-z0-9_-]+$",
                     "description": (
                         "Reference id from a prior tool_result_reference payload. "
-                        "It always starts with tr_. Never pass an evidence alias that "
-                        "starts with e_; paginate a source tool with its cursor instead."
+                        "It always starts with tr_. Never pass a vN evidence ref; "
+                        "paginate a source tool with its cursor instead."
                     ),
                 },
                 "view": {

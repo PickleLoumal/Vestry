@@ -9,6 +9,7 @@ import pytest
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
+from vestry.attribution.references import ModelEvidenceReferenceIndex
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import (
     canonical_scope_payload,
@@ -86,6 +87,7 @@ async def test_formula_compares_user_budget_with_same_ledger_spending_scope() ->
         },
         attribution_run=run,
     )
+    references = ModelEvidenceReferenceIndex.from_snapshot(run.freeze())
 
     output = await runtime["quant_eval_formula"](
         {
@@ -101,11 +103,15 @@ async def test_formula_compares_user_budget_with_same_ledger_spending_scope() ->
             "extra_context": {
                 "actual_spending": {
                     "value": "23282.12",
-                    "evidence_alias": spending.alias,
+                    "evidence_ref": references.reference_for_evidence_id(
+                        spending.evidence_id
+                    ),
                 },
                 "user_budget": {
                     "value": "16000",
-                    "evidence_alias": budget.alias,
+                    "evidence_ref": references.reference_for_evidence_id(
+                        budget.evidence_id
+                    ),
                 },
             },
         },
@@ -281,14 +287,21 @@ def test_subscription_projection_groups_alias_with_cadence() -> None:
         tool_name="ledger_subscriptions_read",
         drafts=drafts,
     )
-    items = {item.evidence_id: item for item in run.freeze().evidence}
+    snapshot = run.freeze()
+    items = {item.evidence_id: item for item in snapshot.evidence}
+    references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
     materialized = {
         **attached,
         "evidence": [
-            MaterializedToolEvidence(
-                handle=handle,
-                item=items[handle.evidence_id],
-            ).model_dump(mode="json")
+            {
+                **MaterializedToolEvidence(
+                    handle=handle,
+                    item=items[handle.evidence_id],
+                ).model_dump(mode="json"),
+                "model_ref": references.reference_for_evidence_id(
+                    handle.evidence_id
+                ),
+            }
             for handle in handles
         ],
     }
@@ -296,7 +309,9 @@ def test_subscription_projection_groups_alias_with_cadence() -> None:
     projected = project_subscriptions_for_model(materialized)
     charge = projected["subscriptions"][0]["current_charge"]
     charge_handle = next(
-        handle for handle in handles if handle.alias == charge["alias"]
+        handle
+        for handle in handles
+        if references.reference_for_evidence_id(handle.evidence_id) == charge["ref"]
     )
     evidence_item = items[charge_handle.evidence_id]
 
@@ -307,7 +322,7 @@ def test_subscription_projection_groups_alias_with_cadence() -> None:
     assert projected_total["frequency"] == "monthly"
     assert projected_total["currency"] == "HKD"
     assert projected_total["count"]["value"] == "1"
-    assert projected_total["amount"]["alias"].startswith("e_")
+    assert projected_total["amount"]["ref"].startswith("v")
     assert projected_total["amount"]["value"] == "HKD 148.00"
     assert evidence_item.quantity is not None
     assert evidence_item.quantity.per_unit == "month"
@@ -389,7 +404,7 @@ async def test_subscription_annualization_passes_snapshot_verification() -> None
             "extra_context": {
                 "monthly_charge": {
                     "value": "148.00",
-                    "evidence_alias": charge["handle"]["alias"],
+                    "evidence_ref": charge["model_ref"],
                 },
                 "months_per_year": {
                     "value": 12,

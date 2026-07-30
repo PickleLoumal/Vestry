@@ -112,6 +112,9 @@ from vestry.runtime.loop.context_assembly import (
     MessageTranscriptStore,
     TranscriptStore,
 )
+from vestry.runtime.loop.evidence_catalog import (
+    format_evidence_catalog as _format_evidence_catalog,
+)
 from vestry.runtime.loop.model_loop import (
     ModelToolLoop,
     RuntimeAssistantMessage,
@@ -508,33 +511,6 @@ def _tool_result_status(output: Any) -> str:
         if output.get("kind") in {"tool_error", "tool_cancelled", "tool_timeout"}:
             return "error"
     return "success"
-
-
-def _format_evidence_catalog(snapshot: AttributionRunSnapshot) -> str:
-    aliases = {handle.evidence_id: handle.alias for handle in snapshot.handles}
-    if not aliases:
-        return ""
-    lines = ["## AVAILABLE ATTRIBUTION EVIDENCE"]
-    for item in snapshot.evidence:
-        alias = aliases.get(item.evidence_id)
-        if alias is None:
-            continue
-        scope = item.quantity
-        qualifiers = [f"field={item.locator}"]
-        if scope is not None and scope.temporal_scope:
-            qualifiers.append(f"time={scope.temporal_scope}")
-        if scope is not None and scope.entity_scope:
-            qualifiers.append(f"entity={scope.entity_scope}")
-        if scope is not None and scope.measure:
-            qualifiers.append(f"measure={scope.measure}")
-        if scope is not None and scope.aggregation:
-            qualifiers.append(f"aggregation={scope.aggregation}")
-        if scope is not None and scope.scenario_id:
-            qualifiers.append(f"scenario={scope.scenario_id}")
-        lines.append(
-            f"- {alias}: {item.label} = {item.display_value}; " + "; ".join(qualifiers)
-        )
-    return "\n".join(lines)
 
 
 _PREVIEW_MARKER_PREFIXES = ("[value:", "[cite:", "[artifact:", "[proposal:")

@@ -3842,13 +3842,21 @@ class MemoryService:
                     owner,
                 )
 
-            interactions = [
-                self._interaction_from_rag_conversation_row(
-                    row,
-                    similarity=float(row["similarity"]),
-                )
-                for row in rows
-            ]
+            interactions: list[Interaction] = []
+            for row in rows:
+                try:
+                    interaction = self._interaction_from_rag_conversation_row(
+                        row,
+                        similarity=float(row["similarity"]),
+                    )
+                except ValueError as exc:
+                    logger.warning(
+                        "similar_interaction_snapshot_invalid",
+                        interaction_id=row["id"],
+                        error_type=type(exc).__name__,
+                    )
+                    continue
+                interactions.append(interaction)
 
         logger.debug(
             "similar_interactions_retrieved",

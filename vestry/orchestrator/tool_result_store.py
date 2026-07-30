@@ -382,7 +382,7 @@ def project_model_output(output: Any, model_view: str) -> Any:
             quantity = item.get("quantity")
             quantity_map = quantity if isinstance(quantity, dict) else {}
             compact_entry = {
-                "alias": handle.get("alias"),
+                "ref": entry.get("model_ref"),
                 "label": item.get("label"),
                 "display_value": handle.get("display_value")
                 or item.get("display_value"),

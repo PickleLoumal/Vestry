@@ -3905,6 +3905,58 @@ async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
 
 
 @pytest.mark.asyncio
+async def test_propose_budget_plan_can_create_the_first_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    class FakeBudgetRepo:
+        NO_EFFECTIVE_PLAN_REVISION = "no-effective-budget-plan"
+
+        async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
+            return {
+                "availability": "unavailable",
+                "source_revision": None,
+                "scope_fingerprint": "scope-empty",
+                "month": month,
+                "source_type": "empty",
+            }
+
+    monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    result = await registry.custom_tool_handlers["propose_budget_plan"](
+        {
+            "month": "2026-08",
+            "as_of": "2026-07-29",
+            "scope_fingerprint": "scope-empty",
+            "scenarios": [
+                {
+                    "title": "August budget",
+                    "total_amount": 20000,
+                    "currency": "HKD",
+                    "allocations": [{"category_id": "cat-food", "amount": 5000}],
+                    "tag_allocations": [],
+                }
+            ],
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert payload["_base_source_revision"] == "no-effective-budget-plan"
+    assert payload["_scope_fingerprint"] == "scope-empty"
+
+
+@pytest.mark.asyncio
 async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch() -> (
     None
 ):

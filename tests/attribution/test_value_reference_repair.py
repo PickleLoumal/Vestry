@@ -41,20 +41,20 @@ def _snapshot_with_amounts(
     return run.freeze(), handles
 
 
-def test_repairs_unique_single_character_alias_copy_error() -> None:
+def test_does_not_guess_well_formed_unknown_alias() -> None:
     snapshot, (handle,) = _snapshot_with_amounts(
         ("Balance", "HKD 10,000.00", "10000.00", "Primary account"),
     )
     replacement = "0" if handle.alias[-1] != "0" else "1"
     mistyped_alias = f"{handle.alias[:-1]}{replacement}"
 
-    compiled = AnswerAttributor.compile(
-        raw_markdown=f"Balance: [value:{mistyped_alias}].",
+    raw_markdown = f"Balance: [value:{mistyped_alias}]."
+    repaired = AnswerAttributor.repair_value_references(
+        raw_markdown=raw_markdown,
         evidence=snapshot,
     )
 
-    assert compiled.document.plain_text == "Balance: HKD 10,000.00."
-    assert compiled.attribution.evidence[0].evidence_id == handle.evidence_id
+    assert repaired == raw_markdown
 
 
 def test_repairs_placeholder_from_unique_transaction_context() -> None:
@@ -104,6 +104,35 @@ def test_repairs_placeholder_alias_from_unique_context() -> None:
 
     assert compiled.document.plain_text == "Dining budget: HKD 4,500.00."
     assert compiled.attribution.evidence[0].evidence_id == handle.evidence_id
+
+
+def test_preserves_exact_handles_on_one_multi_metric_line() -> None:
+    snapshot, handles = _snapshot_with_amounts(
+        ("Dining spend", "HKD 1,000.00", "1000.00", "Dining"),
+        ("Social spend", "HKD 2,000.00", "2000.00", "Social"),
+    )
+    raw_markdown = (
+        f"Dining [value:{handles[0].alias}], "
+        f"Social [value:{handles[1].alias}]."
+    )
+
+    repaired = AnswerAttributor.repair_value_references(
+        raw_markdown=raw_markdown,
+        evidence=snapshot,
+    )
+    compiled = AnswerAttributor.compile(
+        raw_markdown=raw_markdown,
+        evidence=snapshot,
+    )
+
+    assert repaired == raw_markdown
+    assert len(compiled.attribution.edges) == 1
+    assert {
+        inline.evidence_id
+        for block in compiled.document.blocks
+        for inline in block.inlines
+        if inline.type == "evidence_value"
+    } == {handle.evidence_id for handle in handles}
 
 
 def test_leaves_ambiguous_placeholder_unbound() -> None:

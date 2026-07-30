@@ -5527,6 +5527,16 @@
             }
           },
           {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -5642,6 +5652,160 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccountCreateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/{account_id}/archive": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Archive Account",
+        "description": "Archive an account without deleting its financial history.",
+        "operationId": "archive_account_accounts__account_id__archive_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Ledger account ID",
+              "title": "Account Id"
+            },
+            "description": "Ledger account ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountArchiveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/{account_id}/restore": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Restore Account",
+        "description": "Restore a previously archived account.",
+        "operationId": "restore_account_accounts__account_id__restore_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Ledger account ID",
+              "title": "Account Id"
+            },
+            "description": "Ledger account ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountArchiveResponse"
                 }
               }
             }
@@ -9507,6 +9671,84 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InstallmentAutoPostResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/quant/position": {
+      "get": {
+        "tags": [
+          "Quant"
+        ],
+        "summary": "Quant Position",
+        "description": "Return stock KPIs at an explicit date boundary for period-aware dashboards.",
+        "operationId": "quant_position_quant_position_get",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Inclusive business date for the balance position",
+              "title": "As Of"
+            },
+            "description": "Inclusive business date for the balance position"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuantPositionResponse"
                 }
               }
             }
@@ -16811,6 +17053,32 @@
         "title": "AccountActivitySeries",
         "description": "Daily activity series for account detail; computed in LedgerAnalyticsRepository / Quant SQL path."
       },
+      "AccountArchiveResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "description": "Whether the operation succeeded"
+          },
+          "account": {
+            "$ref": "#/components/schemas/AccountResponse",
+            "description": "Updated account data"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Status message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "account",
+          "message"
+        ],
+        "title": "AccountArchiveResponse",
+        "description": "Response schema for account archive and restore operations."
+      },
       "AccountCreateRequest": {
         "properties": {
           "name": {
@@ -17188,6 +17456,19 @@
               }
             ],
             "title": "Opening Balance As Of"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At",
+            "description": "When this account was archived; null for active accounts."
           },
           "account_role": {
             "anyOf": [
@@ -20595,6 +20876,38 @@
         "title": "BusinessTagsResponse",
         "description": "Distinct business tags with transaction counts (system/import tags excluded)."
       },
+      "CanonicalLiteral": {
+        "properties": {
+          "lexical_value": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Lexical Value"
+          },
+          "datatype": {
+            "type": "string",
+            "enum": [
+              "string",
+              "date",
+              "datetime",
+              "boolean",
+              "identifier"
+            ],
+            "title": "Datatype"
+          },
+          "semantic_key": {
+            "$ref": "#/components/schemas/LiteralSemanticKey"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lexical_value",
+          "datatype",
+          "semantic_key"
+        ],
+        "title": "CanonicalLiteral",
+        "description": "Exact typed source value whose lexical form is server-realized."
+      },
       "CanonicalQuantity": {
         "properties": {
           "decimal_value": {
@@ -20704,6 +21017,16 @@
               }
             ],
             "title": "Scenario Id"
+          },
+          "semantic_key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuantitySemanticKey"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -26241,6 +26564,16 @@
               }
             ]
           },
+          "literal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CanonicalLiteral"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_revision": {
             "type": "string",
             "minLength": 1,
@@ -26274,6 +26607,32 @@
               }
             ],
             "title": "Confidence"
+          },
+          "source_authority": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "current_run_live",
+                  "current_run_derivation",
+                  "user_current_turn",
+                  "historical_profile",
+                  "parametric_unattributed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Authority"
+          },
+          "presentations": {
+            "items": {
+              "$ref": "#/components/schemas/QuantityPresentationTransform"
+            },
+            "type": "array",
+            "title": "Presentations",
+            "default": []
           },
           "fingerprint": {
             "type": "string",
@@ -26402,6 +26761,16 @@
               }
             ],
             "title": "Numeric Value"
+          },
+          "literal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CanonicalLiteral"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "unit": {
             "anyOf": [
@@ -26601,6 +26970,64 @@
               }
             ],
             "title": "Measure"
+          },
+          "metric_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric Id"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "period_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Id"
+          },
+          "source_authority": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "current_run_live",
+                  "current_run_derivation",
+                  "user_current_turn",
+                  "historical_profile",
+                  "parametric_unattributed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Authority"
+          },
+          "allowed_display_quantums": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Display Quantums"
           },
           "derivation": {
             "anyOf": [
@@ -32298,6 +32725,52 @@
         "title": "LiquidityCoverageMetric",
         "description": "Availability-aware zero-income expense coverage."
       },
+      "LiteralSemanticKey": {
+        "properties": {
+          "field_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Field Id"
+          },
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Entity Id"
+          },
+          "period_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Id"
+          },
+          "scenario_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "field_id",
+          "entity_id"
+        ],
+        "title": "LiteralSemanticKey",
+        "description": "Producer-owned identity for one exact non-quantity source field."
+      },
       "LoginRequest": {
         "properties": {
           "token": {
@@ -34774,6 +35247,36 @@
         "title": "QuantMetrics",
         "description": "Aggregated Quant metrics for deep scan."
       },
+      "QuantPositionResponse": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "net_worth": {
+            "type": "number",
+            "title": "Net Worth"
+          },
+          "liquid_assets": {
+            "type": "number",
+            "title": "Liquid Assets"
+          },
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "net_worth",
+          "liquid_assets",
+          "reporting_currency"
+        ],
+        "title": "QuantPositionResponse",
+        "description": "Net-worth and liquid-cash position at one business-date boundary."
+      },
       "QuantReport": {
         "properties": {
           "focus": {
@@ -34805,6 +35308,131 @@
         ],
         "title": "QuantReport",
         "description": "Complete Quant Analysis Report.\n\nThis is the canonical response model for /quant/deepscan endpoint.\nFastAPI uses this via response_model for automatic JSON serialization."
+      },
+      "QuantityPresentationTransform": {
+        "properties": {
+          "transform_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Transform Id"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "identity",
+              "quantize"
+            ],
+            "title": "Operation"
+          },
+          "display_decimal": {
+            "type": "string",
+            "title": "Display Decimal"
+          },
+          "canonical_unit": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Canonical Unit"
+          },
+          "quantum": {
+            "type": "string",
+            "title": "Quantum"
+          },
+          "rounding_mode": {
+            "type": "string",
+            "enum": [
+              "ROUND_HALF_EVEN",
+              "ROUND_HALF_UP",
+              "ROUND_DOWN"
+            ],
+            "title": "Rounding Mode",
+            "default": "ROUND_HALF_EVEN"
+          },
+          "notation_scale": {
+            "type": "string",
+            "title": "Notation Scale"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "transform_id",
+          "operation",
+          "display_decimal",
+          "canonical_unit",
+          "quantum"
+        ],
+        "title": "QuantityPresentationTransform",
+        "description": "One deterministic visible representation of an exact canonical value."
+      },
+      "QuantitySemanticKey": {
+        "properties": {
+          "metric_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Metric Id"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "period_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Id"
+          },
+          "aggregation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aggregation"
+          },
+          "scenario_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario Id"
+          },
+          "canonical_unit": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Canonical Unit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "metric_id",
+          "canonical_unit"
+        ],
+        "title": "QuantitySemanticKey",
+        "description": "Producer-owned semantic identity, independent from source provenance."
       },
       "RebalancingResult": {
         "properties": {

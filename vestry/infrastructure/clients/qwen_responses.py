@@ -1254,6 +1254,22 @@ class QwenResponsesClient:
         if assistant_tool_calls:
             assistant_message["tool_calls"] = assistant_tool_calls
         if not assistant_content.strip() and not assistant_tool_calls:
+            logger.warning(
+                "qwen_stream_empty_completion",
+                response_id=response_id,
+                finish_reason=finish_reason,
+                allowed_tool_count=len(allowed_tool_names),
+                emitted_tool_call_count=emitted_tool_calls,
+                assistant_content_chars=len(assistant_content),
+                assistant_reasoning_chars=len(assistant_reasoning),
+                content_tool_candidate=content_decoder.saw_candidate,
+                content_tool_candidate_rejected=content_decoder.rejected_candidate,
+                reasoning_tool_candidate=reasoning_decoder.saw_candidate,
+                reasoning_tool_candidate_rejected=(
+                    reasoning_decoder.rejected_candidate
+                ),
+                usage=usage,
+            )
             raise _QwenRetryableProtocolError(
                 "Qwen stream ended without final content or a valid tool call"
             )

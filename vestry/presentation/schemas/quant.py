@@ -6,6 +6,7 @@ Pydantic models for quantitative analysis results.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -428,6 +429,17 @@ class QuantData(BaseModel):
 
     metrics: QuantMetrics = Field(..., description="All computed metrics")
     meta: QuantMeta = Field(..., description="Analysis metadata")
+
+
+class QuantPositionResponse(BaseModel):
+    """Net-worth and liquid-cash position at one business-date boundary."""
+
+    model_config = ConfigDict(strict=True)
+
+    as_of: date
+    net_worth: float
+    liquid_assets: float
+    reporting_currency: str
 
 
 class QuantDeepScanRequest(BaseModel):

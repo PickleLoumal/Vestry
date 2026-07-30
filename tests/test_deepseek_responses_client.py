@@ -716,6 +716,65 @@ async def test_deepseek_merges_native_and_dsml_calls_without_losing_repeats() ->
 
 
 @pytest.mark.asyncio
+async def test_deepseek_rejects_tool_finish_without_a_complete_tool_call() -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        chunks = [
+            {"choices": [{"delta": {"content": "最后两个确认项需要你拍板。"}}]},
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_incomplete_question",
+                                    "function": {
+                                        "name": "ask_user_question",
+                                        "arguments": '{"questions":[',
+                                    },
+                                }
+                            ]
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 20},
+            },
+        ]
+        payload = (
+            "".join(
+                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                for chunk in chunks
+            )
+            + "data: [DONE]\n\n"
+        )
+        return httpx.Response(200, content=payload.encode())
+
+    client = DeepSeekResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    stream = await client.create(
+        model="deepseek-v4-pro",
+        input=[{"role": "user", "content": "Ask the remaining questions"}],
+        tools=[
+            {
+                "type": "function",
+                "name": "ask_user_question",
+                "parameters": {"type": "object"},
+            }
+        ],
+        stream=True,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="tool_calls without a complete valid tool call",
+    ):
+        _ = [event async for event in stream]
+
+    await client.close()
+
+
+@pytest.mark.asyncio
 async def test_deepseek_rejects_unsafe_dsml_and_deduplicates_native_calls() -> None:
     token = f"{chr(0xFF5C)}DSML{chr(0xFF5C)}"
     rejected_dsml = (

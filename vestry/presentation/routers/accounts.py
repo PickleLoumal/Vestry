@@ -26,6 +26,7 @@ from vestry.presentation.dependencies.ledger import (
     CreditCardStatementRepositoryDep,
 )
 from vestry.presentation.schemas.accounts import (
+    AccountArchiveResponse,
     AccountCreateRequest,
     AccountCreateResponse,
     AccountDeleteResponse,
@@ -62,6 +63,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         currency_code=account_data["currency_code"],
         current_balance=float(account_data.get("current_balance", 0) or 0),
         opening_balance_as_of=account_data.get("opening_balance_as_of"),
+        archived_at=account_data.get("archived_at"),
         current_balance_reporting=(
             float(account_data["current_balance_reporting"])
             if account_data.get("current_balance_reporting") is not None
@@ -419,6 +421,7 @@ async def update_account(
 async def list_accounts(
     repo: AccountRepositoryDep,
     account_type: str | None = None,
+    archived: bool = False,
 ) -> dict[str, Any]:
     """
     List all accounts, optionally filtered by type.
@@ -432,16 +435,76 @@ async def list_accounts(
     try:
         if account_type:
             normalized = "liability" if account_type == "liabilities" else account_type
-            accounts = await repo.list_accounts(normalized)
+            accounts = await repo.list_accounts(normalized, archived=archived)
         else:
             accounts = []
             for acct_type in ["asset", "liability"]:
-                accounts.extend(await repo.list_accounts(acct_type))
+                accounts.extend(await repo.list_accounts(acct_type, archived=archived))
 
         return {
             "data": accounts,
             "count": len(accounts),
         }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{account_id}/archive",
+    response_model=AccountArchiveResponse,
+)
+async def archive_account(
+    repo: AccountRepositoryDep,
+    account_id: str = Path(..., description="Ledger account ID"),
+) -> AccountArchiveResponse:
+    """Archive an account without deleting its financial history."""
+    try:
+        if not await repo.archive_account(account_id):
+            raise HTTPException(
+                status_code=404, detail=f"Account {account_id} not found"
+            )
+        account = await repo.get_account_by_id(account_id, archived=True)
+        if account is None:
+            raise HTTPException(status_code=404, detail="Archived account not found")
+        return AccountArchiveResponse(
+            success=True,
+            account=_account_response_from_dict(account),
+            message="Account archived successfully",
+        )
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{account_id}/restore",
+    response_model=AccountArchiveResponse,
+)
+async def restore_account(
+    repo: AccountRepositoryDep,
+    account_id: str = Path(..., description="Ledger account ID"),
+) -> AccountArchiveResponse:
+    """Restore a previously archived account."""
+    try:
+        if not await repo.restore_account(account_id):
+            raise HTTPException(
+                status_code=404, detail=f"Account {account_id} not found"
+            )
+        account = await repo.get_account_by_id(account_id)
+        if account is None:
+            raise HTTPException(status_code=404, detail="Restored account not found")
+        return AccountArchiveResponse(
+            success=True,
+            account=_account_response_from_dict(account),
+            message="Account restored successfully",
+        )
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

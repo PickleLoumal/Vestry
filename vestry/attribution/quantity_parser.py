@@ -57,6 +57,21 @@ _CALENDAR_TOKEN_RE = re.compile(
     rf")(?!\d)",
     re.IGNORECASE,
 )
+_CJK_CALENDAR_TOKEN_RE = re.compile(
+    r"(?<!\d)(?:"
+    r"(?:19|20)\d{2}\s*年\s*(?:第?\s*[一二三四1-4]\s*季度)?"
+    r"|(?:19|20)\d{2}\s*年?\s*Q[1-4]"
+    r"|Q[1-4]\s*(?:季度)?"
+    r"|第?\s*[一二三四1-4]\s*季度"
+    r"|(?:1[0-2]|0?[1-9])\s*月(?!个|個)"
+    r"(?:\s*(?:0?[1-9]|[12]\d|3[01])\s*"
+    r"(?:[日号號])?"
+    r"(?:\s*(?:至|到|[-\u2013\u2014])\s*"
+    r"(?:0?[1-9]|[12]\d|3[01])\s*[日号號]?)?"
+    r")?"
+    r")(?!\d)",
+    re.IGNORECASE,
+)
 _CARD_LAST4_TOKEN_RE = re.compile(
     r"(?:尾号|末四位|last\s*4|ending(?:\s+in)?|[•·*]{2,})"
     r"\s*[:\uFF1A#-]?\s*\d{4}(?!\d)",
@@ -151,7 +166,11 @@ def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
     quantities: list[ParsedVisibleQuantity] = []
     non_quantity_spans = tuple(
         (match.start(), match.end())
-        for pattern in (_CALENDAR_TOKEN_RE, _CARD_LAST4_TOKEN_RE)
+        for pattern in (
+            _CALENDAR_TOKEN_RE,
+            _CJK_CALENDAR_TOKEN_RE,
+            _CARD_LAST4_TOKEN_RE,
+        )
         for match in pattern.finditer(text)
     )
     for match in _VISIBLE_QUANTITY_RE.finditer(text):

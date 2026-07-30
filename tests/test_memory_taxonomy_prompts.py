@@ -5,7 +5,7 @@ These tests are pure string assertions — they do not exercise the LLM. The
 goal is to guarantee that:
 
 1. The four memory types are present in the taxonomy block.
-2. ``WHAT_NOT_TO_SAVE`` explicitly forbids turn-local evidence aliases and
+2. ``WHAT_NOT_TO_SAVE`` explicitly forbids turn-local evidence refs and
    attribution authoring markers.
 3. ``build_unified_system_prompt`` only injects the hygiene block when
    real memory content is available (cold-start prompts must stay lean).
@@ -48,7 +48,7 @@ def test_taxonomy_section_lists_four_types() -> None:
 def test_what_not_to_save_blocks_local_attribution_syntax() -> None:
     assert "[value:" not in WHAT_NOT_TO_SAVE_SECTION
     assert "[cite:" not in WHAT_NOT_TO_SAVE_SECTION
-    assert "Turn-local evidence aliases" in WHAT_NOT_TO_SAVE_SECTION
+    assert "Turn-local evidence refs" in WHAT_NOT_TO_SAVE_SECTION
     assert "attribution authoring syntax" in WHAT_NOT_TO_SAVE_SECTION
     assert "global evidence IDs" in " ".join(WHAT_NOT_TO_SAVE_SECTION.split())
     # Live numbers (balances, runway) must also be explicitly out of bounds —

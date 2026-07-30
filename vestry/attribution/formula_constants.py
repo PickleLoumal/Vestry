@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from vestry.attribution.contracts import CanonicalQuantity
+from vestry.attribution.contracts import CanonicalQuantity, QuantitySemanticKey
 
 _ANALYSIS_HORIZON_KEYS = frozenset(
     {"value", "dimension", "provenance", "start_date", "end_date", "day_count"}
@@ -90,6 +90,11 @@ def normalize_typed_formula_constant(
             canonical_unit="day",
             temporal_scope=f"{start.isoformat()}/{end.isoformat()}",
             measure="analysis_horizon",
+            semantic_key=QuantitySemanticKey(
+                metric_id="analysis_horizon",
+                period_id=f"{start.isoformat()}/{end.isoformat()}",
+                canonical_unit="day",
+            ),
         )
 
     if provenance == "unit_conversion":
@@ -101,6 +106,7 @@ def normalize_typed_formula_constant(
             )
         conversion = str(raw.get("conversion") or "").strip().lower()
         if conversion == "ratio_to_percentage":
+            dimension = dimension or "scalar"
             if dimension != "scalar":
                 raise ValueError(
                     f"Formula input {name!r} ratio_to_percentage dimension "
@@ -123,8 +129,13 @@ def normalize_typed_formula_constant(
                 dimension="scalar",
                 canonical_unit="1",
                 measure="ratio_to_percentage",
+                semantic_key=QuantitySemanticKey(
+                    metric_id="ratio_to_percentage",
+                    canonical_unit="1",
+                ),
             )
         if conversion == "months_per_year":
+            dimension = dimension or "month"
             if dimension != "month":
                 raise ValueError(
                     f"Formula input {name!r} months_per_year dimension must be month"
@@ -146,13 +157,17 @@ def normalize_typed_formula_constant(
                 dimension="duration",
                 canonical_unit="month",
                 measure="calendar_conversion",
+                semantic_key=QuantitySemanticKey(
+                    metric_id="calendar_conversion",
+                    canonical_unit="month",
+                ),
             )
         raise ValueError(
             f"Formula input {name!r} has unsupported unit conversion {conversion!r}"
         )
 
     raise ValueError(
-        f"Formula input {name!r} requires evidence_alias or a supported "
+        f"Formula input {name!r} requires evidence_ref or a supported "
         "typed provenance"
     )
 

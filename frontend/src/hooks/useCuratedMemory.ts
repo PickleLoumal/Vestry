@@ -65,9 +65,11 @@ function isCuratedMemoryDisabled(error: unknown): boolean {
   return error instanceof UserApiError && error.status === 409
 }
 
-export function shouldRetryDreamProfileStatus(failureCount: number, error: unknown): boolean {
+export function shouldRetryMemoryQuery(failureCount: number, error: unknown): boolean {
   return !isCuratedMemoryDisabled(error) && failureCount < 3
 }
+
+export const shouldRetryDreamProfileStatus = shouldRetryMemoryQuery
 
 export function dreamProfileStatusRefetchInterval(
   error: unknown,
@@ -90,6 +92,7 @@ export function useCuratedList(
         `${MEMORY_BASE}/curated${buildQuery({ memory_type: params.memory_type, limit: params.limit })}`
       ),
     enabled: options?.enabled ?? true,
+    retry: shouldRetryMemoryQuery,
     staleTime: 10_000,
   })
 }
@@ -116,6 +119,7 @@ export function useDreamProfile(userId: string | null, options?: { enabled?: boo
     queryKey: curatedKeys.dreamProfile(userId),
     queryFn: () => userClient.get<DreamProfileResponse>(`${MEMORY_BASE}/dream/profile`),
     enabled: (options?.enabled ?? true) && Boolean(userId),
+    retry: shouldRetryMemoryQuery,
     staleTime: 10_000,
     refetchOnMount: 'always',
   })
@@ -132,7 +136,7 @@ export function useDreamProfileStatus(
       userClient.get<DreamProfileStatusResponse>(`${MEMORY_BASE}/dream/profile/status`),
     enabled: (options?.enabled ?? true) && Boolean(userId),
     staleTime: 10_000,
-    retry: shouldRetryDreamProfileStatus,
+    retry: shouldRetryMemoryQuery,
     refetchInterval: (query) =>
       dreamProfileStatusRefetchInterval(query.state.error, requestedRefetchInterval),
     refetchOnMount: 'always',
@@ -163,6 +167,7 @@ export function useDreamProfileComparison(
       )
     },
     enabled: (options?.enabled ?? true) && Boolean(userId) && Boolean(params.headRevisionId),
+    retry: shouldRetryMemoryQuery,
     staleTime: Number.POSITIVE_INFINITY,
   })
 }
@@ -220,6 +225,7 @@ export function useProfileSignals(params: { limit?: number }, options?: { enable
         `${MEMORY_BASE}/profile-signals${buildQuery({ limit: params.limit })}`
       ),
     enabled: options?.enabled ?? true,
+    retry: shouldRetryMemoryQuery,
     staleTime: 30_000,
   })
 }

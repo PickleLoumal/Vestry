@@ -426,6 +426,22 @@ class LedgerReadService:
             if page.next_record_id is not None
             else None
         )
+        period_totals: dict[tuple[str, str], Decimal] = defaultdict(
+            lambda: Decimal("0")
+        )
+        period_counts: dict[tuple[str, str], int] = defaultdict(int)
+        items = [
+            self._transaction_query_payload(tx, account_by_id=accounts)
+            for tx in page.rows
+        ]
+        for item in items:
+            key = (
+                str(item["transaction_date"])[:7],
+                str(item["currency"]).upper(),
+            )
+            period_totals[key] += Decimal(str(item["amount"]))
+            period_counts[key] += 1
+
         payload = {
             "availability": "available",
             "summary_text": (
@@ -445,9 +461,15 @@ class LedgerReadService:
                 "record_keys": list(page.record_keys),
                 "record_dates": list(page.record_dates),
             },
-            "items": [
-                self._transaction_query_payload(tx, account_by_id=accounts)
-                for tx in page.rows
+            "items": items,
+            "returned_period_totals": [
+                {
+                    "period": period,
+                    "currency": currency,
+                    "amount": format(amount, "f"),
+                    "count": period_counts[(period, currency)],
+                }
+                for (period, currency), amount in sorted(period_totals.items())
             ],
             "matched_count": len(page.record_keys),
             "distinct_transaction_dates": sorted(set(page.record_dates)),

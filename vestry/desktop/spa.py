@@ -4,8 +4,8 @@ Serving the SPA from the same origin as the API keeps HttpOnly session
 cookies, SSE, and WebSockets working exactly like the Vite dev proxy —
 no file:// origin, no CORS, no SameSite exceptions.
 
-Registered after all API routers, so real endpoints always win; any
-other GET falls through to ``index.html`` for BrowserRouter routes.
+Browser document navigations prefer the SPA even when a BrowserRouter path
+collides with an API route. JSON API requests still reach the API router.
 """
 
 from __future__ import annotations
@@ -25,6 +25,18 @@ def mount_spa(app: FastAPI, static_root: Path) -> None:
             "Build it with: cd frontend && npm run build:desktop"
         )
     index_content = index_html.read_text(encoding="utf-8")
+
+    @app.middleware("http")
+    async def prefer_spa_for_browser_navigation(request, call_next):
+        accept = request.headers.get("accept", "").lower()
+        spa_path = request.url.path.lstrip("/")
+        if (
+            request.method in {"GET", "HEAD"}
+            and "text/html" in accept
+            and not _looks_like_asset(spa_path)
+        ):
+            return HTMLResponse(index_content)
+        return await call_next(request)
 
     @app.get("/", include_in_schema=False)
     async def spa_index() -> HTMLResponse:

@@ -3835,6 +3835,10 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .optional()
           .describe('Ledger reporting currency used for current_balance_reporting.'),
         opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+        archived_at: zod
+          .union([zod.string().datetime({}), zod.null()])
+          .optional()
+          .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
         include_net_worth: zod.boolean().describe('Include in net worth'),
         is_system: zod
@@ -4675,6 +4679,10 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .optional()
       .describe('Ledger reporting currency used for current_balance_reporting.'),
     opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+    archived_at: zod
+      .union([zod.string().datetime({}), zod.null()])
+      .optional()
+      .describe('When this account was archived; null for active accounts.'),
     account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
     include_net_worth: zod.boolean().describe('Include in net worth'),
     is_system: zod
@@ -4976,6 +4984,10 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .optional()
               .describe('Ledger reporting currency used for current_balance_reporting.'),
             opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+            archived_at: zod
+              .union([zod.string().datetime({}), zod.null()])
+              .optional()
+              .describe('When this account was archived; null for active accounts.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
             is_system: zod
@@ -5162,8 +5174,11 @@ Returns:
     List of accounts.
  * @summary List Accounts
  */
+export const listAccountsAccountsGetQueryArchivedDefault = false
+
 export const listAccountsAccountsGetQueryParams = zod.object({
   account_type: zod.union([zod.string(), zod.null()]).optional(),
+  archived: zod.boolean().optional(),
 })
 
 export const listAccountsAccountsGetHeader = zod.object({
@@ -5352,6 +5367,10 @@ export const createAccountAccountsPostResponse = zod
               .optional()
               .describe('Ledger reporting currency used for current_balance_reporting.'),
             opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+            archived_at: zod
+              .union([zod.string().datetime({}), zod.null()])
+              .optional()
+              .describe('When this account was archived; null for active accounts.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
             is_system: zod
@@ -5500,6 +5519,422 @@ export const createAccountAccountsPostResponse = zod
     message: zod.string().describe('Status message'),
   })
   .describe('Response schema for account creation.')
+
+/**
+ * Archive an account without deleting its financial history.
+ * @summary Archive Account
+ */
+export const archiveAccountAccountsAccountIdArchivePostParams = zod.object({
+  account_id: zod.string().describe('Ledger account ID'),
+})
+
+export const archiveAccountAccountsAccountIdArchivePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountIsSystemDefault = false
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardIssuerMaxOne = 255
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitMinOne = 0
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardStatementDayMaxOne = 31
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPaymentDueDayMaxOne = 31
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMinOne = 0
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMaxOne = 100
+
+export const archiveAccountAccountsAccountIdArchivePostResponse = zod
+  .object({
+    success: zod.boolean().describe('Whether the operation succeeded'),
+    account: zod
+      .object({
+        id: zod.string().describe('Ledger account ID'),
+        name: zod.string().describe('Account name'),
+        type: zod.string().describe('Primary account type (asset, liability, or credit_card)'),
+        currency_code: zod.string().describe('Currency code'),
+        current_balance: zod
+          .number()
+          .describe(
+            'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
+          ),
+        current_balance_reporting: zod
+          .union([zod.number(), zod.null()])
+          .optional()
+          .describe('Current balance converted to the ledger reporting currency.'),
+        reporting_currency: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Ledger reporting currency used for current_balance_reporting.'),
+        opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+        archived_at: zod
+          .union([zod.string().datetime({}), zod.null()])
+          .optional()
+          .describe('When this account was archived; null for active accounts.'),
+        account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
+        include_net_worth: zod.boolean().describe('Include in net worth'),
+        is_system: zod
+          .boolean()
+          .optional()
+          .describe('Whether this account is managed by a Vestry system workflow'),
+        system_purpose: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('System workflow that owns this account, when applicable'),
+        notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+        card_network: zod
+          .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
+          .describe('Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'),
+        card_last4: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Safe display-only last four digits of the payment card'),
+        credit_card: zod
+          .union([
+            zod.object({
+              issuer: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardIssuerMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              credit_limit: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              statement_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardStatementDayMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              payment_due_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPaymentDueDayMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              autopay_mode: zod
+                .union([
+                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+                  zod.null(),
+                ])
+                .optional(),
+              minimum_payment_rule: zod
+                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
+                .optional(),
+              minimum_payment_fixed_amount: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+              repayment_behavior: zod
+                .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+                .optional(),
+              apr: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMinOne
+                    )
+                    .max(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+              installment_outstanding_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Remaining installment commitments not yet posted into the ledger balance'
+                ),
+              total_exposure_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Combined card exposure = current owed + unposted installment commitments'
+                ),
+              available_credit: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Remaining available credit after current balance and installment commitments'
+                ),
+              utilization_pct: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Credit utilization percentage including installment commitments'),
+              next_statement_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Backend-calculated open-cycle statement amount as of today'),
+              next_statement_new_charges: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Open-cycle net new charges (excludes carryover from prior cycles)'),
+              next_statement_cycle_start: zod
+                .union([zod.string(), zod.null()])
+                .optional()
+                .describe('Inclusive start date for the open statement cycle'),
+              next_statement_cycle_end: zod
+                .union([zod.string(), zod.null()])
+                .optional()
+                .describe('Statement closing date for the open cycle'),
+            }),
+            zod.null(),
+          ])
+          .optional()
+          .describe('Credit-card specific profile metadata and derived indicators'),
+        last_activity_date: zod
+          .union([zod.string().date(), zod.null()])
+          .optional()
+          .describe(
+            'Most recent ledger transaction date where this account is the primary or counterparty account.'
+          ),
+      })
+      .describe('Response schema for account data.'),
+    message: zod.string().describe('Status message'),
+  })
+  .describe('Response schema for account archive and restore operations.')
+
+/**
+ * Restore a previously archived account.
+ * @summary Restore Account
+ */
+export const restoreAccountAccountsAccountIdRestorePostParams = zod.object({
+  account_id: zod.string().describe('Ledger account ID'),
+})
+
+export const restoreAccountAccountsAccountIdRestorePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountIsSystemDefault = false
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardIssuerMaxOne = 255
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitMinOne = 0
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardStatementDayMaxOne = 31
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPaymentDueDayMaxOne = 31
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMinOne = 0
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMaxOne = 100
+
+export const restoreAccountAccountsAccountIdRestorePostResponse = zod
+  .object({
+    success: zod.boolean().describe('Whether the operation succeeded'),
+    account: zod
+      .object({
+        id: zod.string().describe('Ledger account ID'),
+        name: zod.string().describe('Account name'),
+        type: zod.string().describe('Primary account type (asset, liability, or credit_card)'),
+        currency_code: zod.string().describe('Currency code'),
+        current_balance: zod
+          .number()
+          .describe(
+            'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
+          ),
+        current_balance_reporting: zod
+          .union([zod.number(), zod.null()])
+          .optional()
+          .describe('Current balance converted to the ledger reporting currency.'),
+        reporting_currency: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Ledger reporting currency used for current_balance_reporting.'),
+        opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+        archived_at: zod
+          .union([zod.string().datetime({}), zod.null()])
+          .optional()
+          .describe('When this account was archived; null for active accounts.'),
+        account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
+        include_net_worth: zod.boolean().describe('Include in net worth'),
+        is_system: zod
+          .boolean()
+          .optional()
+          .describe('Whether this account is managed by a Vestry system workflow'),
+        system_purpose: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('System workflow that owns this account, when applicable'),
+        notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+        card_network: zod
+          .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
+          .describe('Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'),
+        card_last4: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Safe display-only last four digits of the payment card'),
+        credit_card: zod
+          .union([
+            zod.object({
+              issuer: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardIssuerMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              credit_limit: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              statement_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardStatementDayMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              payment_due_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPaymentDueDayMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              autopay_mode: zod
+                .union([
+                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+                  zod.null(),
+                ])
+                .optional(),
+              minimum_payment_rule: zod
+                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
+                .optional(),
+              minimum_payment_fixed_amount: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+              repayment_behavior: zod
+                .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+                .optional(),
+              apr: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMinOne
+                    )
+                    .max(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+              installment_outstanding_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Remaining installment commitments not yet posted into the ledger balance'
+                ),
+              total_exposure_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Combined card exposure = current owed + unposted installment commitments'
+                ),
+              available_credit: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Remaining available credit after current balance and installment commitments'
+                ),
+              utilization_pct: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Credit utilization percentage including installment commitments'),
+              next_statement_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Backend-calculated open-cycle statement amount as of today'),
+              next_statement_new_charges: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Open-cycle net new charges (excludes carryover from prior cycles)'),
+              next_statement_cycle_start: zod
+                .union([zod.string(), zod.null()])
+                .optional()
+                .describe('Inclusive start date for the open statement cycle'),
+              next_statement_cycle_end: zod
+                .union([zod.string(), zod.null()])
+                .optional()
+                .describe('Statement closing date for the open cycle'),
+            }),
+            zod.null(),
+          ])
+          .optional()
+          .describe('Credit-card specific profile metadata and derived indicators'),
+        last_activity_date: zod
+          .union([zod.string().date(), zod.null()])
+          .optional()
+          .describe(
+            'Most recent ledger transaction date where this account is the primary or counterparty account.'
+          ),
+      })
+      .describe('Response schema for account data.'),
+    message: zod.string().describe('Status message'),
+  })
+  .describe('Response schema for account archive and restore operations.')
 
 /**
  * List all categories.
@@ -9359,6 +9794,27 @@ export const runInstallmentAutoPostInstallmentsAutoPostPostResponse = zod.object
 })
 
 /**
+ * Return stock KPIs at an explicit date boundary for period-aware dashboards.
+ * @summary Quant Position
+ */
+export const quantPositionQuantPositionGetQueryParams = zod.object({
+  as_of: zod.string().date().describe('Inclusive business date for the balance position'),
+})
+
+export const quantPositionQuantPositionGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const quantPositionQuantPositionGetResponse = zod
+  .object({
+    as_of: zod.string().date(),
+    net_worth: zod.number(),
+    liquid_assets: zod.number(),
+    reporting_currency: zod.string(),
+  })
+  .describe('Net-worth and liquid-cash position at one business-date boundary.')
+
+/**
  * Run Quant deep scan analysis directly.
 
 This endpoint bypasses the full agent pipeline and returns
@@ -10565,6 +11021,10 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItem
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemConfidenceMinOne = 0
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemConfidenceMaxOne = 1
 
+export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemPresentationsItemRoundingModeDefault =
+  'ROUND_HALF_EVEN'
+export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemPresentationsDefault =
+  []
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemFingerprintMin = 64
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemFingerprintMax = 64
 
@@ -10638,10 +11098,52 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
                         temporal_scope: zod.union([zod.string().min(1), zod.null()]).optional(),
                         aggregation: zod.union([zod.string().min(1), zod.null()]).optional(),
                         scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        semantic_key: zod
+                          .union([
+                            zod
+                              .object({
+                                metric_id: zod.string().min(1),
+                                entity_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                                period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                                aggregation: zod
+                                  .union([zod.string().min(1), zod.null()])
+                                  .optional(),
+                                scenario_id: zod
+                                  .union([zod.string().min(1), zod.null()])
+                                  .optional(),
+                                canonical_unit: zod.string().min(1),
+                              })
+                              .describe(
+                                'Producer-owned semantic identity, independent from source provenance.'
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
                       })
                       .describe(
                         'Exact quantity identity used for validation and derivation.\n\n``decimal_value`` is deliberately a strict ``Decimal`` and serializes as a\ndecimal string. Binary floats are never accepted as canonical identity.'
                       ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                literal: zod
+                  .union([
+                    zod
+                      .object({
+                        lexical_value: zod.string().min(1),
+                        datatype: zod.enum(['string', 'date', 'datetime', 'boolean', 'identifier']),
+                        semantic_key: zod
+                          .object({
+                            field_id: zod.string().min(1),
+                            entity_id: zod.string().min(1),
+                            period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          })
+                          .describe(
+                            'Producer-owned identity for one exact non-quantity source field.'
+                          ),
+                      })
+                      .describe('Exact typed source value whose lexical form is server-realized.'),
                     zod.null(),
                   ])
                   .optional(),
@@ -10661,6 +11163,41 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
                     zod.null(),
                   ])
                   .optional(),
+                source_authority: zod
+                  .union([
+                    zod.enum([
+                      'current_run_live',
+                      'current_run_derivation',
+                      'user_current_turn',
+                      'historical_profile',
+                      'parametric_unattributed',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                presentations: zod
+                  .array(
+                    zod
+                      .object({
+                        transform_id: zod.string().min(1),
+                        operation: zod.enum(['identity', 'quantize']),
+                        display_decimal: zod.string(),
+                        canonical_unit: zod.string().min(1),
+                        quantum: zod.string(),
+                        rounding_mode: zod
+                          .enum(['ROUND_HALF_EVEN', 'ROUND_HALF_UP', 'ROUND_DOWN'])
+                          .default(
+                            executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemPresentationsItemRoundingModeDefault
+                          ),
+                        notation_scale: zod.string().optional(),
+                      })
+                      .describe(
+                        'One deterministic visible representation of an exact canonical value.'
+                      )
+                  )
+                  .default(
+                    executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemPresentationsDefault
+                  ),
                 fingerprint: zod
                   .string()
                   .min(
@@ -12746,6 +13283,27 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
               display_value: zod.string().min(1),
               locator: zod.string().min(1),
               numeric_value: zod.union([zod.string(), zod.null()]).optional(),
+              literal: zod
+                .union([
+                  zod
+                    .object({
+                      lexical_value: zod.string().min(1),
+                      datatype: zod.enum(['string', 'date', 'datetime', 'boolean', 'identifier']),
+                      semantic_key: zod
+                        .object({
+                          field_id: zod.string().min(1),
+                          entity_id: zod.string().min(1),
+                          period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        })
+                        .describe(
+                          'Producer-owned identity for one exact non-quantity source field.'
+                        ),
+                    })
+                    .describe('Exact typed source value whose lexical form is server-realized.'),
+                  zod.null(),
+                ])
+                .optional(),
               unit: zod.union([zod.string(), zod.null()]).optional(),
               currency: zod.union([zod.string(), zod.null()]).optional(),
               scope: zod.union([zod.string(), zod.null()]).optional(),
@@ -12776,6 +13334,22 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
               scenario_id: zod.union([zod.string(), zod.null()]).optional(),
               per_unit: zod.union([zod.string(), zod.null()]).optional(),
               measure: zod.union([zod.string(), zod.null()]).optional(),
+              metric_id: zod.union([zod.string(), zod.null()]).optional(),
+              entity_id: zod.union([zod.string(), zod.null()]).optional(),
+              period_id: zod.union([zod.string(), zod.null()]).optional(),
+              source_authority: zod
+                .union([
+                  zod.enum([
+                    'current_run_live',
+                    'current_run_derivation',
+                    'user_current_turn',
+                    'historical_profile',
+                    'parametric_unattributed',
+                  ]),
+                  zod.null(),
+                ])
+                .optional(),
+              allowed_display_quantums: zod.array(zod.string()).optional(),
               derivation: zod
                 .union([
                   zod
@@ -12916,6 +13490,27 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
               display_value: zod.string().min(1),
               locator: zod.string().min(1),
               numeric_value: zod.union([zod.string(), zod.null()]).optional(),
+              literal: zod
+                .union([
+                  zod
+                    .object({
+                      lexical_value: zod.string().min(1),
+                      datatype: zod.enum(['string', 'date', 'datetime', 'boolean', 'identifier']),
+                      semantic_key: zod
+                        .object({
+                          field_id: zod.string().min(1),
+                          entity_id: zod.string().min(1),
+                          period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        })
+                        .describe(
+                          'Producer-owned identity for one exact non-quantity source field.'
+                        ),
+                    })
+                    .describe('Exact typed source value whose lexical form is server-realized.'),
+                  zod.null(),
+                ])
+                .optional(),
               unit: zod.union([zod.string(), zod.null()]).optional(),
               currency: zod.union([zod.string(), zod.null()]).optional(),
               scope: zod.union([zod.string(), zod.null()]).optional(),
@@ -12946,6 +13541,22 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
               scenario_id: zod.union([zod.string(), zod.null()]).optional(),
               per_unit: zod.union([zod.string(), zod.null()]).optional(),
               measure: zod.union([zod.string(), zod.null()]).optional(),
+              metric_id: zod.union([zod.string(), zod.null()]).optional(),
+              entity_id: zod.union([zod.string(), zod.null()]).optional(),
+              period_id: zod.union([zod.string(), zod.null()]).optional(),
+              source_authority: zod
+                .union([
+                  zod.enum([
+                    'current_run_live',
+                    'current_run_derivation',
+                    'user_current_turn',
+                    'historical_profile',
+                    'parametric_unattributed',
+                  ]),
+                  zod.null(),
+                ])
+                .optional(),
+              allowed_display_quantums: zod.array(zod.string()).optional(),
               derivation: zod
                 .union([
                   zod
@@ -13093,6 +13704,25 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
           display_value: zod.string().min(1),
           locator: zod.string().min(1),
           numeric_value: zod.union([zod.string(), zod.null()]).optional(),
+          literal: zod
+            .union([
+              zod
+                .object({
+                  lexical_value: zod.string().min(1),
+                  datatype: zod.enum(['string', 'date', 'datetime', 'boolean', 'identifier']),
+                  semantic_key: zod
+                    .object({
+                      field_id: zod.string().min(1),
+                      entity_id: zod.string().min(1),
+                      period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    })
+                    .describe('Producer-owned identity for one exact non-quantity source field.'),
+                })
+                .describe('Exact typed source value whose lexical form is server-realized.'),
+              zod.null(),
+            ])
+            .optional(),
           unit: zod.union([zod.string(), zod.null()]).optional(),
           currency: zod.union([zod.string(), zod.null()]).optional(),
           scope: zod.union([zod.string(), zod.null()]).optional(),
@@ -13123,6 +13753,22 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
           scenario_id: zod.union([zod.string(), zod.null()]).optional(),
           per_unit: zod.union([zod.string(), zod.null()]).optional(),
           measure: zod.union([zod.string(), zod.null()]).optional(),
+          metric_id: zod.union([zod.string(), zod.null()]).optional(),
+          entity_id: zod.union([zod.string(), zod.null()]).optional(),
+          period_id: zod.union([zod.string(), zod.null()]).optional(),
+          source_authority: zod
+            .union([
+              zod.enum([
+                'current_run_live',
+                'current_run_derivation',
+                'user_current_turn',
+                'historical_profile',
+                'parametric_unattributed',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          allowed_display_quantums: zod.array(zod.string()).optional(),
           derivation: zod
             .union([
               zod

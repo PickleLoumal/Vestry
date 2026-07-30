@@ -202,6 +202,45 @@ def test_use_tool_accepts_bare_name_after_versioned_discovery_grant() -> None:
     assert resolved.arguments == {"expense_amount": 1200}
 
 
+def test_use_tool_decodes_one_json_encoded_arguments_object() -> None:
+    target = ToolDef(
+        name="quant_simulate_spending",
+        input_schema={
+            "type": "object",
+            "properties": {"expense_amount": {"type": "number"}},
+            "required": ["expense_amount"],
+            "additionalProperties": False,
+        },
+        handler=_handler,
+        description_builder="Simulate one-off spend affordability.",
+        catalog=ToolCatalogSpec(exposure="searchable"),
+    )
+    registry = ToolRegistry((target,))
+    state = ToolRuntimeState()
+    state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest=target.schema_digest,
+            catalog_revision=registry.catalog_revision,
+            discovered_at_turn=1,
+            source="exact",
+        )
+    )
+
+    resolved = resolve_effective_tool_call(
+        call_id="call-json-envelope",
+        wire_tool_name="use_tool",
+        wire_arguments={
+            "tool_ref": target.tool_ref,
+            "arguments": '{"expense_amount": 1200}',
+        },
+        registry=registry,
+        runtime_state=state,
+    )
+
+    assert resolved.arguments == {"expense_amount": 1200}
+
+
 def test_use_tool_bare_name_still_requires_discovery_grant() -> None:
     target = ToolDef(
         name="quant_simulate_spending",
@@ -263,6 +302,162 @@ def test_direct_tool_outside_durable_admission_is_rejected() -> None:
         )
 
     assert raised.value.code == "capability_not_admitted"
+
+
+def test_schema_directed_normalization_decodes_json_encoded_blocks() -> None:
+    target = ToolDef(
+        name="structured_report",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "blocks": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                }
+            },
+            "required": ["blocks"],
+            "additionalProperties": False,
+        },
+        handler=_handler,
+        catalog=ToolCatalogSpec(contract_version="5"),
+    )
+    encoded_blocks = (
+        '[{"kind":"markdown","template":"private model-authored answer"}]'
+    )
+
+    resolved = resolve_effective_tool_call(
+        call_id="call-normalized-schema",
+        wire_tool_name=target.name,
+        wire_arguments={"blocks": encoded_blocks},
+        registry=ToolRegistry((target,)),
+        runtime_state=ToolRuntimeState(),
+        provider="qwen",
+    )
+
+    assert resolved.arguments == {
+        "blocks": [
+            {
+                "kind": "markdown",
+                "template": "private model-authored answer",
+            }
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    "invalid_model_value",
+    [
+        '[{"kind":"markdown","template":"private model-authored answer"}',
+        '{"kind":"markdown","template":"private model-authored answer"}',
+    ],
+)
+def test_schema_validation_failure_does_not_echo_unrecoverable_model_arguments(
+    invalid_model_value: str,
+) -> None:
+    target = ToolDef(
+        name="structured_report",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "blocks": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                }
+            },
+            "required": ["blocks"],
+            "additionalProperties": False,
+        },
+        handler=_handler,
+        catalog=ToolCatalogSpec(contract_version="5"),
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-invalid-schema",
+            wire_tool_name=target.name,
+            wire_arguments={"blocks": invalid_model_value},
+            registry=ToolRegistry((target,)),
+            runtime_state=ToolRuntimeState(),
+            provider="qwen",
+        )
+
+    error = raised.value
+    output = error.to_output()
+    assert error.code == "schema_validation_failed"
+    assert error.details == {
+        "tool_ref": "structured_report@5",
+        "validation_path": '$["blocks"]',
+        "validation_keyword": "type",
+    }
+    assert output["summary"] == (
+        "Arguments for structured_report@5 do not satisfy the declared "
+        'schema at $["blocks"]: expected type array. Revise that field and retry.'
+    )
+    assert invalid_model_value not in str(output)
+    assert "private model-authored answer" not in str(output)
+    assert "input_schema" not in str(output)
+    assert "ValidationError" not in str(output)
+    assert "pydantic.dev" not in str(output)
+
+
+def test_schema_directed_normalization_recurses_without_scalar_coercion() -> None:
+    target = ToolDef(
+        name="structured_payload",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "payload": {
+                    "type": "object",
+                    "properties": {
+                        "rows": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "count": {"type": "number"},
+                                },
+                                "required": ["count"],
+                                "additionalProperties": False,
+                            },
+                        }
+                    },
+                    "required": ["rows"],
+                    "additionalProperties": False,
+                }
+            },
+            "required": ["payload"],
+            "additionalProperties": False,
+        },
+        handler=_handler,
+    )
+
+    resolved = resolve_effective_tool_call(
+        call_id="call-nested-normalization",
+        wire_tool_name=target.name,
+        wire_arguments={
+            "payload": '{"rows":[{"count":2}]}',
+        },
+        registry=ToolRegistry((target,)),
+        runtime_state=ToolRuntimeState(),
+    )
+
+    assert resolved.arguments == {"payload": {"rows": [{"count": 2}]}}
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-no-scalar-coercion",
+            wire_tool_name=target.name,
+            wire_arguments={
+                "payload": '{"rows":[{"count":"2"}]}',
+            },
+            registry=ToolRegistry((target,)),
+            runtime_state=ToolRuntimeState(),
+        )
+
+    assert raised.value.code == "schema_validation_failed"
+    assert raised.value.details["validation_path"] == (
+        '$["payload"]["rows"][0]["count"]'
+    )
 
 
 @pytest.mark.parametrize(

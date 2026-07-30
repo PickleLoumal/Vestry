@@ -1,6 +1,12 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
 import { z } from 'zod'
+import type { CanonicalLiteral as GeneratedCanonicalLiteral } from './generated/model/canonicalLiteral'
+import type { CanonicalQuantity as GeneratedCanonicalQuantity } from './generated/model/canonicalQuantity'
+import type { EvidenceItem as GeneratedEvidenceItem } from './generated/model/evidenceItem'
+import type { LiteralSemanticKey as GeneratedLiteralSemanticKey } from './generated/model/literalSemanticKey'
+import type { QuantityPresentationTransform as GeneratedQuantityPresentationTransform } from './generated/model/quantityPresentationTransform'
+import type { QuantitySemanticKey as GeneratedQuantitySemanticKey } from './generated/model/quantitySemanticKey'
 
 const Id = z.string().trim().min(1)
 const Hash = z.string().regex(/^[a-f0-9]{64}$/)
@@ -23,34 +29,94 @@ const JsonValueSchema: z.ZodType<unknown> = z.lazy(() =>
 
 export const TextMarkSchema = z.enum(['strong', 'emphasis', 'code', 'strikethrough'])
 
-export const CanonicalQuantitySchema = z
-  .object({
-    decimal_value: DecimalString,
-    dimension: z.enum([
-      'currency',
-      'duration',
-      'percentage',
-      'ratio',
-      'rate',
-      'count',
-      'scalar',
-      'shares',
-    ]),
-    canonical_unit: Id,
-    currency: z
-      .string()
-      .length(3)
-      .regex(/^[A-Z]{3}$/)
-      .nullable()
-      .optional()
-      .default(null),
-    per_unit: OptionalNullableId,
-    measure: OptionalNullableId,
-    entity_scope: OptionalNullableId,
-    temporal_scope: OptionalNullableId,
-    aggregation: OptionalNullableId,
-    scenario_id: OptionalNullableId,
+const QuantitySemanticKeyShape = {
+  metric_id: Id,
+  entity_id: OptionalNullableId,
+  period_id: OptionalNullableId,
+  aggregation: OptionalNullableId,
+  scenario_id: OptionalNullableId,
+  canonical_unit: Id,
+} satisfies Record<keyof GeneratedQuantitySemanticKey, z.ZodTypeAny>
+
+export const QuantitySemanticKeySchema = z.object(QuantitySemanticKeyShape).strict()
+
+const QuantityPresentationTransformShape = {
+  transform_id: Id,
+  operation: z.enum(['identity', 'quantize']),
+  display_decimal: DecimalString,
+  canonical_unit: Id,
+  quantum: DecimalString,
+  rounding_mode: z.enum(['ROUND_HALF_EVEN', 'ROUND_HALF_UP', 'ROUND_DOWN']),
+  notation_scale: DecimalString,
+} satisfies Record<keyof GeneratedQuantityPresentationTransform, z.ZodTypeAny>
+
+export const QuantityPresentationTransformSchema = z
+  .object(QuantityPresentationTransformShape)
+  .strict()
+
+const LiteralSemanticKeyShape = {
+  field_id: Id,
+  entity_id: Id,
+  period_id: OptionalNullableId,
+  scenario_id: OptionalNullableId,
+} satisfies Record<keyof GeneratedLiteralSemanticKey, z.ZodTypeAny>
+
+export const LiteralSemanticKeySchema = z.object(LiteralSemanticKeyShape).strict()
+
+const CanonicalLiteralShape = {
+  lexical_value: Id,
+  datatype: z.enum(['string', 'date', 'datetime', 'boolean', 'identifier']),
+  semantic_key: LiteralSemanticKeySchema,
+} satisfies Record<keyof GeneratedCanonicalLiteral, z.ZodTypeAny>
+
+export const CanonicalLiteralSchema = z
+  .object(CanonicalLiteralShape)
+  .strict()
+  .superRefine((literal, ctx) => {
+    if (
+      literal.datatype === 'boolean' &&
+      literal.lexical_value !== 'true' &&
+      literal.lexical_value !== 'false'
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['lexical_value'],
+        message: "Boolean literals must be 'true' or 'false'",
+      })
+    }
   })
+
+const CanonicalQuantityShape = {
+  decimal_value: DecimalString,
+  dimension: z.enum([
+    'currency',
+    'duration',
+    'percentage',
+    'ratio',
+    'rate',
+    'count',
+    'scalar',
+    'shares',
+  ]),
+  canonical_unit: Id,
+  currency: z
+    .string()
+    .length(3)
+    .regex(/^[A-Z]{3}$/)
+    .nullable()
+    .optional()
+    .default(null),
+  per_unit: OptionalNullableId,
+  measure: OptionalNullableId,
+  entity_scope: OptionalNullableId,
+  temporal_scope: OptionalNullableId,
+  aggregation: OptionalNullableId,
+  scenario_id: OptionalNullableId,
+  semantic_key: QuantitySemanticKeySchema.nullable().optional().default(null),
+} satisfies Record<keyof GeneratedCanonicalQuantity, z.ZodTypeAny>
+
+export const CanonicalQuantitySchema = z
+  .object(CanonicalQuantityShape)
   .strict()
   .superRefine((quantity, ctx) => {
     if (quantity.dimension === 'currency' && quantity.currency === null) {
@@ -82,26 +148,68 @@ export const SourceRecordSchema = z
   })
   .strict()
 
+const EvidenceItemShape = {
+  evidence_id: Id,
+  origin_run_id: Id,
+  origin_call_id: Id,
+  tool_name: Id,
+  source: z.enum(['quant', 'calc', 'scout', 'ledger', 'web', 'user']),
+  kind: z.enum(['fact', 'quote', 'observation', 'calculation']),
+  label: Id,
+  display_value: Id,
+  quantity: CanonicalQuantitySchema.nullable().optional().default(null),
+  literal: CanonicalLiteralSchema.nullable().optional().default(null),
+  source_revision: Id,
+  locator: Id,
+  captured_at: OptionalNullableString,
+  confidence: Confidence.nullable().optional().default(null),
+  source_authority: z
+    .enum([
+      'current_run_live',
+      'current_run_derivation',
+      'user_current_turn',
+      'historical_profile',
+      'parametric_unattributed',
+    ])
+    .nullable()
+    .optional()
+    .default(null),
+  presentations: z.array(QuantityPresentationTransformSchema).optional().default([]),
+  fingerprint: Hash,
+  source_span_ids: z.array(Id).min(1),
+  metadata: z.record(JsonValueSchema),
+} satisfies Record<keyof GeneratedEvidenceItem, z.ZodTypeAny>
+
+export const EVIDENCE_WIRE_KEYS_BY_SCHEMA = Object.freeze({
+  CanonicalLiteral: Object.freeze(Object.keys(CanonicalLiteralShape).sort()),
+  CanonicalQuantity: Object.freeze(Object.keys(CanonicalQuantityShape).sort()),
+  EvidenceItem: Object.freeze(Object.keys(EvidenceItemShape).sort()),
+  LiteralSemanticKey: Object.freeze(Object.keys(LiteralSemanticKeyShape).sort()),
+  QuantityPresentationTransform: Object.freeze(
+    Object.keys(QuantityPresentationTransformShape).sort()
+  ),
+  QuantitySemanticKey: Object.freeze(Object.keys(QuantitySemanticKeyShape).sort()),
+})
+
 export const EvidenceItemSchema = z
-  .object({
-    evidence_id: Id,
-    origin_run_id: Id,
-    origin_call_id: Id,
-    tool_name: Id,
-    source: z.enum(['quant', 'calc', 'scout', 'ledger', 'web', 'user']),
-    kind: z.enum(['fact', 'quote', 'observation', 'calculation']),
-    label: Id,
-    display_value: Id,
-    quantity: CanonicalQuantitySchema.nullable().optional().default(null),
-    source_revision: Id,
-    locator: Id,
-    captured_at: OptionalNullableString,
-    confidence: Confidence.nullable().optional().default(null),
-    fingerprint: Hash,
-    source_span_ids: z.array(Id).min(1),
-    metadata: z.record(JsonValueSchema),
-  })
+  .object(EvidenceItemShape)
   .strict()
+  .superRefine((evidence, ctx) => {
+    if (evidence.quantity !== null && evidence.literal !== null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['literal'],
+        message: 'Evidence cannot contain both a quantity and a literal',
+      })
+    }
+    if (evidence.literal !== null && evidence.display_value !== evidence.literal.lexical_value) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['display_value'],
+        message: 'Literal evidence display_value must equal its canonical lexical_value',
+      })
+    }
+  })
 
 export const TextEvidenceSpanSchema = z
   .object({
@@ -474,6 +582,10 @@ export const AttributionGraphSnapshotSchema = z
   .strict()
 
 export type CanonicalQuantity = z.infer<typeof CanonicalQuantitySchema>
+export type QuantitySemanticKey = z.infer<typeof QuantitySemanticKeySchema>
+export type QuantityPresentationTransform = z.infer<typeof QuantityPresentationTransformSchema>
+export type LiteralSemanticKey = z.infer<typeof LiteralSemanticKeySchema>
+export type CanonicalLiteral = z.infer<typeof CanonicalLiteralSchema>
 export type SourceRecord = z.infer<typeof SourceRecordSchema>
 export type EvidenceItem = z.infer<typeof EvidenceItemSchema>
 export type EvidenceSpan = z.infer<typeof EvidenceSpanSchema>
@@ -488,11 +600,7 @@ export type AttributedAnswer = {
   attribution: AttributionGraphSnapshot
 }
 
-export const AttributedAnswerSchema: z.ZodType<
-  AttributedAnswer,
-  z.ZodTypeDef,
-  unknown
-> = z
+export const AttributedAnswerSchema: z.ZodType<AttributedAnswer, z.ZodTypeDef, unknown> = z
   .object({ document: AnswerDocumentSchema, attribution: AttributionGraphSnapshotSchema })
   .strict()
   .superRefine((answer, ctx) => validateClosure(answer, ctx))

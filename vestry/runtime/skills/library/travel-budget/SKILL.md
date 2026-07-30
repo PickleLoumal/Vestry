@@ -160,7 +160,7 @@ When the user asks for a **single recommended budget figure** (e.g. "给我一�
    - Moderate: `1.0 × avg_monthly_expense`
    - Generous: `1.5 × avg_monthly_expense`
    Convert to the trip currency via `market_fx_rates` if needed.
-3. **Invoke searchable `quant_simulate_spending`** — first `tool_search` with `exact: "quant_simulate_spending"`, then `use_tool` with the returned versioned `tool_ref`. Its `arguments` must supply the candidate's exact numeric amount as `expense_amount` and exact currency code as `expense_currency` — for the user's original budget and each destination `minimum` / `economy` / `comfortable` candidate that will be compared. Each invocation yields distinct evidence for `Proposed Spend` (the candidate itself), `Emergency Coverage (Post-Spend)`, `Net-Burn Runway (Post-Spend)`, `Recovery Months To Restore Spend`, `Concentration Ratio`, and its risk assessment. **Each candidate produces its own evidence items and current-turn aliases.** Never reuse an alias from another candidate merely because the displayed value looks similar. Never pass bare `quant_simulate_spending` as `use_tool.tool_ref`.
+3. **Invoke searchable `quant_simulate_spending`** — first `tool_search` with `exact: "quant_simulate_spending"`, then `use_tool` with the returned versioned `tool_ref`. Its `arguments` must supply the candidate's exact numeric amount as `expense_amount` and exact currency code as `expense_currency` — for the user's original budget and each destination `minimum` / `economy` / `comfortable` candidate that will be compared. Each invocation yields distinct evidence for `Proposed Spend` (the candidate itself), `Emergency Coverage (Post-Spend)`, `Net-Burn Runway (Post-Spend)`, `Recovery Months To Restore Spend`, `Concentration Ratio`, and its risk assessment. **Each candidate produces its own evidence items and current-turn refs.** Never reuse a ref from another candidate merely because the displayed value looks similar. Never pass bare `quant_simulate_spending` as `use_tool.tool_ref`.
 4. **Pick the recommended number** as the smallest destination-realistic scenario that also fits the user's tolerated financial band. Default: `Emergency Coverage (Post-Spend) ≥ 3 months`, `Net-Burn Runway (Post-Spend)` is not rapidly depleting, and `recommendation` is not "紧急" / "高风险". If the user's stated budget is below the destination `minimum`, say it is not enough before discussing affordability. If all realistic candidates land in `High risk`, recommend delay or a cheaper destination.
 5. **Render the recommendation** with the exact `Proposed Spend` canonical
    display value returned by the chosen simulation call, with the chosen
@@ -190,7 +190,7 @@ candidates as scenarios and ask the user which band they accept.
 3. **Destination cost evidence** — rough `minimum` / `economy` /
    `comfortable` budget bands, confidence, sources, and missing gaps; render
    exact canonical tool values with their scenario scope and cite qualitative
-   claims with exact current-turn evidence aliases when evidence is emitted.
+   claims with exact current-turn evidence refs when evidence is emitted.
 4. **Scenario comparison** — user budget plus destination `minimum` / `economy` / `comfortable`; render budgets and post-spend evidence, and cite the comparison claim's joint support.
 5. **Financial impact** — liquidity, runway, spend concentration, and threshold breaches.
 6. **Recovery plan** — months to restore buffer/runway and debt payoff timeline when relevant.

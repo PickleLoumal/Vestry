@@ -8,6 +8,7 @@
 import type { EvidenceObservationSource } from './evidenceObservationSource'
 import type { EvidenceObservationKind } from './evidenceObservationKind'
 import type { EvidenceObservationNumericValue } from './evidenceObservationNumericValue'
+import type { EvidenceObservationLiteral } from './evidenceObservationLiteral'
 import type { EvidenceObservationUnit } from './evidenceObservationUnit'
 import type { EvidenceObservationCurrency } from './evidenceObservationCurrency'
 import type { EvidenceObservationScope } from './evidenceObservationScope'
@@ -26,6 +27,10 @@ import type { EvidenceObservationAggregation } from './evidenceObservationAggreg
 import type { EvidenceObservationScenarioId } from './evidenceObservationScenarioId'
 import type { EvidenceObservationPerUnit } from './evidenceObservationPerUnit'
 import type { EvidenceObservationMeasure } from './evidenceObservationMeasure'
+import type { EvidenceObservationMetricId } from './evidenceObservationMetricId'
+import type { EvidenceObservationEntityId } from './evidenceObservationEntityId'
+import type { EvidenceObservationPeriodId } from './evidenceObservationPeriodId'
+import type { EvidenceObservationSourceAuthority } from './evidenceObservationSourceAuthority'
 import type { EvidenceObservationDerivation } from './evidenceObservationDerivation'
 import type { EvidenceObservationUnresolvedDerivation } from './evidenceObservationUnresolvedDerivation'
 
@@ -42,6 +47,7 @@ export interface EvidenceObservation {
   /** @minLength 1 */
   locator: string
   numeric_value?: EvidenceObservationNumericValue
+  literal?: EvidenceObservationLiteral
   unit?: EvidenceObservationUnit
   currency?: EvidenceObservationCurrency
   scope?: EvidenceObservationScope
@@ -60,6 +66,11 @@ export interface EvidenceObservation {
   scenario_id?: EvidenceObservationScenarioId
   per_unit?: EvidenceObservationPerUnit
   measure?: EvidenceObservationMeasure
+  metric_id?: EvidenceObservationMetricId
+  entity_id?: EvidenceObservationEntityId
+  period_id?: EvidenceObservationPeriodId
+  source_authority?: EvidenceObservationSourceAuthority
+  allowed_display_quantums?: string[]
   derivation?: EvidenceObservationDerivation
   unresolved_derivation?: EvidenceObservationUnresolvedDerivation
 }

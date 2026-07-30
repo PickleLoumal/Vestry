@@ -425,6 +425,63 @@ class _PendingPermissionCoordinator:
 
 
 @pytest.mark.asyncio
+async def test_interrupt_terminates_orphaned_permission_run() -> None:
+    run_id = "run-orphaned-permission"
+    call_id = "call-orphaned-permission"
+    store = _FakeStore()
+    store.running_ids = [run_id]
+    await store.append_batch(
+        run_id=run_id,
+        session_id="session-orphaned-permission",
+        user_id="dev-token",
+        events=[
+            RunStartedEvent(
+                run_id=run_id,
+                sequence=0,
+                input="Help me allocate my budget.",
+                thread_id="session-orphaned-permission",
+            ),
+            ToolPermissionRequestEvent(
+                run_id=run_id,
+                sequence=1,
+                call_id=call_id,
+                tool_name="ask_user_question",
+                arguments={},
+                reason="User input is required.",
+            ),
+        ],
+    )
+    coordinator = _FakeContinuationCoordinator(
+        run_id=run_id,
+        durable_states=(
+            DurableToolContinuationState(
+                call_id=call_id,
+                run_id=run_id,
+                status="pending",
+                recoverable=False,
+            ),
+        ),
+    )
+    intent_store = _FakeContinuationIntentStore()
+    actor = SessionActor(
+        "session-orphaned-permission",
+        owner_user_id="dev-token",
+        coordinator=coordinator,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=intent_store,  # type: ignore[arg-type]
+    )
+
+    await actor._interrupt()
+
+    terminal = store.batches[-1][2][-1]
+    assert isinstance(terminal, RunFailedEvent)
+    assert terminal.error.code == "TURN_ABORTED"
+    assert terminal.error.details == {"reason": "interrupted"}
+    assert intent_store.abandoned == [(run_id, None)]
+    assert [call["call_id"] for call in coordinator.repair_calls] == [call_id]
+
+
+@pytest.mark.asyncio
 async def test_busy_session_rejects_the_second_ws_turn_without_leaking_latency_trace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

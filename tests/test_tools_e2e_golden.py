@@ -268,7 +268,6 @@ async def test_quant_eval_formula_end_to_end() -> None:
             "net_worth": {"value": 100, "evidence_alias": "e_22222222222222222222"},
             "percent_scale": {
                 "value": 100,
-                "dimension": "scalar",
                 "provenance": "unit_conversion",
                 "conversion": "ratio_to_percentage",
             },

@@ -11,6 +11,7 @@ Architecture Note:
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -27,11 +28,46 @@ from vestry.presentation.dependencies import (
     get_quant_agent,
 )
 from vestry.presentation.fx_errors import missing_fx_http_exception
-from vestry.presentation.schemas.quant import QuantDeepScanRequest
+from vestry.presentation.schemas.quant import (
+    QuantDeepScanRequest,
+    QuantPositionResponse,
+)
 
 logger = get_logger(__name__)
 
 router = APIRouter()
+
+
+@router.get(
+    "/position",
+    response_model=QuantPositionResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def quant_position(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    as_of: date = Query(..., description="Inclusive business date for the balance position"),
+) -> QuantPositionResponse:
+    """Return stock KPIs at an explicit date boundary for period-aware dashboards."""
+    repo = LedgerAnalyticsRepository(owner_user_id=current_user.actor)
+    try:
+        position = await repo.get_net_worth(as_of=as_of)
+        structure = position.get("financial_structure") or {}
+        return QuantPositionResponse(
+            as_of=as_of,
+            net_worth=float(position["net_worth"]),
+            liquid_assets=float(structure.get("liquid_assets", 0.0)),
+            reporting_currency=str(position["reporting_currency"]),
+        )
+    except MissingFxRatesError as exc:
+        raise missing_fx_http_exception(exc) from exc
+    except Exception as exc:
+        logger.exception(
+            "quant_position_error",
+            as_of=as_of.isoformat(),
+            error=str(exc),
+            error_type=type(exc).__name__,
+        )
+        raise HTTPException(status_code=500, detail="Failed to fetch quant position") from exc
 
 
 @router.post(

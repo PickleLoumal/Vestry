@@ -33,11 +33,18 @@ def _materialize_model_evidence(
     )
     snapshot = run.freeze()
     items = {item.evidence_id: item for item in snapshot.evidence}
+    refs = {
+        handle.evidence_id: f"v{position}"
+        for position, handle in enumerate(snapshot.handles, start=1)
+    }
     materialized = dict(output)
     materialized["evidence"] = [
-        MaterializedToolEvidence(
-            handle=handle, item=items[handle.evidence_id]
-        ).model_dump(mode="json")
+        {
+            **MaterializedToolEvidence(
+                handle=handle, item=items[handle.evidence_id]
+            ).model_dump(mode="json"),
+            "model_ref": refs[handle.evidence_id],
+        }
         for handle in handles
     ]
     return materialized
@@ -120,6 +127,7 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
         },
         "evidence": [
             {
+                "model_ref": "v1",
                 "handle": {"alias": "e_aaaaaaaaaaaaaaaaaaaa"},
                 "item": {
                     "evidence_id": "ev_run_aaaaaaaaaaaaaaaaaaaa",
@@ -152,7 +160,7 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
     assert "report" not in result
     assert result["evidence"] == [
         {
-            "alias": "e_aaaaaaaaaaaaaaaaaaaa",
+            "ref": "v1",
             "label": "Liquid Assets",
             "display_value": "HKD 163,850",
             "kind": None,
@@ -207,7 +215,8 @@ def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
 
     catalog = _format_evidence_catalog(run.freeze())
 
-    assert handle.alias in catalog
+    assert "v1" in catalog
+    assert handle.alias not in catalog
     assert "field=inflow.gross" in catalog
     assert "time=2032-07" in catalog
     assert "entity=Fable Harbor" in catalog
@@ -256,6 +265,7 @@ def test_prepare_tool_result_persist_evidence_only_no_bare_number_leak(
         },
         "evidence": [
             {
+                "model_ref": "v1",
                 "handle": {"alias": "e_aaaaaaaaaaaaaaaaaaaa"},
                 "item": {
                     "evidence_id": "ev_run_aaaaaaaaaaaaaaaaaaaa",
@@ -435,6 +445,7 @@ def test_formula_projection_exposes_results_and_failures_without_fetching() -> N
             ],
             "evidence": [
                 {
+                    "model_ref": "v1",
                     "handle": {
                         "alias": "e_11111111111111111111",
                         "display_value": "HKD 2,500.00",
@@ -456,7 +467,7 @@ def test_formula_projection_exposes_results_and_failures_without_fetching() -> N
     )
     assert projected["evidence"] == [
         {
-            "alias": "e_11111111111111111111",
+            "ref": "v1",
             "label": "remaining",
             "value": "HKD 2,500.00",
             "field": "results.0.computed",
@@ -636,7 +647,7 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
         "allocated_amount",
     }
     assert prepared.model_output["scope"]["source_revision"] == "revision-test"
-    assert prepared.model_output["totals"]["budget"]["alias"].startswith("e_")
+    assert prepared.model_output["totals"]["budget"]["ref"].startswith("v")
     assert prepared.model_output["categories"] == [
         {
             "category_id": "cat-shopping",
@@ -861,7 +872,7 @@ def test_budget_diagnostics_projection_groups_categories_and_defers_months() -> 
     )
     assert len(grouped["categories"]) == 24
     assert "monthly" not in grouped["categories"][0]
-    assert grouped["categories"][0]["classification"]["alias"].startswith("e_")
+    assert grouped["categories"][0]["classification"]["ref"].startswith("v")
     assert set(grouped["categories"][0]["metrics"]) == {
         "average",
         "p75",

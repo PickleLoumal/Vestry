@@ -670,10 +670,18 @@ def _rollout_response_items(
             and _output_exposes_evidence_alias(item.output)
             for item in run.items
         )
+        exposes_run_local_refs = any(
+            isinstance(item, ModelFunctionCallOutputItem)
+            and _output_exposes_run_local_evidence_ref(item.output)
+            for item in run.items
+        )
         retain_tools = wants_tools and (
-            not exposes_aliases
-            or assume_alias_frontiers
-            or run.run_id in frontier_run_ids
+            not exposes_run_local_refs
+            and (
+                not exposes_aliases
+                or assume_alias_frontiers
+                or run.run_id in frontier_run_ids
+            )
         )
         if retain_tools and run.has_valid_tool_rollout:
             suffix.extend(run.items)
@@ -683,10 +691,17 @@ def _rollout_response_items(
 
 
 _EVIDENCE_ALIAS_RE = re.compile(r"\be_[a-f0-9]{20}\b")
+_RUN_LOCAL_EVIDENCE_REF_RE = re.compile(
+    r'"(?:ref|refs)"\s*:\s*(?:"v[1-9][0-9]*"|\[\s*"v[1-9][0-9]*")'
+)
 
 
 def _output_exposes_evidence_alias(output: str) -> bool:
     return _EVIDENCE_ALIAS_RE.search(output) is not None
+
+
+def _output_exposes_run_local_evidence_ref(output: str) -> bool:
+    return _RUN_LOCAL_EVIDENCE_REF_RE.search(output) is not None
 
 
 def _without_unbound_alias_tool_pairs(

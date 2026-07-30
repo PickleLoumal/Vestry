@@ -5,7 +5,37 @@ import re
 import subprocess
 from pathlib import Path
 
+from vestry.attribution.contracts import (
+    CanonicalLiteral,
+    CanonicalQuantity,
+    EvidenceItem,
+    LiteralSemanticKey,
+    QuantityPresentationTransform,
+    QuantitySemanticKey,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_attribution_evidence_openapi_matches_backend_wire_contract() -> None:
+    openapi = json.loads(
+        (ROOT / "frontend/src/shared/api/openapi.json").read_text(encoding="utf-8")
+    )
+    evidence_models = (
+        CanonicalLiteral,
+        CanonicalQuantity,
+        EvidenceItem,
+        LiteralSemanticKey,
+        QuantityPresentationTransform,
+        QuantitySemanticKey,
+    )
+
+    for model in evidence_models:
+        backend_properties = model.model_json_schema(by_alias=True)["properties"]
+        openapi_properties = openapi["components"]["schemas"][model.__name__][
+            "properties"
+        ]
+        assert set(openapi_properties) == set(backend_properties), model.__name__
 
 
 def test_runtime_bytecode_pruner_removes_generated_files_and_cache_dirs(
@@ -517,6 +547,10 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert 'SUPABASE_URL="$SMOKE_SUPABASE_URL"' in smoke_script
     assert '-X POST "http://127.0.0.1:${smoke_port}/auth/session"' in smoke_script
     assert '"http://127.0.0.1:${smoke_port}/auth/me"' in smoke_script
+    assert ".capabilities.curated_memory == true" in smoke_script
+    assert ".capabilities.dream_profile == true" in smoke_script
+    assert '"http://127.0.0.1:${smoke_port}/memory/dream/profile"' in smoke_script
+    assert '"http://127.0.0.1:${smoke_port}/memory/curated"' in smoke_script
     assert '"http://127.0.0.1:${smoke_port}/ledgers"' in smoke_script
     assert 'name: "Vestry packaged smoke cash"' in smoke_script
     account_write = smoke_script.split(

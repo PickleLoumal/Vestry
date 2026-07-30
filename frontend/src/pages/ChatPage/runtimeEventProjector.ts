@@ -6,6 +6,7 @@ import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   proposalGroupFromToolOutput,
   runtimeEventToThinkingTimeline,
+  safeRuntimeToolResultDisplay,
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
   upsertProposalGroups,
@@ -401,7 +402,10 @@ export const projectRuntimeEvent = (
     if (event.event !== 'tool_call' && event.event !== 'tool_result') {
       return null
     }
-    const display = normalizeToolDisplay(event.display)
+    const display =
+      event.event === 'tool_result'
+        ? safeRuntimeToolResultDisplay(event)
+        : normalizeToolDisplay(event.display)
     if (display?.interaction_kind === 'question' || display?.hidden === true) {
       return null
     }

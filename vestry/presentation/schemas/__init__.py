@@ -28,6 +28,7 @@ See Also:
 """
 
 from vestry.presentation.schemas.accounts import (
+    AccountArchiveResponse,
     AccountCreateRequest,
     AccountCreateResponse,
     AccountDeleteResponse,
@@ -139,6 +140,7 @@ from vestry.presentation.schemas.transactions import (
 )
 
 __all__ = [
+    "AccountArchiveResponse",
     "AccountCreateRequest",
     "AccountCreateResponse",
     "AccountDeleteResponse",

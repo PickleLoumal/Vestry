@@ -26,10 +26,184 @@ import type {
   HTTPValidationError,
   QuantCategoryMatrixQuantCategoryMatrixGetParams,
   QuantDeepScanRequest,
+  QuantPositionQuantPositionGetParams,
+  QuantPositionResponse,
   QuantReport,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
+
+/**
+ * Return stock KPIs at an explicit date boundary for period-aware dashboards.
+ * @summary Quant Position
+ */
+export type quantPositionQuantPositionGetResponse200 = {
+  data: QuantPositionResponse
+  status: 200
+}
+
+export type quantPositionQuantPositionGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type quantPositionQuantPositionGetResponseSuccess =
+  quantPositionQuantPositionGetResponse200 & {
+    headers: Headers
+  }
+export type quantPositionQuantPositionGetResponseError =
+  quantPositionQuantPositionGetResponse422 & {
+    headers: Headers
+  }
+
+export type quantPositionQuantPositionGetResponse =
+  | quantPositionQuantPositionGetResponseSuccess
+  | quantPositionQuantPositionGetResponseError
+
+export const getQuantPositionQuantPositionGetUrl = (
+  params: QuantPositionQuantPositionGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0 ? `/quant/position?${stringifiedParams}` : `/quant/position`
+}
+
+export const quantPositionQuantPositionGet = async (
+  params: QuantPositionQuantPositionGetParams,
+  options?: RequestInit
+): Promise<quantPositionQuantPositionGetResponse> => {
+  return customFetch<quantPositionQuantPositionGetResponse>(
+    getQuantPositionQuantPositionGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getQuantPositionQuantPositionGetQueryKey = (
+  params?: QuantPositionQuantPositionGetParams
+) => {
+  return [`/quant/position`, ...(params ? [params] : [])] as const
+}
+
+export const getQuantPositionQuantPositionGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof quantPositionQuantPositionGet>>,
+  TError = HTTPValidationError,
+>(
+  params: QuantPositionQuantPositionGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof quantPositionQuantPositionGet>>, TError, TData>
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getQuantPositionQuantPositionGetQueryKey(params)
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof quantPositionQuantPositionGet>>> = ({
+    signal,
+  }) => quantPositionQuantPositionGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof quantPositionQuantPositionGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type QuantPositionQuantPositionGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof quantPositionQuantPositionGet>>
+>
+export type QuantPositionQuantPositionGetQueryError = HTTPValidationError
+
+export function useQuantPositionQuantPositionGet<
+  TData = Awaited<ReturnType<typeof quantPositionQuantPositionGet>>,
+  TError = HTTPValidationError,
+>(
+  params: QuantPositionQuantPositionGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof quantPositionQuantPositionGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof quantPositionQuantPositionGet>>,
+          TError,
+          Awaited<ReturnType<typeof quantPositionQuantPositionGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useQuantPositionQuantPositionGet<
+  TData = Awaited<ReturnType<typeof quantPositionQuantPositionGet>>,
+  TError = HTTPValidationError,
+>(
+  params: QuantPositionQuantPositionGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof quantPositionQuantPositionGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof quantPositionQuantPositionGet>>,
+          TError,
+          Awaited<ReturnType<typeof quantPositionQuantPositionGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useQuantPositionQuantPositionGet<
+  TData = Awaited<ReturnType<typeof quantPositionQuantPositionGet>>,
+  TError = HTTPValidationError,
+>(
+  params: QuantPositionQuantPositionGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof quantPositionQuantPositionGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Quant Position
+ */
+
+export function useQuantPositionQuantPositionGet<
+  TData = Awaited<ReturnType<typeof quantPositionQuantPositionGet>>,
+  TError = HTTPValidationError,
+>(
+  params: QuantPositionQuantPositionGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof quantPositionQuantPositionGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getQuantPositionQuantPositionGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
 
 /**
  * Run Quant deep scan analysis directly.

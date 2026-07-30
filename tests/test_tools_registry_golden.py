@@ -109,7 +109,7 @@ def _canonical(obj) -> str:
 
 def test_tools_registry_matches_golden():
     actual = _canonical(_serialize(_build_registry()))
-    expected = _GOLDEN.read_text(encoding="utf-8")
+    expected = _GOLDEN.read_text(encoding="utf-8").rstrip("\n")
     assert actual == expected
 
 

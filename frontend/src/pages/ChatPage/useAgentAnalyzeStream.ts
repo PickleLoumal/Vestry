@@ -94,14 +94,15 @@ export function useAgentAnalyzeStream({
   const interruptActiveRun = useCallback(
     (options: InterruptActiveStreamOptions = {}) => {
       const meta = store.peekActiveRun(sessionId)
-      if (!meta) {
+      if (!meta && !store.getSnapshot(sessionId).isProcessing) {
         return
       }
       sendInterrupt()
-      const shouldRestore = options.restorePromptIfNoThinking && !meta.hasStartedThinking
+      const shouldRestore =
+        meta !== null && options.restorePromptIfNoThinking && !meta.hasStartedThinking
       const removeLoadingMessage = options.removeLoadingMessage || shouldRestore
       store.cancelActiveRun(sessionId, { removeLoadingMessage })
-      if (shouldRestore && meta.submittedPrompt !== undefined) {
+      if (shouldRestore && meta?.submittedPrompt !== undefined) {
         setInput(meta.submittedPrompt)
         setMentions(meta.submittedMentions ?? [])
       }

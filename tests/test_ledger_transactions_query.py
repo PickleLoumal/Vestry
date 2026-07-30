@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from copy import deepcopy
 from datetime import date
 from decimal import Decimal
@@ -9,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from vestry.agents.guardian.agent import GuardianAgent
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.ledger_transaction_query_contract import (
     LedgerTransactionQueryArgumentError,
@@ -17,6 +19,7 @@ from vestry.application.services.ledger_transaction_query_contract import (
 from vestry.attribution import AnswerAttributor
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
+from vestry.attribution.references import EvidenceRecordIndex
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint
 from vestry.attribution.source_snapshot import ToolResultSnapshot
@@ -31,6 +34,7 @@ from vestry.orchestrator.tools import _attach_evidence, create_all_tools
 from vestry.orchestrator.tools.model_projection import (
     project_transactions_query_for_model,
 )
+from vestry.runtime.loop.evidence_catalog import format_evidence_catalog
 
 
 def _transaction(
@@ -230,12 +234,73 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
         for item in enriched["evidence"]
         if item["locator"] == "items.2.amount"
     )
+    transport_description = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "items.2.description"
+    )
+    transport_date = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "items.2.transaction_date"
+    )
     assert count["quantity"]["decimal_value"] == "4"
     assert count["metadata"]["scope_fingerprint"] == output["scope_fingerprint"]
     assert transport["metadata"]["source_record_key"] == "transport"
     assert transport["metadata"]["raw_fields"] == output["items"][2]
     assert transport["metadata"]["raw_fields_binding"] == "source_record"
     assert transport["quantity"]["temporal_scope"] == "2026-07-09"
+    assert (
+        transport_description["literal"]["lexical_value"]
+        == "Uber打车送Lydia"
+    )
+    assert transport_description["literal"]["datatype"] == "string"
+    assert (
+        transport_description["literal"]["semantic_key"]["field_id"]
+        == "description"
+    )
+    assert transport_date["literal"]["lexical_value"] == "2026-07-09"
+    assert transport_date["literal"]["datatype"] == "date"
+    total = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "returned_period_totals.0.amount"
+    )
+    assert total["quantity"]["measure"] == "transaction_amount"
+    assert total["quantity"]["semantic_key"]["metric_id"] == (
+        "transaction_amount_total"
+    )
+
+    run = AttributionRun.open(
+        run_id="run-transaction-total",
+        session_id="session-transaction-total",
+    )
+    handles = run.ingest_tool_result(
+        call_id="call-transaction-total",
+        tool_name="ledger_transactions_query",
+        drafts=tuple(
+            EvidenceDraft.model_validate_json(json.dumps(item))
+            for item in enriched["evidence"]
+        ),
+    )
+    total_handle = next(
+        handle
+        for handle in handles
+        if next(
+            item
+            for item in run.freeze().evidence
+            if item.evidence_id == handle.evidence_id
+        ).locator
+        == "returned_period_totals.0.amount"
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"匹配交易总额为 [value:{total_handle.alias}]。",
+        evidence=run.freeze(),
+    )
+
+    report = GuardianAgent().validate(answer)
+
+    assert report.is_valid is True, report.issues
 
 
 @pytest.mark.asyncio
@@ -661,7 +726,7 @@ async def test_transaction_amount_replays_against_immutable_source_record() -> N
                     amount="275.63",
                     category_id="cat-transport",
                     category_name="交通",
-                )
+                ),
             ]
         ),
         account_repo=_AccountRepository(),
@@ -877,7 +942,7 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
 
 
 @pytest.mark.asyncio
-async def test_transaction_model_view_keeps_aliases_beside_row_identity() -> None:
+async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
     service = LedgerReadService(
         transaction_repo=_TransactionRepository(
             [
@@ -888,7 +953,15 @@ async def test_transaction_model_view_keeps_aliases_beside_row_identity() -> Non
                     amount="275.63",
                     category_id="cat-transport",
                     category_name="交通",
-                )
+                ),
+                _transaction(
+                    "dining",
+                    transaction_date=date(2026, 7, 9),
+                    description="Lydia Brunch",
+                    amount="118.00",
+                    category_id="cat-dining",
+                    category_name="餐饮",
+                ),
             ]
         ),
         account_repo=_AccountRepository(),
@@ -911,29 +984,83 @@ async def test_transaction_model_view_keeps_aliases_beside_row_identity() -> Non
         tool_name="ledger_transactions_query",
         drafts=drafts,
     )
-    evidence_by_id = {
-        item.evidence_id: item for item in run.freeze().evidence
+    snapshot = run.freeze()
+    evidence_by_id = {item.evidence_id: item for item in snapshot.evidence}
+    refs = {
+        handle.evidence_id: f"v{position}"
+        for position, handle in enumerate(snapshot.handles, start=1)
     }
+    record_index = EvidenceRecordIndex.from_snapshot(snapshot)
     materialized = {
         **attached,
         "evidence": [
-            MaterializedToolEvidence(
-                handle=handle,
-                item=evidence_by_id[handle.evidence_id],
-            ).model_dump(mode="json")
+            {
+                **MaterializedToolEvidence(
+                    handle=handle,
+                    item=evidence_by_id[handle.evidence_id],
+                ).model_dump(mode="json"),
+                "model_ref": refs[handle.evidence_id],
+            }
             for handle in handles
         ],
     }
 
     projected = project_transactions_query_for_model(materialized)
 
-    assert projected["items"][0]["transaction_id"] == "transport"
-    assert projected["items"][0]["amount"]["alias"].startswith("e_")
-    assert projected["matched_count"]["alias"].startswith("e_")
+    projected_by_id = {
+        item["transaction_id"]: item for item in projected["items"]
+    }
+    assert set(projected_by_id) == {"transport", "dining"}
+    fields = projected_by_id["transport"]["record"]["fields"]
+    assert [
+        {
+            "field_id": field["field_id"],
+            "label": field["label"],
+            "value": field["value"],
+        }
+        for field in fields
+    ] == [
+        {"field_id": "transaction_date", "label": "Date", "value": "2026-07-09"},
+        {
+            "field_id": "description",
+            "label": "Description",
+            "value": "Uber打车送Lydia",
+        },
+        {"field_id": "amount", "label": "Amount", "value": "HKD 275.63"},
+    ]
+    assert all(field["ref"].startswith("v") for field in fields)
+    assert "amount" not in projected_by_id["transport"]
+    assert "description" not in projected_by_id["transport"]
+    assert "transaction_date" not in projected_by_id["transport"]
+    assert projected["matched_count"]["ref"].startswith("v")
+    assert re.search(r"\be_[a-f0-9]{20}\b", json.dumps(projected)) is None
     assert '"amount": "275.63"' not in json.dumps(projected)
+    catalog = format_evidence_catalog(snapshot)
+    assert "- producer_record" in catalog
+    for evidence_id in record_index.grouped_evidence_ids:
+        assert refs[evidence_id] in catalog
+
+    answer = AnswerAttributor.compile(
+        raw_markdown=(
+            "| 日期 | 描述 | 金额 |\n"
+            "| --- | --- | --- |\n"
+            "| 2026-07-09 | Uber打车送Lydia | 275.63 HKD |\n"
+            "| 2026-07-09 | Lydia Brunch | 118.00 HKD |"
+        ),
+        evidence=snapshot,
+    )
+    bound_ids = {
+        binding.evidence_id
+        for edge in answer.attribution.edges
+        for binding in edge.bindings
+    }
+    assert record_index.grouped_evidence_ids <= bound_ids
+    assert "BARE_QUANTITY" not in {
+        issue.code for issue in answer.attribution.issues
+    }
 
 
-def test_transaction_query_projection_keeps_only_alias_owned_quantities() -> None:
+def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
     projected = project_transactions_query_for_model(
         {
             "tool_name": "ledger_transactions_query",
@@ -953,6 +1080,7 @@ def test_transaction_query_projection_keeps_only_alias_owned_quantities() -> Non
             ],
             "evidence": [
                 {
+                    "model_ref": "v1",
                     "handle": {
                         "alias": "e_count",
                         "display_value": "4",
@@ -960,6 +1088,7 @@ def test_transaction_query_projection_keeps_only_alias_owned_quantities() -> Non
                     "item": {"locator": "matched_count"},
                 },
                 {
+                    "model_ref": "v2",
                     "handle": {
                         "alias": "e_amount",
                         "display_value": "HKD 118.00",
@@ -967,28 +1096,64 @@ def test_transaction_query_projection_keeps_only_alias_owned_quantities() -> Non
                     "item": {"locator": "items.0.amount"},
                 },
                 {
+                    "model_ref": "v3",
                     "handle": {
                         "alias": "e_activity_days",
                         "display_value": "1",
                     },
                     "item": {"locator": "distinct_transaction_date_count"},
                 },
+                {
+                    "model_ref": "v4",
+                    "handle": {
+                        "alias": "e_description",
+                        "display_value": "Lydia Brunch",
+                    },
+                    "item": {"locator": "items.0.description"},
+                },
+                {
+                    "model_ref": "v5",
+                    "handle": {
+                        "alias": "e_date",
+                        "display_value": "2026-07-07",
+                    },
+                    "item": {"locator": "items.0.transaction_date"},
+                },
+                {
+                    "model_ref": "v6",
+                    "handle": {
+                        "alias": "e_activity_date",
+                        "display_value": "2026-07-07",
+                    },
+                    "item": {"locator": "distinct_transaction_dates.0"},
+                },
             ],
         }
     )
 
-    assert projected["matched_count"] == {"alias": "e_count", "value": "4"}
+    assert projected["matched_count"] == {"ref": "v1", "value": "4"}
     assert projected["pagination"]["continuation_tool"] == (
         "ledger_transactions_query"
     )
-    assert "e_..." in projected["pagination"]["instruction"]
+    assert "Evidence refs" in projected["pagination"]["instruction"]
     assert projected["items"][0]["amount"] == {
-        "alias": "e_amount",
+        "ref": "v2",
         "value": "HKD 118.00",
     }
     assert projected["activity_dates"]["count"] == {
-        "alias": "e_activity_days",
+        "ref": "v3",
         "value": "1",
+    }
+    assert projected["activity_dates"]["dates"] == [
+        {"ref": "v6", "value": "2026-07-07"}
+    ]
+    assert projected["items"][0]["description"] == {
+        "ref": "v4",
+        "value": "Lydia Brunch",
+    }
+    assert projected["items"][0]["transaction_date"] == {
+        "ref": "v5",
+        "value": "2026-07-07",
     }
     assert "not proven meetings" in projected["activity_dates"]["semantics"]
     assert "returned_count" not in projected

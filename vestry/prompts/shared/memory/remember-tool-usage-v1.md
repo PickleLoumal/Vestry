@@ -15,7 +15,7 @@ the *next* session:
   -> `memory_type="playbook"`
 
 Do not call `remember` for ephemeral state, live numbers, turn-local
-evidence aliases, attribution authoring syntax, or things you can re-derive
+evidence refs, attribution authoring syntax, or things you can re-derive
 from the ledger next time. The runtime persists the global claim/evidence
 graph; memory stores only durable narrative context.
 If a closely-related memory already exists, prefer `supersedes_id=` over

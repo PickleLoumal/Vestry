@@ -8,7 +8,7 @@ skills:
     source: ../runtime/skills/library/chain-of-thought/SKILL.md
     status: active
   - id: fact-citation
-    purpose: Claim attribution, evidence aliases, sourced values, and citation coverage.
+    purpose: Claim attribution, evidence refs, sourced values, and citation coverage.
     source: ../runtime/skills/library/fact-citation/SKILL.md
     status: active
   - id: travel-budget

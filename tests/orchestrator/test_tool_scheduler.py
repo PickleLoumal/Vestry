@@ -181,6 +181,55 @@ async def test_parallel_results_stream_in_completion_order_but_provider_outputs_
 
 
 @pytest.mark.asyncio
+async def test_scheduler_does_not_expose_pydantic_validation_details() -> None:
+    from pydantic import BaseModel
+
+    from vestry.orchestrator.tool_scheduler import SchedulerToolResult, ToolSchedulerV2
+
+    class _StructuredInput(BaseModel):
+        citation_aliases: tuple[str, ...]
+
+    async def _handler(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
+        assert call_id == "call_invalid_contract"
+        _StructuredInput.model_validate(arguments)
+        return {}
+
+    result = await ToolSchedulerV2(
+        tool_runtime_state=ToolRuntimeState()
+    ).execute_turn(
+        (
+            _buffered_call(
+                index=0,
+                call_id="call_invalid_contract",
+                tool_name="submit_attribution_plan",
+                handler=_handler,
+                permission=PermissionDecision.allow(),
+            ),
+        ),
+        session_id=None,
+    )
+
+    tool_result = next(
+        event for event in result.events if isinstance(event, SchedulerToolResult)
+    )
+    assert tool_result.output == {
+        "error": True,
+        "kind": "tool_error",
+        "error_code": "tool_contract_validation",
+        "tool_name": "submit_attribution_plan",
+        "summary": (
+            "submit_attribution_plan rejected invalid structured data. "
+            "Revise the arguments using its declared schema."
+        ),
+    }
+    assert "ValidationError" not in str(tool_result.output)
+    assert "input_value" not in str(tool_result.output)
+    assert "pydantic.dev" not in str(tool_result.output)
+
+
+@pytest.mark.asyncio
 async def test_tool_start_means_handler_has_acquired_an_execution_slot() -> None:
     from vestry.orchestrator.tool_scheduler import SchedulerToolStart, ToolSchedulerV2
 

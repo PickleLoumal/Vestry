@@ -1,4 +1,4 @@
-"""Bounded, alias-preserving model views for high-cardinality finance tools."""
+"""Bounded, reference-preserving model views for finance tools."""
 
 from __future__ import annotations
 
@@ -22,11 +22,11 @@ def _cell(entry: dict[str, Any]) -> dict[str, str] | None:
     item = entry.get("item")
     if not isinstance(handle, dict) or not isinstance(item, dict):
         return None
-    alias = str(handle.get("alias") or "").strip()
+    reference = str(entry.get("model_ref") or "").strip()
     value = str(handle.get("display_value") or item.get("display_value") or "").strip()
-    if not alias or not value:
+    if not reference or not value:
         return None
-    return {"alias": alias, "value": value}
+    return {"ref": reference, "value": value}
 
 
 def _item(entry: dict[str, Any]) -> dict[str, Any]:
@@ -87,6 +87,96 @@ def _locator_index(
     return indexed
 
 
+def _authoring_record_index(
+    evidence: Iterable[dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[int, str]]:
+    records: dict[str, dict[str, Any]] = {}
+    record_key_by_item_position: dict[int, str] = {}
+    invalid_record_keys: set[str] = set()
+    for entry in evidence:
+        item = _item(entry)
+        metadata = _metadata(entry)
+        raw_record = metadata.get("authoring_record")
+        locator = str(item.get("locator") or "").strip()
+        if not isinstance(raw_record, dict):
+            continue
+        schema_id = str(raw_record.get("schema_id") or "").strip()
+        record_id = str(raw_record.get("record_id") or "").strip()
+        if not schema_id or not record_id:
+            continue
+        record_key = f"{schema_id}\x1f{record_id}"
+        parts = locator.split(".")
+        if len(parts) >= 3 and parts[0] == "items" and parts[1].isdigit():
+            record_key_by_item_position[int(parts[1])] = record_key
+        field_id = str(raw_record.get("field_id") or "").strip()
+        field_label = str(raw_record.get("field_label") or "").strip()
+        field_order = raw_record.get("field_order")
+        field_reference = str(entry.get("model_ref") or "").strip()
+        value = str(item.get("display_value") or "").strip()
+        required_field_ids = raw_record.get("required_field_ids")
+        if (
+            not field_id
+            or not field_label
+            or not field_reference
+            or not isinstance(field_order, int)
+            or isinstance(field_order, bool)
+            or not value
+            or not isinstance(required_field_ids, list)
+            or not required_field_ids
+            or any(
+                not isinstance(required_field_id, str)
+                or not required_field_id.strip()
+                for required_field_id in required_field_ids
+            )
+        ):
+            continue
+        normalized_required_field_ids = tuple(
+            required_field_id.strip() for required_field_id in required_field_ids
+        )
+        record = records.setdefault(
+            record_key,
+            {
+                "schema_id": schema_id,
+                "record_id": record_id,
+                "fields": [],
+                "_required_field_ids": normalized_required_field_ids,
+            },
+        )
+        if record["_required_field_ids"] != normalized_required_field_ids:
+            invalid_record_keys.add(record_key)
+        record["fields"].append(
+            {
+                "field_id": field_id,
+                "label": field_label,
+                "ref": field_reference,
+                "value": value,
+                "_order": field_order,
+            }
+        )
+    for record_key, record in tuple(records.items()):
+        fields = record["fields"]
+        fields.sort(key=lambda field: field["_order"])
+        field_ids = tuple(field["field_id"] for field in fields)
+        if (
+            record_key in invalid_record_keys
+            or len(set(field_ids)) != len(field_ids)
+            or field_ids != record["_required_field_ids"]
+        ):
+            records.pop(record_key)
+            record_key_by_item_position = {
+                position: key
+                for position, key in record_key_by_item_position.items()
+                if key != record_key
+            }
+            continue
+        record["fields"] = [
+            {key: value for key, value in field.items() if key != "_order"}
+            for field in fields
+        ]
+        record.pop("_required_field_ids")
+    return records, record_key_by_item_position
+
+
 def _selected_metrics(
     index: dict[tuple[str, str], dict[str, str]],
     *,
@@ -110,7 +200,7 @@ def _base_projection(output: dict[str, Any]) -> dict[str, Any]:
 
 
 def project_formula_for_model(output: Any) -> Any:
-    """Expose only formula aliases plus explicit, claim-blocking failures."""
+    """Expose formula references plus explicit, claim-blocking failures."""
 
     if not isinstance(output, dict):
         return output
@@ -122,7 +212,7 @@ def project_formula_for_model(output: Any) -> Any:
             continue
         evidence.append(
             {
-                "alias": cell["alias"],
+                "ref": cell["ref"],
                 "label": str(item.get("label") or "").strip(),
                 "value": cell["value"],
                 "field": str(item.get("locator") or "").strip(),
@@ -168,15 +258,15 @@ def project_formula_for_model(output: Any) -> Any:
         "evidence": evidence,
         "errors": errors,
         "usage": (
-            "Each successful value already includes its final evidence alias; "
-            "cite that alias directly. Treat every listed error as a failed "
+            "Each successful value includes its run-local evidence ref; select "
+            "that ref directly. Treat every listed error as a failed "
             "calculation and never claim it succeeded."
         ),
     }
 
 
 def project_budget_plan_for_model(output: Any) -> Any:
-    """Project an authored plan once per scope, with aliases on metric cells."""
+    """Project an authored plan once per scope, with refs on metric cells."""
 
     if not isinstance(output, dict):
         return output
@@ -467,7 +557,7 @@ def project_budget_execution_for_model(output: Any) -> Any:
 
 
 def project_budget_diagnostics_for_model(output: Any) -> Any:
-    """Group historical distribution aliases by category and omit samples by default."""
+    """Group historical distribution refs by category and omit samples by default."""
 
     if not isinstance(output, dict):
         return output
@@ -555,7 +645,7 @@ def project_budget_diagnostics_for_model(output: Any) -> Any:
 
 
 def project_subscriptions_for_model(output: Any) -> Any:
-    """Group each recurring charge alias with its subscription cadence."""
+    """Group each recurring charge ref with its subscription cadence."""
 
     if not isinstance(output, dict):
         return output
@@ -628,11 +718,15 @@ def project_subscriptions_for_model(output: Any) -> Any:
 
 
 def project_transactions_query_for_model(output: Any) -> Any:
-    """Keep transaction identity beside alias-owned amounts; omit raw numerics."""
+    """Keep every producer-owned transaction field addressable in normal prose."""
 
     if not isinstance(output, dict):
         return output
-    locators = _locator_index(_materialized_evidence(output))
+    materialized_evidence = _materialized_evidence(output)
+    locators = _locator_index(materialized_evidence)
+    records, record_key_by_position = _authoring_record_index(
+        materialized_evidence
+    )
     query_scope = output.get("query_scope")
     query_scope = query_scope if isinstance(query_scope, dict) else {}
     return {
@@ -663,7 +757,13 @@ def project_transactions_query_for_model(output: Any) -> Any:
         "query_adjustments": output.get("query_adjustments") or [],
         "matched_count": locators.get("matched_count"),
         "activity_dates": {
-            "dates": output.get("distinct_transaction_dates") or [],
+            "dates": [
+                locators.get(f"distinct_transaction_dates.{position}")
+                for position, _date in enumerate(
+                    output.get("distinct_transaction_dates") or []
+                )
+                if locators.get(f"distinct_transaction_dates.{position}") is not None
+            ],
             "count": locators.get("distinct_transaction_date_count"),
             "semantics": (
                 "These are distinct calendar dates containing matched transactions, "
@@ -671,22 +771,51 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 "the user supplies that assumption."
             ),
         },
+        "period_totals": [
+            {
+                "period": total.get("period"),
+                "currency": total.get("currency"),
+                "amount": locators.get(
+                    f"returned_period_totals.{position}.amount"
+                ),
+                "count": locators.get(
+                    f"returned_period_totals.{position}.count"
+                ),
+                "completeness": (
+                    "complete_match_set"
+                    if output.get("has_more") is False
+                    else "returned_page_only"
+                ),
+            }
+            for position, total in enumerate(
+                output.get("returned_period_totals") or []
+            )
+            if isinstance(total, dict)
+        ],
         "pagination": {
             "has_more": output.get("has_more"),
             "next_cursor": output.get("next_cursor"),
             "continuation_tool": "ledger_transactions_query",
             "instruction": (
                 "When has_more is true, call ledger_transactions_query again with "
-                "this exact next_cursor and the same filters. Do not pass evidence "
-                "aliases (e_...) to tool_result_fetch."
+                "this exact next_cursor and the same filters. Evidence refs are not "
+                "tool-result pagination references."
+            ),
+        },
+        "record_authoring": {
+            "instruction": (
+                "Each item is one producer-owned record. When presenting a row, "
+                "keep its exact date, description, and amount fields together. "
+                "Field refs are for typed tool arguments such as formulas; never "
+                "show refs to the user. The answer compiler binds uniquely matched "
+                "record fields without a separate publication step."
             ),
         },
         "items": [
             {
                 "transaction_id": item.get("transaction_id"),
                 "transaction_type": item.get("transaction_type"),
-                "description": item.get("description"),
-                "transaction_date": item.get("transaction_date"),
+                "record": records.get(record_key_by_position.get(position, "")),
                 "currency": item.get("currency"),
                 "category": item.get("category"),
                 "category_id": item.get("category_id"),
@@ -694,7 +823,17 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 "account_name": item.get("account_name"),
                 "card_network": item.get("card_network"),
                 "card_last4": item.get("card_last4"),
-                "amount": locators.get(f"items.{position}.amount"),
+                **(
+                    {}
+                    if position in record_key_by_position
+                    else {
+                        "description": locators.get(f"items.{position}.description"),
+                        "transaction_date": locators.get(
+                            f"items.{position}.transaction_date"
+                        ),
+                        "amount": locators.get(f"items.{position}.amount"),
+                    }
+                ),
             }
             for position, item in enumerate(output.get("items") or [])
             if isinstance(item, dict)
@@ -721,7 +860,7 @@ def project_quant_accounts_for_model(output: Any) -> Any:
 
 
 def project_account_snapshot_for_model(output: Any) -> Any:
-    """Keep account identity beside the existing balance evidence alias."""
+    """Keep account identity beside the existing balance evidence ref."""
 
     if not isinstance(output, dict):
         return output
@@ -756,7 +895,7 @@ def project_account_snapshot_for_model(output: Any) -> Any:
 
 
 def project_goals_for_model(output: Any) -> Any:
-    """Preserve goal semantics while keeping every numeric cell alias-owned."""
+    """Preserve goal semantics while keeping every numeric cell ref-owned."""
 
     if not isinstance(output, dict):
         return output
@@ -831,7 +970,7 @@ def project_goals_for_model(output: Any) -> Any:
 
 
 def project_accounts_read_for_model(output: Any) -> Any:
-    """Project account identity with alias-owned balances and repayments."""
+    """Project account identity with ref-owned balances and repayments."""
 
     if not isinstance(output, dict):
         return output
@@ -942,7 +1081,7 @@ def project_card_statement_for_model(output: Any) -> Any:
 
 
 def project_upcoming_payments_for_model(output: Any) -> Any:
-    """Project obligations and attributable roll-ups with alias-owned amounts."""
+    """Project obligations and attributable roll-ups with ref-owned amounts."""
 
     if not isinstance(output, dict):
         return output

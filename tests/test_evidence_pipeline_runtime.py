@@ -566,6 +566,7 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
             event_store=store,
             intent_checkpoint_store=NullDurableIntentCheckpointStore(),
         )
+        subscriber = actor.attach(actor=USER_ID)
         monkeypatch.setattr(
             "vestry.application.services.profiles.ProfileService.get_timezone",
             AsyncMock(return_value="UTC"),
@@ -609,6 +610,7 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
             for event in coordinator.outcome.events
             if isinstance(event, AnswerDocumentEvent)
         )
+        canonical_answer = live_answer.model_dump(mode="json", exclude_none=True)
         persisted_answer = next(
             record.event
             for record in emitted
@@ -619,6 +621,26 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
             for record in emitted
             if record.event.get("event") == "run_completed"
         )
+        delivered_messages: list[dict[str, Any]] = []
+        while not subscriber.queue.empty():
+            delivered_messages.append(subscriber.queue.get_nowait())
+        delivered_answer = next(
+            message["data"]
+            for message in delivered_messages
+            if message.get("type") == "event"
+            and message.get("data", {}).get("event") == "answer_document"
+        )
+        replayed_answer = next(
+            record.event
+            for record in await actor.fetch_replay(
+                after_seq=0,
+                user_id=USER_ID,
+            )
+            if record.event.get("event") == "answer_document"
+        )
+        assert persisted_answer == canonical_answer
+        assert delivered_answer == canonical_answer
+        assert replayed_answer == canonical_answer
         assert persisted_answer["document"]["plain_text"] == FINAL_TEXT
         assert (
             persisted_answer["attribution"]["graph_hash"]
@@ -666,6 +688,14 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
         assert interaction.attribution is not None
         assert interaction.document.plain_text == FINAL_TEXT
         assert interaction.attribution.graph_hash == live_answer.attribution.graph_hash
+        assert interaction.document.model_dump(
+            mode="json",
+            exclude_none=True,
+        ) == canonical_answer["document"]
+        assert interaction.attribution.model_dump(
+            mode="json",
+            exclude_none=True,
+        ) == canonical_answer["attribution"]
 
         async with memory._connection() as conn:
             row = await conn.fetchrow(

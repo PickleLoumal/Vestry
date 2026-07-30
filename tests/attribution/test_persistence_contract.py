@@ -155,6 +155,27 @@ def _tool_result_snapshot() -> ToolResultSnapshot:
     )
 
 
+def test_tool_result_snapshot_rejects_cross_ledger_query_scope() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="tool result snapshot query_scope ledger_id mismatch",
+    ):
+        ToolResultSnapshot.capture(
+            interaction_id="run-proof",
+            user_id="user-proof",
+            session_id="session-proof",
+            run_id="run-proof",
+            call_id="call-proof",
+            tool_name="quant_get_balance",
+            arguments={"ledger_id": "ledger-proof"},
+            payload={
+                "balance": {"amount": "100.00", "currency": "HKD"},
+                "query_scope": {"ledger_id": "ledger-other"},
+            },
+            ledger_id="ledger-proof",
+        )
+
+
 @pytest.mark.asyncio
 async def test_tool_result_proof_retries_transient_failures_to_available() -> None:
     snapshot = _tool_result_snapshot()

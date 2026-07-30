@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from vestry.agents.guardian import GuardianAgent
+from vestry.agents.quant.evidence import extract_quant_evidence
 from vestry.application.services.ledger_transaction_query_contract import (
     make_ledger_transaction_query_scope,
 )
@@ -31,6 +32,7 @@ from vestry.attribution.scope import (
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     observation_to_evidence,
+    observations_to_evidence,
     source_revision_for_tool_result,
     tool_result_payload_hash,
 )
@@ -41,9 +43,8 @@ from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
 def test_extracted_currency_value_becomes_exact_typed_evidence() -> None:
-    # The display's rendered precision is the committed evidence granularity:
-    # a pure rounding difference (here float noise) resolves to the displayed
-    # value so Guardian's exact display==identity check holds by construction.
+    # Producer display precision is recorded separately from the exact value.
+    # The canonical Decimal must never be rewritten to look like its rendering.
     draft = observation_to_evidence(
         EvidenceObservation(
             source="quant",
@@ -61,9 +62,13 @@ def test_extracted_currency_value_becomes_exact_typed_evidence() -> None:
     )
 
     assert draft.quantity is not None
-    assert draft.quantity.decimal_value == Decimal("0.30")
+    assert draft.quantity.decimal_value == Decimal("0.30000000000000004")
     assert draft.quantity.dimension == "currency"
     assert draft.quantity.currency == "HKD"
+    assert len(draft.presentations) == 1
+    assert draft.presentations[0].operation == "quantize"
+    assert draft.presentations[0].display_decimal == Decimal("0.30")
+    assert draft.presentations[0].quantum == Decimal("0.01")
     assert draft.locator == "balance.net_worth"
     assert draft.metadata["scope"] == "user_financial"
     assert "numeric_value" not in draft.model_dump(mode="json")
@@ -88,6 +93,7 @@ def test_display_identity_gap_beyond_rounding_is_not_reconciled() -> None:
 
     assert draft.quantity is not None
     assert draft.quantity.decimal_value == Decimal("0.153")
+    assert draft.presentations == ()
 
 
 def test_extracted_value_requires_a_provenance_locator() -> None:
@@ -300,6 +306,144 @@ def test_formula_tool_retains_expression_without_claiming_resolved_inputs() -> N
         "input_names": ["net_worth", "total_liabilities"],
         "unresolved_reason": "input_evidence_not_materialized",
     }
+
+
+def test_period_comparison_evidence_preserves_producer_scope_and_lineage() -> None:
+    payload = {
+        "income_breakdown": {
+            "currency": "HKD",
+            "period": "2026-05-01_to_2026-07-29",
+            "start_date": "2026-05-01",
+            "end_date": "2026-07-29",
+            "total_income": "97453.97",
+            "sources": [],
+            "comparison": {
+                "compare_to": "prev_period",
+                "current_start_date": "2026-05-01",
+                "current_end_date": "2026-07-29",
+                "previous_start_date": "2026-01-31",
+                "previous_end_date": "2026-04-30",
+                "prev_total": "122876.38",
+                "change_amount": "-25422.41",
+                "change_pct": "-20.69",
+            },
+        },
+        "expense_breakdown": {
+            "currency": "HKD",
+            "period": "2026-05-01_to_2026-07-29",
+            "start_date": "2026-05-01",
+            "end_date": "2026-07-29",
+            "total_expense": "92963.09",
+            "categories": [],
+            "comparison": {
+                "compare_to": "prev_period",
+                "current_start_date": "2026-05-01",
+                "current_end_date": "2026-07-29",
+                "previous_start_date": "2026-01-31",
+                "previous_end_date": "2026-04-30",
+                "prev_total": "109793.46",
+                "change_amount": "-16830.37",
+                "change_pct": "-15.33",
+            },
+        },
+    }
+
+    observations = extract_quant_evidence(payload)
+    by_locator = {item.locator: item for item in observations}
+
+    assert by_locator[
+        "income_breakdown.comparison.prev_total"
+    ].numeric_value == Decimal("122876.38")
+    assert (
+        by_locator["income_breakdown.comparison.prev_total"].period_id
+        == "2026-01-31/2026-04-30"
+    )
+    assert by_locator[
+        "income_breakdown.comparison.change_amount"
+    ].numeric_value == Decimal("-25422.41")
+    assert (
+        by_locator["income_breakdown.comparison.change_pct"].display_value == "-20.69%"
+    )
+    assert by_locator[
+        "expense_breakdown.comparison.change_pct"
+    ].numeric_value == Decimal("-15.33")
+    assert all(
+        by_locator[locator].period_id
+        == "2026-05-01/2026-07-29::vs::2026-01-31/2026-04-30"
+        for locator in (
+            "income_breakdown.comparison.change_amount",
+            "income_breakdown.comparison.change_pct",
+            "expense_breakdown.comparison.change_amount",
+            "expense_breakdown.comparison.change_pct",
+        )
+    )
+
+    run = AttributionRun.open(
+        run_id="run-period-comparison",
+        session_id="session-period-comparison",
+    )
+    run.ingest_tool_result(
+        call_id="call-period-comparison",
+        tool_name="quant_period_comparison",
+        drafts=observations_to_evidence(
+            observations,
+            source_revision="comparison-r1",
+        ),
+    )
+    snapshot = run.freeze()
+    evidence_by_id = {item.evidence_id: item for item in snapshot.evidence}
+    formula_by_locator = {
+        evidence_by_id[formula.output_evidence_id].locator: formula
+        for formula in snapshot.formulas
+    }
+
+    assert set(formula_by_locator) == {
+        "income_breakdown.comparison.change_amount",
+        "income_breakdown.comparison.change_pct",
+        "expense_breakdown.comparison.change_amount",
+        "expense_breakdown.comparison.change_pct",
+    }
+    for prefix in ("income_breakdown", "expense_breakdown"):
+        expected_inputs = {
+            f"{prefix}.total_{'income' if prefix.startswith('income') else 'expense'}",
+            f"{prefix}.comparison.prev_total",
+        }
+        for suffix in ("change_amount", "change_pct"):
+            formula = formula_by_locator[f"{prefix}.comparison.{suffix}"]
+            assert {
+                evidence_by_id[evidence_id].locator
+                for evidence_id in formula.input_evidence_ids
+            } == expected_inputs
+
+
+def test_period_comparison_omits_undefined_rate_when_previous_total_is_zero() -> None:
+    observations = extract_quant_evidence(
+        {
+            "income_breakdown": {
+                "currency": "HKD",
+                "period": "2026-05-01_to_2026-07-29",
+                "start_date": "2026-05-01",
+                "end_date": "2026-07-29",
+                "total_income": "100.00",
+                "sources": [],
+                "comparison": {
+                    "compare_to": "prev_period",
+                    "current_start_date": "2026-05-01",
+                    "current_end_date": "2026-07-29",
+                    "previous_start_date": "2026-01-31",
+                    "previous_end_date": "2026-04-30",
+                    "prev_total": "0.00",
+                    "change_amount": "100.00",
+                    "change_pct": "0.00",
+                },
+            }
+        }
+    )
+
+    locators = {item.locator for item in observations}
+    assert "income_breakdown.comparison.prev_total" in locators
+    assert "income_breakdown.comparison.change_amount" in locators
+    assert "income_breakdown.comparison.change_pct" not in locators
 
 
 @pytest.mark.asyncio
@@ -1228,6 +1372,14 @@ def test_transaction_query_promotes_matched_count_with_canonical_scope() -> None
         "aggregation": None,
         "scenario_id": None,
         "measure": "transaction_count",
+        "semantic_key": {
+            "metric_id": "transaction_count",
+            "entity_id": "ledger:ledger-1",
+            "period_id": "2026-02-01/2026-07-25",
+            "aggregation": None,
+            "scenario_id": None,
+            "canonical_unit": "count",
+        },
     }
     assert count["metadata"]["api_endpoint"] == "tool:ledger_transactions_query"
     assert count["metadata"]["scope_fingerprint"] == query_scope["scope_fingerprint"]
