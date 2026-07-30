@@ -567,6 +567,12 @@ def _decimal_from_raw(value: Any) -> Decimal:
 
 
 def _matches_canonical(raw_value: Any, item: EvidenceItem) -> bool:
+    if item.literal is not None:
+        if isinstance(raw_value, bool):
+            candidate = "true" if raw_value else "false"
+        else:
+            candidate = str(raw_value).strip()
+        return candidate == item.literal.lexical_value
     if item.quantity is None:
         if isinstance(raw_value, bool):
             expected = "yes" if raw_value else "no"

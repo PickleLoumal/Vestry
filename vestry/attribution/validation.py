@@ -42,6 +42,7 @@ from vestry.attribution.contracts import (
     TableBlock,
     TerminalCitationInline,
     TextInline,
+    attribution_graph_payload_hashes,
 )
 from vestry.attribution.formula_semantics import (
     infer_formula_quantity_signature,
@@ -49,21 +50,11 @@ from vestry.attribution.formula_semantics import (
     quantity_signatures_compatible,
 )
 from vestry.attribution.quantity_parser import (
-    ParsedVisibleQuantity,
-    parse_visible_quantities,
-)
-from vestry.attribution.quantity_parser import (
     normalize_visible_unit as _normalize_unit,
 )
+from vestry.attribution.quantity_parser import parse_visible_quantities
 
 _VARIABLE_RE = re.compile(r"^x(?P<ordinal>[0-9]+)$")
-_HEADING_ORDINAL_RE = re.compile(r"^\s*\d+\s*[.)、]")
-_HEADING_CJK_DATE_RE = re.compile(
-    r"(?<!\d)(?:(?:19|20)\d{2}\s*年\s*)?"
-    r"(?:1[0-2]|0?[1-9])\s*月"
-    r"(?:\s*(?:3[01]|[12]\d|0?[1-9])\s*日)?(?!\d)"
-)
-_HEADING_CJK_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}\s*年(?!\d)")
 # CanonicalQuantity stores percentages with canonical_unit "percent"; visible
 # prose renders them with the "%" sign.
 
@@ -296,7 +287,7 @@ def _validate_payload_hashes(document, attribution, issues) -> None:
             "Document digest does not match its canonical payload.",
         )
     graph_payload = attribution.model_dump(mode="json", exclude={"graph_hash"})
-    if attribution.graph_hash != _canonical_hash(graph_payload):
+    if attribution.graph_hash not in attribution_graph_payload_hashes(graph_payload):
         issues.add(
             "ATTRIBUTION_HASH_MISMATCH",
             "Attribution graph hash does not match its canonical payload.",
@@ -1027,7 +1018,11 @@ def _validate_sources(evidence, evidence_spans, sources, issues):
                 value_payload = (
                     item.quantity.model_dump(mode="json")
                     if item.quantity is not None
-                    else item.display_value
+                    else (
+                        item.literal.model_dump(mode="json")
+                        if item.literal is not None
+                        else item.display_value
+                    )
                 )
                 if span.value_hash != _canonical_hash(value_payload):
                     issues.add(
@@ -1067,12 +1062,25 @@ def _validate_quantities(items: Iterable[EvidenceItem], issues) -> None:
             )
             continue
         visible = parsed[0]
-        if visible.decimal_value != quantity.decimal_value:
+        declared_presentation = next(
+            (
+                presentation
+                for presentation in item.presentations
+                if presentation.display_decimal == visible.decimal_value
+                and presentation.canonical_unit == quantity.canonical_unit
+            ),
+            None,
+        )
+        if (
+            visible.decimal_value != quantity.decimal_value
+            and declared_presentation is None
+        ):
             issues.add(
                 "QUANTITY_VALUE_MISMATCH",
                 (
                     f"Evidence {item.evidence_id} display value differs from its "
-                    "exact Decimal identity."
+                    "exact Decimal identity without a declared deterministic "
+                    "presentation transform."
                 ),
                 evidence_id=item.evidence_id,
             )
@@ -1106,11 +1114,11 @@ def _validate_bare_quantities(
     answer_spans,
     issues,
 ):
-    heading_block_ids = {
+    heading_block_ids = frozenset(
         block.block_id
         for block in _walk_blocks(document.blocks)
         if isinstance(block, HeadingBlock)
-    }
+    )
     claim_by_leaf: dict[str, str] = {}
     for span in answer_spans.values():
         start = leaves.get(span.start.leaf_id)
@@ -1129,12 +1137,12 @@ def _validate_bare_quantities(
         inline = leaf.inline
         if not isinstance(inline, TextInline | LinkInline) or "code" in inline.marks:
             continue
+        # The compiler has already established the canonical claim spans.
+        # Layout labels outside those spans, and heading text owned by the
+        # Markdown AST, are structural rather than unattributed claims.
+        if inline.node_id not in claim_by_leaf or leaf.block_id in heading_block_ids:
+            continue
         for quantity in parse_visible_quantities(inline.text):
-            if leaf.block_id in heading_block_ids and _is_heading_structure_quantity(
-                inline.text,
-                quantity,
-            ):
-                continue
             issues.add(
                 "BARE_QUANTITY",
                 (
@@ -1144,23 +1152,6 @@ def _validate_bare_quantities(
                 severity="warning",
                 claim_id=claim_by_leaf.get(inline.node_id),
             )
-
-
-def _is_heading_structure_quantity(
-    text: str,
-    quantity: ParsedVisibleQuantity,
-) -> bool:
-    """Ignore only ordinals and calendar labels in otherwise factual headings."""
-
-    structural_spans = (
-        *(match.span() for match in _HEADING_ORDINAL_RE.finditer(text)),
-        *(match.span() for match in _HEADING_CJK_DATE_RE.finditer(text)),
-        *(match.span() for match in _HEADING_CJK_YEAR_RE.finditer(text)),
-    )
-    return any(
-        quantity.start < end and quantity.end > start
-        for start, end in structural_spans
-    )
 
 
 def _validate_formulas(*, formulas, evidence, edges, issues):
@@ -1242,10 +1233,9 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 ),
                 evidence_id=formula.output_evidence_id,
             )
-        # Tool evidence deliberately pins the canonical quantity to the
-        # precision rendered to the user. Re-evaluate at full Decimal precision,
-        # then quantize once with the formula's declared rounding mode before
-        # comparing exact identities. A wrong rounded value still fails closed.
+        # Re-evaluate at full Decimal precision and compare at the canonical
+        # output's declared precision. Visible rounding is validated separately
+        # as a presentation transform and never replaces this formula identity.
         output_value = output.quantity.decimal_value
         exponent = output_value.as_tuple().exponent
         rounding = getattr(decimal, formula.rounding_mode, decimal.ROUND_HALF_EVEN)

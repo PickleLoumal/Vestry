@@ -525,6 +525,7 @@ def _committed_tool_run(
     user: str,
     answer: str,
     call_id: str,
+    output: str = '{"count":3}',
 ) -> tuple[SimpleNamespace, ...]:
     items = (
         response_item_from_message(role="user", content=user, run_id=run_id),
@@ -538,7 +539,7 @@ def _committed_tool_run(
         ),
         response_item_from_function_call_output(
             call_id=call_id,
-            output='{"count":3}',
+            output=output,
             run_id=run_id,
         ),
         response_item_from_message(
@@ -615,6 +616,23 @@ def test_latest_completed_tool_rollout_retains_exact_pair_order() -> None:
         "message",
     ]
     assert history[3]["call_id"] == history[4]["call_id"] == "call-latest"
+
+
+def test_completed_run_does_not_replay_run_local_evidence_refs() -> None:
+    store = ChatRunEventsTranscriptStore(
+        records=_committed_tool_run(
+            "latest-tools",
+            user="查最新交易",
+            answer="最新交易已汇总。",
+            call_id="call-latest",
+            output='{"items":[{"amount":{"ref":"v1","value":"HKD 10.00"}}]}',
+        )
+    )
+
+    history = store.history_messages()
+
+    assert [item.get("type") for item in history] == ["message", "message"]
+    assert all('"v1"' not in str(item) for item in history)
 
 
 def test_explicit_active_intent_keeps_older_typed_tool_rollout() -> None:

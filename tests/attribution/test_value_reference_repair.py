@@ -57,6 +57,29 @@ def test_repairs_unique_single_character_alias_copy_error() -> None:
     assert compiled.attribution.evidence[0].evidence_id == handle.evidence_id
 
 
+def test_repairs_unique_alias_deletion_without_lexical_scope() -> None:
+    snapshot, handles = _snapshot_with_amounts(
+        ("First opaque metric", "HKD 10,000.00", "10000.00", "First"),
+        ("Second opaque metric", "HKD 20,000.00", "20000.00", "Second"),
+    )
+    handle = handles[0]
+    mistyped_alias = f"{handle.alias[:6]}{handle.alias[7:]}"
+    raw_markdown = f"| 未命名维度 | [value:{mistyped_alias}] |"
+
+    repaired = AnswerAttributor.repair_value_references(
+        raw_markdown=raw_markdown,
+        evidence=snapshot,
+    )
+    compiled = AnswerAttributor.compile(
+        raw_markdown=raw_markdown,
+        evidence=snapshot,
+    )
+
+    assert repaired == f"| 未命名维度 | [value:{handle.alias}] |"
+    assert compiled.document.plain_text == "| 未命名维度 | HKD 10,000.00 |"
+    assert compiled.attribution.evidence[0].evidence_id == handle.evidence_id
+
+
 def test_repairs_placeholder_from_unique_transaction_context() -> None:
     snapshot, handles = _snapshot_with_amounts(
         (
@@ -104,6 +127,35 @@ def test_repairs_placeholder_alias_from_unique_context() -> None:
 
     assert compiled.document.plain_text == "Dining budget: HKD 4,500.00."
     assert compiled.attribution.evidence[0].evidence_id == handle.evidence_id
+
+
+def test_preserves_exact_handles_on_one_multi_metric_line() -> None:
+    snapshot, handles = _snapshot_with_amounts(
+        ("Dining spend", "HKD 1,000.00", "1000.00", "Dining"),
+        ("Social spend", "HKD 2,000.00", "2000.00", "Social"),
+    )
+    raw_markdown = (
+        f"Dining [value:{handles[0].alias}], "
+        f"Social [value:{handles[1].alias}]."
+    )
+
+    repaired = AnswerAttributor.repair_value_references(
+        raw_markdown=raw_markdown,
+        evidence=snapshot,
+    )
+    compiled = AnswerAttributor.compile(
+        raw_markdown=raw_markdown,
+        evidence=snapshot,
+    )
+
+    assert repaired == raw_markdown
+    assert len(compiled.attribution.edges) == 1
+    assert {
+        inline.evidence_id
+        for block in compiled.document.blocks
+        for inline in block.inlines
+        if inline.type == "evidence_value"
+    } == {handle.evidence_id for handle in handles}
 
 
 def test_leaves_ambiguous_placeholder_unbound() -> None:

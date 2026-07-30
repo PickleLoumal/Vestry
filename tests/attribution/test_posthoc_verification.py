@@ -1028,14 +1028,14 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
         call_id="call-income-runtime",
     )
 
-    def alias_for(output: dict[str, object], label: str) -> str:
+    def ref_for(output: dict[str, object], label: str) -> str:
         for raw in output["evidence"]:  # type: ignore[index]
             if raw["item"]["label"] == label:
-                return str(raw["handle"]["alias"])
+                return str(raw["model_ref"])
         raise AssertionError(label)
 
-    expense_alias = alias_for(expense_output, "Expense: Shopping")
-    income_alias = alias_for(income_output, "Income: Salary")
+    expense_ref = ref_for(expense_output, "Expense: Shopping")
+    income_ref = ref_for(income_output, "Income: Salary")
     formula_output = await runtime["quant_eval_formula"](
         {
             "formulas": [
@@ -1055,8 +1055,8 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
                 },
             ],
             "extra_context": {
-                "shopping": {"value": 1015.12, "evidence_alias": expense_alias},
-                "income": {"value": 30000, "evidence_alias": income_alias},
+                "shopping": {"value": 1015.12, "evidence_ref": expense_ref},
+                "income": {"value": 30000, "evidence_ref": income_ref},
                 "elapsed_days": {
                     "value": 22,
                     "dimension": "day",
