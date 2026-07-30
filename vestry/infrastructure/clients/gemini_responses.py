@@ -345,8 +345,17 @@ class GeminiResponsesClient:
     def _sanitize_schema(schema: dict[str, Any]) -> dict[str, Any]:
         """Strip JSON Schema fields that Gemini's API does not accept."""
         _ALLOWED = {
-            "type", "description", "format", "nullable", "enum",
-            "maxItems", "minItems", "properties", "required", "items",
+            "type",
+            "description",
+            "format",
+            "nullable",
+            "enum",
+            "maxItems",
+            "minItems",
+            "properties",
+            "required",
+            "items",
+            "anyOf",
         }
         out: dict[str, Any] = {}
         for key, value in schema.items():
@@ -358,6 +367,12 @@ class GeminiResponsesClient:
                     if isinstance(v, dict) else v
                     for k, v in value.items()
                 }
+            elif key == "anyOf" and isinstance(value, list):
+                out[key] = [
+                    GeminiResponsesClient._sanitize_schema(item)
+                    for item in value
+                    if isinstance(item, dict)
+                ]
             elif key == "items" and isinstance(value, dict):
                 out[key] = GeminiResponsesClient._sanitize_schema(value)
             elif key == "enum" and isinstance(value, list):
@@ -385,6 +400,22 @@ class GeminiResponsesClient:
                 out[key] = value
         return out
 
+    @staticmethod
+    def _requires_parameters_json_schema(schema: object) -> bool:
+        if isinstance(schema, dict):
+            if "$defs" in schema or "$ref" in schema:
+                return True
+            return any(
+                GeminiResponsesClient._requires_parameters_json_schema(value)
+                for value in schema.values()
+            )
+        if isinstance(schema, list):
+            return any(
+                GeminiResponsesClient._requires_parameters_json_schema(value)
+                for value in schema
+            )
+        return False
+
     def _tools_to_gemini(
         self,
         tools: list[dict[str, Any]] | None,
@@ -407,7 +438,10 @@ class GeminiResponsesClient:
                 }
                 params = tool.get("parameters")
                 if params:
-                    decl["parameters"] = GeminiResponsesClient._sanitize_schema(params)
+                    if self._requires_parameters_json_schema(params):
+                        decl["parametersJsonSchema"] = params
+                    else:
+                        decl["parameters"] = self._sanitize_schema(params)
                 declarations.append(decl)
         if declarations:
             gemini_tools.append({"functionDeclarations": declarations})

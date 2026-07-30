@@ -249,7 +249,7 @@ def trigger_history_requirements(
 
 
 def apply_schedule_timezone(
-    expression: dict[str, Any],
+    expression: object,
     *,
     timezone: str,
 ) -> dict[str, Any]:
@@ -259,9 +259,18 @@ def apply_schedule_timezone(
     independently configurable preference. External callers must not be able to
     create a second timezone source beside the user's saved profile setting.
     """
+    if (
+        not isinstance(expression, dict)
+        or expression.get("version") != TRIGGER_VERSION
+        or not isinstance(expression.get("root"), dict)
+    ):
+        return validate_trigger_expression(expression)
+
     normalized = deepcopy(expression)
     for node in iter_schedule_nodes(normalized):
-        node["schedule"]["timezone"] = timezone
+        schedule = node.get("schedule")
+        if isinstance(schedule, dict):
+            schedule["timezone"] = timezone
     return validate_trigger_expression(normalized)
 
 

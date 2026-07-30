@@ -295,6 +295,50 @@ def test_gemini_structured_output_uses_real_json_schema_shape() -> None:
     assert memory_type["enum"][-1] is None
 
 
+def test_gemini_tool_uses_json_schema_field_for_references() -> None:
+    schema = {
+        "type": "object",
+        "properties": {
+            "root": {"$ref": "#/$defs/node"},
+        },
+        "required": ["root"],
+        "additionalProperties": False,
+        "$defs": {
+            "node": {
+                "anyOf": [
+                    {
+                        "type": "object",
+                        "properties": {"value": {"type": "string"}},
+                        "required": ["value"],
+                    },
+                    {
+                        "type": "object",
+                        "properties": {"value": {"type": "number"}},
+                        "required": ["value"],
+                    },
+                ]
+            }
+        },
+    }
+
+    client = GeminiResponsesClient(api_key="test-key")
+    tools = client._tools_to_gemini(
+        [
+            {
+                "type": "function",
+                "name": "recursive_tool",
+                "description": "Accept a referenced union.",
+                "parameters": schema,
+            }
+        ]
+    )
+
+    assert tools is not None
+    declaration = tools[0]["functionDeclarations"][0]
+    assert declaration["parametersJsonSchema"] == schema
+    assert "parameters" not in declaration
+
+
 def test_gemini_structured_output_thinking_config_matches_model_family() -> None:
     assert GeminiResponsesClient._structured_output_thinking_config(
         "gemini-3-flash-preview"

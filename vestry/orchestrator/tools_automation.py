@@ -21,7 +21,6 @@ from vestry.automation.service import (
 from vestry.automation.triggers import (
     apply_schedule_timezone,
     compute_next_schedule_match,
-    validate_trigger_expression,
 )
 from vestry.ledger.business_date import get_actor_timezone
 from vestry.orchestrator.automation_capabilities import (
@@ -264,7 +263,7 @@ def _prepare_manage_permission(arguments: dict[str, Any]) -> dict[str, Any]:
     prepared["provider"] = get_runtime_provider()
     prepared["model"] = get_runtime_provider_model()
     triggers = apply_schedule_timezone(
-        validate_trigger_expression(prepared.get("triggers")),
+        prepared.get("triggers"),
         timezone=_require_profile_timezone(),
     )
     prepared["triggers"] = triggers
@@ -287,6 +286,306 @@ def _memory_permission(context: ToolPermissionContext) -> PermissionDecision:
         reason="Automation memory is only available inside an active attempt.",
         rule_id="automation-memory-runtime-only",
     )
+
+
+def _automation_trigger_schema() -> dict[str, Any]:
+    """Return the provider-visible contract for the public trigger AST."""
+
+    definitions_ref = "#/properties/triggers/$defs"
+    event_fields = [
+        "account_id",
+        "amount",
+        "reporting_amount",
+        "category",
+        "currency",
+        "description",
+        "tags",
+        "transaction_type",
+    ]
+    compare_operators = ["eq", "ne", "gt", "gte", "lt", "lte", "contains", "in"]
+    scalar_value = {
+        "anyOf": [
+            {"type": "string"},
+            {"type": "number"},
+            {"type": "boolean"},
+        ]
+    }
+    comparison_value = {
+        "anyOf": [
+            {"$ref": f"{definitions_ref}/scalarValue"},
+            {
+                "type": "array",
+                "items": {"$ref": f"{definitions_ref}/scalarValue"},
+            },
+        ]
+    }
+    compare_condition = {
+        "type": "object",
+        "properties": {
+            "op": {"type": "string", "enum": ["compare"]},
+            "field": {"type": "string", "enum": event_fields},
+            "operator": {"type": "string", "enum": compare_operators},
+            "value": comparison_value,
+        },
+        "required": ["op", "field", "operator", "value"],
+        "additionalProperties": False,
+    }
+    count_condition = {
+        "type": "object",
+        "properties": {
+            "op": {"type": "string", "enum": ["aggregate"]},
+            "function": {"type": "string", "enum": ["count"]},
+            "window_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Positive lookback window in seconds.",
+            },
+            "operator": {"type": "string", "enum": compare_operators},
+            "value": {"type": "number"},
+        },
+        "required": ["op", "function", "window_seconds", "operator", "value"],
+        "additionalProperties": False,
+    }
+    sum_condition = {
+        "type": "object",
+        "properties": {
+            "op": {"type": "string", "enum": ["aggregate"]},
+            "function": {"type": "string", "enum": ["sum"]},
+            "field": {
+                "type": "string",
+                "enum": ["amount", "reporting_amount"],
+            },
+            "window_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Positive lookback window in seconds.",
+            },
+            "operator": {"type": "string", "enum": compare_operators},
+            "value": {"type": "number"},
+        },
+        "required": [
+            "op",
+            "function",
+            "field",
+            "window_seconds",
+            "operator",
+            "value",
+        ],
+        "additionalProperties": False,
+    }
+    condition_group = {
+        "type": "object",
+        "properties": {
+            "op": {"type": "string", "enum": ["and", "or"]},
+            "children": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 16,
+                "items": {"$ref": f"{definitions_ref}/conditionNode"},
+            },
+        },
+        "required": ["op", "children"],
+        "additionalProperties": False,
+    }
+    profile_timezone = {
+        "type": "string",
+        "description": (
+            "Optional persisted projection. Omit when authoring a trigger; Vestry "
+            "always replaces it with the user's profile timezone before validation."
+        ),
+    }
+    cron_schedule = {
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": ["cron"]},
+            "expression": {
+                "type": "string",
+                "description": (
+                    "Exactly five fields: minute hour day-of-month month day-of-week."
+                ),
+            },
+            "timezone": profile_timezone,
+        },
+        "required": ["kind", "expression"],
+        "additionalProperties": False,
+    }
+    once_schedule = {
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": ["once"]},
+            "run_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "One future ISO-8601 date-time.",
+            },
+            "timezone": profile_timezone,
+        },
+        "required": ["kind", "run_at"],
+        "additionalProperties": False,
+    }
+    schedule_trigger_node = {
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": ["schedule"]},
+            "schedule": {
+                "anyOf": [
+                    {"$ref": f"{definitions_ref}/cronSchedule"},
+                    {"$ref": f"{definitions_ref}/onceSchedule"},
+                ]
+            },
+        },
+        "required": ["kind", "schedule"],
+        "additionalProperties": False,
+    }
+    event_trigger_node = {
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": ["event"]},
+            "event_type": {
+                "type": "string",
+                "enum": [
+                    "ledger.transaction.created",
+                    "ledger.transaction.updated",
+                    "ledger.transaction.deleted",
+                ],
+            },
+            "condition": {"$ref": f"{definitions_ref}/conditionNode"},
+            "coalesce_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400,
+            },
+        },
+        "required": ["kind", "event_type", "condition"],
+        "additionalProperties": False,
+    }
+    and_trigger_group = {
+        "type": "object",
+        "properties": {
+            "op": {"type": "string", "enum": ["and"]},
+            "window_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Positive cross-trigger matching window in seconds.",
+            },
+            "children": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 16,
+                "items": {"$ref": f"{definitions_ref}/triggerNode"},
+            },
+        },
+        "required": ["op", "window_seconds", "children"],
+        "additionalProperties": False,
+    }
+    or_trigger_group = {
+        "type": "object",
+        "properties": {
+            "op": {"type": "string", "enum": ["or"]},
+            "children": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 16,
+                "items": {"$ref": f"{definitions_ref}/triggerNode"},
+            },
+        },
+        "required": ["op", "children"],
+        "additionalProperties": False,
+    }
+    return {
+        "type": "object",
+        "description": (
+            "Required for create and whenever update changes the trigger. Always "
+            "pass the complete versioned expression. Canonical recurring example: "
+            '{"version":1,"root":{"kind":"schedule","schedule":{"kind":"cron",'
+            '"expression":"0 9 * * 1-5"}}}. Vestry injects the profile timezone.'
+        ),
+        "properties": {
+            "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1,
+                "description": "Trigger expression version. Must be 1.",
+            },
+            "root": {"$ref": f"{definitions_ref}/triggerNode"},
+        },
+        "required": ["version", "root"],
+        "additionalProperties": False,
+        "$defs": {
+            "scalarValue": scalar_value,
+            "conditionNode": {
+                "anyOf": [
+                    compare_condition,
+                    count_condition,
+                    sum_condition,
+                    condition_group,
+                ]
+            },
+            "cronSchedule": cron_schedule,
+            "onceSchedule": once_schedule,
+            "triggerNode": {
+                "anyOf": [
+                    schedule_trigger_node,
+                    event_trigger_node,
+                    and_trigger_group,
+                    or_trigger_group,
+                ]
+            },
+        },
+    }
+
+
+def _automation_manage_action_variants() -> list[dict[str, Any]]:
+    mutable_fields = [
+        "name",
+        "instruction",
+        "meta",
+        "triggers",
+        "provider",
+        "model",
+        "options",
+        "web_search",
+        "skill_ids",
+        "enabled_tool_names",
+    ]
+    return [
+        {
+            "properties": {"action": {"type": "string", "enum": ["create"]}},
+            "required": [
+                "action",
+                "name",
+                "instruction",
+                "triggers",
+                "enabled_tool_names",
+            ],
+        },
+        {
+            "properties": {"action": {"type": "string", "enum": ["update"]}},
+            "required": ["action", "automation_id"],
+            "anyOf": [{"required": [field]} for field in mutable_fields],
+        },
+        {
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "pause",
+                        "resume",
+                        "run_now",
+                        "reset_memory",
+                        "delete",
+                    ],
+                }
+            },
+            "required": ["action", "automation_id"],
+        },
+        {
+            "properties": {
+                "action": {"type": "string", "enum": ["mark_reviewed"]}
+            },
+            "required": ["action", "run_id"],
+        },
+    ]
 
 
 def make_automation_tool_defs(
@@ -567,7 +866,7 @@ def make_automation_tool_defs(
                     else None
                 ),
                 triggers=apply_schedule_timezone(
-                    validate_trigger_expression(arguments.get("triggers")),
+                    arguments.get("triggers"),
                     timezone=_require_profile_timezone(),
                 ),
                 execution_config=execution_config,
@@ -608,7 +907,7 @@ def make_automation_tool_defs(
                 )
             if arguments.get("triggers") is not None:
                 changes["triggers"] = apply_schedule_timezone(
-                    validate_trigger_expression(arguments.get("triggers")),
+                    arguments.get("triggers"),
                     timezone=_require_profile_timezone(),
                 )
             execution_fields = {
@@ -705,7 +1004,26 @@ def make_automation_tool_defs(
         }
 
     common_properties: dict[str, Any] = {
-        "action": {"type": "string"},
+        "action": {
+            "type": "string",
+            "enum": [
+                "create",
+                "update",
+                "pause",
+                "resume",
+                "run_now",
+                "reset_memory",
+                "delete",
+                "mark_reviewed",
+            ],
+            "description": (
+                "create requires name, instruction, triggers, and the complete "
+                "enabled_tool_names selection; meta is optional. update requires "
+                "automation_id and at least one replacement field. pause, resume, "
+                "run_now, reset_memory, and delete require automation_id. "
+                "mark_reviewed requires run_id."
+            ),
+        },
         "automation_id": {"type": "string", "description": "Automation UUID."},
         "run_id": {"type": "string", "description": "Automation run UUID."},
         "name": {"type": "string"},
@@ -720,8 +1038,8 @@ def make_automation_tool_defs(
         "meta": {
             "type": "object",
             "description": (
-                "The Automation expert identity shown in Overview. For create, "
-                "provide expert_name, role, and a marble avatar definition."
+                "Optional Automation expert identity shown in Overview. When "
+                "provided, include expert_name, role, and a marble avatar definition."
             ),
             "properties": {
                 "expert_name": {"type": "string"},
@@ -748,11 +1066,7 @@ def make_automation_tool_defs(
             "required": ["expert_name", "role", "avatar"],
             "additionalProperties": False,
         },
-        "triggers": {
-            "type": "object",
-            "description": "Validated versioned schedule/event trigger expression.",
-            "additionalProperties": True,
-        },
+        "triggers": _automation_trigger_schema(),
         "provider": {"type": "string"},
         "model": {"type": "string"},
         "options": {"type": "object", "additionalProperties": True},
@@ -836,6 +1150,7 @@ def make_automation_tool_defs(
             "type": "object",
             "properties": common_properties,
             "required": ["action"],
+            "anyOf": _automation_manage_action_variants(),
             "additionalProperties": False,
         },
         handler=manage_handler,
@@ -843,7 +1158,12 @@ def make_automation_tool_defs(
             "Create or manage an Automation after gathering every required detail "
             "and resolving its complete capability set with automation_query. The "
             "enabled tool set is frozen for each run and cannot expand at runtime. "
-            "All actions show a read-only confirmation card before execution."
+            "For create, copy the exact version/root trigger AST declared in the "
+            "triggers schema; never invent a flat schedule, trigger, or rrule shape. "
+            "All actions show a read-only confirmation card before execution. "
+            "Automation definitions are already durable structured records: after a "
+            "successful mutation, summarize the result and stop. Do not duplicate the "
+            "Automation schedule, instruction, or enabled tools with remember."
         ),
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: False,
