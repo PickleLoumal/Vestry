@@ -62,6 +62,7 @@ from vestry.presentation.routers import (
     onboarding,
     provider_credentials,
     quant,
+    search,
     subscriptions,
     transactions,
 )
@@ -284,6 +285,7 @@ def create_app() -> FastAPI:
         installments.router, prefix="/installments", tags=["Installments"]
     )
     app.include_router(quant.router, prefix="/quant", tags=["Quant"])
+    app.include_router(search.router, prefix="/search", tags=["Search"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(automations.router, tags=["Automations"])
     app.include_router(market.router, tags=["Market Data"])
