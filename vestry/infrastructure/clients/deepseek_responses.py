@@ -1952,6 +1952,10 @@ class DeepSeekResponsesClient:
             provider_attempt=attempt,
             strict_credit_receipt=True,
         )
+        if finish_reason == "tool_calls" and not assistant_tool_calls:
+            raise _DeepSeekOutputProtocolError(
+                "DeepSeek finished with tool_calls without a complete valid tool call"
+            )
         if plain_candidate_rejected:
             logger.warning(
                 "deepseek_plain_tool_call_rejected",

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_pool import (
@@ -19,6 +21,113 @@ from vestry.orchestrator.tool_runtime_state import (
 
 USE_TOOL_NAME = "use_tool"
 _DISCOVERY_GRANT_SOURCES = frozenset({"exact", "browse", "bm25"})
+
+
+def _normalize_schema_encoded_structures(
+    value: Any,
+    schema: Mapping[str, Any],
+) -> Any:
+    """Decode one extra JSON serialization only for schema-declared structures."""
+
+    expected_type = schema.get("type")
+    expected_python_type: type[dict[Any, Any]] | type[list[Any]] | None = None
+    if expected_type == "object":
+        expected_python_type = dict
+    elif expected_type == "array":
+        expected_python_type = list
+
+    if isinstance(value, str) and expected_python_type is not None:
+        try:
+            decoded = json.loads(value)
+        except json.JSONDecodeError:
+            decoded = None
+        if isinstance(decoded, expected_python_type):
+            value = decoded
+
+    if expected_type == "object" and isinstance(value, Mapping):
+        properties = schema.get("properties")
+        if not isinstance(properties, Mapping):
+            return dict(value)
+        normalized = dict(value)
+        for property_name, property_schema in properties.items():
+            if (
+                property_name in normalized
+                and isinstance(property_schema, Mapping)
+            ):
+                normalized[property_name] = _normalize_schema_encoded_structures(
+                    normalized[property_name],
+                    property_schema,
+                )
+        return normalized
+
+    if expected_type == "array" and isinstance(value, list):
+        item_schema = schema.get("items")
+        if not isinstance(item_schema, Mapping):
+            return value
+        return [
+            _normalize_schema_encoded_structures(item, item_schema)
+            for item in value
+        ]
+
+    return value
+
+
+def _schema_error_path(error: JsonSchemaValidationError) -> str:
+    """Return a value-free JSON path for a provider argument error."""
+
+    path = "$"
+    for segment in error.absolute_path:
+        if isinstance(segment, int):
+            path += f"[{segment}]"
+        else:
+            escaped = str(segment).replace("\\", "\\\\").replace('"', '\\"')
+            path += f'["{escaped}"]'
+    return path
+
+
+def _schema_error_summary(
+    *,
+    tool_ref: str,
+    error: JsonSchemaValidationError,
+) -> str:
+    """Describe a schema mismatch without echoing model-authored values."""
+
+    path = _schema_error_path(error)
+    validator = str(error.validator or "schema")
+    if validator == "type":
+        expected = error.validator_value
+        if isinstance(expected, list):
+            expected_text = " or ".join(str(item) for item in expected)
+        else:
+            expected_text = str(expected)
+        reason = f"expected type {expected_text}"
+    elif validator == "required":
+        required = error.validator_value
+        instance = error.instance
+        missing = (
+            [
+                str(field)
+                for field in required
+                if isinstance(instance, Mapping) and field not in instance
+            ]
+            if isinstance(required, list)
+            else []
+        )
+        reason = (
+            f"missing required field {missing[0]!r}"
+            if missing
+            else "a required field is missing"
+        )
+    elif validator == "additionalProperties":
+        reason = "contains undeclared fields"
+    elif validator == "enum":
+        reason = "value is not one of the declared choices"
+    else:
+        reason = f"violates the declared {validator!r} constraint"
+    return (
+        f"Arguments for {tool_ref} do not satisfy the declared schema at "
+        f"{path}: {reason}. Revise that field and retry."
+    )
 
 
 class ToolInvocationResolutionError(ValueError):
@@ -103,7 +212,10 @@ def resolve_effective_tool_call(
     provenance: dict[str, Any] | None = None
     if wire_tool_name == USE_TOOL_NAME:
         tool_ref = wire_arguments.get("tool_ref")
-        arguments = wire_arguments.get("arguments")
+        arguments = _normalize_schema_encoded_structures(
+            wire_arguments.get("arguments"),
+            {"type": "object"},
+        )
         if not isinstance(tool_ref, str) or not tool_ref.strip():
             raise ToolInvocationResolutionError(
                 "missing_tool_ref", "use_tool requires an exact tool_ref"
@@ -252,15 +364,24 @@ def resolve_effective_tool_call(
             details={"tool_ref": tool_def.tool_ref},
         )
     schema = tool_def.input_schema or {"type": "object", "properties": {}}
+    arguments = _normalize_schema_encoded_structures(arguments, schema)
     errors = sorted(
         Draft202012Validator(schema).iter_errors(arguments),
         key=lambda item: list(item.path),
     )
     if errors:
+        first_error = errors[0]
         raise ToolInvocationResolutionError(
             "schema_validation_failed",
-            f"Arguments do not match {tool_def.tool_ref}: {errors[0].message}",
-            details={"tool_ref": tool_def.tool_ref, "input_schema": schema},
+            _schema_error_summary(
+                tool_ref=tool_def.tool_ref,
+                error=first_error,
+            ),
+            details={
+                "tool_ref": tool_def.tool_ref,
+                "validation_path": _schema_error_path(first_error),
+                "validation_keyword": str(first_error.validator or "schema"),
+            },
         )
     return EffectiveToolCall(
         call_id=call_id,

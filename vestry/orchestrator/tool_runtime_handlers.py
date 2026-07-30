@@ -8,16 +8,22 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 from uuid import UUID
 
+from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.formula_constants import normalize_typed_formula_constant
+from vestry.attribution.references import (
+    ModelEvidenceRecordIndex,
+    ModelEvidenceReferenceIndex,
+)
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import (
     MaterializedToolEvidence,
     source_revision_for_tool_result,
 )
+from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_scheduler import get_active_tool_provider_turn
@@ -27,6 +33,8 @@ from vestry.runtime.durable_intent import (
     stable_payload_sha256,
 )
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
+
+logger = get_logger(__name__)
 
 
 class RuntimeToolHandler(Protocol):
@@ -71,6 +79,21 @@ def _observe_flight_completion(task: asyncio.Task[dict[str, Any]]) -> None:
 
 
 def _tool_failure_output(tool_name: str, exc: Exception) -> dict[str, Any]:
+    if isinstance(exc, ValidationError):
+        logger.warning(
+            "tool_contract_validation_failed",
+            tool_name=tool_name,
+            error_count=exc.error_count(),
+        )
+        return {
+            "error": True,
+            "error_type": "tool_contract_validation",
+            "error_message": "Tool input or output did not satisfy its contract.",
+            "summary": (
+                f"Tool '{tool_name}' rejected invalid structured data. "
+                "Revise the tool arguments using its declared schema."
+            ),
+        }
     output: dict[str, Any] = {
         "error": True,
         "error_type": exc.__class__.__name__,
@@ -96,22 +119,31 @@ def _formula_arguments_with_quantity_context(
     quantity_context: dict[str, dict[str, Any]] = {}
     scope_context: dict[str, dict[str, Any]] = {}
     input_errors: dict[str, str] = {}
+    translated_extra_context: dict[str, Any] = {}
+    references = ModelEvidenceReferenceIndex.from_snapshot(
+        attribution_run.freeze()
+    )
     for name, raw in extra_context.items():
         if not isinstance(raw, dict):
             input_errors[str(name)] = f"Formula input {name!r} must be an object"
+            translated_extra_context[str(name)] = raw
             continue
-        alias = raw.get("evidence_alias")
-        if isinstance(alias, str) and alias.strip():
-            evidence = attribution_run.evidence_for_alias(alias.strip())
+        reference = raw.get("evidence_ref")
+        if isinstance(reference, str) and reference.strip():
+            normalized_reference = reference.strip()
+            evidence = references.evidence_for_reference(normalized_reference)
+            handle = references.handle_for_reference(normalized_reference)
             if evidence is None:
                 input_errors[str(name)] = (
-                    f"Formula input {name!r} references an unknown evidence alias"
+                    f"Formula input {name!r} references an unknown evidence ref"
                 )
+                translated_extra_context[str(name)] = {"value": raw.get("value")}
                 continue
-            if evidence.quantity is None:
+            if handle is None or evidence.quantity is None:
                 input_errors[str(name)] = (
                     f"Formula input {name!r} has no canonical quantity identity"
                 )
+                translated_extra_context[str(name)] = {"value": raw.get("value")}
                 continue
             try:
                 supplied = Decimal(str(raw.get("value")))
@@ -119,13 +151,19 @@ def _formula_arguments_with_quantity_context(
                 input_errors[str(name)] = (
                     f"Formula input {name!r} is not an exact decimal"
                 )
+                translated_extra_context[str(name)] = {"value": raw.get("value")}
                 continue
             if supplied != evidence.quantity.decimal_value:
                 input_errors[str(name)] = (
-                    f"Formula input {name!r} value differs from its evidence alias"
+                    f"Formula input {name!r} value differs from its evidence ref"
                 )
+                translated_extra_context[str(name)] = {"value": raw.get("value")}
                 continue
             quantity_context[str(name)] = evidence.quantity.model_dump(mode="python")
+            translated_extra_context[str(name)] = {
+                "value": raw.get("value"),
+                "evidence_alias": handle.alias,
+            }
             scope_payload = evidence.metadata.get("scope_payload")
             scope_fingerprint = str(
                 evidence.metadata.get("scope_fingerprint") or ""
@@ -143,10 +181,13 @@ def _formula_arguments_with_quantity_context(
             _, quantity = normalize_typed_formula_constant(str(name), raw)
         except ValueError as exc:
             input_errors[str(name)] = str(exc)
+            translated_extra_context[str(name)] = raw
             continue
         quantity_context[str(name)] = quantity.model_dump(mode="python")
+        translated_extra_context[str(name)] = raw
     return {
         **arguments,
+        "extra_context": translated_extra_context,
         "_quantity_context": quantity_context,
         "_scope_context": scope_context,
         "_input_errors": input_errors,
@@ -309,6 +350,7 @@ def build_runtime_tool_handlers(
                 decision.journal_call_id if decision is not None else call_id
             )
             executed_now = False
+            source_snapshot_arguments = arguments
             if decision is not None and decision.action == "uncertain":
                 output: Any = {
                     "error": True,
@@ -346,6 +388,14 @@ def build_runtime_tool_handlers(
                         if _name == "quant_eval_formula"
                         else arguments
                     )
+                    if _name == "quant_eval_formula":
+                        source_snapshot_arguments = {
+                            **arguments,
+                            "extra_context": handler_arguments.get(
+                                "extra_context",
+                                arguments.get("extra_context"),
+                            ),
+                        }
                     output = await _handler(handler_arguments)
                     output = to_jsonable_python(
                         output,
@@ -472,19 +522,34 @@ def build_runtime_tool_handlers(
                         run_id=attribution_run.run_id,
                         call_id=journal_call_id,
                         tool_name=_name,
-                        arguments=arguments,
+                        arguments=source_snapshot_arguments,
                         payload=output,
                         ledger_id=snapshot_ledger_id,
                     )
                 )
             snapshot = attribution_run.freeze()
             items_by_id = {item.evidence_id: item for item in snapshot.evidence}
+            references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+            record_references = ModelEvidenceRecordIndex.from_snapshot(snapshot)
             materialized: list[dict[str, Any]] = []
             for handle in handles:
                 model_visible = MaterializedToolEvidence(
                     handle=handle,
                     item=items_by_id[handle.evidence_id],
                 ).model_dump(mode="json")
+                model_reference = references.reference_for_evidence_id(
+                    handle.evidence_id
+                )
+                if model_reference is None:
+                    raise ValueError(
+                        "Materialized evidence lacks a run-local model reference"
+                    )
+                model_visible["model_ref"] = model_reference
+                model_record_reference = (
+                    record_references.reference_for_evidence_id(handle.evidence_id)
+                )
+                if model_record_reference is not None:
+                    model_visible["model_record_ref"] = model_record_reference
                 item_payload = model_visible.get("item")
                 if isinstance(item_payload, dict):
                     raw_metadata = item_payload.get("metadata")

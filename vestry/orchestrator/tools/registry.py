@@ -199,7 +199,10 @@ def create_tool_registry(
         ("travel", _TRAVEL_TOOLS),
     )
 
-    tool_defs: list[ToolDef] = [*_native_tool_defs(), _tool_result_fetch_def()]
+    tool_defs: list[ToolDef] = [
+        *_native_tool_defs(),
+        _tool_result_fetch_def(),
+    ]
     if include_runtime_skill_tool:
         skill_tool = build_skill_handler()
         custom_tool_handlers[SKILL_TOOL_NAME] = skill_tool

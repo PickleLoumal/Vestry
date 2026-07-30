@@ -51,6 +51,7 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
 
     materialized = evidence_result["evidence"][0]
     assert materialized["handle"]["alias"].startswith("e_")
+    assert materialized["model_ref"] == "v1"
     assert materialized["item"]["origin_call_id"] == "call-1"
     assert materialized["item"]["tool_name"] == "quant_deep_scan"
     assert failing_result == {
@@ -59,6 +60,43 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
         "error_message": "boom",
         "summary": "Tool 'market_snapshot' failed: RuntimeError: boom",
     }
+
+
+@pytest.mark.asyncio
+async def test_runtime_tool_hides_pydantic_validation_trace_from_model_output() -> None:
+    from pydantic import BaseModel
+
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    class _Input(BaseModel):
+        evidence_ref: str
+
+    async def _invalid(arguments):
+        _Input.model_validate(arguments)
+        return {}
+
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"structured_tool": _invalid},
+        attribution_run=AttributionRun.open(
+            run_id="run-validation",
+            session_id="session-validation",
+        ),
+    )["structured_tool"]
+
+    output = await handler({}, call_id="call-validation")
+
+    assert output == {
+        "error": True,
+        "error_type": "tool_contract_validation",
+        "error_message": "Tool input or output did not satisfy its contract.",
+        "summary": (
+            "Tool 'structured_tool' rejected invalid structured data. "
+            "Revise the tool arguments using its declared schema."
+        ),
+    }
+    assert "ValidationError" not in str(output)
+    assert "pydantic.dev" not in str(output)
 
 
 @pytest.mark.asyncio
@@ -276,7 +314,7 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
         {
             "formulas": [{"formula": "expense / elapsed_days"}],
             "extra_context": {
-                "expense": {"value": "900.00", "evidence_alias": handle.alias},
+                "expense": {"value": "900.00", "evidence_ref": "v1"},
                 "elapsed_days": {
                     "value": 30,
                     "dimension": "day",
@@ -293,7 +331,7 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
         {
             "formulas": [{"formula": "expense / 30"}],
             "extra_context": {
-                "expense": {"value": "901.00", "evidence_alias": handle.alias}
+                "expense": {"value": "901.00", "evidence_ref": "v1"}
             },
         },
         call_id="call-mismatch",
@@ -302,7 +340,7 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
         {
             "formulas": [{"formula": "expense / elapsed_days"}],
             "extra_context": {
-                "expense": {"value": "900.00", "evidence_alias": handle.alias},
+                "expense": {"value": "900.00", "evidence_ref": "v1"},
                 "elapsed_days": {
                     "value": 29,
                     "dimension": "day",
@@ -327,8 +365,12 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
     assert received[0]["_scope_context"]["expense"] == {
         "scope_status": "unscoped"
     }
+    assert received[0]["extra_context"]["expense"] == {
+        "value": "900.00",
+        "evidence_alias": handle.alias,
+    }
     assert mismatch == {"results": []}
-    assert "differs from its evidence alias" in received[1]["_input_errors"][
+    assert "differs from its evidence ref" in received[1]["_input_errors"][
         "expense"
     ]
     assert bad_horizon == {"results": []}

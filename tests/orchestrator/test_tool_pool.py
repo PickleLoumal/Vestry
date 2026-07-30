@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
     ToolCatalogSpec,
@@ -389,10 +391,35 @@ def test_create_all_tools_uses_stable_search_and_dispatch_protocol() -> None:
     assert always_available is not None
     assert always_available.catalog.exposure == "searchable"
 
+    formula_tool = registry.get_tool_def("quant_eval_formula")
+    assert formula_tool is not None
+    assert formula_tool.catalog.exposure == "searchable"
+
     ask_tool = registry.get_tool_def("ask_user_question")
     assert ask_tool is not None
     assert ask_tool.catalog.exposure == "direct"
     assert "ask each transaction separately" in _ASK_USER_QUESTION_TOOL["description"]
+
+
+@pytest.mark.asyncio
+async def test_quant_eval_formula_is_discoverable_by_exact_name() -> None:
+    from vestry.orchestrator.tools import create_all_tools
+
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    search_tool = registry.get_tool_def("tool_search")
+    assert search_tool is not None
+    assert search_tool.custom_handler is not None
+
+    result = await search_tool.custom_handler({"exact": "quant_eval_formula"})
+
+    assert result["summary"] == "Found 1 callable capabilities."
+    assert result["confidence"] == "exact"
+    assert [item["tool_ref"] for item in result["results"]] == [
+        "quant_eval_formula@1"
+    ]
 
 
 def test_ask_user_question_error_display_uses_short_summary() -> None:
