@@ -754,6 +754,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/{transaction_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Transaction
+         * @description Return one transaction using the same projection as the journal list.
+         */
+        get: operations["get_transaction_transactions__transaction_id__get"];
+        /**
+         * Update Transaction
+         * @description Update an existing transaction.
+         *
+         *     Args:
+         *         transaction_id: Transaction ID to update.
+         *         request: Fields to update.
+         *
+         *     Returns:
+         *         Updated transaction with success status.
+         */
+        put: operations["update_transaction_transactions__transaction_id__put"];
+        post?: never;
+        /**
+         * Delete Transaction
+         * @description Delete a transaction.
+         *
+         *     Args:
+         *         transaction_id: Transaction ID to delete.
+         *
+         *     Returns:
+         *         Deletion status.
+         */
+        delete: operations["delete_transaction_transactions__transaction_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions": {
         parameters: {
             query?: never;
@@ -780,43 +821,6 @@ export interface paths {
          */
         post: operations["create_transaction_transactions_post"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/transactions/{transaction_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Update Transaction
-         * @description Update an existing transaction.
-         *
-         *     Args:
-         *         transaction_id: Transaction ID to update.
-         *         request: Fields to update.
-         *
-         *     Returns:
-         *         Updated transaction with success status.
-         */
-        put: operations["update_transaction_transactions__transaction_id__put"];
-        post?: never;
-        /**
-         * Delete Transaction
-         * @description Delete a transaction.
-         *
-         *     Args:
-         *         transaction_id: Transaction ID to delete.
-         *
-         *     Returns:
-         *         Deletion status.
-         */
-        delete: operations["delete_transaction_transactions__transaction_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1794,6 +1798,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/quant/overview-period": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quant Overview Period
+         * @description Return the canonical position, flow, and comparison read for Overview.
+         */
+        get: operations["quant_overview_period_quant_overview_period_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/quant/deepscan": {
         parameters: {
             query?: never;
@@ -1844,6 +1868,26 @@ export interface paths {
          *     rows. Powers the Mercury-style ledger matrix on the Accounts page.
          */
         get: operations["quant_category_matrix_quant_category_matrix_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/search/global": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Global Search
+         * @description Search user-facing entities, or return recent items when no query is supplied.
+         */
+        get: operations["global_search_search_global_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7178,6 +7222,61 @@ export interface components {
             /** Diagnosis Tags */
             diagnosis_tags: string[];
         };
+        /** GlobalSearchGroup */
+        GlobalSearchGroup: {
+            /**
+             * Entity
+             * @enum {string}
+             */
+            entity: "goal" | "subscription" | "account" | "chat_session" | "transaction" | "memory" | "dream" | "installment";
+            /** Items */
+            items: components["schemas"]["GlobalSearchItem"][];
+        };
+        /** GlobalSearchInstallmentProgress */
+        GlobalSearchInstallmentProgress: {
+            /** Installments Paid */
+            installments_paid: number;
+            /** Installments Total */
+            installments_total: number;
+            /** Paid Amount */
+            paid_amount: number;
+            /** Remaining Amount */
+            remaining_amount: number;
+            /** Currency */
+            currency: string;
+        };
+        /** GlobalSearchItem */
+        GlobalSearchItem: {
+            /**
+             * Entity
+             * @enum {string}
+             */
+            entity: "goal" | "subscription" | "account" | "chat_session" | "transaction" | "memory" | "dream" | "installment";
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Subtitle */
+            subtitle?: string | null;
+            /** Amount */
+            amount?: number | null;
+            /** Currency */
+            currency?: string | null;
+            installment_progress?: components["schemas"]["GlobalSearchInstallmentProgress"] | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Score */
+            score: number;
+        };
+        /** GlobalSearchResponse */
+        GlobalSearchResponse: {
+            /** Query */
+            query: string;
+            /** Groups */
+            groups: components["schemas"]["GlobalSearchGroup"][];
+            /** Unavailable Entities */
+            unavailable_entities?: ("goal" | "subscription" | "account" | "chat_session" | "transaction" | "memory" | "dream" | "installment")[];
+        };
         /**
          * GoalArchiveFxOverride
          * @description Bank-confirmed settlement for one source-return leg.
@@ -10035,6 +10134,111 @@ export interface components {
             expense_chart_averages?: components["schemas"]["ExpenseChartAverages"] | null;
             expense_mtd_month?: components["schemas"]["ExpenseMtdMonthComparison"] | null;
             income_mtd_month?: components["schemas"]["IncomeMtdMonthComparison"] | null;
+        };
+        /**
+         * QuantOverviewFlowBucket
+         * @description Exact date-clipped flow bucket used by Overview flow charts.
+         */
+        QuantOverviewFlowBucket: {
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Income */
+            income: number;
+            /** Expense */
+            expense: number;
+            /** Is Partial */
+            is_partial: boolean;
+        };
+        /**
+         * QuantOverviewMetricComparison
+         * @description Availability-aware comparison for one Overview period metric.
+         */
+        QuantOverviewMetricComparison: {
+            /** Current */
+            current: number;
+            /** Baseline */
+            baseline: number;
+            /** Absolute Change */
+            absolute_change: number;
+            /** Percentage Change */
+            percentage_change: number | null;
+            percentage_state: components["schemas"]["MetricAvailability"];
+            /** Percentage Unavailable Reason */
+            percentage_unavailable_reason: ("zero_baseline" | "crosses_zero") | null;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "range_start" | "prior_period";
+        };
+        /**
+         * QuantOverviewPeriodResponse
+         * @description Canonical period read consumed by every date-aware Overview surface.
+         */
+        QuantOverviewPeriodResponse: {
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /**
+             * Previous Start Date
+             * Format: date
+             */
+            previous_start_date: string;
+            /**
+             * Previous End Date
+             * Format: date
+             */
+            previous_end_date: string;
+            /** Reporting Currency */
+            reporting_currency: string;
+            /**
+             * Position Granularity
+             * @enum {string}
+             */
+            position_granularity: "day" | "month";
+            /**
+             * Flow Granularity
+             * @enum {string}
+             */
+            flow_granularity: "day" | "month";
+            /** Positions */
+            positions: components["schemas"]["QuantOverviewPositionPoint"][];
+            /** Flows */
+            flows: components["schemas"]["QuantOverviewFlowBucket"][];
+            net_worth: components["schemas"]["QuantOverviewMetricComparison"];
+            liquid_assets: components["schemas"]["QuantOverviewMetricComparison"];
+            income: components["schemas"]["QuantOverviewMetricComparison"];
+            expense: components["schemas"]["QuantOverviewMetricComparison"];
+        };
+        /**
+         * QuantOverviewPositionPoint
+         * @description Actual end-of-day position used by the Overview stock chart.
+         */
+        QuantOverviewPositionPoint: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Net Worth */
+            net_worth: number;
+            /** Liquid Assets */
+            liquid_assets: number;
         };
         /**
          * QuantPositionResponse
@@ -13454,22 +13658,20 @@ export interface operations {
             };
         };
     };
-    create_transaction_transactions_post: {
+    get_transaction_transactions__transaction_id__get: {
         parameters: {
             query?: never;
             header?: {
                 authorization?: string | null;
             };
-            path?: never;
+            path: {
+                transaction_id: string;
+            };
             cookie?: {
                 vestry_session?: string | null;
             };
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TransactionCreateRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -13477,7 +13679,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TransactionCreateResponse"];
+                    "application/json": components["schemas"]["TransactionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -13552,6 +13754,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TransactionDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_transaction_transactions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionCreateResponse"];
                 };
             };
             /** @description Validation Error */
@@ -16069,6 +16308,44 @@ export interface operations {
             };
         };
     };
+    quant_overview_period_quant_overview_period_get: {
+        parameters: {
+            query: {
+                /** @description Inclusive Overview range start */
+                start_date: string;
+                /** @description Inclusive Overview range end */
+                end_date: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuantOverviewPeriodResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     quant_deepscan_quant_deepscan_post: {
         parameters: {
             query?: never;
@@ -16131,6 +16408,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CategoryMatrixResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    global_search_search_global_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                limit_per_entity?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlobalSearchResponse"];
                 };
             };
             /** @description Validation Error */

@@ -26,6 +26,8 @@ import type {
   HTTPValidationError,
   QuantCategoryMatrixQuantCategoryMatrixGetParams,
   QuantDeepScanRequest,
+  QuantOverviewPeriodQuantOverviewPeriodGetParams,
+  QuantOverviewPeriodResponse,
   QuantPositionQuantPositionGetParams,
   QuantPositionResponse,
   QuantReport,
@@ -195,6 +197,201 @@ export function useQuantPositionQuantPositionGet<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getQuantPositionQuantPositionGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * Return the canonical position, flow, and comparison read for Overview.
+ * @summary Quant Overview Period
+ */
+export type quantOverviewPeriodQuantOverviewPeriodGetResponse200 = {
+  data: QuantOverviewPeriodResponse
+  status: 200
+}
+
+export type quantOverviewPeriodQuantOverviewPeriodGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type quantOverviewPeriodQuantOverviewPeriodGetResponseSuccess =
+  quantOverviewPeriodQuantOverviewPeriodGetResponse200 & {
+    headers: Headers
+  }
+export type quantOverviewPeriodQuantOverviewPeriodGetResponseError =
+  quantOverviewPeriodQuantOverviewPeriodGetResponse422 & {
+    headers: Headers
+  }
+
+export type quantOverviewPeriodQuantOverviewPeriodGetResponse =
+  | quantOverviewPeriodQuantOverviewPeriodGetResponseSuccess
+  | quantOverviewPeriodQuantOverviewPeriodGetResponseError
+
+export const getQuantOverviewPeriodQuantOverviewPeriodGetUrl = (
+  params: QuantOverviewPeriodQuantOverviewPeriodGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/quant/overview-period?${stringifiedParams}`
+    : `/quant/overview-period`
+}
+
+export const quantOverviewPeriodQuantOverviewPeriodGet = async (
+  params: QuantOverviewPeriodQuantOverviewPeriodGetParams,
+  options?: RequestInit
+): Promise<quantOverviewPeriodQuantOverviewPeriodGetResponse> => {
+  return customFetch<quantOverviewPeriodQuantOverviewPeriodGetResponse>(
+    getQuantOverviewPeriodQuantOverviewPeriodGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getQuantOverviewPeriodQuantOverviewPeriodGetQueryKey = (
+  params?: QuantOverviewPeriodQuantOverviewPeriodGetParams
+) => {
+  return [`/quant/overview-period`, ...(params ? [params] : [])] as const
+}
+
+export const getQuantOverviewPeriodQuantOverviewPeriodGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+  TError = HTTPValidationError,
+>(
+  params: QuantOverviewPeriodQuantOverviewPeriodGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getQuantOverviewPeriodQuantOverviewPeriodGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>
+  > = ({ signal }) => quantOverviewPeriodQuantOverviewPeriodGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type QuantOverviewPeriodQuantOverviewPeriodGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>
+>
+export type QuantOverviewPeriodQuantOverviewPeriodGetQueryError = HTTPValidationError
+
+export function useQuantOverviewPeriodQuantOverviewPeriodGet<
+  TData = Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+  TError = HTTPValidationError,
+>(
+  params: QuantOverviewPeriodQuantOverviewPeriodGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+          TError,
+          Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useQuantOverviewPeriodQuantOverviewPeriodGet<
+  TData = Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+  TError = HTTPValidationError,
+>(
+  params: QuantOverviewPeriodQuantOverviewPeriodGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+          TError,
+          Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useQuantOverviewPeriodQuantOverviewPeriodGet<
+  TData = Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+  TError = HTTPValidationError,
+>(
+  params: QuantOverviewPeriodQuantOverviewPeriodGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Quant Overview Period
+ */
+
+export function useQuantOverviewPeriodQuantOverviewPeriodGet<
+  TData = Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+  TError = HTTPValidationError,
+>(
+  params: QuantOverviewPeriodQuantOverviewPeriodGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getQuantOverviewPeriodQuantOverviewPeriodGetQueryOptions(params, options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>
