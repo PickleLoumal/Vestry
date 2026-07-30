@@ -783,6 +783,80 @@ async def test_warm_permission_claim_reuses_the_active_intent_lease() -> None:
 
 
 @pytest.mark.asyncio
+async def test_cumulative_permission_events_complete_each_claim_once() -> None:
+    memory = SimpleNamespace(
+        complete_tool_continuation=AsyncMock(return_value=True),
+    )
+    session = PermissionSession(
+        store=InMemoryToolPermissionStore(),
+        memory_service=memory,
+    )
+    first = _pending(call_id="call-first")
+    second = _pending(call_id="call-second")
+    session._claims[
+        session._key(
+            session_id=first.session_id,
+            call_id=first.call_id,
+            actor=first.actor,
+        )
+    ] = str(uuid4())
+    session._claims[
+        session._key(
+            session_id=second.session_id,
+            call_id=second.call_id,
+            actor=second.actor,
+        )
+    ] = str(uuid4())
+
+    first_request = ToolPermissionRequestEvent(
+        run_id="run-perm-1",
+        sequence=0,
+        call_id=first.call_id,
+        tool_name=first.effective_tool_name,
+        arguments=dict(first.arguments),
+    )
+    first_resolved = ToolPermissionResolvedEvent(
+        run_id="run-perm-1",
+        sequence=1,
+        call_id=first.call_id,
+        tool_name=first.effective_tool_name,
+        decision="allow",
+    )
+    second_request = ToolPermissionRequestEvent(
+        run_id="run-perm-1",
+        sequence=2,
+        call_id=second.call_id,
+        tool_name=second.effective_tool_name,
+        arguments=dict(second.arguments),
+    )
+    second_resolved = ToolPermissionResolvedEvent(
+        run_id="run-perm-1",
+        sequence=3,
+        call_id=second.call_id,
+        tool_name=second.effective_tool_name,
+        decision="allow",
+    )
+
+    await session.complete_resolved_for_events(
+        (first_request, first_resolved, second_request),
+        session_id=first.session_id,
+        actor=first.actor,
+        user_id="tenant-1",
+    )
+    await session.complete_resolved_for_events(
+        (first_request, first_resolved, second_request, second_resolved),
+        session_id=first.session_id,
+        actor=first.actor,
+        user_id="tenant-1",
+    )
+
+    assert [
+        call.kwargs["call_id"]
+        for call in memory.complete_tool_continuation.await_args_list
+    ] == ["call-first", "call-second"]
+
+
+@pytest.mark.asyncio
 async def test_failed_durable_completion_retains_the_claim_for_fenced_retry() -> None:
     pending = _pending(run_id="run-perm-1")
     snapshot = {

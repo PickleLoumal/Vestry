@@ -805,6 +805,18 @@ class PermissionSession:
             elif isinstance(event, ToolPermissionResolvedEvent):
                 resolved.add(event.call_id)
         for call_id in requested & resolved:
+            # Callers pass the cumulative public event log. A later permission
+            # boundary therefore still contains earlier request/resolution
+            # pairs that were already completed. Only the locally held claim
+            # identifies a continuation this worker may retire; replaying an
+            # older pair must be a no-op, not a lease-loss failure.
+            key = self._key(
+                session_id=session_id,
+                call_id=call_id,
+                actor=actor,
+            )
+            if key not in self._claims:
+                continue
             await self.complete_pending(
                 session_id=session_id,
                 call_id=call_id,
