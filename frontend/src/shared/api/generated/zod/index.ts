@@ -9794,6 +9794,27 @@ export const runInstallmentAutoPostInstallmentsAutoPostPostResponse = zod.object
 })
 
 /**
+ * Return stock KPIs at an explicit date boundary for period-aware dashboards.
+ * @summary Quant Position
+ */
+export const quantPositionQuantPositionGetQueryParams = zod.object({
+  as_of: zod.string().date().describe('Inclusive business date for the balance position'),
+})
+
+export const quantPositionQuantPositionGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const quantPositionQuantPositionGetResponse = zod
+  .object({
+    as_of: zod.string().date(),
+    net_worth: zod.number(),
+    liquid_assets: zod.number(),
+    reporting_currency: zod.string(),
+  })
+  .describe('Net-worth and liquid-cash position at one business-date boundary.')
+
+/**
  * Run Quant deep scan analysis directly.
 
 This endpoint bypasses the full agent pipeline and returns
@@ -11000,6 +11021,10 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItem
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemConfidenceMinOne = 0
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemConfidenceMaxOne = 1
 
+export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemPresentationsItemRoundingModeDefault =
+  'ROUND_HALF_EVEN'
+export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemPresentationsDefault =
+  []
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemFingerprintMin = 64
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemFingerprintMax = 64
 
@@ -11073,10 +11098,52 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
                         temporal_scope: zod.union([zod.string().min(1), zod.null()]).optional(),
                         aggregation: zod.union([zod.string().min(1), zod.null()]).optional(),
                         scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        semantic_key: zod
+                          .union([
+                            zod
+                              .object({
+                                metric_id: zod.string().min(1),
+                                entity_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                                period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                                aggregation: zod
+                                  .union([zod.string().min(1), zod.null()])
+                                  .optional(),
+                                scenario_id: zod
+                                  .union([zod.string().min(1), zod.null()])
+                                  .optional(),
+                                canonical_unit: zod.string().min(1),
+                              })
+                              .describe(
+                                'Producer-owned semantic identity, independent from source provenance.'
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
                       })
                       .describe(
                         'Exact quantity identity used for validation and derivation.\n\n``decimal_value`` is deliberately a strict ``Decimal`` and serializes as a\ndecimal string. Binary floats are never accepted as canonical identity.'
                       ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                literal: zod
+                  .union([
+                    zod
+                      .object({
+                        lexical_value: zod.string().min(1),
+                        datatype: zod.enum(['string', 'date', 'datetime', 'boolean', 'identifier']),
+                        semantic_key: zod
+                          .object({
+                            field_id: zod.string().min(1),
+                            entity_id: zod.string().min(1),
+                            period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          })
+                          .describe(
+                            'Producer-owned identity for one exact non-quantity source field.'
+                          ),
+                      })
+                      .describe('Exact typed source value whose lexical form is server-realized.'),
                     zod.null(),
                   ])
                   .optional(),
@@ -11096,6 +11163,41 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
                     zod.null(),
                   ])
                   .optional(),
+                source_authority: zod
+                  .union([
+                    zod.enum([
+                      'current_run_live',
+                      'current_run_derivation',
+                      'user_current_turn',
+                      'historical_profile',
+                      'parametric_unattributed',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                presentations: zod
+                  .array(
+                    zod
+                      .object({
+                        transform_id: zod.string().min(1),
+                        operation: zod.enum(['identity', 'quantize']),
+                        display_decimal: zod.string(),
+                        canonical_unit: zod.string().min(1),
+                        quantum: zod.string(),
+                        rounding_mode: zod
+                          .enum(['ROUND_HALF_EVEN', 'ROUND_HALF_UP', 'ROUND_DOWN'])
+                          .default(
+                            executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemPresentationsItemRoundingModeDefault
+                          ),
+                        notation_scale: zod.string().optional(),
+                      })
+                      .describe(
+                        'One deterministic visible representation of an exact canonical value.'
+                      )
+                  )
+                  .default(
+                    executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemPresentationsDefault
+                  ),
                 fingerprint: zod
                   .string()
                   .min(
@@ -13181,6 +13283,27 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
               display_value: zod.string().min(1),
               locator: zod.string().min(1),
               numeric_value: zod.union([zod.string(), zod.null()]).optional(),
+              literal: zod
+                .union([
+                  zod
+                    .object({
+                      lexical_value: zod.string().min(1),
+                      datatype: zod.enum(['string', 'date', 'datetime', 'boolean', 'identifier']),
+                      semantic_key: zod
+                        .object({
+                          field_id: zod.string().min(1),
+                          entity_id: zod.string().min(1),
+                          period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        })
+                        .describe(
+                          'Producer-owned identity for one exact non-quantity source field.'
+                        ),
+                    })
+                    .describe('Exact typed source value whose lexical form is server-realized.'),
+                  zod.null(),
+                ])
+                .optional(),
               unit: zod.union([zod.string(), zod.null()]).optional(),
               currency: zod.union([zod.string(), zod.null()]).optional(),
               scope: zod.union([zod.string(), zod.null()]).optional(),
@@ -13211,6 +13334,22 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
               scenario_id: zod.union([zod.string(), zod.null()]).optional(),
               per_unit: zod.union([zod.string(), zod.null()]).optional(),
               measure: zod.union([zod.string(), zod.null()]).optional(),
+              metric_id: zod.union([zod.string(), zod.null()]).optional(),
+              entity_id: zod.union([zod.string(), zod.null()]).optional(),
+              period_id: zod.union([zod.string(), zod.null()]).optional(),
+              source_authority: zod
+                .union([
+                  zod.enum([
+                    'current_run_live',
+                    'current_run_derivation',
+                    'user_current_turn',
+                    'historical_profile',
+                    'parametric_unattributed',
+                  ]),
+                  zod.null(),
+                ])
+                .optional(),
+              allowed_display_quantums: zod.array(zod.string()).optional(),
               derivation: zod
                 .union([
                   zod
@@ -13351,6 +13490,27 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
               display_value: zod.string().min(1),
               locator: zod.string().min(1),
               numeric_value: zod.union([zod.string(), zod.null()]).optional(),
+              literal: zod
+                .union([
+                  zod
+                    .object({
+                      lexical_value: zod.string().min(1),
+                      datatype: zod.enum(['string', 'date', 'datetime', 'boolean', 'identifier']),
+                      semantic_key: zod
+                        .object({
+                          field_id: zod.string().min(1),
+                          entity_id: zod.string().min(1),
+                          period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        })
+                        .describe(
+                          'Producer-owned identity for one exact non-quantity source field.'
+                        ),
+                    })
+                    .describe('Exact typed source value whose lexical form is server-realized.'),
+                  zod.null(),
+                ])
+                .optional(),
               unit: zod.union([zod.string(), zod.null()]).optional(),
               currency: zod.union([zod.string(), zod.null()]).optional(),
               scope: zod.union([zod.string(), zod.null()]).optional(),
@@ -13381,6 +13541,22 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
               scenario_id: zod.union([zod.string(), zod.null()]).optional(),
               per_unit: zod.union([zod.string(), zod.null()]).optional(),
               measure: zod.union([zod.string(), zod.null()]).optional(),
+              metric_id: zod.union([zod.string(), zod.null()]).optional(),
+              entity_id: zod.union([zod.string(), zod.null()]).optional(),
+              period_id: zod.union([zod.string(), zod.null()]).optional(),
+              source_authority: zod
+                .union([
+                  zod.enum([
+                    'current_run_live',
+                    'current_run_derivation',
+                    'user_current_turn',
+                    'historical_profile',
+                    'parametric_unattributed',
+                  ]),
+                  zod.null(),
+                ])
+                .optional(),
+              allowed_display_quantums: zod.array(zod.string()).optional(),
               derivation: zod
                 .union([
                   zod
@@ -13528,6 +13704,25 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
           display_value: zod.string().min(1),
           locator: zod.string().min(1),
           numeric_value: zod.union([zod.string(), zod.null()]).optional(),
+          literal: zod
+            .union([
+              zod
+                .object({
+                  lexical_value: zod.string().min(1),
+                  datatype: zod.enum(['string', 'date', 'datetime', 'boolean', 'identifier']),
+                  semantic_key: zod
+                    .object({
+                      field_id: zod.string().min(1),
+                      entity_id: zod.string().min(1),
+                      period_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      scenario_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    })
+                    .describe('Producer-owned identity for one exact non-quantity source field.'),
+                })
+                .describe('Exact typed source value whose lexical form is server-realized.'),
+              zod.null(),
+            ])
+            .optional(),
           unit: zod.union([zod.string(), zod.null()]).optional(),
           currency: zod.union([zod.string(), zod.null()]).optional(),
           scope: zod.union([zod.string(), zod.null()]).optional(),
@@ -13558,6 +13753,22 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
           scenario_id: zod.union([zod.string(), zod.null()]).optional(),
           per_unit: zod.union([zod.string(), zod.null()]).optional(),
           measure: zod.union([zod.string(), zod.null()]).optional(),
+          metric_id: zod.union([zod.string(), zod.null()]).optional(),
+          entity_id: zod.union([zod.string(), zod.null()]).optional(),
+          period_id: zod.union([zod.string(), zod.null()]).optional(),
+          source_authority: zod
+            .union([
+              zod.enum([
+                'current_run_live',
+                'current_run_derivation',
+                'user_current_turn',
+                'historical_profile',
+                'parametric_unattributed',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          allowed_display_quantums: zod.array(zod.string()).optional(),
           derivation: zod
             .union([
               zod

@@ -8,8 +8,11 @@
 import type { EvidenceItemSource } from './evidenceItemSource'
 import type { EvidenceItemKind } from './evidenceItemKind'
 import type { EvidenceItemQuantity } from './evidenceItemQuantity'
+import type { EvidenceItemLiteral } from './evidenceItemLiteral'
 import type { EvidenceItemCapturedAt } from './evidenceItemCapturedAt'
 import type { EvidenceItemConfidence } from './evidenceItemConfidence'
+import type { EvidenceItemSourceAuthority } from './evidenceItemSourceAuthority'
+import type { QuantityPresentationTransform } from './quantityPresentationTransform'
 import type { EvidenceItemMetadata } from './evidenceItemMetadata'
 
 /**
@@ -31,12 +34,15 @@ export interface EvidenceItem {
   /** @minLength 1 */
   display_value: string
   quantity?: EvidenceItemQuantity
+  literal?: EvidenceItemLiteral
   /** @minLength 1 */
   source_revision: string
   /** @minLength 1 */
   locator: string
   captured_at?: EvidenceItemCapturedAt
   confidence?: EvidenceItemConfidence
+  source_authority?: EvidenceItemSourceAuthority
+  presentations?: QuantityPresentationTransform[]
   /**
    * @minLength 64
    * @maxLength 64

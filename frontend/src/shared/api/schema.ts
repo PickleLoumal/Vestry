@@ -1774,6 +1774,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/quant/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quant Position
+         * @description Return stock KPIs at an explicit date boundary for period-aware dashboards.
+         */
+        get: operations["quant_position_quant_position_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/quant/deepscan": {
         parameters: {
             query?: never;
@@ -4918,6 +4938,20 @@ export interface components {
             total_transactions_with_business_tag: number;
         };
         /**
+         * CanonicalLiteral
+         * @description Exact typed source value whose lexical form is server-realized.
+         */
+        CanonicalLiteral: {
+            /** Lexical Value */
+            lexical_value: string;
+            /**
+             * Datatype
+             * @enum {string}
+             */
+            datatype: "string" | "date" | "datetime" | "boolean" | "identifier";
+            semantic_key: components["schemas"]["LiteralSemanticKey"];
+        };
+        /**
          * CanonicalQuantity
          * @description Exact quantity identity used for validation and derivation.
          *
@@ -4948,6 +4982,7 @@ export interface components {
             aggregation?: string | null;
             /** Scenario Id */
             scenario_id?: string | null;
+            semantic_key?: components["schemas"]["QuantitySemanticKey"] | null;
         };
         /**
          * CashFlowItem
@@ -6866,6 +6901,7 @@ export interface components {
             /** Display Value */
             display_value: string;
             quantity?: components["schemas"]["CanonicalQuantity"] | null;
+            literal?: components["schemas"]["CanonicalLiteral"] | null;
             /** Source Revision */
             source_revision: string;
             /** Locator */
@@ -6874,6 +6910,13 @@ export interface components {
             captured_at?: string | null;
             /** Confidence */
             confidence?: number | null;
+            /** Source Authority */
+            source_authority?: ("current_run_live" | "current_run_derivation" | "user_current_turn" | "historical_profile" | "parametric_unattributed") | null;
+            /**
+             * Presentations
+             * @default []
+             */
+            presentations: components["schemas"]["QuantityPresentationTransform"][];
             /** Fingerprint */
             fingerprint: string;
             /** Source Span Ids */
@@ -6918,6 +6961,7 @@ export interface components {
             locator: string;
             /** Numeric Value */
             numeric_value?: string | null;
+            literal?: components["schemas"]["CanonicalLiteral"] | null;
             /** Unit */
             unit?: string | null;
             /** Currency */
@@ -6956,6 +7000,16 @@ export interface components {
             per_unit?: string | null;
             /** Measure */
             measure?: string | null;
+            /** Metric Id */
+            metric_id?: string | null;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Period Id */
+            period_id?: string | null;
+            /** Source Authority */
+            source_authority?: ("current_run_live" | "current_run_derivation" | "user_current_turn" | "historical_profile" | "parametric_unattributed") | null;
+            /** Allowed Display Quantums */
+            allowed_display_quantums?: string[];
             derivation?: components["schemas"]["VerifiableDerivationObservation"] | null;
             unresolved_derivation?: components["schemas"]["UnresolvedDerivationObservation"] | null;
         };
@@ -9050,6 +9104,20 @@ export interface components {
             reason?: string | null;
         };
         /**
+         * LiteralSemanticKey
+         * @description Producer-owned identity for one exact non-quantity source field.
+         */
+        LiteralSemanticKey: {
+            /** Field Id */
+            field_id: string;
+            /** Entity Id */
+            entity_id: string;
+            /** Period Id */
+            period_id?: string | null;
+            /** Scenario Id */
+            scenario_id?: string | null;
+        };
+        /**
          * LoginRequest
          * @description Body for ``POST /admin/auth/login``.
          */
@@ -9969,6 +10037,23 @@ export interface components {
             income_mtd_month?: components["schemas"]["IncomeMtdMonthComparison"] | null;
         };
         /**
+         * QuantPositionResponse
+         * @description Net-worth and liquid-cash position at one business-date boundary.
+         */
+        QuantPositionResponse: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Net Worth */
+            net_worth: number;
+            /** Liquid Assets */
+            liquid_assets: number;
+            /** Reporting Currency */
+            reporting_currency: string;
+        };
+        /**
          * QuantReport
          * @description Complete Quant Analysis Report.
          *
@@ -9994,6 +10079,51 @@ export interface components {
              * @description Data integrity warnings
              */
             issues?: string[];
+        };
+        /**
+         * QuantityPresentationTransform
+         * @description One deterministic visible representation of an exact canonical value.
+         */
+        QuantityPresentationTransform: {
+            /** Transform Id */
+            transform_id: string;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "identity" | "quantize";
+            /** Display Decimal */
+            display_decimal: string;
+            /** Canonical Unit */
+            canonical_unit: string;
+            /** Quantum */
+            quantum: string;
+            /**
+             * Rounding Mode
+             * @default ROUND_HALF_EVEN
+             * @enum {string}
+             */
+            rounding_mode: "ROUND_HALF_EVEN" | "ROUND_HALF_UP" | "ROUND_DOWN";
+            /** Notation Scale */
+            notation_scale?: string;
+        };
+        /**
+         * QuantitySemanticKey
+         * @description Producer-owned semantic identity, independent from source provenance.
+         */
+        QuantitySemanticKey: {
+            /** Metric Id */
+            metric_id: string;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Period Id */
+            period_id?: string | null;
+            /** Aggregation */
+            aggregation?: string | null;
+            /** Scenario Id */
+            scenario_id?: string | null;
+            /** Canonical Unit */
+            canonical_unit: string;
         };
         /** RebalancingResult */
         RebalancingResult: {
@@ -15890,6 +16020,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstallmentAutoPostResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quant_position_quant_position_get: {
+        parameters: {
+            query: {
+                /** @description Inclusive business date for the balance position */
+                as_of: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuantPositionResponse"];
                 };
             };
             /** @description Validation Error */
