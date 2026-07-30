@@ -186,7 +186,10 @@ describe('TransactionsPage', () => {
 
     const main = screen.getByRole('main', { name: 'Transactions' })
     const transactionColumn = main.querySelector('section')
+    const pageRoot = main.closest('.vestry-type-normal')
 
+    expect(pageRoot).not.toBeNull()
+    expect(pageRoot).not.toHaveClass('vestry-compact-typography')
     expect(transactionColumn).toHaveClass('xl:h-full', 'xl:min-h-0')
     expect(transactionColumn?.querySelector('.xl\\:overflow-y-auto')).not.toBeNull()
     expect(screen.queryByTestId('chat-dock')).not.toBeInTheDocument()
