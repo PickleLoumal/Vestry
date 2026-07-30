@@ -89,8 +89,9 @@ import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
-import currencyCodes from '@/shared/currency-codes.json'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
+import type { CreditCardStatementResponse } from '@/shared/api/generated/model/creditCardStatementResponse'
+import currencyCodes from '@/shared/currency-codes.json'
 import {
   useDeleteAccountAccountsAccountIdDelete,
   useListAccountsAccountsGet,
@@ -162,43 +163,7 @@ const cardSetupSelectTriggerClassName = cn(
   'flex items-center justify-between gap-2 text-left font-normal leading-none [&_span]:leading-none'
 )
 
-type CreditCardStatement = {
-  id: string | null
-  account_id: string
-  ledger_id: string
-  cycle_start_date: string
-  closing_date: string
-  due_date: string
-  previous_balance: number
-  new_charges: number
-  payments_credits: number
-  statement_balance: number
-  minimum_payment_due: number
-  paid_amount: number
-  cash_paid_amount?: number
-  statement_credit_amount?: number
-  signed_remainder?: number
-  remaining_due?: number
-  payment_progress_label: string
-  payment_progress_kind: PaymentProgressKind
-  payment_progress_paid_percent: number
-  payment_progress_overpaid_percent?: number | null
-  status: string
-  timeline_node_state?: TimelineState | null
-  timeline_segment_state?: TimelineState | null
-  source: string
-  is_confirmed: boolean
-  is_open: boolean
-  carry_forward_disabled?: boolean
-  carry_forward_note?: string | null
-  carry_forward_updated_at?: string | null
-  manually_closed?: boolean
-  manual_close_date?: string | null
-  manual_close_note?: string | null
-  manual_close_updated_at?: string | null
-  manual_close_actionable?: boolean
-  notes?: string | null
-}
+type CreditCardStatement = CreditCardStatementResponse
 
 type CreditCardStatementPaymentResponse = {
   statement: CreditCardStatement
@@ -225,8 +190,14 @@ type CreditCardDetailMetrics = {
 }
 
 type MinimumPaymentRule = 'issuer_default' | 'fixed_amount'
-type PaymentProgressKind = 'paid' | 'overpaid'
-type StatementDisplayStatus = 'open' | 'paid' | 'overdue' | 'unpaid' | 'partially paid'
+type PaymentProgressKind = CreditCardStatement['payment_progress_kind']
+type StatementDisplayStatus =
+  | 'open'
+  | 'paid'
+  | 'closed'
+  | 'overdue'
+  | 'unpaid'
+  | 'partially paid'
 type TimelineState = 'pending' | 'active' | 'inactive'
 type CardNetworkOption = (typeof CARD_NETWORK_OPTIONS)[number]['value']
 type CardModeOption = (typeof CARD_MODE_OPTIONS)[number]['value']
@@ -489,18 +460,12 @@ function statementMinimumRemaining(statement: CreditCardStatement): number {
   )
 }
 
-function resolveStatementDisplayStatus(
-  statement: CreditCardStatement,
-  currency: string
-): StatementDisplayStatus {
-  if (statement.is_open) return 'open'
-  if (
-    statementRemainingDue(statement) <= currencyTolerance(currency) ||
-    statement.status === 'paid'
-  )
-    return 'paid'
-  if (statement.status === 'overdue') return 'overdue'
-  if (statement.status === 'partially_paid') return 'partially paid'
+function resolveStatementDisplayStatus(statement: CreditCardStatement): StatementDisplayStatus {
+  if (statement.cycle_state === 'open') return 'open'
+  if (statement.obligation_state === 'paid' || statement.reminder_state === 'resolved') return 'paid'
+  if (statement.cycle_state === 'manually_closed') return 'closed'
+  if (statement.reminder_state === 'overdue') return 'overdue'
+  if (statement.obligation_state === 'partially_paid') return 'partially paid'
   return 'unpaid'
 }
 
@@ -2041,10 +2006,7 @@ export function AccountDetailPage() {
                         }
                       >
                         {statementGroups.map(({ statement, credits, charges }, index) => {
-                          const statementDisplayStatus = resolveStatementDisplayStatus(
-                            statement,
-                            account.currency_code
-                          )
+                          const statementDisplayStatus = resolveStatementDisplayStatus(statement)
                           const isLastStatement = index >= statementGroups.length - 1
                           const segmentClassName = isLastStatement
                             ? null
@@ -2108,7 +2070,7 @@ export function AccountDetailPage() {
                                       <div className="flex flex-wrap items-center gap-2">
                                         <StatementStatusIcon
                                           progressPercent={statement.payment_progress_paid_percent}
-                                          status={statement.status}
+                                          status={statementDisplayStatus}
                                         />
                                         <h3 className="text-[14px] font-normal tracking-tight text-zinc-900">
                                           {statementTitle}
