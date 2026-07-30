@@ -1,3 +1,4 @@
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import uuid4
@@ -39,7 +40,7 @@ async def test_account_balance_counts_only_effective_journal_entries() -> None:
 
 
 @pytest.mark.asyncio
-async def test_account_balance_counts_activity_after_opening_balance_date_only() -> None:
+async def test_account_balance_uses_date_and_recorded_time_after_snapshot() -> None:
     class _Session:
         def __init__(self) -> None:
             self.statements = []
@@ -49,11 +50,13 @@ async def test_account_balance_counts_activity_after_opening_balance_date_only()
             return _EmptyResult()
 
     ledger_id = uuid4()
-    opening_date = __import__("datetime").date(2026, 7, 15)
+    opening_date = date(2026, 7, 15)
+    opening_recorded_at = datetime(2026, 7, 15, 11, 30, tzinfo=UTC)
     account = SimpleNamespace(
         id=uuid4(),
         opening_balance=Decimal("100"),
         opening_balance_as_of=opening_date,
+        opening_balance_recorded_at=opening_recorded_at,
     )
     session = _Session()
 
@@ -64,4 +67,7 @@ async def test_account_balance_counts_activity_after_opening_balance_date_only()
     )
 
     for statement in session.statements:
-        assert opening_date in statement.compile().params.values()
+        compiled = statement.compile()
+        assert opening_date in compiled.params.values()
+        assert opening_recorded_at in compiled.params.values()
+        assert "created_at" in str(statement)

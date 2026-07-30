@@ -8,7 +8,11 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from vestry.ledger.models import AccountModel, CreditCardProfileModel
+from vestry.ledger.models import (
+    AccountModel,
+    CreditCardProfileModel,
+    JournalEntryModel,
+)
 from vestry.ledger.repositories.account import (
     LedgerAccountRepository,
     _normalize_credit_card_payload,
@@ -133,7 +137,7 @@ async def test_account_structural_changes_reject_existing_balance_or_history() -
 
 
 @pytest.mark.asyncio
-async def test_account_delete_allows_new_card_with_only_opening_balance(
+async def test_account_delete_purges_voided_history_but_keeps_active_guards(
     monkeypatch,
 ) -> None:
     account = AccountModel(
@@ -146,19 +150,41 @@ async def test_account_delete_allows_new_card_with_only_opening_balance(
         opening_balance_as_of=date(2026, 7, 29),
         is_system=False,
     )
-    deleted: list[AccountModel] = []
+    voided_journal = JournalEntryModel(
+        id=uuid.uuid4(),
+        ledger_id=account.ledger_id,
+        entry_kind="expense",
+        occurred_at=date(2026, 7, 29),
+        description="Deleted expense",
+        status="voided",
+    )
+    deleted: list[object] = []
 
     class _ScalarResult:
+        def __init__(self, rows):
+            self.rows = rows
+
         def first(self):
-            return account
+            return self.rows[0] if self.rows else None
+
+        def all(self):
+            return self.rows
 
     class _ExecuteResult:
+        def __init__(self, rows):
+            self.rows = rows
+
         def scalars(self):
-            return _ScalarResult()
+            return _ScalarResult(self.rows)
 
     class _Session:
+        execute_count = 0
+
         async def execute(self, _stmt):
-            return _ExecuteResult()
+            self.execute_count += 1
+            return _ExecuteResult(
+                [account] if self.execute_count == 1 else [voided_journal]
+            )
 
         async def scalar(self, _stmt):
             return 0
@@ -178,7 +204,7 @@ async def test_account_delete_allows_new_card_with_only_opening_balance(
     result = await LedgerAccountRepository().delete_account(str(account.id))
 
     assert result is True
-    assert deleted == [account]
+    assert deleted == [voided_journal, account]
 
 
 @pytest.mark.asyncio
@@ -210,6 +236,7 @@ async def test_account_deletion_blocks_confirmed_but_not_derived_card_statements
 
     assert session.statement is not None
     assert "credit_card_statements.is_confirmed IS true" in str(session.statement)
+    assert "journal_entries.status =" in str(session.statement)
 
 
 def test_account_create_request_accepts_credit_card_profile() -> None:

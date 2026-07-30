@@ -7,7 +7,7 @@ Request/Response models for ledger account operations.
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -356,6 +356,10 @@ class AccountResponse(BaseModel):
         description="Ledger reporting currency used for current_balance_reporting.",
     )
     opening_balance_as_of: date | None = None
+    archived_at: datetime | None = Field(
+        None,
+        description="When this account was archived; null for active accounts.",
+    )
     account_role: str | None = Field(None, description="Account role")
     include_net_worth: bool = Field(..., description="Include in net worth")
     is_system: bool = Field(
@@ -440,4 +444,14 @@ class AccountDeleteResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     success: bool = Field(..., description="Whether delete succeeded")
+    message: str = Field(..., description="Status message")
+
+
+class AccountArchiveResponse(BaseModel):
+    """Response schema for account archive and restore operations."""
+
+    model_config = ConfigDict(strict=True)
+
+    success: bool = Field(..., description="Whether the operation succeeded")
+    account: AccountResponse = Field(..., description="Updated account data")
     message: str = Field(..., description="Status message")

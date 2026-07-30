@@ -9,7 +9,7 @@ from __future__ import annotations
 import calendar
 import uuid
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -295,22 +295,34 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         ).where(LedgerModel.owner_user_id == self._owner_user_id)
 
     @staticmethod
-    def _account_visibility_predicate(*, include_goal_virtual: bool):
+    def _account_visibility_predicate(
+        *,
+        include_goal_virtual: bool,
+        archived: bool = False,
+    ):
         """Hide implementation accounts except active virtual savings Goals."""
+        archive_predicate = (
+            AccountModel.archived_at.is_not(None)
+            if archived
+            else AccountModel.archived_at.is_(None)
+        )
         if not include_goal_virtual:
-            return AccountModel.is_system.is_(False)
+            return and_(AccountModel.is_system.is_(False), archive_predicate)
 
         has_active_goal_binding = exists().where(
             GoalSavingsProfileModel.funding_account_id == AccountModel.id,
             GoalSavingsProfileModel.ledger_id == AccountModel.ledger_id,
             GoalSavingsProfileModel.active_binding.is_(True),
         )
-        return or_(
-            AccountModel.is_system.is_(False),
-            and_(
-                AccountModel.is_system.is_(True),
-                AccountModel.system_purpose == "goal_savings",
-                has_active_goal_binding,
+        return and_(
+            archive_predicate,
+            or_(
+                AccountModel.is_system.is_(False),
+                and_(
+                    AccountModel.is_system.is_(True),
+                    AccountModel.system_purpose == "goal_savings",
+                    has_active_goal_binding,
+                ),
             ),
         )
 
@@ -364,6 +376,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         account_id,
         *,
         confirmed_statements_only: bool,
+        effective_postings_only: bool = False,
     ):
         statement_ids = select(CreditCardStatementModel.id).where(
             CreditCardStatementModel.account_id == account_id
@@ -373,6 +386,15 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 CreditCardStatementModel.is_confirmed.is_(True)
             )
 
+        posting_ids = select(PostingModel.id).where(
+            PostingModel.account_id == account_id
+        )
+        if effective_postings_only:
+            posting_ids = posting_ids.join(
+                JournalEntryModel,
+                JournalEntryModel.id == PostingModel.journal_entry_id,
+            ).where(JournalEntryModel.status == "posted")
+
         return union_all(
             select(TransactionModel.id).where(
                 or_(
@@ -380,7 +402,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     TransactionModel.counter_account_id == account_id,
                 )
             ),
-            select(PostingModel.id).where(PostingModel.account_id == account_id),
+            posting_ids,
             statement_ids,
             select(AccountReconciliationModel.id).where(
                 AccountReconciliationModel.account_id == account_id
@@ -411,10 +433,12 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         *,
         account_id,
         confirmed_statements_only: bool,
+        effective_postings_only: bool = False,
     ) -> int:
         dependency_ids = self._account_dependency_ids(
             account_id,
             confirmed_statements_only=confirmed_statements_only,
+            effective_postings_only=effective_postings_only,
         ).subquery()
         dependency_count = await session.scalar(
             select(func.count()).select_from(dependency_ids)
@@ -459,6 +483,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 session,
                 account_id=account.id,
                 confirmed_statements_only=True,
+                effective_postings_only=True,
             )
             > 0
         ):
@@ -466,6 +491,28 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 "Account has financial history or active dependencies and "
                 "cannot be deleted"
             )
+
+    async def _delete_inactive_journal_history(
+        self,
+        session,
+        *,
+        account_id,
+    ) -> None:
+        """Purge audit-only entries after explicit permanent account deletion."""
+        stmt = (
+            select(JournalEntryModel)
+            .join(
+                PostingModel,
+                PostingModel.journal_entry_id == JournalEntryModel.id,
+            )
+            .where(
+                PostingModel.account_id == account_id,
+                JournalEntryModel.status.in_(("voided", "superseded")),
+            )
+            .distinct()
+        )
+        for journal_entry in (await session.execute(stmt)).scalars().all():
+            await session.delete(journal_entry)
 
     async def create_account(
         self,
@@ -536,6 +583,11 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 currency=currency_code.upper(),
                 opening_balance=normalized_opening_balance,
                 opening_balance_as_of=effective_opening_date,
+                opening_balance_recorded_at=(
+                    datetime.now(UTC)
+                    if normalized_opening_balance != Decimal("0")
+                    else None
+                ),
                 include_in_net_worth=include_net_worth,
                 notes=notes,
                 display_order=display_order,
@@ -624,14 +676,22 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             return -abs(opening_balance)
         return opening_balance
 
-    async def get_account_by_id(self, account_id: str) -> dict[str, Any] | None:
+    async def get_account_by_id(
+        self,
+        account_id: str,
+        *,
+        archived: bool = False,
+    ) -> dict[str, Any] | None:
         async with session_scope() as session:
             stmt = (
                 select(AccountModel)
                 .options(selectinload(AccountModel.credit_card_profile))
                 .where(
                     AccountModel.id == self._coerce_uuid(account_id),
-                    self._account_visibility_predicate(include_goal_virtual=True),
+                    self._account_visibility_predicate(
+                        include_goal_virtual=True,
+                        archived=archived,
+                    ),
                 )
             )
             stmt = self._scope_to_owner(stmt)
@@ -797,6 +857,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 )
                 if account.opening_balance != Decimal("0"):
                     account.opening_balance_as_of = ledger_business_date()
+                    account.opening_balance_recorded_at = datetime.now(UTC)
+                else:
+                    account.opening_balance_recorded_at = None
             if card_network is not None:
                 account.card_network = _normalize_card_network(card_network)
             if card_last4 is not _UNSET:
@@ -895,6 +958,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         account_type: str | None = None,
         *,
         include_goal_virtual: bool = True,
+        archived: bool = False,
     ) -> list[dict[str, Any]]:
         """List accounts visible to the current ledger owner."""
         async with session_scope() as session:
@@ -903,7 +967,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 .options(selectinload(AccountModel.credit_card_profile))
                 .where(
                     self._account_visibility_predicate(
-                        include_goal_virtual=include_goal_virtual
+                        include_goal_virtual=include_goal_virtual,
+                        archived=archived,
                     )
                 )
             )
@@ -1000,7 +1065,31 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     "Account has financial history or active dependencies and "
                     "cannot be deleted"
                 ) from exc
+            await self._delete_inactive_journal_history(
+                session,
+                account_id=account.id,
+            )
             await session.delete(account)
+            return True
+
+    async def archive_account(self, account_id: str) -> bool:
+        return await self._set_account_archived(account_id, archived=True)
+
+    async def restore_account(self, account_id: str) -> bool:
+        return await self._set_account_archived(account_id, archived=False)
+
+    async def _set_account_archived(self, account_id: str, *, archived: bool) -> bool:
+        async with session_scope() as session:
+            stmt = select(AccountModel).where(
+                AccountModel.id == self._coerce_uuid(account_id)
+            )
+            stmt = self._scope_to_owner(stmt)
+            account = (await session.execute(stmt)).scalars().first()
+            if account is None:
+                return False
+            if account.is_system:
+                raise ValueError("System accounts cannot be archived")
+            account.archived_at = datetime.now(UTC) if archived else None
             return True
 
     async def get_accounts_for_type(
@@ -1285,6 +1374,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "currency_code": account.currency,
             "current_balance": effective_current_balance,
             "opening_balance_as_of": account.opening_balance_as_of,
+            "archived_at": account.archived_at,
             "account_role": _account_role_for_type(account.type),
             "include_net_worth": account.include_in_net_worth,
             "is_system": bool(account.is_system),
