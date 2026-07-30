@@ -12,19 +12,23 @@ import json
 import math
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from typing import Any, Literal
 
 from pydantic import Field, field_serializer, field_validator, model_validator
 
 from vestry.attribution.contracts import (
     AttributionModel,
+    CanonicalLiteral,
     CanonicalQuantity,
+    EvidenceAuthorityClass,
     EvidenceDerivationDraft,
     EvidenceDerivationInput,
     EvidenceDraft,
     EvidenceHandle,
     EvidenceItem,
+    QuantityPresentationTransform,
+    QuantitySemanticKey,
 )
 from vestry.attribution.quantity_parser import parse_visible_quantities
 
@@ -107,6 +111,7 @@ class EvidenceObservation(AttributionModel):
     display_value: str = Field(min_length=1)
     locator: str = Field(min_length=1)
     numeric_value: Decimal | None = None
+    literal: CanonicalLiteral | None = None
     unit: str | None = None
     currency: str | None = None
     scope: str | None = None
@@ -125,12 +130,24 @@ class EvidenceObservation(AttributionModel):
     scenario_id: str | None = None
     per_unit: str | None = None
     measure: str | None = None
+    metric_id: str | None = None
+    entity_id: str | None = None
+    period_id: str | None = None
+    source_authority: EvidenceAuthorityClass | None = None
+    allowed_display_quantums: tuple[Decimal, ...] = ()
     derivation: VerifiableDerivationObservation | None = None
     unresolved_derivation: UnresolvedDerivationObservation | None = None
 
     @field_serializer("numeric_value", when_used="json")
     def serialize_numeric_value(self, value: Decimal | None) -> str | None:
         return format(value, "f") if value is not None else None
+
+    @field_serializer("allowed_display_quantums", when_used="json")
+    def serialize_allowed_display_quantums(
+        self,
+        values: tuple[Decimal, ...],
+    ) -> tuple[str, ...]:
+        return tuple(format(value, "f") for value in values)
 
     @field_validator("currency")
     @classmethod
@@ -142,6 +159,15 @@ class EvidenceObservation(AttributionModel):
     def validate_observation(self) -> EvidenceObservation:
         if self.numeric_value is not None and not self.numeric_value.is_finite():
             raise ValueError("numeric_value must be finite")
+        if self.numeric_value is not None and self.literal is not None:
+            raise ValueError("evidence observation cannot be numeric and literal")
+        if (
+            self.literal is not None
+            and self.display_value != self.literal.lexical_value
+        ):
+            raise ValueError(
+                "literal observation display_value must equal canonical lexical_value"
+            )
         normalized_currency = self.currency.upper() if self.currency else None
         if self.unit == "currency" and (
             normalized_currency is None or len(normalized_currency) != 3
@@ -155,6 +181,13 @@ class EvidenceObservation(AttributionModel):
             raise ValueError("derivation is only valid for computed observations")
         if self.derivation is not None and self.unresolved_derivation is not None:
             raise ValueError("derivation cannot be both resolved and unresolved")
+        if any(
+            not quantum.is_finite() or quantum <= 0
+            for quantum in self.allowed_display_quantums
+        ):
+            raise ValueError(
+                "allowed_display_quantums must contain finite positive Decimals"
+            )
         return self
 
 
@@ -247,7 +280,12 @@ def observation_to_evidence(
     label = value.label
     display_value = value.display_value
 
-    quantity = _reconcile_display_precision(_canonical_quantity(value), display_value)
+    quantity = _canonical_quantity(value)
+    presentations = _presentation_transforms(
+        quantity,
+        display_value,
+        allowed_quantums=value.allowed_display_quantums,
+    )
     metadata: dict[str, Any] = {}
     nested_metadata = value.metadata
     if isinstance(nested_metadata, Mapping):
@@ -294,10 +332,13 @@ def observation_to_evidence(
         label=label,
         display_value=display_value,
         quantity=quantity,
+        literal=value.literal,
         source_revision=source_revision,
         locator=locator,
         captured_at=str(captured_at) if captured_at not in (None, "") else None,
         confidence=float(confidence) if confidence is not None else None,
+        source_authority=value.source_authority,
+        presentations=presentations,
         metadata=metadata,
         derivation=derivation,
     )
@@ -319,38 +360,107 @@ def observations_to_evidence(
     )
 
 
-def _reconcile_display_precision(
-    quantity: CanonicalQuantity | None, display_value: str
-) -> CanonicalQuantity | None:
-    """Pin the Decimal identity to the precision the display renders.
+def _presentation_transforms(
+    quantity: CanonicalQuantity | None,
+    display_value: str,
+    *,
+    allowed_quantums: tuple[Decimal, ...],
+) -> tuple[QuantityPresentationTransform, ...]:
+    """Materialize only producer-authorized deterministic display values.
 
-    Extractors choose a prose granularity per value (whole dollars for net
-    worth, one decimal for percentages). The attribution contract requires the
-    display and the Decimal identity to agree exactly, so a pure rounding
-    difference resolves in favour of the rendered precision — the display is
-    what the user sees and cites. Any difference beyond rounding stays
-    untouched: Guardian fails closed on it because it is a genuine extractor
-    bug (wrong scale, wrong field), not a formatting choice.
+    The canonical Decimal is never rewritten to the rendered precision.  A
+    presentation is admissible only when the recorded operation recomputes its
+    visible Decimal exactly; arbitrary epsilon or nearest-value matching is not
+    represented by this contract.
     """
     if quantity is None:
-        return None
+        return ()
     parsed = parse_visible_quantities(display_value)
     if len(parsed) != 1:
-        return quantity
-    displayed = parsed[0].decimal_value
-    if displayed == quantity.decimal_value:
-        return quantity
-    exponent = displayed.as_tuple().exponent
-    if not isinstance(exponent, int):
-        return quantity
-    quantum = Decimal(1).scaleb(exponent)
-    try:
-        rounded = quantity.decimal_value.quantize(quantum)
-    except InvalidOperation:
-        return quantity
-    if rounded == displayed:
-        return quantity.model_copy(update={"decimal_value": displayed})
-    return quantity
+        return ()
+    visible = parsed[0]
+    displayed = visible.decimal_value
+    operation = "identity"
+    quantum = visible.granularity
+    if displayed != quantity.decimal_value:
+        operation = "quantize"
+        try:
+            rendered = quantity.decimal_value.quantize(
+                quantum,
+                rounding=ROUND_HALF_EVEN,
+            )
+        except InvalidOperation:
+            return ()
+        if rendered != displayed:
+            return ()
+
+    presentations: list[QuantityPresentationTransform] = [
+        _presentation_transform(
+            quantity=quantity,
+            display_decimal=displayed,
+            operation=operation,
+            quantum=quantum,
+            notation_scale=visible.scale,
+        )
+    ]
+    seen = {(displayed, quantity.canonical_unit)}
+    for allowed_quantum in allowed_quantums:
+        try:
+            alternative = quantity.decimal_value.quantize(
+                allowed_quantum,
+                rounding=ROUND_HALF_EVEN,
+            )
+        except InvalidOperation:
+            continue
+        identity = (alternative, quantity.canonical_unit)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        presentations.append(
+            _presentation_transform(
+                quantity=quantity,
+                display_decimal=alternative,
+                operation=(
+                    "identity"
+                    if alternative == quantity.decimal_value
+                    else "quantize"
+                ),
+                quantum=allowed_quantum,
+                notation_scale=Decimal("1"),
+            )
+        )
+    return tuple(presentations)
+
+
+def _presentation_transform(
+    *,
+    quantity: CanonicalQuantity,
+    display_decimal: Decimal,
+    operation: Literal["identity", "quantize"],
+    quantum: Decimal,
+    notation_scale: Decimal,
+) -> QuantityPresentationTransform:
+    payload = "|".join(
+        (
+            format(quantity.decimal_value, "f"),
+            quantity.canonical_unit,
+            operation,
+            format(display_decimal, "f"),
+            format(quantum, "f"),
+            "ROUND_HALF_EVEN",
+            format(notation_scale, "f"),
+        )
+    )
+    transform_id = f"pt_{hashlib.sha256(payload.encode()).hexdigest()[:20]}"
+    return QuantityPresentationTransform(
+        transform_id=transform_id,
+        operation=operation,
+        display_decimal=display_decimal,
+        canonical_unit=quantity.canonical_unit,
+        quantum=quantum,
+        rounding_mode="ROUND_HALF_EVEN",
+        notation_scale=notation_scale,
+    )
 
 
 def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
@@ -413,6 +523,15 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
     )
     aggregation = value.aggregation or metadata_map.get("aggregation")
     scenario_id = value.scenario_id or metadata_map.get("scenario_id")
+    semantic_key = _semantic_quantity_key(
+        value,
+        metadata=metadata_map,
+        canonical_unit=canonical_unit,
+        temporal_scope=temporal_scope,
+        entity_scope=entity_scope,
+        aggregation=aggregation,
+        scenario_id=scenario_id,
+    )
 
     return CanonicalQuantity(
         decimal_value=decimal_value,
@@ -427,6 +546,51 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
         ),
         aggregation=str(aggregation) if aggregation not in (None, "") else None,
         scenario_id=str(scenario_id) if scenario_id not in (None, "") else None,
+        semantic_key=semantic_key,
+    )
+
+
+def _semantic_quantity_key(
+    value: EvidenceObservation,
+    *,
+    metadata: Mapping[str, Any],
+    canonical_unit: str,
+    temporal_scope: object,
+    entity_scope: object,
+    aggregation: object,
+    scenario_id: object,
+) -> QuantitySemanticKey | None:
+    metric_id = (
+        value.metric_id
+        or value.measure
+        or metadata.get("metric_id")
+        or metadata.get("metric_type")
+    )
+    if metric_id in (None, ""):
+        return None
+    entity_id = (
+        value.entity_id
+        or metadata.get("entity_id")
+        or metadata.get("category_id")
+        or metadata.get("account_id")
+        or entity_scope
+    )
+    period_id = (
+        value.period_id
+        or metadata.get("period_id")
+        or temporal_scope
+    )
+    return QuantitySemanticKey(
+        metric_id=str(metric_id),
+        entity_id=str(entity_id) if entity_id not in (None, "") else None,
+        period_id=str(period_id) if period_id not in (None, "") else None,
+        aggregation=(
+            str(aggregation) if aggregation not in (None, "") else None
+        ),
+        scenario_id=(
+            str(scenario_id) if scenario_id not in (None, "") else None
+        ),
+        canonical_unit=canonical_unit,
     )
 
 

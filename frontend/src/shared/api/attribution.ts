@@ -23,6 +23,29 @@ const JsonValueSchema: z.ZodType<unknown> = z.lazy(() =>
 
 export const TextMarkSchema = z.enum(['strong', 'emphasis', 'code', 'strikethrough'])
 
+export const QuantitySemanticKeySchema = z
+  .object({
+    metric_id: Id,
+    entity_id: OptionalNullableId,
+    period_id: OptionalNullableId,
+    aggregation: OptionalNullableId,
+    scenario_id: OptionalNullableId,
+    canonical_unit: Id,
+  })
+  .strict()
+
+export const QuantityPresentationTransformSchema = z
+  .object({
+    transform_id: Id,
+    operation: z.enum(['identity', 'quantize']),
+    display_decimal: DecimalString,
+    canonical_unit: Id,
+    quantum: DecimalString,
+    rounding_mode: z.enum(['ROUND_HALF_EVEN', 'ROUND_HALF_UP', 'ROUND_DOWN']),
+    notation_scale: DecimalString,
+  })
+  .strict()
+
 export const CanonicalQuantitySchema = z
   .object({
     decimal_value: DecimalString,
@@ -50,6 +73,7 @@ export const CanonicalQuantitySchema = z
     temporal_scope: OptionalNullableId,
     aggregation: OptionalNullableId,
     scenario_id: OptionalNullableId,
+    semantic_key: QuantitySemanticKeySchema.nullable().optional().default(null),
   })
   .strict()
   .superRefine((quantity, ctx) => {
@@ -97,6 +121,18 @@ export const EvidenceItemSchema = z
     locator: Id,
     captured_at: OptionalNullableString,
     confidence: Confidence.nullable().optional().default(null),
+    source_authority: z
+      .enum([
+        'current_run_live',
+        'current_run_derivation',
+        'user_current_turn',
+        'historical_profile',
+        'parametric_unattributed',
+      ])
+      .nullable()
+      .optional()
+      .default(null),
+    presentations: z.array(QuantityPresentationTransformSchema).optional().default([]),
     fingerprint: Hash,
     source_span_ids: z.array(Id).min(1),
     metadata: z.record(JsonValueSchema),
@@ -474,6 +510,8 @@ export const AttributionGraphSnapshotSchema = z
   .strict()
 
 export type CanonicalQuantity = z.infer<typeof CanonicalQuantitySchema>
+export type QuantitySemanticKey = z.infer<typeof QuantitySemanticKeySchema>
+export type QuantityPresentationTransform = z.infer<typeof QuantityPresentationTransformSchema>
 export type SourceRecord = z.infer<typeof SourceRecordSchema>
 export type EvidenceItem = z.infer<typeof EvidenceItemSchema>
 export type EvidenceSpan = z.infer<typeof EvidenceSpanSchema>
@@ -488,11 +526,7 @@ export type AttributedAnswer = {
   attribution: AttributionGraphSnapshot
 }
 
-export const AttributedAnswerSchema: z.ZodType<
-  AttributedAnswer,
-  z.ZodTypeDef,
-  unknown
-> = z
+export const AttributedAnswerSchema: z.ZodType<AttributedAnswer, z.ZodTypeDef, unknown> = z
   .object({ document: AnswerDocumentSchema, attribution: AttributionGraphSnapshotSchema })
   .strict()
   .superRefine((answer, ctx) => validateClosure(answer, ctx))

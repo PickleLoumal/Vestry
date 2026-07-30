@@ -6,7 +6,8 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from decimal import Decimal
+from datetime import date, datetime
+from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
@@ -20,6 +21,7 @@ ATTRIBUTION_MODEL_CONFIG = ConfigDict(
 )
 
 DETERMINISTIC_FORMULA_TOOL_NAME = "deterministic_formula_resolver"
+AUTHORING_RECORD_METADATA_KEY = "authoring_record"
 
 
 class AttributionModel(BaseModel):
@@ -38,6 +40,114 @@ QuantityDimension = Literal[
 ]
 EvidenceSource = Literal["quant", "calc", "scout", "ledger", "web", "user"]
 EvidenceKind = Literal["fact", "quote", "observation", "calculation"]
+EvidenceAuthorityClass = Literal[
+    "current_run_live",
+    "current_run_derivation",
+    "user_current_turn",
+    "historical_profile",
+    "parametric_unattributed",
+]
+QuantityPresentationOperation = Literal["identity", "quantize"]
+QuantityPresentationRounding = Literal[
+    "ROUND_HALF_EVEN",
+    "ROUND_HALF_UP",
+    "ROUND_DOWN",
+]
+CanonicalLiteralDatatype = Literal[
+    "string",
+    "date",
+    "datetime",
+    "boolean",
+    "identifier",
+]
+
+_PRESENTATION_ROUNDING_MODES = {
+    "ROUND_HALF_EVEN": ROUND_HALF_EVEN,
+    "ROUND_HALF_UP": ROUND_HALF_UP,
+    "ROUND_DOWN": ROUND_DOWN,
+}
+
+
+class QuantitySemanticKey(AttributionModel):
+    """Producer-owned semantic identity, independent from source provenance."""
+
+    metric_id: str = Field(min_length=1)
+    entity_id: str | None = Field(default=None, min_length=1)
+    period_id: str | None = Field(default=None, min_length=1)
+    aggregation: str | None = Field(default=None, min_length=1)
+    scenario_id: str | None = Field(default=None, min_length=1)
+    canonical_unit: str = Field(min_length=1)
+
+
+class LiteralSemanticKey(AttributionModel):
+    """Producer-owned identity for one exact non-quantity source field."""
+
+    field_id: str = Field(min_length=1)
+    entity_id: str = Field(min_length=1)
+    period_id: str | None = Field(default=None, min_length=1)
+    scenario_id: str | None = Field(default=None, min_length=1)
+
+
+class CanonicalLiteral(AttributionModel):
+    """Exact typed source value whose lexical form is server-realized."""
+
+    lexical_value: str = Field(min_length=1)
+    datatype: CanonicalLiteralDatatype
+    semantic_key: LiteralSemanticKey
+
+    @model_validator(mode="after")
+    def validate_lexical_value(self) -> CanonicalLiteral:
+        value = self.lexical_value
+        if self.datatype == "date":
+            try:
+                parsed = date.fromisoformat(value)
+            except ValueError as exc:
+                raise ValueError(
+                    "date literal must use ISO 8601 calendar form"
+                ) from exc
+            if parsed.isoformat() != value:
+                raise ValueError("date literal must use canonical ISO 8601 form")
+        elif self.datatype == "datetime":
+            try:
+                parsed_datetime = datetime.fromisoformat(value)
+            except ValueError as exc:
+                raise ValueError("datetime literal must use ISO 8601 form") from exc
+            if parsed_datetime.isoformat() != value:
+                raise ValueError("datetime literal must use canonical ISO 8601 form")
+        elif self.datatype == "boolean" and value not in {"true", "false"}:
+            raise ValueError("boolean literal must be 'true' or 'false'")
+        return self
+
+
+class QuantityPresentationTransform(AttributionModel):
+    """One deterministic visible representation of an exact canonical value."""
+
+    transform_id: str = Field(min_length=1)
+    operation: QuantityPresentationOperation
+    display_decimal: Decimal
+    canonical_unit: str = Field(min_length=1)
+    quantum: Decimal
+    rounding_mode: QuantityPresentationRounding = "ROUND_HALF_EVEN"
+    notation_scale: Decimal = Decimal("1")
+
+    @field_serializer(
+        "display_decimal",
+        "quantum",
+        "notation_scale",
+        when_used="json",
+    )
+    def serialize_decimal(self, value: Decimal) -> str:
+        return format(value, "f")
+
+    @model_validator(mode="after")
+    def validate_transform(self) -> QuantityPresentationTransform:
+        if not self.display_decimal.is_finite():
+            raise ValueError("presentation display_decimal must be finite")
+        if not self.quantum.is_finite() or self.quantum <= 0:
+            raise ValueError("presentation quantum must be finite and positive")
+        if not self.notation_scale.is_finite() or self.notation_scale <= 0:
+            raise ValueError("presentation notation_scale must be finite and positive")
+        return self
 
 
 class CanonicalQuantity(AttributionModel):
@@ -57,6 +167,7 @@ class CanonicalQuantity(AttributionModel):
     temporal_scope: str | None = Field(default=None, min_length=1)
     aggregation: str | None = Field(default=None, min_length=1)
     scenario_id: str | None = Field(default=None, min_length=1)
+    semantic_key: QuantitySemanticKey | None = None
 
     @field_serializer("decimal_value", when_used="json")
     def serialize_decimal_value(self, value: Decimal) -> str:
@@ -75,6 +186,13 @@ class CanonicalQuantity(AttributionModel):
             raise ValueError("currency is only valid for currency quantities")
         if self.dimension == "currency" and self.canonical_unit != normalized_currency:
             raise ValueError("currency canonical_unit must equal the ISO currency code")
+        if (
+            self.semantic_key is not None
+            and self.semantic_key.canonical_unit != self.canonical_unit
+        ):
+            raise ValueError(
+                "semantic_key canonical_unit must equal quantity canonical_unit"
+            )
         return self
 
 
@@ -123,15 +241,23 @@ class EvidenceDraft(AttributionModel):
     label: str = Field(min_length=1)
     display_value: str = Field(min_length=1)
     quantity: CanonicalQuantity | None = None
+    literal: CanonicalLiteral | None = None
     source_revision: str = Field(min_length=1)
     locator: str = Field(min_length=1)
     captured_at: str | None = None
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    source_authority: EvidenceAuthorityClass | None = None
+    presentations: tuple[QuantityPresentationTransform, ...] = ()
     metadata: dict[str, Any] = Field(default_factory=dict)
     derivation: EvidenceDerivationDraft | None = None
 
     @model_validator(mode="after")
     def validate_derivation(self) -> EvidenceDraft:
+        _validate_canonical_value(
+            display_value=self.display_value,
+            quantity=self.quantity,
+            literal=self.literal,
+        )
         if self.kind == "calculation":
             if self.quantity is None:
                 raise ValueError("calculation evidence requires a canonical quantity")
@@ -139,6 +265,10 @@ class EvidenceDraft(AttributionModel):
                 raise ValueError("calculation evidence requires a derivation")
         elif self.derivation is not None:
             raise ValueError("derivation is only valid for calculation evidence")
+        _validate_quantity_presentations(
+            quantity=self.quantity,
+            presentations=self.presentations,
+        )
         return self
 
 
@@ -154,13 +284,84 @@ class EvidenceItem(AttributionModel):
     label: str = Field(min_length=1)
     display_value: str = Field(min_length=1)
     quantity: CanonicalQuantity | None = None
+    literal: CanonicalLiteral | None = None
     source_revision: str = Field(min_length=1)
     locator: str = Field(min_length=1)
     captured_at: str | None = None
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    source_authority: EvidenceAuthorityClass | None = None
+    presentations: tuple[QuantityPresentationTransform, ...] = ()
     fingerprint: str = Field(min_length=64, max_length=64)
     source_span_ids: tuple[str, ...] = Field(min_length=1)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_presentations(self) -> EvidenceItem:
+        _validate_canonical_value(
+            display_value=self.display_value,
+            quantity=self.quantity,
+            literal=self.literal,
+        )
+        _validate_quantity_presentations(
+            quantity=self.quantity,
+            presentations=self.presentations,
+        )
+        return self
+
+
+def _validate_canonical_value(
+    *,
+    display_value: str,
+    quantity: CanonicalQuantity | None,
+    literal: CanonicalLiteral | None,
+) -> None:
+    if quantity is not None and literal is not None:
+        raise ValueError("evidence cannot be both a quantity and a literal")
+    if literal is not None and display_value != literal.lexical_value:
+        raise ValueError(
+            "literal evidence display_value must equal its canonical lexical_value"
+        )
+
+
+def _validate_quantity_presentations(
+    *,
+    quantity: CanonicalQuantity | None,
+    presentations: tuple[QuantityPresentationTransform, ...],
+) -> None:
+    if presentations and quantity is None:
+        raise ValueError("quantity presentations require a canonical quantity")
+    if quantity is None:
+        return
+    transform_ids: set[str] = set()
+    display_identities: set[tuple[Decimal, str]] = set()
+    for presentation in presentations:
+        if presentation.transform_id in transform_ids:
+            raise ValueError("quantity presentations contain duplicate transform IDs")
+        transform_ids.add(presentation.transform_id)
+        if presentation.canonical_unit != quantity.canonical_unit:
+            raise ValueError(
+                "presentation canonical_unit must equal quantity canonical_unit"
+            )
+        if presentation.operation == "identity":
+            expected = quantity.decimal_value
+        else:
+            expected = quantity.decimal_value.quantize(
+                presentation.quantum,
+                rounding=_PRESENTATION_ROUNDING_MODES[presentation.rounding_mode],
+            )
+        if expected != presentation.display_decimal:
+            raise ValueError(
+                "presentation transform does not reproduce its display_decimal"
+            )
+        display_identity = (
+            presentation.display_decimal,
+            presentation.canonical_unit,
+        )
+        if display_identity in display_identities:
+            raise ValueError(
+                "quantity presentations contain duplicate display identities"
+            )
+        display_identities.add(display_identity)
 
 
 class EvidenceHandle(AttributionModel):
@@ -478,6 +679,66 @@ def _hash_payload(payload: object) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _stable_attribution_graph_hash_payload(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Keep additive default-only evidence fields hash-transparent.
+
+    Attribution schema v2 snapshots predate semantic keys, source authority,
+    and display transforms. Those fields add no meaning while left at their
+    defaults, so omitting them preserves the original v2 hash contract. Once
+    populated, they remain part of the authenticated graph.
+    """
+
+    stable = dict(payload)
+    raw_evidence = stable.get("evidence")
+    if not isinstance(raw_evidence, list):
+        return stable
+
+    evidence: list[Any] = []
+    for raw_item in raw_evidence:
+        if not isinstance(raw_item, dict):
+            evidence.append(raw_item)
+            continue
+        item = dict(raw_item)
+        if item.get("source_authority") is None:
+            item.pop("source_authority", None)
+        if item.get("presentations") == []:
+            item.pop("presentations", None)
+        if item.get("literal") is None:
+            item.pop("literal", None)
+
+        raw_quantity = item.get("quantity")
+        if isinstance(raw_quantity, dict):
+            quantity = dict(raw_quantity)
+            if quantity.get("semantic_key") is None:
+                quantity.pop("semantic_key", None)
+            item["quantity"] = quantity
+        evidence.append(item)
+
+    stable["evidence"] = evidence
+    return stable
+
+
+def attribution_graph_payload_hashes(
+    payload: dict[str, Any],
+) -> frozenset[str]:
+    """Return every schema-compatible hash for one canonical graph payload."""
+
+    return frozenset(
+        (
+            canonical_attribution_graph_hash(payload),
+            _hash_payload(payload),
+        )
+    )
+
+
+def canonical_attribution_graph_hash(payload: dict[str, Any]) -> str:
+    """Hash a graph payload using the current stable schema contract."""
+
+    return _hash_payload(_stable_attribution_graph_hash_payload(payload))
+
+
 class AnswerDocument(AttributionModel):
     schema_version: Literal[2] = 2
     document_id: str = Field(min_length=1)
@@ -705,7 +966,10 @@ class AttributionGraphSnapshot(AttributionModel):
             **payload,
             graph_hash="0" * 64,
         ).model_dump(mode="json", exclude={"graph_hash"})
-        return cls(**payload, graph_hash=_hash_payload(canonical))
+        return cls(
+            **payload,
+            graph_hash=canonical_attribution_graph_hash(canonical),
+        )
 
     def with_issues(
         self,
@@ -725,7 +989,7 @@ class AttributionGraphSnapshot(AttributionModel):
     @model_validator(mode="after")
     def validate_graph(self) -> AttributionGraphSnapshot:
         payload = self.model_dump(mode="json", exclude={"graph_hash"})
-        if self.graph_hash != _hash_payload(payload):
+        if self.graph_hash not in attribution_graph_payload_hashes(payload):
             raise ValueError("AttributionGraphSnapshot hash mismatch")
 
         source_ids = _unique_ids(self.sources, "source_id", "source")
@@ -1160,6 +1424,8 @@ __all__ = [
     "AttributionModel",
     "AttributionRunSnapshot",
     "BlockquoteBlock",
+    "CanonicalLiteral",
+    "CanonicalLiteralDatatype",
     "CanonicalQuantity",
     "ClaimAssessment",
     "ClaimEvidenceEdge",
@@ -1185,6 +1451,7 @@ __all__ = [
     "LinkInline",
     "ListBlock",
     "ListItem",
+    "LiteralSemanticKey",
     "MathBlock",
     "NoticeBlock",
     "ParagraphBlock",
@@ -1202,4 +1469,6 @@ __all__ = [
     "TextInline",
     "TextMark",
     "ThematicBreakBlock",
+    "attribution_graph_payload_hashes",
+    "canonical_attribution_graph_hash",
 ]
