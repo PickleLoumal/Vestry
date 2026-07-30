@@ -122,8 +122,10 @@ if [ "$SKIP_PYTHON" = false ]; then
     exit 1
   }
   "$RESOURCES/pg/bin/initdb" --version
+  echo "==> installing pg_trgm into embedded PostgreSQL"
+  bash "$SCRIPT_DIR/install-pg-trgm.sh" "$RESOURCES/pg/bin/pg_config"
 
-  # Vestry's embedded databases use pgvector only. pgembed also ships large
+  # Vestry's embedded databases use pgvector and pg_trgm. pgembed also ships large
   # search/analytics extensions plus PostgreSQL build headers and static
   # libraries. None are loaded by the application, but they add ~125 MB to the
   # notarization upload and extra native files to the signing queue.
@@ -147,6 +149,10 @@ if [ "$SKIP_PYTHON" = false ]; then
   find "$RESOURCES/pg/lib" -maxdepth 1 -type f -name '*.a' -delete
   test -f "$RESOURCES/pg/lib/postgresql/vector.dylib" || {
     echo "pgvector missing after PostgreSQL resource pruning" >&2
+    exit 1
+  }
+  test -f "$RESOURCES/pg/lib/postgresql/pg_trgm.dylib" || {
+    echo "pg_trgm missing after PostgreSQL resource pruning" >&2
     exit 1
   }
 

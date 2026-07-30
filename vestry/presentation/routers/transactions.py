@@ -7,6 +7,7 @@ Provides CRUD operations for daily bookkeeping with self-hosted ledger.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -16,6 +17,7 @@ from vestry.application.services.transaction_defaults_suggestion import (
     TransactionDefaultsSuggestionService,
 )
 from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.domain.entities import Transaction
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
@@ -124,6 +126,80 @@ def _transaction_mutation_http_exception(exc: ValueError) -> HTTPException:
         for marker in _TRANSACTION_MUTATION_CONFLICT_MARKERS
     )
     return HTTPException(status_code=409 if is_conflict else 400, detail=detail)
+
+
+def _transaction_response(
+    transaction: Transaction,
+    *,
+    amount_base: Decimal,
+    reporting_currency: str,
+) -> TransactionResponse:
+    """Serialize the canonical editable transaction projection for every read path."""
+    return TransactionResponse(
+        id=transaction.id,
+        transaction_type=transaction.transaction_type.value,
+        amount=float(transaction.amount),
+        currency=transaction.currency,
+        amount_base=float(amount_base),
+        reporting_currency=reporting_currency,
+        journal_entry_id=transaction.journal_entry_id,
+        entry_kind=transaction.entry_kind,
+        subscription_id=transaction.subscription_id,
+        subscription_name=transaction.subscription_name,
+        subscription_source_url=transaction.subscription_source_url,
+        subscription_icon_key=transaction.subscription_icon_key,
+        subscription_icon_url=transaction.subscription_icon_url,
+        original_amount=(
+            float(transaction.original_amount)
+            if transaction.original_amount is not None
+            else None
+        ),
+        original_currency=transaction.original_currency,
+        settled_amount=(
+            float(transaction.settled_amount)
+            if transaction.settled_amount is not None
+            else None
+        ),
+        settled_currency=transaction.settled_currency,
+        executed_fx_rate=(
+            float(transaction.executed_fx_rate)
+            if transaction.executed_fx_rate is not None
+            else None
+        ),
+        fx_fee_amount=(
+            float(transaction.fx_fee_amount)
+            if transaction.fx_fee_amount is not None
+            else None
+        ),
+        fx_fee_currency=transaction.fx_fee_currency,
+        fx_rate_source=transaction.fx_rate_source,
+        reference_fx_rate=(
+            float(transaction.reference_fx_rate)
+            if transaction.reference_fx_rate is not None
+            else None
+        ),
+        reference_fx_rate_source=transaction.reference_fx_rate_source,
+        fx_gain_loss_amount=(
+            float(transaction.fx_gain_loss_amount)
+            if transaction.fx_gain_loss_amount is not None
+            else None
+        ),
+        fx_gain_loss_currency=transaction.fx_gain_loss_currency,
+        description=transaction.description,
+        transaction_date=transaction.date,
+        source_account=transaction.source_account or "",
+        source_account_id=transaction.source_account_id,
+        destination_account=transaction.destination_account or "",
+        destination_account_id=transaction.destination_account_id,
+        category=transaction.category,
+        category_id=transaction.category_id,
+        category_name=transaction.category_name,
+        category_path=transaction.category_path,
+        category_icon_key=transaction.category_icon_key,
+        tags=normalize_tags_for_api(transaction.tags),
+        exclude_from_budget=transaction.exclude_from_budget,
+        exclude_from_ei=transaction.exclude_from_ei,
+    )
 
 
 # =============================================================================
@@ -279,70 +355,10 @@ async def list_transactions(
 
         return TransactionListResponse(
             transactions=[
-                TransactionResponse(
-                    id=tx.id,
-                    transaction_type=tx.transaction_type.value,
-                    amount=float(tx.amount),
-                    currency=tx.currency,
-                    amount_base=float(ab),
+                _transaction_response(
+                    tx,
+                    amount_base=ab,
                     reporting_currency=reporting_currency,
-                    journal_entry_id=tx.journal_entry_id,
-                    entry_kind=tx.entry_kind,
-                    subscription_id=tx.subscription_id,
-                    subscription_name=tx.subscription_name,
-                    subscription_source_url=tx.subscription_source_url,
-                    subscription_icon_key=tx.subscription_icon_key,
-                    subscription_icon_url=tx.subscription_icon_url,
-                    original_amount=(
-                        float(tx.original_amount)
-                        if tx.original_amount is not None
-                        else None
-                    ),
-                    original_currency=tx.original_currency,
-                    settled_amount=(
-                        float(tx.settled_amount)
-                        if tx.settled_amount is not None
-                        else None
-                    ),
-                    settled_currency=tx.settled_currency,
-                    executed_fx_rate=(
-                        float(tx.executed_fx_rate)
-                        if tx.executed_fx_rate is not None
-                        else None
-                    ),
-                    fx_fee_amount=(
-                        float(tx.fx_fee_amount)
-                        if tx.fx_fee_amount is not None
-                        else None
-                    ),
-                    fx_fee_currency=tx.fx_fee_currency,
-                    fx_rate_source=tx.fx_rate_source,
-                    reference_fx_rate=(
-                        float(tx.reference_fx_rate)
-                        if tx.reference_fx_rate is not None
-                        else None
-                    ),
-                    reference_fx_rate_source=tx.reference_fx_rate_source,
-                    fx_gain_loss_amount=(
-                        float(tx.fx_gain_loss_amount)
-                        if tx.fx_gain_loss_amount is not None
-                        else None
-                    ),
-                    fx_gain_loss_currency=tx.fx_gain_loss_currency,
-                    description=tx.description,
-                    transaction_date=tx.date,
-                    source_account=tx.source_account or "",
-                    source_account_id=tx.source_account_id,
-                    destination_account=tx.destination_account or "",
-                    destination_account_id=tx.destination_account_id,
-                    category=tx.category,
-                    category_id=tx.category_id,
-                    category_name=tx.category_name,
-                    category_path=tx.category_path,
-                    category_icon_key=tx.category_icon_key,
-                    tags=normalize_tags_for_api(tx.tags),
-                    exclude_from_budget=tx.exclude_from_budget,
-                    exclude_from_ei=tx.exclude_from_ei,
                 )
                 for tx, ab in zip(transactions, amounts_base, strict=True)
             ],
@@ -498,6 +514,38 @@ async def suggest_transaction_defaults(
         return TransactionDefaultsSuggestionResponse.model_validate(result)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{transaction_id}",
+    response_model=TransactionResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def get_transaction(transaction_id: str) -> TransactionResponse:
+    """Return one transaction using the same projection as the journal list."""
+    try:
+        repo = _get_repo()
+        transaction = await repo.get_by_id(transaction_id)
+        if transaction is None:
+            raise HTTPException(status_code=404, detail="Transaction not found")
+
+        analytics = LedgerAnalyticsRepository()
+        amount_base = (
+            await analytics.convert_projection_amounts_to_base(
+                [(transaction.amount, transaction.currency, transaction.date)]
+            )
+        )[0]
+        return _transaction_response(
+            transaction,
+            amount_base=amount_base,
+            reporting_currency=await repo.get_reporting_currency(),
+        )
+    except HTTPException:
+        raise
+    except MissingFxRatesError as exc:
+        raise missing_fx_http_exception(exc) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

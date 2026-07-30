@@ -765,17 +765,17 @@ function buildMenuBarMenu(): Menu {
   if (menuBarSnapshot.budget?.availability === 'available') {
     template.push({
       label: formatBudgetUsageHeadline(menuBarSnapshot.budget),
-      click: () => focusOrCreateMainWindow('/settings/budgeting'),
+      click: () => focusOrCreateMainWindow('/budgeting'),
     })
   } else if (menuBarSnapshot.budget?.availability === 'unavailable') {
     template.push({
       label: 'No monthly budget',
-      click: () => focusOrCreateMainWindow('/settings/budgeting'),
+      click: () => focusOrCreateMainWindow('/budgeting'),
     })
   } else {
     template.push({
       label: 'Open Vestry to load usage',
-      click: () => focusOrCreateMainWindow('/settings/budgeting'),
+      click: () => focusOrCreateMainWindow('/budgeting'),
     })
   }
 

@@ -69,6 +69,12 @@ class AttributionRun:
     def session_id(self) -> str:
         return self._session_id
 
+    @property
+    def evidence_count(self) -> int:
+        """Return the append-only evidence frontier size in constant time."""
+
+        return len(self._ordered_ids)
+
     def display_for_alias(self, alias: str) -> str | None:
         """Resolve a run-local synthesis alias to its evidence display value."""
         item = self.evidence_for_alias(alias)

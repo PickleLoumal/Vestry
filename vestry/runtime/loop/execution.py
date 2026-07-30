@@ -10,7 +10,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
-from vestry.attribution.anchors import MARKER_RE
+from vestry.attribution.authoring import EvidenceAuthoringResolver
 from vestry.attribution.compiler import AnswerAttributor, AttributionContractError
 from vestry.attribution.contracts import (
     AttributedAnswer,
@@ -511,273 +511,6 @@ def _tool_result_status(output: Any) -> str:
         if output.get("kind") in {"tool_error", "tool_cancelled", "tool_timeout"}:
             return "error"
     return "success"
-
-
-_PREVIEW_MARKER_PREFIXES = ("[value:", "[cite:", "[artifact:", "[proposal:")
-_UNCLOSED_ATTRIBUTION_MARKER_RE = re.compile(
-    r"\[(?P<kind>value|cite):[^\]\n]*(?=\n|$)",
-    re.IGNORECASE,
-)
-_VALUE_MARKER_CLAUSE_BOUNDARY_RE = re.compile(
-    r"\.(?!\d)|[!?\u3002\uFF01\uFF1F;\uFF1B\n]"
-)
-_REMOVED_VALUE_MARKER_SENTINEL = "\u2063"
-_MARKDOWN_VALUE_WRAPPER = r"(?:\*\*|__|~~|\*|_)"
-_PREFIXED_VALUE_MARKER_RE = re.compile(
-    r"\b(?P<unit>[A-Z]{3})[ \t]+"
-    rf"(?P<open>{_MARKDOWN_VALUE_WRAPPER})?"
-    r"(?P<marker>\[value:(?P<alias>[^\]\n,]+)\])"
-    rf"(?P<close>{_MARKDOWN_VALUE_WRAPPER})?",
-    re.IGNORECASE,
-)
-_SUFFIXED_VALUE_MARKER_RE = re.compile(
-    rf"(?P<open>{_MARKDOWN_VALUE_WRAPPER})?"
-    r"(?P<marker>\[value:(?P<alias>[^\]\n,]+)\])"
-    rf"(?P<close>{_MARKDOWN_VALUE_WRAPPER})?"
-    r"[ \t]+(?P<unit>[A-Z]{3})\b",
-    re.IGNORECASE,
-)
-
-
-def _display_without_repeated_prefix(
-    display: str,
-    *,
-    raw_markdown: str,
-    marker_start: int,
-) -> str:
-    match = re.match(r"^(?P<unit>[A-Z]{3})\s+", display, re.IGNORECASE)
-    if match is None:
-        return display
-    preceding = raw_markdown[:marker_start].rstrip()
-    unit = match.group("unit")
-    if not re.search(rf"\b{re.escape(unit)}$", preceding, re.IGNORECASE):
-        return display
-    return display[match.end() :]
-
-
-def _dedupe_redundant_value_units(
-    raw_markdown: str,
-    *,
-    display_for_alias: Callable[[str], str | None],
-) -> str:
-    def _replace(match: Any) -> str:
-        alias = match.group("alias").strip()
-        display = display_for_alias(alias)
-        if display is None:
-            return match.group(0)
-        display_unit = re.match(r"^(?P<unit>[A-Z]{3})\b", display, re.IGNORECASE)
-        if (
-            display_unit is None
-            or display_unit.group("unit").upper() != match.group("unit").upper()
-        ):
-            return match.group(0)
-        return "".join(
-            (
-                match.group("open") or "",
-                match.group("marker"),
-                match.group("close") or "",
-            )
-        )
-
-    without_prefixes = _PREFIXED_VALUE_MARKER_RE.sub(_replace, raw_markdown)
-    return _SUFFIXED_VALUE_MARKER_RE.sub(_replace, without_prefixes)
-
-
-def _marker_clause_has_explicit_quantity(
-    raw_markdown: str,
-    *,
-    marker_start: int,
-    marker_end: int,
-) -> bool:
-    previous_boundaries = tuple(
-        _VALUE_MARKER_CLAUSE_BOUNDARY_RE.finditer(
-            raw_markdown,
-            0,
-            marker_start,
-        )
-    )
-    clause_start = (
-        previous_boundaries[-1].end() if previous_boundaries else 0
-    )
-    next_boundary = _VALUE_MARKER_CLAUSE_BOUNDARY_RE.search(
-        raw_markdown,
-        marker_end,
-    )
-    clause_end = (
-        next_boundary.start() if next_boundary is not None else len(raw_markdown)
-    )
-    clause_without_marker = (
-        raw_markdown[clause_start:marker_start]
-        + raw_markdown[marker_end:clause_end]
-    )
-    return bool(parse_visible_quantities(clause_without_marker))
-
-
-def _remove_value_marker_sentinels(text: str) -> str:
-    sentinel = re.escape(_REMOVED_VALUE_MARKER_SENTINEL)
-    without_punctuation_gap = re.sub(
-        rf"[ \t]*{sentinel}[ \t]*(?=[.,;:!?\u3002\uFF01\uFF1F])",
-        "",
-        text,
-    )
-    return re.sub(
-        rf"[ \t]*{sentinel}[ \t]*",
-        " ",
-        without_punctuation_gap,
-    )
-
-
-def _project_answer_preview(
-    raw_markdown: str,
-    *,
-    display_for_alias: Callable[[str], str | None],
-) -> str:
-    """Render a safe streaming projection without exposing internal aliases.
-
-    A marker may span multiple provider deltas, so a trailing token-shaped
-    fragment is withheld until it is complete. Canonical values are projected
-    immediately once their marker closes; citations and block anchors remain
-    server-owned presentation metadata and are omitted from the text preview.
-    """
-
-    visible_raw = _dedupe_redundant_value_units(
-        raw_markdown,
-        display_for_alias=display_for_alias,
-    )
-    last_open = visible_raw.rfind("[")
-    if last_open > visible_raw.rfind("]"):
-        trailing = visible_raw[last_open:].lower()
-        if any(
-            prefix.startswith(trailing) or trailing.startswith(prefix)
-            for prefix in _PREVIEW_MARKER_PREFIXES
-        ):
-            visible_raw = visible_raw[:last_open]
-
-    def _replace_marker(match: Any) -> str:
-        if match.group("kind").lower() != "value":
-            return ""
-        alias = match.group("ids").strip()
-        display = display_for_alias(alias)
-        if display is None:
-            if _marker_clause_has_explicit_quantity(
-                visible_raw,
-                marker_start=match.start(),
-                marker_end=match.end(),
-            ):
-                return _REMOVED_VALUE_MARKER_SENTINEL
-            return "…"
-        return _display_without_repeated_prefix(
-            display,
-            raw_markdown=visible_raw,
-            marker_start=match.start(),
-        )
-
-    return _remove_value_marker_sentinels(
-        MARKER_RE.sub(_replace_marker, visible_raw)
-    )
-
-
-def _normalize_model_attribution_markers(
-    raw_markdown: str,
-    *,
-    snapshot: AttributionRunSnapshot,
-) -> tuple[str, tuple[AttributionIssue, ...]]:
-    """Keep valid bindings and degrade model-authored alias mistakes locally.
-
-    Evidence-graph corruption remains a hard contract failure. An unknown alias
-    in model prose is different: it is an authoring defect in one claim, so the
-    runtime removes only that unsupported binding and records a visible warning.
-    """
-
-    display_by_alias = {
-        handle.alias: handle.display_value for handle in snapshot.handles
-    }
-    raw_markdown = _dedupe_redundant_value_units(
-        raw_markdown,
-        display_for_alias=display_by_alias.get,
-    )
-    known_aliases = set(display_by_alias)
-    issues: list[AttributionIssue] = []
-
-    def _replace_marker(match: Any) -> str:
-        kind = match.group("kind").lower()
-        if kind not in {"value", "cite"}:
-            return match.group(0)
-        aliases = tuple(
-            alias.strip() for alias in match.group("ids").split(",") if alias.strip()
-        )
-        unknown = tuple(alias for alias in aliases if alias not in known_aliases)
-        if kind == "value":
-            if len(aliases) == 1 and not unknown:
-                return match.group(0)
-            issues.append(
-                AttributionIssue(
-                    code=(
-                        "UNKNOWN_EVIDENCE_ALIAS" if unknown else "INVALID_VALUE_MARKER"
-                    ),
-                    severity="warning",
-                    message=(
-                        "An exact value could not be bound to current-run evidence; "
-                        "the unsupported value marker was removed while any explicit "
-                        "visible number was preserved."
-                    ),
-                )
-            )
-            if _marker_clause_has_explicit_quantity(
-                raw_markdown,
-                marker_start=match.start(),
-                marker_end=match.end(),
-            ):
-                return _REMOVED_VALUE_MARKER_SENTINEL
-            return "…"
-
-        known = tuple(alias for alias in aliases if alias in known_aliases)
-        if unknown or not known:
-            issues.append(
-                AttributionIssue(
-                    code=(
-                        "UNKNOWN_EVIDENCE_ALIAS"
-                        if unknown
-                        else "INVALID_CITATION_MARKER"
-                    ),
-                    severity="warning",
-                    message=(
-                        "A claim citation could not be fully bound to current-run "
-                        "evidence; unsupported bindings were withheld."
-                    ),
-                )
-            )
-        return f"[cite:{','.join(known)}]" if known else ""
-
-    normalized = MARKER_RE.sub(_replace_marker, raw_markdown)
-
-    def _replace_unclosed_marker(match: re.Match[str]) -> str:
-        kind = match.group("kind").lower()
-        issues.append(
-            AttributionIssue(
-                code="MALFORMED_ATTRIBUTION_MARKER",
-                severity="warning",
-                message=(
-                    f"An incomplete {kind} attribution marker was withheld "
-                    "from the answer."
-                ),
-            )
-        )
-        if kind != "value":
-            return ""
-        if _marker_clause_has_explicit_quantity(
-            normalized,
-            marker_start=match.start(),
-            marker_end=match.end(),
-        ):
-            return _REMOVED_VALUE_MARKER_SENTINEL
-        return "…"
-
-    normalized = _UNCLOSED_ATTRIBUTION_MARKER_RE.sub(
-        _replace_unclosed_marker,
-        normalized,
-    )
-    return _remove_value_marker_sentinels(normalized), tuple(issues)
 
 
 def _retrieval_state_from_context(
@@ -1644,13 +1377,20 @@ class AgentTurnExecutor:
         commentary_raw_chunks: dict[str, list[str]] = {}
         commentary_output_indices: dict[str, int] = {}
         preview_text = ""
+        authoring_resolver: EvidenceAuthoringResolver | None = None
+        authoring_evidence_count = -1
 
         def _publish_preview(raw_markdown: str) -> None:
-            nonlocal preview_text
-            projected = _project_answer_preview(
-                raw_markdown,
-                display_for_alias=attribution_run.display_for_alias,
-            )
+            nonlocal authoring_evidence_count, authoring_resolver, preview_text
+            if (
+                authoring_resolver is None
+                or authoring_evidence_count != attribution_run.evidence_count
+            ):
+                authoring_resolver = EvidenceAuthoringResolver.from_snapshot(
+                    attribution_run.freeze()
+                )
+                authoring_evidence_count = attribution_run.evidence_count
+            projected = authoring_resolver.render_preview(raw_markdown)
             common = 0
             common_limit = min(len(preview_text), len(projected))
             while common < common_limit and preview_text[common] == projected[common]:
@@ -2505,17 +2245,16 @@ def _compile_answer_for_delivery(
     """Compile one answer while preserving a canonical visible fallback."""
 
     try:
-        normalized_draft, authoring_issues = _normalize_model_attribution_markers(
-            draft,
-            snapshot=snapshot,
-        )
+        authoring = EvidenceAuthoringResolver.from_snapshot(
+            snapshot
+        ).normalize_draft(draft)
         return (
             AnswerAttributor.compile(
-                raw_markdown=normalized_draft,
+                raw_markdown=authoring.markdown,
                 evidence=snapshot,
                 visibility=visibility,
             ),
-            authoring_issues,
+            authoring.issues,
         )
     except Exception as exc:
         logger.warning(
@@ -2533,12 +2272,9 @@ def _compile_answer_for_delivery(
             "claims remain visible with low confidence."
         ),
     )
-    visible_text = _project_answer_preview(
-        draft,
-        display_for_alias={
-            handle.alias: handle.display_value for handle in snapshot.handles
-        }.get,
-    )
+    visible_text = EvidenceAuthoringResolver.from_snapshot(
+        snapshot
+    ).render_preview(draft)
     fallback_snapshot = AttributionRunSnapshot(
         run_id=snapshot.run_id,
         session_id=snapshot.session_id,
@@ -2608,10 +2344,6 @@ class AnswerVerifier:
                 "Agent turn produced no attribution snapshot"
             )
 
-        draft = AnswerAttributor.repair_value_references(
-            raw_markdown=draft,
-            evidence=snapshot,
-        )
         answer, authoring_issues = _compile_answer_for_delivery(
             draft=draft,
             snapshot=snapshot,
@@ -2779,7 +2511,10 @@ def _bind_authoring_issues_to_claims(
     }
     candidate_claim_ids: list[str] = []
     for predicate in (
-        lambda claim: "…" in claim.claim_text,
+        lambda claim: (
+            "…" in claim.claim_text
+            or "value unavailable" in claim.claim_text.lower()
+        ),
         lambda claim: claim.claim_id in bare_quantity_claim_ids,
         lambda claim: bool(parse_visible_quantities(claim.claim_text)),
     ):

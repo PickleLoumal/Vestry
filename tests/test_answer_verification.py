@@ -199,6 +199,182 @@ async def test_answer_verifier_delivers_a_flagged_answer_without_emitting() -> N
 
 
 @pytest.mark.asyncio
+async def test_answer_verifier_resolves_short_model_value_references() -> None:
+    context = _context("run-short-reference")
+    run = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    )
+    (handle,) = run.ingest_tool_result(
+        call_id="call-balance",
+        tool_name="quant_get_balance",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Net Worth",
+                display_value="HKD 93,144.81",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("93144.81"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="balance-v1",
+                locator="balance.net_worth",
+            ),
+        ),
+    )
+    agent = AgentOutcome(
+        draft_markdown="当前净资产为 [value:v1]。",
+        draft_visibility="user",
+        attribution_snapshot=run.freeze(),
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert result.record.status == "passed"
+    assert result.answer.document.plain_text == "当前净资产为 HKD 93,144.81。"
+    assert result.record.checked_mention_count == 1
+    assert {
+        inline.evidence_id
+        for block in result.answer.document.blocks
+        for inline in block.inlines
+        if inline.type == "evidence_value"
+    } == {handle.evidence_id}
+    assert not result.answer.attribution.issues
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_binds_every_transaction_amount_by_short_reference() -> (
+    None
+):
+    context = _context("run-transaction-short-references")
+    run = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    )
+    handles = run.ingest_tool_result(
+        call_id="call-transactions",
+        tool_name="ledger_transactions_query",
+        drafts=tuple(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label=f"Transaction {position} amount",
+                display_value=f"HKD {Decimal(position * 10):,.2f}",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal(position * 10),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    temporal_scope=f"2026-07-{position:02d}",
+                    entity_scope=f"transaction:tx-{position}",
+                    measure="transaction_amount",
+                ),
+                source_revision="transactions-v1",
+                locator=f"items.{position - 1}.amount",
+            )
+            for position in range(1, 16)
+        ),
+    )
+    rows = "\n".join(
+        f"| 2026-07-{position:02d} | 交易项目 | [value:v{position}] |"
+        for position in range(1, 16)
+    )
+    agent = AgentOutcome(
+        draft_markdown=(
+            "| 日期 | 描述 | 金额 |\n"
+            "| --- | --- | --- |\n"
+            f"{rows}"
+        ),
+        draft_visibility="user",
+        attribution_snapshot=run.freeze(),
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    evidence_value_inlines = [
+        inline
+        for block in result.answer.document.blocks
+        for row in block.rows
+        for cell in row
+        for inline in cell.inlines
+        if inline.type == "evidence_value"
+    ]
+    assert result.record.status == "passed"
+    assert result.record.checked_mention_count == 15
+    assert [inline.evidence_id for inline in evidence_value_inlines] == [
+        handle.evidence_id for handle in handles
+    ]
+    assert "BARE_QUANTITY" not in {
+        issue.code for issue in result.answer.attribution.issues
+    }
+
+
+@pytest.mark.parametrize(
+    "cell_value",
+    ("[value:v1]", "HKD 28,479.19"),
+    ids=("short-reference", "legacy-visible-value"),
+)
+@pytest.mark.asyncio
+async def test_answer_verifier_unwraps_evidence_table_from_code_fence(
+    cell_value: str,
+) -> None:
+    context = _context(f"run-fenced-evidence-table-{cell_value[:3]}")
+    run = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    )
+    (handle,) = run.ingest_tool_result(
+        call_id="call-fenced-table",
+        tool_name="quant_get_expenses",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Dining expense",
+                display_value="HKD 28,479.19",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("28479.19"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="expense-v1",
+                locator="expense_breakdown.categories.dining.amount",
+            ),
+        ),
+    )
+    agent = AgentOutcome(
+        draft_markdown=(
+            "```text\n"
+            "| 类别 | 金额 |\n"
+            "| --- | --- |\n"
+            f"| 餐饮 | {cell_value} |\n"
+            "```"
+        ),
+        draft_visibility="user",
+        attribution_snapshot=run.freeze(),
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    table = result.answer.document.blocks[0]
+    assert table.type == "table"
+    assert result.record.status == "passed"
+    assert result.record.checked_mention_count == 1
+    assert any(
+        inline.type == "evidence_value" and inline.evidence_id == handle.evidence_id
+        for row in table.rows
+        for cell in row
+        for inline in cell.inlines
+    )
+    assert "```" not in result.answer.document.plain_text
+    assert not result.answer.attribution.issues
+
+
+@pytest.mark.asyncio
 async def test_answer_verifier_delivers_integrity_errors_as_low_confidence_flags() -> (
     None
 ):

@@ -191,7 +191,9 @@ Do not put `Why:` or `How to apply:` in the same paragraph as the fact.
     <when_to_save>When you (with the user's agreement) settle on a
     repeatable procedure for a recurring kind of question, or when a
     past analysis produced a stable conclusion the user wants you to
-    reuse.</when_to_save>
+    reuse. Do not use a playbook to mirror an Automation or another
+    first-class structured record already persisted by a product
+    tool.</when_to_save>
     <how_to_use>When the same trigger appears again, default to the
     playbook unless the situation has materially changed. Cite the
     playbook briefly so the user can override it.</how_to_use>
@@ -244,6 +246,10 @@ Do not put `Why:` or `How to apply:` in the same paragraph as the fact.
   and rules change; record the user's situation, not your conclusion.
 - Code paths, schema names, internal tool ids, or anything derivable
   from the current ledger state.
+- First-class structured records already persisted by a tool, including
+  Automations, budgets, goals, transactions, and accounts. Summarize the
+  successful action and stop; do not duplicate the record in curated
+  memory.
 - Ephemeral session details: which tool you just called, what the user
   just said three turns ago, the in-flight draft answer.
 - Anything already covered by an existing curated memory of the same

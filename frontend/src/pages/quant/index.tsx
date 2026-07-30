@@ -1,12 +1,12 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
-import { QUANT_OVERVIEW_CASH_FLOW_MONTHS, useQuantDeepscan } from '@/components/transactions/api'
 import {
-  DAILY_TREND_MAX_DAYS,
-  daySpanInclusive,
-  getPeriodDates,
-} from '@/components/transactions/periodRange'
+  QUANT_OVERVIEW_CASH_FLOW_MONTHS,
+  useQuantDeepscan,
+  useQuantOverviewPeriod,
+} from '@/components/transactions/api'
+import { getPeriodDates } from '@/components/transactions/periodRange'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { type CSSProperties, useMemo, useState } from 'react'
@@ -25,19 +25,6 @@ const OVERVIEW_TYPOGRAPHY_STYLE = {
   '--vestry-type-money-weight': 400,
 } as CSSProperties
 
-/**
- * Pin deepscan overview daily series to the page PeriodSelector range when the
- * span is short enough for day granularity (30d, MTD, Last month, short custom).
- */
-function overviewDailyWindow(
-  startDate: string | undefined,
-  endDate: string | undefined
-): { rangeStart?: string; anchorDate?: string } {
-  if (!startDate || !endDate) return {}
-  if (daySpanInclusive(startDate, endDate) > DAILY_TREND_MAX_DAYS) return {}
-  return { rangeStart: startDate, anchorDate: endDate }
-}
-
 export function QuantPage() {
   const timezone = useProfileTimezone()
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
@@ -49,20 +36,15 @@ export function QuantPage() {
   const periodDates = useMemo(() => getPeriodDates(period, timezone), [period, timezone])
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
-  const { rangeStart: overviewRangeStart, anchorDate: overviewAnchorDate } = useMemo(
-    () => overviewDailyWindow(startDate, endDate),
-    [startDate, endDate]
-  )
 
   const { data: quantReport, isLoading: quantLoading } = useQuantDeepscan({
     cashFlowMonths: QUANT_OVERVIEW_CASH_FLOW_MONTHS,
-    overviewAnchorDate,
-    overviewRangeStart,
   })
+  const { data: overviewPeriod, isPending: overviewPeriodPending } = useQuantOverviewPeriod(
+    startDate,
+    endDate
+  )
 
-  const expenseOverview1m = quantReport?.metrics?.expense_overview_1m
-  const incomeOverview1m = quantReport?.metrics?.income_overview_1m
-  const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
   const resilienceFloor = quantReport?.metrics?.resilience_floor
 
   return (
@@ -94,11 +76,9 @@ export function QuantPage() {
             showExpertTeam={false}
             kpiRow={
               <OverviewKpiRow
-                report={quantReport}
+                period={overviewPeriod}
                 reportingCurrency={reportingCurrency}
-                isLoading={quantLoading || reportingCurrencyLoading || !reportingCurrency}
-                startDate={startDate}
-                endDate={endDate}
+                isLoading={overviewPeriodPending || reportingCurrencyLoading || !reportingCurrency}
               />
             }
           />
@@ -109,15 +89,9 @@ export function QuantPage() {
                 <OverviewExpertTeam />
 
                 <OverviewWealthTrendPanel
-                  monthlySnapshots={monthlySnapshots}
+                  period={overviewPeriod}
                   resilienceFloor={resilienceFloor}
-                  expenseOverview1m={expenseOverview1m}
-                  incomeOverview1m={incomeOverview1m}
-                  cashFlow={quantReport?.metrics?.cash_flow}
-                  liveNetWorth={quantReport?.metrics?.net_worth?.net_worth}
-                  startDate={startDate}
-                  endDate={endDate}
-                  isLoading={quantLoading}
+                  isLoading={overviewPeriodPending || quantLoading}
                   baseCurrency={reportingCurrency}
                   className={FINANCIAL_POSITION_CARD_EDGE_CLASS}
                 />
@@ -130,9 +104,10 @@ export function QuantPage() {
 
               <aside className="flex min-w-0 flex-col gap-4">
                 <OverviewSpendingPanel
+                  period={overviewPeriod}
                   startDate={startDate}
                   endDate={endDate}
-                  isLoading={quantLoading}
+                  isLoading={overviewPeriodPending}
                   baseCurrency={reportingCurrency}
                   className={FINANCIAL_POSITION_CARD_EDGE_CLASS}
                 />

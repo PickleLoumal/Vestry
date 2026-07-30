@@ -245,6 +245,9 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     runtime_verifier = (
         ROOT / "desktop/scripts/verify-runtime-resources.sh"
     ).read_text(encoding="utf-8")
+    pg_trgm_installer = (
+        ROOT / "desktop/scripts/install-pg-trgm.sh"
+    ).read_text(encoding="utf-8")
     bytecode_pruner = (
         ROOT / "desktop/scripts/prune-runtime-bytecode.sh"
     ).read_text(encoding="utf-8")
@@ -271,6 +274,13 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert '"$RESOURCES/pg/include"' in prepare
     assert "-name '*.a' -delete" in prepare
     assert '"$RESOURCES/pg/bin/initdb" --version' in prepare
+    assert 'bash "$SCRIPT_DIR/install-pg-trgm.sh"' in prepare
+    assert "ftp.postgresql.org/pub/source" in pg_trgm_installer
+    assert "shasum -a 256 --check" in pg_trgm_installer
+    assert (
+        'USE_PGXS=1 \\\n  PG_CONFIG="$PG_CONFIG_WRAPPER"'
+        in pg_trgm_installer
+    )
     assert "pruning non-runtime Python assets" in prepare
     assert "-name tests -o -name test" in prepare
     assert '"$RESOURCES/python/share/jupyter"' in prepare
@@ -312,6 +322,8 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
         assert tool in runtime_verifier
     assert "postgres.ensure_running()" in runtime_verifier
     assert '"vector"' in runtime_verifier
+    assert '"pg_trgm"' in runtime_verifier
+    assert "similarity('vestry', 'vestry')" in runtime_verifier
     assert workflow.index("verify-runtime-resources.sh") < workflow.index(
         "Build and sign macOS application"
     )

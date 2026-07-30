@@ -381,6 +381,9 @@ describe('AccountDetailPage', () => {
             paid_amount: 0,
             status: 'open',
             is_open: true,
+            cycle_state: 'open',
+            obligation_state: 'forecast',
+            reminder_state: 'not_eligible',
           }),
           statementFixture({
             id: 'stmt-april',
@@ -391,6 +394,9 @@ describe('AccountDetailPage', () => {
             paid_amount: 0,
             status: 'overdue',
             is_open: false,
+            cycle_state: 'naturally_closed',
+            obligation_state: 'unpaid',
+            reminder_state: 'overdue',
           }),
         ])
       }
@@ -402,6 +408,50 @@ describe('AccountDetailPage', () => {
     expect(await screen.findByText('open')).toBeInTheDocument()
     expect(await screen.findByText('overdue')).toBeInTheDocument()
     expect(screen.queryByText('current')).not.toBeInTheDocument()
+  })
+
+  it('shows a manually closed unpaid statement as closed instead of overdue', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'Pluse CNY',
+      type: 'credit_card',
+      currency_code: 'CNY',
+      current_balance: -282,
+      account_role: 'liability',
+      credit_card: {
+        credit_limit: 5000,
+        next_statement_amount: 0,
+        next_statement_new_charges: 0,
+        next_statement_cycle_start: '2026-07-01',
+        next_statement_cycle_end: '2026-08-01',
+      },
+    })
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([
+          statementFixture({
+            statement_balance: 282,
+            remaining_due: 282,
+            status: 'overdue',
+            manually_closed: true,
+            manual_close_date: '2026-07-30',
+            cycle_state: 'manually_closed',
+            obligation_state: 'unpaid',
+            reminder_disposition: 'user_suppressed',
+            reminder_state: 'suppressed',
+            reminder_reason: 'user_suppressed',
+            recommendation_allowed: false,
+          }),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    expect(await screen.findByText('closed')).toBeInTheDocument()
+    expect(screen.queryByText('overdue')).not.toBeInTheDocument()
+    expect(screen.getAllByLabelText('282.00 CNY').length).toBeGreaterThan(0)
+    expect(screen.getByText('Statement closed')).toBeInTheDocument()
   })
 
   it('does not offer manual close for an expired historical statement', async () => {
@@ -431,6 +481,9 @@ describe('AccountDetailPage', () => {
             paid_amount: 0,
             status: 'overdue',
             is_open: false,
+            cycle_state: 'naturally_closed',
+            obligation_state: 'unpaid',
+            reminder_state: 'overdue',
             manual_close_actionable: false,
           }),
         ])
@@ -531,6 +584,9 @@ describe('AccountDetailPage', () => {
             statement_balance: 36,
             is_open: true,
             status: 'open',
+            cycle_state: 'open',
+            obligation_state: 'forecast',
+            reminder_state: 'not_eligible',
             timeline_node_state: 'active',
             timeline_segment_state: 'active',
           }),
@@ -543,6 +599,9 @@ describe('AccountDetailPage', () => {
             statement_balance: 0,
             paid_amount: 0,
             status: 'paid',
+            cycle_state: 'manually_closed',
+            obligation_state: 'paid',
+            reminder_state: 'resolved',
             timeline_node_state: 'inactive',
             timeline_segment_state: 'inactive',
             manually_closed: true,
@@ -979,6 +1038,16 @@ function statementFixture(
     manual_close_note: null,
     manual_close_updated_at: null,
     manual_close_actionable: true,
+    cycle_state: 'naturally_closed',
+    obligation_state: 'unpaid',
+    payment_attribution_basis: 'effective_fifo_allocated',
+    reminder_disposition: 'active',
+    reminder_suppression_reason: null,
+    reminder_disposition_updated_at: null,
+    reminder_suppressed_by_actor: null,
+    reminder_state: 'upcoming',
+    reminder_reason: 'before_due',
+    recommendation_allowed: true,
     notes: null,
     ...overrides,
   }

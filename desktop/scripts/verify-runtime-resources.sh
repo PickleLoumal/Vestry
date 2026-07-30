@@ -75,6 +75,14 @@ test -f "$RESOURCES/pg/lib/postgresql/vector.dylib" || {
   echo "required pgvector extension is missing" >&2
   exit 1
 }
+test -f "$RESOURCES/pg/lib/postgresql/pg_trgm.dylib" || {
+  echo "required pg_trgm extension library is missing" >&2
+  exit 1
+}
+test -f "$RESOURCES/pg/share/postgresql/extension/pg_trgm.control" || {
+  echo "required pg_trgm extension control file is missing" >&2
+  exit 1
+}
 dev_only_packages=(
   polyfactory
   pytest
@@ -186,6 +194,15 @@ try:
     postgres.ensure_database(runtime, "vestry_resource_smoke")
     if not postgres.ensure_extension(runtime, "vestry_resource_smoke", "vector"):
         raise RuntimeError("the packaged PostgreSQL runtime cannot load vector")
+    if not postgres.ensure_extension(runtime, "vestry_resource_smoke", "pg_trgm"):
+        raise RuntimeError("the packaged PostgreSQL runtime cannot load pg_trgm")
+    similarity = postgres.execute_sql(
+        runtime,
+        "vestry_resource_smoke",
+        "SELECT similarity('vestry', 'vestry')",
+    )
+    if "1" not in similarity:
+        raise RuntimeError("the packaged pg_trgm similarity function is unavailable")
 finally:
     postgres.stop()
 PY

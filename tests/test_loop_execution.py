@@ -430,12 +430,12 @@ async def test_answer_verifier_returns_outcome_without_emitting_events() -> None
     (
         (
             "Observed count: [value:e_00000000000000000000].",
-            "Observed count: ….",
+            "Observed count: value unavailable.",
             "UNKNOWN_EVIDENCE_ALIAS",
         ),
         (
             "Observed count: [value:e_00000000000000000000",
-            "Observed count: …",
+            "Observed count: value unavailable",
             "MALFORMED_ATTRIBUTION_MARKER",
         ),
     ),

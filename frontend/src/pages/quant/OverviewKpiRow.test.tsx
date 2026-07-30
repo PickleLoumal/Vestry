@@ -1,16 +1,10 @@
 import type { Goal } from '@/components/goals/api'
 import { aggregateSavingsGoalKpi } from '@/components/goals/savingsTotals'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { ExpenseKpiToolbarPanel, OverviewKpiRow, buildExpenseKpiBlock } from './OverviewKpiRow'
-
-vi.mock('@/components/transactions/api', () => ({
-  useTransactionSummary: () => ({
-    data: { income: 0, expense: 0, balance: 0, entries: 0 },
-    isPending: false,
-  }),
-}))
 
 const BUDGET_PLAN: BudgetPlanResponse = {
   availability: 'available',
@@ -152,6 +146,66 @@ describe('buildExpenseKpiBlock', () => {
   })
 })
 
+describe('OverviewKpiRow period contract', () => {
+  it('uses canonical totals and does not manufacture a percentage across zero', () => {
+    const baseComparison = {
+      percentage_state: 'available',
+      percentage_unavailable_reason: null,
+    } as const
+    const period = {
+      start_date: '2026-01-30',
+      end_date: '2026-07-30',
+      previous_start_date: '2025-07-30',
+      previous_end_date: '2026-01-29',
+      reporting_currency: 'HKD',
+      position_granularity: 'month',
+      flow_granularity: 'month',
+      positions: [],
+      flows: [],
+      net_worth: {
+        current: 93_144.81,
+        baseline: -5092.46,
+        absolute_change: 98_237.27,
+        percentage_change: null,
+        percentage_state: 'unavailable',
+        percentage_unavailable_reason: 'crosses_zero',
+        basis: 'range_start',
+      },
+      liquid_assets: {
+        current: 102_269.6,
+        baseline: 1120,
+        absolute_change: 101_149.6,
+        percentage_change: 9029.43,
+        basis: 'range_start',
+        ...baseComparison,
+      },
+      income: {
+        current: 220_330.34,
+        baseline: 23_331.23,
+        absolute_change: 196_999.11,
+        percentage_change: 844.36,
+        basis: 'prior_period',
+        ...baseComparison,
+      },
+      expense: {
+        current: 202_863.14,
+        baseline: 18_432.51,
+        absolute_change: 184_430.63,
+        percentage_change: 1000.57,
+        basis: 'prior_period',
+        ...baseComparison,
+      },
+    } satisfies QuantOverviewPeriodResponse
+
+    render(<OverviewKpiRow period={period} isLoading={false} reportingCurrency="HKD" />)
+
+    expect(screen.getByText('Crossed zero')).toBeInTheDocument()
+    expect(screen.queryByText(/1,929/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('220,330.34 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('202,863.14 HKD')).toBeInTheDocument()
+  })
+})
+
 describe('aggregateSavingsGoalKpi', () => {
   it('derives total savings from active and completed savings goals', () => {
     const goals = [
@@ -281,30 +335,6 @@ describe('aggregateSavingsGoalKpi', () => {
       savingsTargetTotal: null,
       unavailableReason: 'mixed-currencies',
     })
-
-    render(
-      <OverviewKpiRow
-        report={
-          {
-            metrics: {
-              net_worth: { net_worth: 100_000, reporting_currency: 'HKD' },
-              cash_flow: [],
-              monthly_snapshots: [],
-            },
-          } as never
-        }
-        isLoading={false}
-        reportingCurrency="HKD"
-        savingsGoals={[hkdGoal, usdGoal]}
-        startDate="2026-07-01"
-        endDate="2026-07-16"
-      />
-    )
-
-    expect(
-      screen.getByLabelText('Mixed currencies · reporting total unavailable')
-    ).toHaveTextContent('—')
-    expect(screen.getByText('Mixed currencies · reporting total unavailable')).toBeInTheDocument()
   })
 
   it('does not relabel a single foreign-currency Goal without an FX reporting amount', () => {

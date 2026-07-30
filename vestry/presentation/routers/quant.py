@@ -11,12 +11,14 @@ Architecture Note:
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from vestry.agents.quant.models import CategoryMatrixResponse, QuantReport
+from vestry.agents.quant.overview_period import QuantOverviewPeriodReader
 from vestry.domain.interfaces import IQuantAgent
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
@@ -30,6 +32,7 @@ from vestry.presentation.dependencies import (
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.quant import (
     QuantDeepScanRequest,
+    QuantOverviewPeriodResponse,
     QuantPositionResponse,
 )
 
@@ -45,7 +48,10 @@ router = APIRouter()
 )
 async def quant_position(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    as_of: date = Query(..., description="Inclusive business date for the balance position"),
+    as_of: date = Query(
+        ...,
+        description="Inclusive business date for the balance position",
+    ),
 ) -> QuantPositionResponse:
     """Return stock KPIs at an explicit date boundary for period-aware dashboards."""
     repo = LedgerAnalyticsRepository(owner_user_id=current_user.actor)
@@ -67,7 +73,62 @@ async def quant_position(
             error=str(exc),
             error_type=type(exc).__name__,
         )
-        raise HTTPException(status_code=500, detail="Failed to fetch quant position") from exc
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to fetch quant position",
+        ) from exc
+
+
+@router.get(
+    "/overview-period",
+    response_model=QuantOverviewPeriodResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def quant_overview_period(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    start_date: date = Query(..., description="Inclusive Overview range start"),
+    end_date: date = Query(..., description="Inclusive Overview range end"),
+) -> QuantOverviewPeriodResponse:
+    """Return the canonical position, flow, and comparison read for Overview."""
+    reader = QuantOverviewPeriodReader(
+        LedgerAnalyticsRepository(owner_user_id=current_user.actor)
+    )
+    try:
+        result = await reader.read(start_date=start_date, end_date=end_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except MissingFxRatesError as exc:
+        raise missing_fx_http_exception(exc) from exc
+    except Exception as exc:
+        logger.exception(
+            "quant_overview_period_error",
+            start_date=start_date.isoformat(),
+            end_date=end_date.isoformat(),
+            error=str(exc),
+            error_type=type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to fetch Overview period",
+        ) from exc
+
+    payload = asdict(result)
+    payload["positions"] = list(payload["positions"])
+    payload["flows"] = list(payload["flows"])
+    try:
+        return QuantOverviewPeriodResponse.model_validate(payload)
+    except Exception as exc:
+        logger.exception(
+            "quant_overview_period_response_error",
+            start_date=start_date.isoformat(),
+            end_date=end_date.isoformat(),
+            error=str(exc),
+            error_type=type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to serialize Overview period",
+        ) from exc
 
 
 @router.post(

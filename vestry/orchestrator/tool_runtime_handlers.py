@@ -11,9 +11,9 @@ from uuid import UUID
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
+from vestry.attribution.authoring import EvidenceAuthoringResolver
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.formula_constants import normalize_typed_formula_constant
-from vestry.attribution.references import ModelEvidenceReferenceIndex
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import (
@@ -117,7 +117,7 @@ def _formula_arguments_with_quantity_context(
     scope_context: dict[str, dict[str, Any]] = {}
     input_errors: dict[str, str] = {}
     translated_extra_context: dict[str, Any] = {}
-    references = ModelEvidenceReferenceIndex.from_snapshot(
+    references = EvidenceAuthoringResolver.from_snapshot(
         attribution_run.freeze()
     )
     for name, raw in extra_context.items():
@@ -526,7 +526,7 @@ def build_runtime_tool_handlers(
                 )
             snapshot = attribution_run.freeze()
             items_by_id = {item.evidence_id: item for item in snapshot.evidence}
-            references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+            references = EvidenceAuthoringResolver.from_snapshot(snapshot)
             materialized: list[dict[str, Any]] = []
             for handle in handles:
                 model_visible = MaterializedToolEvidence(

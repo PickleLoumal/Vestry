@@ -85,6 +85,95 @@ def _schema_error_path(error: JsonSchemaValidationError) -> str:
     return path
 
 
+def _matching_discriminated_union_errors(
+    error: JsonSchemaValidationError,
+) -> list[JsonSchemaValidationError] | None:
+    if error.validator not in {"anyOf", "oneOf"} or not isinstance(
+        error.instance, Mapping
+    ):
+        return None
+    branches = error.validator_value
+    if not isinstance(branches, list):
+        return None
+
+    has_discriminator = False
+    matching_indices: set[int] = set()
+    for index, branch in enumerate(branches):
+        if not isinstance(branch, Mapping):
+            continue
+        properties = branch.get("properties")
+        if not isinstance(properties, Mapping):
+            continue
+        required = branch.get("required")
+        required_names = set(required) if isinstance(required, list) else set()
+        branch_has_discriminator = False
+        compatible = True
+        for name, property_schema in properties.items():
+            if not isinstance(property_schema, Mapping):
+                continue
+            choices = property_schema.get("enum")
+            if not isinstance(choices, list) or not choices:
+                continue
+            branch_has_discriminator = True
+            has_discriminator = True
+            if name in error.instance:
+                if error.instance[name] not in choices:
+                    compatible = False
+                    break
+            elif name in required_names:
+                compatible = False
+                break
+        if branch_has_discriminator and compatible:
+            matching_indices.add(index)
+
+    if not has_discriminator:
+        return None
+    return [
+        child
+        for child in error.context
+        if child.relative_schema_path
+        and child.relative_schema_path[0] in matching_indices
+    ]
+
+
+def _most_actionable_schema_error(
+    errors: list[JsonSchemaValidationError],
+) -> JsonSchemaValidationError:
+    """Select the concrete leaf behind a union/conditional schema failure."""
+
+    leaves: list[JsonSchemaValidationError] = []
+
+    def collect(candidate: JsonSchemaValidationError) -> None:
+        if candidate.context:
+            matching = _matching_discriminated_union_errors(candidate)
+            if matching == []:
+                leaves.append(candidate)
+                return
+            for child in matching if matching is not None else candidate.context:
+                collect(child)
+            return
+        leaves.append(candidate)
+
+    for error in errors:
+        collect(error)
+    if not leaves:
+        return errors[0]
+
+    validator_priority = {
+        "required": 0,
+        "type": 1,
+        "additionalProperties": 2,
+        "enum": 3,
+    }
+    return min(
+        leaves,
+        key=lambda candidate: (
+            validator_priority.get(str(candidate.validator), 4),
+            -len(candidate.absolute_path),
+        ),
+    )
+
+
 def _schema_error_summary(
     *,
     tool_ref: str,
@@ -370,7 +459,7 @@ def resolve_effective_tool_call(
         key=lambda item: list(item.path),
     )
     if errors:
-        first_error = errors[0]
+        first_error = _most_actionable_schema_error(errors)
         raise ToolInvocationResolutionError(
             "schema_validation_failed",
             _schema_error_summary(

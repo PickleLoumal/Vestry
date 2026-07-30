@@ -150,6 +150,27 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
 
+    async def get_by_id(self, transaction_id: str) -> Transaction | None:
+        """Return one actor-ledger transaction with the full editable projection."""
+        try:
+            resolved_id = self._coerce_uuid(transaction_id)
+        except ValueError:
+            return None
+        if resolved_id is None:
+            return None
+
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            row = await session.scalar(
+                select(TransactionModel).where(
+                    TransactionModel.ledger_id == ledger_id,
+                    TransactionModel.id == resolved_id,
+                )
+            )
+            if row is None:
+                return None
+            return await self._map_one(session, row)
+
     async def query_transactions(
         self,
         request: LedgerTransactionQueryRequest,

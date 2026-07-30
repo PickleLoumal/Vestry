@@ -65,4 +65,22 @@ describe('SettingsLayout', () => {
       '/settings/ai-providers'
     )
   })
+
+  it('keeps budgeting out of settings navigation', () => {
+    render(
+      <MemoryRouter initialEntries={['/settings/categories']}>
+        <Routes>
+          <Route path="/settings" element={<SettingsLayout />}>
+            <Route path="categories" element={<div>Categories page</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(screen.queryByRole('link', { name: 'Budgeting' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Categories' })).toHaveAttribute(
+      'href',
+      '/settings/categories'
+    )
+  })
 })

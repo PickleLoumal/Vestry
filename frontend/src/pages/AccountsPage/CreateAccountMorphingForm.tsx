@@ -29,8 +29,17 @@ import {
 } from '@/shared/currencyMoney'
 import { CheckmarkCircle02Icon, LockIcon, WalletCardsIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { MotionConfig, motion, useReducedMotion } from 'framer-motion'
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 
 import { normalizeOpeningBalanceForAccountType } from './accountSemantics'
 
@@ -61,6 +70,8 @@ const CARD_NETWORK_OPTIONS = [
   { value: 'unionpay', label: 'UnionPay' },
   { value: 'jcb', label: 'JCB' },
 ] as const
+
+const CARD_BRAND_MARK_PAINTED_HEIGHT = 8
 
 const AUTOPAY_MODE_OPTIONS = [
   { value: 'off', label: 'Off' },
@@ -123,10 +134,6 @@ function moneyPrecisionMessage(field: string, currency: string): string {
   return `${field} must use at most ${currencyMinorUnits(currency)} decimal places for ${currency}.`
 }
 
-function formatMaskedNumber(last4: string): string {
-  return `•••• •••• •••• ${last4.padEnd(4, '•')}`
-}
-
 function StepField({
   label,
   htmlFor,
@@ -182,12 +189,74 @@ function SummaryRow({
   )
 }
 
+function PopChars({ value }: { value: string }) {
+  return (
+    <>
+      {value.split('').map((char, index) => {
+        const dim = char === '•'
+        if (dim) {
+          return (
+            <span
+              key={`${index}-${char}`}
+              className="inline-block min-w-[1ch] text-center text-black/[0.28]"
+            >
+              {char}
+            </span>
+          )
+        }
+
+        return (
+          <motion.span
+            key={`${index}-${char}`}
+            className="inline-block min-w-[1ch] text-center"
+            initial={{ opacity: 0, y: '0.3em', scale: 0.9, filter: 'blur(2px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            transition={{ duration: 0.24, ease: EASE }}
+          >
+            {char === ' ' ? ' ' : char}
+          </motion.span>
+        )
+      })}
+    </>
+  )
+}
+
+function StepChild({
+  i,
+  cascade,
+  className,
+  children,
+}: {
+  i: number
+  cascade: { animate: boolean; dir: number; reduced: boolean | null }
+  className?: string
+  children: ReactNode
+}) {
+  if (!cascade.animate || cascade.reduced) {
+    return <div className={className}>{children}</div>
+  }
+
+  return (
+    <motion.div
+      className={className}
+      initial={{ opacity: 0, x: cascade.dir * 16, filter: 'blur(3px)' }}
+      animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+      transition={{ duration: 0.38, ease: EASE, delay: i * 0.04 }}
+    >
+      {children}
+    </motion.div>
+  )
+}
+
 export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountMorphingFormProps) {
   const { currency: reportingCurrency } = useReportingCurrency()
   const timezone = useProfileTimezone()
   const reducedMotion = useReducedMotion()
   const [step, setStep] = useState(0)
+  const [leaving, setLeaving] = useState<{ step: number; dir: number } | null>(null)
   const [direction, setDirection] = useState(1)
+  const [animate, setAnimate] = useState(false)
+  const [bodyHeight, setBodyHeight] = useState<number | null>(null)
   const [maxStep, setMaxStep] = useState(0)
   const [status, setStatus] = useState<'idle' | 'processing'>('idle')
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -215,14 +284,21 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
   const [minimumRuleOpen, setMinimumRuleOpen] = useState(false)
   const [fundingMenuOpen, setFundingMenuOpen] = useState(false)
 
+  const formRef = useRef<HTMLFormElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const cardNumberInputRef = useRef<HTMLInputElement>(null)
+  const leaveTimerRef = useRef<number>(0)
+  const bodyFirstRef = useRef(true)
   const accountNameId = useId()
   const cardNumberId = useId()
   const balanceId = useId()
   const notesId = useId()
 
   const isCreditCard = accountKind === 'credit_card'
+  const cascade = { animate, dir: direction, reduced: reducedMotion }
+  const selectedBrand =
+    CARD_NETWORK_OPTIONS.find((option) => option.value === cardNetwork) ??
+    CARD_NETWORK_OPTIONS[0]
   const moneyStep = currencyInputStep(currencyCode)
   const fundingAccounts = accounts.filter((candidate) => candidate.type === 'asset')
   const selectedFundingAccount = fundingAccounts.find(
@@ -241,6 +317,22 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
     if (!currencyCode && reportingCurrency) setCurrencyCode(reportingCurrency)
   }, [currencyCode, reportingCurrency])
 
+  useLayoutEffect(() => {
+    const panel = panelRef.current
+    if (!panel) return undefined
+
+    const measure = () => setBodyHeight(panel.offsetHeight)
+    measure()
+    requestAnimationFrame(() => {
+      bodyFirstRef.current = false
+    })
+
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    observer?.observe(panel)
+    return () => observer?.disconnect()
+  }, [step])
+
   useEffect(() => {
     if (step !== 0) return undefined
     const frame = requestAnimationFrame(() => {
@@ -251,6 +343,13 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
     })
     return () => cancelAnimationFrame(frame)
   }, [step])
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(leaveTimerRef.current)
+    },
+    []
+  )
 
   const clearError = (key: string) => {
     if (!errors[key]) return
@@ -264,11 +363,22 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
   const navigate = (next: number) => {
     if (next === step || status !== 'idle') return
     const nextDirection = next > step ? 1 : -1
+
+    if (!reducedMotion) {
+      setLeaving({ step, dir: nextDirection })
+      window.clearTimeout(leaveTimerRef.current)
+      leaveTimerRef.current = window.setTimeout(() => setLeaving(null), 240)
+      setAnimate(true)
+    } else {
+      setLeaving(null)
+      setAnimate(false)
+    }
+
     setDirection(nextDirection)
     setStep(next)
     setMaxStep((current) => Math.max(current, next))
     requestAnimationFrame(() =>
-      panelRef.current?.querySelector<HTMLElement>('input, button')?.focus({
+      panelRef.current?.querySelector<HTMLElement>('input')?.focus({
         preventScroll: true,
       })
     )
@@ -291,12 +401,22 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
           currencyCode
         )
       }
-      for (const [key, field, value] of [
-        ['creditLimit', 'Credit limit', creditLimit],
-        ['fixedMinimum', 'Fixed minimum payment amount', minimumPaymentFixedAmount],
-      ] as const) {
-        if (value.trim() && currencyAmountInputToWire(value, currencyCode) === null) {
-          nextErrors[key] = moneyPrecisionMessage(field, currencyCode)
+      if (isCreditCard) {
+        if (
+          creditLimit.trim() &&
+          currencyAmountInputToWire(creditLimit, currencyCode) === null
+        ) {
+          nextErrors.creditLimit = moneyPrecisionMessage('Credit limit', currencyCode)
+        }
+        if (
+          minimumPaymentRule === 'fixed_amount' &&
+          minimumPaymentFixedAmount.trim() &&
+          currencyAmountInputToWire(minimumPaymentFixedAmount, currencyCode) === null
+        ) {
+          nextErrors.fixedMinimum = moneyPrecisionMessage(
+            'Fixed minimum payment amount',
+            currencyCode
+          )
         }
       }
     }
@@ -304,6 +424,12 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
   }
 
   const handlePrimary = () => {
+    if (status !== 'idle') return
+    if (step === 2) {
+      formRef.current?.requestSubmit()
+      return
+    }
+
     const nextErrors = validateStep(step)
     if (Object.keys(nextErrors).length > 0) {
       setErrors((current) => ({ ...current, ...nextErrors }))
@@ -355,116 +481,136 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
     }
   }
 
-  const renderBrandPicker = () => (
-    <Popover open={brandMenuOpen} onOpenChange={setBrandMenuOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label="Card brand"
-          aria-expanded={brandMenuOpen}
-          className="min-w-12 px-2 text-black/40 hover:bg-black/[0.04] hover:text-black/70"
+  const renderBrandSelector = () => {
+    return (
+      <Popover open={brandMenuOpen} onOpenChange={setBrandMenuOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label="Card brand"
+            aria-expanded={brandMenuOpen}
+            className={cn(MORPH_SELECT_TRIGGER, 'min-w-0 justify-start gap-2 px-2')}
+          >
+            <AccountNetworkMark
+              account={{ card_network: cardNetwork }}
+              iconSize={14}
+              paintedHeight={CARD_BRAND_MARK_PAINTED_HEIGHT}
+            />
+            <span className="min-w-0 flex-1 truncate text-left">
+              {selectedBrand.label}
+            </span>
+            <HugeiconsIcon
+              icon={ArrowDown01Icon}
+              size={12}
+              strokeWidth={1.7}
+              className="shrink-0 text-black/35"
+              aria-hidden
+            />
+          </Button>
+        </PopoverTrigger>
+        <VestrySelectionMenuContent
+          align="start"
+          sideOffset={6}
+          className="pt-1 pb-1"
         >
-          <AccountNetworkMark
-            account={{ card_network: cardNetwork }}
-            iconSize={20}
-            paintedHeight={cardNetwork === 'visa' ? 13 : 18}
-            className="max-w-12"
-          />
-        </Button>
-      </PopoverTrigger>
-      <VestrySelectionMenuContent align="end" sideOffset={6} className="w-48 py-1">
-        {CARD_NETWORK_OPTIONS.map((option) => (
-          <VestrySelectionMenuOption
-            key={option.value}
-            label={
-              <span className="flex items-center gap-3">
-                <span className="grid w-8 place-items-center">
-                  <AccountNetworkMark
-                    account={{ card_network: option.value }}
-                    muted
-                    iconSize={17}
-                    paintedHeight={option.value === 'visa' ? 11 : 15}
-                  />
-                </span>
-                <span>{option.label}</span>
-              </span>
-            }
-            selected={cardNetwork === option.value}
-            onSelect={() => {
-              setCardNetwork(option.value)
-              setBrandMenuOpen(false)
-            }}
-          />
-        ))}
-      </VestrySelectionMenuContent>
-    </Popover>
-  )
+          {CARD_NETWORK_OPTIONS.map((option) => (
+            <VestrySelectionMenuOption
+              key={option.value}
+              icon={
+                <AccountNetworkMark
+                  account={{ card_network: option.value }}
+                  muted
+                  iconSize={14}
+                  paintedHeight={CARD_BRAND_MARK_PAINTED_HEIGHT}
+                />
+              }
+              label={option.label}
+              className="[&>span:first-child]:size-6"
+              selected={cardNetwork === option.value}
+              onSelect={() => {
+                setCardNetwork(option.value)
+                setBrandMenuOpen(false)
+              }}
+            />
+          ))}
+        </VestrySelectionMenuContent>
+      </Popover>
+    )
+  }
 
-  const renderStep = (current: number) => {
+  const renderStep = (current: number, ghost = false) => {
+    const id = (base: string) => (ghost ? `${base}-ghost` : base)
+
     if (current === 0) {
       return (
         <>
-          <StepField label="Card number" htmlFor={cardNumberId} error={errors.cardLast4}>
-            <div className="relative">
-              <label
-                htmlFor={cardNumberId}
-                className={cn(
-                  MORPH_INPUT,
-                  'flex cursor-text items-center pr-10 font-medium tabular-nums tracking-[0.04em]',
-                  errors.cardLast4 &&
-                    'border-destructive outline-2 outline-destructive/20 outline-offset-0'
-                )}
-              >
-                <span aria-hidden="true" className="shrink-0">
-                  •••• •••• ••••
-                </span>
-                <input
-                  ref={cardNumberInputRef}
-                  id={cardNumberId}
-                  aria-label="Card number"
-                  className="ml-[0.75ch] w-[5ch] shrink-0 bg-transparent p-0 font-medium text-foreground tabular-nums outline-none placeholder:text-zinc-400"
-                  value={cardLast4}
-                  placeholder="1234"
-                  maxLength={4}
-                  onChange={(event) => {
-                    setCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))
-                    clearError('cardLast4')
-                  }}
-                  onFocus={(event) => {
-                    const input = event.currentTarget
-                    requestAnimationFrame(() =>
-                      input.setSelectionRange(input.value.length, input.value.length)
-                    )
-                  }}
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  autoComplete="cc-number"
-                  spellCheck={false}
-                  aria-invalid={errors.cardLast4 ? 'true' : undefined}
-                />
-              </label>
-              <motion.span
-                className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-emerald-600"
-                animate={
-                  cardLast4.length === 4
-                    ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
-                    : { opacity: 0, scale: 0.25, filter: 'blur(4px)' }
-                }
-                transition={{ duration: 0.25, ease: EASE_ICON }}
-              >
-                <HugeiconsIcon
-                  icon={CheckmarkCircle02Icon}
-                  size={16}
-                  strokeWidth={2.2}
-                  aria-hidden
-                />
-              </motion.span>
-            </div>
-          </StepField>
+          <StepChild i={0} cascade={cascade}>
+            <StepField
+              label="Card number"
+              htmlFor={id(cardNumberId)}
+              error={errors.cardLast4}
+            >
+              <div className="relative">
+                <label
+                  htmlFor={id(cardNumberId)}
+                  className={cn(
+                    MORPH_INPUT,
+                    'flex cursor-text items-center pr-10 font-medium tabular-nums tracking-[0.04em]',
+                    errors.cardLast4 &&
+                      'border-destructive outline-2 outline-destructive/20 outline-offset-0'
+                  )}
+                >
+                  <span aria-hidden="true" className="shrink-0">
+                    •••• •••• ••••
+                  </span>
+                  <input
+                    ref={ghost ? undefined : cardNumberInputRef}
+                    id={id(cardNumberId)}
+                    aria-label="Card number"
+                    className="ml-[0.75ch] w-[5ch] shrink-0 bg-transparent p-0 font-medium text-foreground tabular-nums outline-none placeholder:text-zinc-400"
+                    value={cardLast4}
+                    placeholder="1234"
+                    maxLength={4}
+                    onChange={(event) => {
+                      setCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))
+                      clearError('cardLast4')
+                    }}
+                    onFocus={(event) => {
+                      const input = event.currentTarget
+                      requestAnimationFrame(() =>
+                        input.setSelectionRange(input.value.length, input.value.length)
+                      )
+                    }}
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete="cc-number"
+                    spellCheck={false}
+                    aria-invalid={errors.cardLast4 ? 'true' : undefined}
+                  />
+                </label>
+                <motion.span
+                  className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-emerald-600"
+                  animate={
+                    cardLast4.length === 4
+                      ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
+                      : { opacity: 0, scale: 0.25, filter: 'blur(4px)' }
+                  }
+                  transition={{ duration: 0.25, ease: EASE_ICON }}
+                >
+                  <HugeiconsIcon
+                    icon={CheckmarkCircle02Icon}
+                    size={16}
+                    strokeWidth={2.2}
+                    aria-hidden
+                  />
+                </motion.span>
+              </div>
+            </StepField>
+          </StepChild>
 
-          <div className="grid grid-cols-2 gap-3">
+          <StepChild i={1} cascade={cascade} className="grid grid-cols-2 gap-3">
             <StepField label="Type">
               <Popover open={typeMenuOpen} onOpenChange={setTypeMenuOpen}>
                 <PopoverTrigger asChild>
@@ -504,7 +650,7 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
             </StepField>
             <StepField label="Currency" error={errors.currency}>
               <CurrencyPicker
-                id="currency-select"
+                id={id('currency-select')}
                 ariaLabel="Currency"
                 variant="settings"
                 contentAlign="start"
@@ -520,7 +666,7 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
                 triggerClassName={cn(MORPH_SELECT_TRIGGER, 'min-w-0')}
               />
             </StepField>
-          </div>
+          </StepChild>
         </>
       )
     }
@@ -528,46 +674,63 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
     if (current === 1) {
       return (
         <>
-          <StepField label="Account name" htmlFor={accountNameId} error={errors.name}>
-            <input
-              id={accountNameId}
-              className={MORPH_INPUT}
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value)
-                clearError('name')
-              }}
-              placeholder="e.g. HSBC Mastercard"
-              autoComplete="off"
-              aria-invalid={errors.name ? 'true' : undefined}
-            />
-          </StepField>
-
-          {!isCreditCard ? (
-            <StepField label="Balance" htmlFor={balanceId} error={errors.openingBalance}>
+          <StepChild
+            i={0}
+            cascade={cascade}
+            className="grid grid-cols-[minmax(0,1fr)_9rem] gap-3"
+          >
+            <StepField label="Account name" htmlFor={id(accountNameId)} error={errors.name}>
               <input
-                id={balanceId}
-                className={cn(MORPH_INPUT, 'tabular-nums')}
-                type="number"
-                inputMode="decimal"
-                step={moneyStep}
-                value={openingBalance}
+                id={id(accountNameId)}
+                className={MORPH_INPUT}
+                value={name}
                 onChange={(event) => {
-                  setOpeningBalance(event.target.value)
-                  clearError('openingBalance')
+                  setName(event.target.value)
+                  clearError('name')
                 }}
-                placeholder={`e.g. ${formatCurrencyAmountForWire(0, currencyCode)}`}
-                aria-invalid={errors.openingBalance ? 'true' : undefined}
+                placeholder="e.g. HSBC Mastercard"
+                autoComplete="off"
+                aria-invalid={errors.name ? 'true' : undefined}
               />
             </StepField>
+            <StepField label="Card brand">{renderBrandSelector()}</StepField>
+          </StepChild>
+
+          {!isCreditCard ? (
+            <StepChild i={1} cascade={cascade}>
+              <StepField
+                label="Balance"
+                htmlFor={id(balanceId)}
+                error={errors.openingBalance}
+              >
+                <input
+                  id={id(balanceId)}
+                  className={cn(MORPH_INPUT, 'tabular-nums')}
+                  type="number"
+                  inputMode="decimal"
+                  step={moneyStep}
+                  value={openingBalance}
+                  onChange={(event) => {
+                    setOpeningBalance(event.target.value)
+                    clearError('openingBalance')
+                  }}
+                  placeholder={`e.g. ${formatCurrencyAmountForWire(0, currencyCode)}`}
+                  aria-invalid={errors.openingBalance ? 'true' : undefined}
+                />
+              </StepField>
+            </StepChild>
           ) : null}
 
           {isCreditCard ? (
-            <>
+            <StepChild i={1} cascade={cascade} className="flex flex-col gap-3.5">
               <div className="grid grid-cols-2 gap-3">
-                <StepField label="Current owed" htmlFor={balanceId} error={errors.openingBalance}>
+                <StepField
+                  label="Current owed"
+                  htmlFor={id(balanceId)}
+                  error={errors.openingBalance}
+                >
                   <input
-                    id={balanceId}
+                    id={id(balanceId)}
                     className={cn(MORPH_INPUT, 'tabular-nums')}
                     type="number"
                     inputMode="decimal"
@@ -623,7 +786,7 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
                 </StepField>
                 <StepField label="Autopay">
                   <VestrySearchableSelection
-                    id="credit-card-autopay-mode"
+                    id={id('credit-card-autopay-mode')}
                     ariaLabel="Autopay"
                     value={autopayMode}
                     onValueChange={(value) =>
@@ -744,44 +907,50 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
                   />
                 </StepField>
               ) : null}
-            </>
+            </StepChild>
           ) : null}
 
-          <StepField label="Notes" htmlFor={notesId}>
-            <textarea
-              id={notesId}
-              className={cn(MORPH_INPUT, 'h-auto min-h-16 resize-none py-2')}
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              placeholder="Optional account details, numbers, or purpose..."
-              rows={2}
-            />
-          </StepField>
+          <StepChild i={2} cascade={cascade}>
+            <StepField label="Notes" htmlFor={id(notesId)}>
+              <textarea
+                id={id(notesId)}
+                className={cn(MORPH_INPUT, 'h-auto min-h-16 resize-none py-2')}
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                placeholder="Optional account details, numbers, or purpose..."
+                rows={2}
+              />
+            </StepField>
+          </StepChild>
         </>
       )
     }
 
     return (
       <>
-        <dl className="flex flex-col">
-          <SummaryRow label="Account">{name.trim()}</SummaryRow>
-          <SummaryRow label="Type">
-            {ACCOUNT_KIND_OPTIONS.find((option) => option.value === accountKind)?.label}
-          </SummaryRow>
-          <SummaryRow label="Card">
-            {CARD_NETWORK_OPTIONS.find((option) => option.value === cardNetwork)?.label} ••••{' '}
-            {cardLast4}
-          </SummaryRow>
-          <SummaryRow label="Currency">{currencyCode}</SummaryRow>
-          <SummaryRow label={isCreditCard ? 'Current owed' : 'Balance'} emphasized>
-            <span className="tabular-nums">
-              {openingBalance || '0'} {currencyCode}
-            </span>
-          </SummaryRow>
-        </dl>
-        <p className="text-xs text-muted-foreground/70">
-          The account will be added to your ledger when you save.
-        </p>
+        <StepChild i={0} cascade={cascade}>
+          <dl className="flex flex-col">
+            <SummaryRow label="Account">{name.trim()}</SummaryRow>
+            <SummaryRow label="Type">
+              {ACCOUNT_KIND_OPTIONS.find((option) => option.value === accountKind)?.label}
+            </SummaryRow>
+            <SummaryRow label="Card">
+              {CARD_NETWORK_OPTIONS.find((option) => option.value === cardNetwork)?.label} ••••{' '}
+              {cardLast4}
+            </SummaryRow>
+            <SummaryRow label="Currency">{currencyCode}</SummaryRow>
+            <SummaryRow label={isCreditCard ? 'Current owed' : 'Balance'} emphasized>
+              <span className="tabular-nums">
+                {openingBalance || '0'} {currencyCode}
+              </span>
+            </SummaryRow>
+          </dl>
+        </StepChild>
+        <StepChild i={1} cascade={cascade}>
+          <p className="text-xs text-muted-foreground/70">
+            The account will be added to your ledger when you save.
+          </p>
+        </StepChild>
       </>
     )
   }
@@ -789,12 +958,14 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
   const tabs = ['Card', 'Details', 'Confirm']
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="max-h-[calc(100dvh-2rem)] min-h-0 overflow-y-auto overscroll-contain p-4 scroll-pb-4 scrollbar-hide"
-    >
-      <div className="mx-auto w-full max-w-[22rem]">
-        <div className="relative">
+    <MotionConfig reducedMotion="user">
+      <form
+        ref={formRef}
+        onSubmit={handleSubmit}
+        className="max-h-[calc(100dvh-2rem)] min-h-0 overflow-y-auto overscroll-contain p-4 scroll-pb-4 scrollbar-hide"
+      >
+        <div className="mx-auto w-full max-w-[22rem]">
+          <div className="relative">
           <div className="relative mb-4 [perspective:62.5rem]">
             <motion.div
               className="relative aspect-[1.586] [transform-style:preserve-3d]"
@@ -804,10 +975,26 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
               <div className="absolute inset-0 flex flex-col justify-between overflow-hidden rounded-lg bg-gradient-to-br from-zinc-50 via-zinc-100 to-zinc-50 p-[1.125rem] text-[#111] shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_2px_6px_-3px_rgba(0,0,0,0.08)]">
                 <div className="flex items-start justify-between">
                   <span className="h-6 w-8 rounded-md bg-zinc-300/80" />
-                  <span className="pointer-events-auto">{renderBrandPicker()}</span>
+                  <span
+                    className="flex h-6 w-12 items-center justify-end"
+                    title={selectedBrand.label}
+                  >
+                    <AccountNetworkMark
+                      account={{ card_network: cardNetwork }}
+                      iconSize={20}
+                      paintedHeight={cardNetwork === 'visa' ? 13 : 18}
+                      className="max-w-12"
+                    />
+                  </span>
                 </div>
                 <div className="flex gap-[0.75ch] text-[1.0625rem] tracking-[0.06em] tabular-nums">
-                  {formatMaskedNumber(cardLast4)}
+                  {['••••', '••••', '••••', cardLast4.padEnd(4, '•')].map(
+                    (chunk, index) => (
+                      <span className="inline-flex" key={index}>
+                        <PopChars value={chunk} />
+                      </span>
+                    )
+                  )}
                 </div>
                 <div className="flex items-end justify-between gap-4">
                   <span className="vestry-type-small min-w-0 truncate font-medium">
@@ -852,29 +1039,32 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
 
           <motion.div
             className="relative overflow-hidden"
-            layout="size"
-            transition={{ duration: reducedMotion ? 0 : 0.38, ease: EASE }}
+            animate={{ height: bodyHeight ?? 'auto' }}
+            transition={
+              reducedMotion || bodyFirstRef.current
+                ? { duration: 0 }
+                : { duration: 0.38, ease: EASE }
+            }
           >
-            <AnimatePresence initial={false} mode="popLayout" custom={direction}>
+            {leaving ? (
               <motion.div
-                key={step}
-                ref={panelRef}
-                custom={direction}
-                initial={
-                  reducedMotion ? false : { opacity: 0, x: direction * 16, filter: 'blur(3px)' }
-                }
-                animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
-                exit={
-                  reducedMotion
-                    ? undefined
-                    : { opacity: 0, x: direction * -12, filter: 'blur(2px)' }
-                }
-                transition={{ duration: reducedMotion ? 0 : 0.38, ease: EASE }}
-                className="flex flex-col gap-3.5 p-0.5"
+                className="pointer-events-none absolute top-0 right-0 left-0 flex flex-col gap-3.5 p-0.5"
+                initial={{ opacity: 1, x: 0 }}
+                animate={{
+                  opacity: 0,
+                  x: leaving.dir * -12,
+                  filter: 'blur(2px)',
+                }}
+                transition={{ duration: 0.18, ease: 'easeIn' }}
+                aria-hidden="true"
+                inert
               >
-                {renderStep(step)}
+                {renderStep(leaving.step, true)}
               </motion.div>
-            </AnimatePresence>
+            ) : null}
+            <div key={step} ref={panelRef} className="flex flex-col gap-3.5 p-0.5">
+              {renderStep(step)}
+            </div>
           </motion.div>
 
           <div className="mt-4 flex items-center justify-end gap-2">
@@ -895,11 +1085,11 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
               onAnimationComplete={() => setShake(false)}
             >
               <Button
-                type={step === 2 ? 'submit' : 'button'}
+                type="button"
                 size="sm"
                 disabled={status !== 'idle'}
                 aria-busy={status === 'processing'}
-                onClick={step === 2 ? undefined : handlePrimary}
+                onClick={handlePrimary}
               >
                 {step === 2 ? (
                   <>
@@ -912,11 +1102,12 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
               </Button>
             </motion.div>
           </div>
+          </div>
+          <output className="sr-only" aria-live="polite">
+            {status === 'processing' ? 'Saving account' : `Step ${step + 1} of 3: ${tabs[step]}`}
+          </output>
         </div>
-        <output className="sr-only" aria-live="polite">
-          {status === 'processing' ? 'Saving account' : `Step ${step + 1} of 3: ${tabs[step]}`}
-        </output>
-      </div>
-    </form>
+      </form>
+    </MotionConfig>
   )
 }

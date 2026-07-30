@@ -7,15 +7,13 @@
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
-import { VestryLightDialogContent } from '@/components/ui/VestryLightDialog'
-import { Dialog } from '@/components/ui/dialog'
 import { useCategories } from '@/features/categories/hooks'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router'
 
 import {
-  AccountTransactionCreateForm,
   TAG_FILTER_UNTAGGED,
+  TransactionEditorDialog,
   TransactionList,
   type TransactionResponse,
   isBalanceReconciliationTransaction,
@@ -56,7 +54,6 @@ function readFilterOperator(
 
 export function TransactionsPage() {
   const [transactionDialog, setTransactionDialog] = useState<TransactionDialogState>(null)
-  const [transactionSubmitting, setTransactionSubmitting] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const categoriesQuery = useCategories()
@@ -72,7 +69,6 @@ export function TransactionsPage() {
   useEffect(() => {
     if (searchParams.get('new') !== '1') return
 
-    setTransactionSubmitting(false)
     setTransactionDialog({ mode: 'create' })
     const next = new URLSearchParams(searchParams)
     next.delete('new')
@@ -120,14 +116,12 @@ export function TransactionsPage() {
   // re-render — mounting the create form must not re-reconcile 500 rows.
   const handleEdit = useCallback((transaction: TransactionResponse) => {
     if (isBalanceReconciliationTransaction(transaction)) return
-    setTransactionSubmitting(false)
     setTransactionDialog({ mode: 'edit', transaction })
   }, [])
 
   const categoriesLoading = categoriesQuery.isLoading
   const handleAddTransaction = useCallback(() => {
     if (categoryIds.length === 1 && categoriesLoading) return
-    setTransactionSubmitting(false)
     setTransactionDialog({ mode: 'create' })
   }, [categoryIds, categoriesLoading])
 
@@ -144,7 +138,7 @@ export function TransactionsPage() {
     transactionDialog?.mode === 'edit' ? transactionDialog.transaction : null
 
   return (
-    <div className="vestry-compact-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-zinc-900 selection:bg-zinc-900 selection:text-white">
+    <div className="vestry-type-normal flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-zinc-900 selection:bg-zinc-900 selection:text-white">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Transactions' }]} />
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto xl:overflow-hidden">
@@ -183,49 +177,18 @@ export function TransactionsPage() {
         </main>
       </div>
 
-      <Dialog
+      <TransactionEditorDialog
         open={transactionDialog !== null}
+        transaction={editingTransaction}
+        categories={categoriesQuery.data?.items ?? []}
+        initialCategoryId={categoryIds.length === 1 ? categoryIds[0] : null}
+        initialTag={activeTags.length === 1 ? activeTags[0] : null}
+        fxRates={layoutContext?.marketData?.fx_rates}
+        fxRatesLoading={layoutContext?.marketLoading ?? false}
         onOpenChange={(open) => {
-          if (!open) {
-            if (transactionSubmitting) return
-            setTransactionDialog(null)
-          }
+          if (!open) setTransactionDialog(null)
         }}
-      >
-        <VestryLightDialogContent
-          onEscapeKeyDown={(event) => {
-            if (transactionSubmitting) event.preventDefault()
-          }}
-          onPointerDownOutside={(event) => {
-            if (transactionSubmitting) event.preventDefault()
-          }}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            document.getElementById('new-transaction-amount')?.focus()
-          }}
-          className="flex h-[480px] min-h-[480px] max-h-[calc(100vh-2rem)] flex-col overflow-visible has-[[data-transaction-type=transfer]]:h-[672px] has-[[data-transaction-type=transfer]]:min-h-[672px]"
-        >
-          {transactionDialog ? (
-            <AccountTransactionCreateForm
-              key={editingTransaction?.id ?? 'create'}
-              categories={categoriesQuery.data?.items ?? []}
-              transaction={editingTransaction}
-              initialCategoryId={
-                editingTransaction || categoryIds.length !== 1 ? null : categoryIds[0]
-              }
-              initialTag={editingTransaction || activeTags.length !== 1 ? null : activeTags[0]}
-              fxRates={layoutContext?.marketData?.fx_rates}
-              fxRatesLoading={layoutContext?.marketLoading ?? false}
-              onCancel={() => setTransactionDialog(null)}
-              onCreated={() => {
-                setTransactionSubmitting(false)
-                setTransactionDialog(null)
-              }}
-              onSubmittingChange={setTransactionSubmitting}
-            />
-          ) : null}
-        </VestryLightDialogContent>
-      </Dialog>
+      />
     </div>
   )
 }

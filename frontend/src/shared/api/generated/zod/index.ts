@@ -3032,6 +3032,317 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
   .describe('Validated GLM defaults with deterministic ledger-history fallback.')
 
 /**
+ * Return one transaction using the same projection as the journal list.
+ * @summary Get Transaction
+ */
+export const getTransactionTransactionsTransactionIdGetParams = zod.object({
+  transaction_id: zod.string(),
+})
+
+export const getTransactionTransactionsTransactionIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getTransactionTransactionsTransactionIdGetResponseExcludeFromBudgetDefault = false
+export const getTransactionTransactionsTransactionIdGetResponseExcludeFromEiDefault = false
+
+export const getTransactionTransactionsTransactionIdGetResponse = zod
+  .object({
+    id: zod.string(),
+    journal_entry_id: zod.union([zod.string(), zod.null()]).optional(),
+    type: zod.string(),
+    amount: zod.number(),
+    currency: zod.string(),
+    amount_base: zod
+      .number()
+      .describe(
+        'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
+      ),
+    reporting_currency: zod.string().describe('Ledger reporting currency used for amount_base.'),
+    entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+    subscription_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Source subscription id when this row is a posted subscription charge.'),
+    subscription_name: zod.union([zod.string(), zod.null()]).optional(),
+    subscription_source_url: zod.union([zod.string(), zod.null()]).optional(),
+    subscription_icon_key: zod.union([zod.string(), zod.null()]).optional(),
+    subscription_icon_url: zod.union([zod.string(), zod.null()]).optional(),
+    original_amount: zod.union([zod.number(), zod.null()]).optional(),
+    original_currency: zod.union([zod.string(), zod.null()]).optional(),
+    settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+    settled_currency: zod.union([zod.string(), zod.null()]).optional(),
+    executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+    fx_fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+    fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
+    fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+    reference_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+    reference_fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+    fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
+    fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
+    description: zod.string(),
+    date: zod.string().date(),
+    source_account: zod.string(),
+    source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+    destination_account: zod.string(),
+    destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+    category: zod.union([zod.string(), zod.null()]).optional(),
+    category_id: zod.union([zod.string(), zod.null()]).optional(),
+    category_name: zod.union([zod.string(), zod.null()]).optional(),
+    category_path: zod.union([zod.string(), zod.null()]).optional(),
+    category_icon_key: zod.union([zod.string(), zod.null()]).optional(),
+    tags: zod.array(zod.string()).optional(),
+    exclude_from_budget: zod.boolean().optional(),
+    exclude_from_ei: zod.boolean().optional(),
+  })
+  .describe('Response schema for a single transaction.')
+
+/**
+ * Update an existing transaction.
+
+Args:
+    transaction_id: Transaction ID to update.
+    request: Fields to update.
+
+Returns:
+    Updated transaction with success status.
+ * @summary Update Transaction
+ */
+export const updateTransactionTransactionsTransactionIdPutParams = zod.object({
+  transaction_id: zod.string(),
+})
+
+export const updateTransactionTransactionsTransactionIdPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updateTransactionTransactionsTransactionIdPutBodyCurrencyMinOne = 3
+export const updateTransactionTransactionsTransactionIdPutBodyCurrencyMaxOne = 3
+
+export const updateTransactionTransactionsTransactionIdPutBodyOriginalAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMinOne = 3
+export const updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMaxOne = 3
+
+export const updateTransactionTransactionsTransactionIdPutBodySettledAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMinOne = 3
+export const updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMaxOne = 3
+
+export const updateTransactionTransactionsTransactionIdPutBodyExecutedFxRateRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountMinOne = 0
+
+export const updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMinOne = 3
+export const updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMaxOne = 3
+
+export const updateTransactionTransactionsTransactionIdPutBodyFxRateSourceMaxOne = 64
+
+export const updateTransactionTransactionsTransactionIdPutBodyDescriptionMaxOne = 500
+
+export const updateTransactionTransactionsTransactionIdPutBody = zod
+  .object({
+    type: zod.union([zod.enum(['expense', 'income', 'transfer']), zod.null()]).optional(),
+    amount: zod
+      .union([
+        zod.number(),
+        zod.string().regex(updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    currency: zod
+      .union([
+        zod
+          .string()
+          .min(updateTransactionTransactionsTransactionIdPutBodyCurrencyMinOne)
+          .max(updateTransactionTransactionsTransactionIdPutBodyCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+    original_amount: zod
+      .union([
+        zod.number(),
+        zod
+          .string()
+          .regex(updateTransactionTransactionsTransactionIdPutBodyOriginalAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    original_currency: zod
+      .union([
+        zod
+          .string()
+          .min(updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMinOne)
+          .max(updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    settled_amount: zod
+      .union([
+        zod.number(),
+        zod.string().regex(updateTransactionTransactionsTransactionIdPutBodySettledAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    settled_currency: zod
+      .union([
+        zod
+          .string()
+          .min(updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMinOne)
+          .max(updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    executed_fx_rate: zod
+      .union([
+        zod.number(),
+        zod
+          .string()
+          .regex(updateTransactionTransactionsTransactionIdPutBodyExecutedFxRateRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    fx_fee_amount: zod
+      .union([
+        zod.number().min(updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountMinOne),
+        zod.string().regex(updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    fx_fee_currency: zod
+      .union([
+        zod
+          .string()
+          .min(updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMinOne)
+          .max(updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    fx_rate_source: zod
+      .union([
+        zod.string().max(updateTransactionTransactionsTransactionIdPutBodyFxRateSourceMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    description: zod
+      .union([
+        zod.string().min(1).max(updateTransactionTransactionsTransactionIdPutBodyDescriptionMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    date: zod.union([zod.string().date(), zod.null()]).optional(),
+    source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+    destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+    category_id: zod.union([zod.string(), zod.null()]).optional(),
+    tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+    exclude_from_budget: zod.union([zod.boolean(), zod.null()]).optional(),
+    exclude_from_ei: zod.union([zod.boolean(), zod.null()]).optional(),
+  })
+  .describe('Request schema for updating a transaction.')
+
+export const updateTransactionTransactionsTransactionIdPutResponseTransactionExcludeFromBudgetDefault = false
+export const updateTransactionTransactionsTransactionIdPutResponseTransactionExcludeFromEiDefault = false
+
+export const updateTransactionTransactionsTransactionIdPutResponse = zod
+  .object({
+    success: zod.boolean(),
+    transaction: zod
+      .union([
+        zod
+          .object({
+            id: zod.string(),
+            journal_entry_id: zod.union([zod.string(), zod.null()]).optional(),
+            type: zod.string(),
+            amount: zod.number(),
+            currency: zod.string(),
+            amount_base: zod
+              .number()
+              .describe(
+                'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
+              ),
+            reporting_currency: zod
+              .string()
+              .describe('Ledger reporting currency used for amount_base.'),
+            entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_id: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Source subscription id when this row is a posted subscription charge.'),
+            subscription_name: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_source_url: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_icon_key: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_icon_url: zod.union([zod.string(), zod.null()]).optional(),
+            original_amount: zod.union([zod.number(), zod.null()]).optional(),
+            original_currency: zod.union([zod.string(), zod.null()]).optional(),
+            settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+            settled_currency: zod.union([zod.string(), zod.null()]).optional(),
+            executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+            fx_fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+            fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
+            fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+            reference_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+            reference_fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+            fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
+            fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
+            description: zod.string(),
+            date: zod.string().date(),
+            source_account: zod.string(),
+            source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            destination_account: zod.string(),
+            destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            category: zod.union([zod.string(), zod.null()]).optional(),
+            category_id: zod.union([zod.string(), zod.null()]).optional(),
+            category_name: zod.union([zod.string(), zod.null()]).optional(),
+            category_path: zod.union([zod.string(), zod.null()]).optional(),
+            category_icon_key: zod.union([zod.string(), zod.null()]).optional(),
+            tags: zod.array(zod.string()).optional(),
+            exclude_from_budget: zod.boolean().optional(),
+            exclude_from_ei: zod.boolean().optional(),
+          })
+          .describe('Response schema for a single transaction.'),
+        zod.null(),
+      ])
+      .optional(),
+    message: zod.string(),
+  })
+  .describe('Response schema for transaction creation.')
+
+/**
+ * Delete a transaction.
+
+Args:
+    transaction_id: Transaction ID to delete.
+
+Returns:
+    Deletion status.
+ * @summary Delete Transaction
+ */
+export const deleteTransactionTransactionsTransactionIdDeleteParams = zod.object({
+  transaction_id: zod.string(),
+})
+
+export const deleteTransactionTransactionsTransactionIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const deleteTransactionTransactionsTransactionIdDeleteResponse = zod
+  .object({
+    success: zod.boolean(),
+    message: zod.string(),
+  })
+  .describe('Response schema for transaction deletion.')
+
+/**
  * Create a new transaction.
 
 Uses self-hosted ledger transaction semantics:
@@ -3286,251 +3597,6 @@ export const createTransactionTransactionsPostResponse = zod
     message: zod.string(),
   })
   .describe('Response schema for transaction creation.')
-
-/**
- * Update an existing transaction.
-
-Args:
-    transaction_id: Transaction ID to update.
-    request: Fields to update.
-
-Returns:
-    Updated transaction with success status.
- * @summary Update Transaction
- */
-export const updateTransactionTransactionsTransactionIdPutParams = zod.object({
-  transaction_id: zod.string(),
-})
-
-export const updateTransactionTransactionsTransactionIdPutHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
-export const updateTransactionTransactionsTransactionIdPutBodyCurrencyMinOne = 3
-export const updateTransactionTransactionsTransactionIdPutBodyCurrencyMaxOne = 3
-
-export const updateTransactionTransactionsTransactionIdPutBodyOriginalAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
-export const updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMinOne = 3
-export const updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMaxOne = 3
-
-export const updateTransactionTransactionsTransactionIdPutBodySettledAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
-export const updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMinOne = 3
-export const updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMaxOne = 3
-
-export const updateTransactionTransactionsTransactionIdPutBodyExecutedFxRateRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
-export const updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountMinOne = 0
-
-export const updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
-export const updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMinOne = 3
-export const updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMaxOne = 3
-
-export const updateTransactionTransactionsTransactionIdPutBodyFxRateSourceMaxOne = 64
-
-export const updateTransactionTransactionsTransactionIdPutBodyDescriptionMaxOne = 500
-
-export const updateTransactionTransactionsTransactionIdPutBody = zod
-  .object({
-    type: zod.union([zod.enum(['expense', 'income', 'transfer']), zod.null()]).optional(),
-    amount: zod
-      .union([
-        zod.number(),
-        zod.string().regex(updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo),
-        zod.null(),
-      ])
-      .optional(),
-    currency: zod
-      .union([
-        zod
-          .string()
-          .min(updateTransactionTransactionsTransactionIdPutBodyCurrencyMinOne)
-          .max(updateTransactionTransactionsTransactionIdPutBodyCurrencyMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    entry_kind: zod.union([zod.string(), zod.null()]).optional(),
-    original_amount: zod
-      .union([
-        zod.number(),
-        zod
-          .string()
-          .regex(updateTransactionTransactionsTransactionIdPutBodyOriginalAmountRegExpTwo),
-        zod.null(),
-      ])
-      .optional(),
-    original_currency: zod
-      .union([
-        zod
-          .string()
-          .min(updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMinOne)
-          .max(updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    settled_amount: zod
-      .union([
-        zod.number(),
-        zod.string().regex(updateTransactionTransactionsTransactionIdPutBodySettledAmountRegExpTwo),
-        zod.null(),
-      ])
-      .optional(),
-    settled_currency: zod
-      .union([
-        zod
-          .string()
-          .min(updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMinOne)
-          .max(updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    executed_fx_rate: zod
-      .union([
-        zod.number(),
-        zod
-          .string()
-          .regex(updateTransactionTransactionsTransactionIdPutBodyExecutedFxRateRegExpTwo),
-        zod.null(),
-      ])
-      .optional(),
-    fx_fee_amount: zod
-      .union([
-        zod.number().min(updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountMinOne),
-        zod.string().regex(updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountRegExpTwo),
-        zod.null(),
-      ])
-      .optional(),
-    fx_fee_currency: zod
-      .union([
-        zod
-          .string()
-          .min(updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMinOne)
-          .max(updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    fx_rate_source: zod
-      .union([
-        zod.string().max(updateTransactionTransactionsTransactionIdPutBodyFxRateSourceMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    description: zod
-      .union([
-        zod.string().min(1).max(updateTransactionTransactionsTransactionIdPutBodyDescriptionMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    date: zod.union([zod.string().date(), zod.null()]).optional(),
-    source_account_id: zod.union([zod.string(), zod.null()]).optional(),
-    destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
-    category_id: zod.union([zod.string(), zod.null()]).optional(),
-    tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-    exclude_from_budget: zod.union([zod.boolean(), zod.null()]).optional(),
-    exclude_from_ei: zod.union([zod.boolean(), zod.null()]).optional(),
-  })
-  .describe('Request schema for updating a transaction.')
-
-export const updateTransactionTransactionsTransactionIdPutResponseTransactionExcludeFromBudgetDefault = false
-export const updateTransactionTransactionsTransactionIdPutResponseTransactionExcludeFromEiDefault = false
-
-export const updateTransactionTransactionsTransactionIdPutResponse = zod
-  .object({
-    success: zod.boolean(),
-    transaction: zod
-      .union([
-        zod
-          .object({
-            id: zod.string(),
-            journal_entry_id: zod.union([zod.string(), zod.null()]).optional(),
-            type: zod.string(),
-            amount: zod.number(),
-            currency: zod.string(),
-            amount_base: zod
-              .number()
-              .describe(
-                'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
-              ),
-            reporting_currency: zod
-              .string()
-              .describe('Ledger reporting currency used for amount_base.'),
-            entry_kind: zod.union([zod.string(), zod.null()]).optional(),
-            subscription_id: zod
-              .union([zod.string(), zod.null()])
-              .optional()
-              .describe('Source subscription id when this row is a posted subscription charge.'),
-            subscription_name: zod.union([zod.string(), zod.null()]).optional(),
-            subscription_source_url: zod.union([zod.string(), zod.null()]).optional(),
-            subscription_icon_key: zod.union([zod.string(), zod.null()]).optional(),
-            subscription_icon_url: zod.union([zod.string(), zod.null()]).optional(),
-            original_amount: zod.union([zod.number(), zod.null()]).optional(),
-            original_currency: zod.union([zod.string(), zod.null()]).optional(),
-            settled_amount: zod.union([zod.number(), zod.null()]).optional(),
-            settled_currency: zod.union([zod.string(), zod.null()]).optional(),
-            executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
-            fx_fee_amount: zod.union([zod.number(), zod.null()]).optional(),
-            fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
-            fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
-            reference_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
-            reference_fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
-            fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
-            fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
-            description: zod.string(),
-            date: zod.string().date(),
-            source_account: zod.string(),
-            source_account_id: zod.union([zod.string(), zod.null()]).optional(),
-            destination_account: zod.string(),
-            destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
-            category: zod.union([zod.string(), zod.null()]).optional(),
-            category_id: zod.union([zod.string(), zod.null()]).optional(),
-            category_name: zod.union([zod.string(), zod.null()]).optional(),
-            category_path: zod.union([zod.string(), zod.null()]).optional(),
-            category_icon_key: zod.union([zod.string(), zod.null()]).optional(),
-            tags: zod.array(zod.string()).optional(),
-            exclude_from_budget: zod.boolean().optional(),
-            exclude_from_ei: zod.boolean().optional(),
-          })
-          .describe('Response schema for a single transaction.'),
-        zod.null(),
-      ])
-      .optional(),
-    message: zod.string(),
-  })
-  .describe('Response schema for transaction creation.')
-
-/**
- * Delete a transaction.
-
-Args:
-    transaction_id: Transaction ID to delete.
-
-Returns:
-    Deletion status.
- * @summary Delete Transaction
- */
-export const deleteTransactionTransactionsTransactionIdDeleteParams = zod.object({
-  transaction_id: zod.string(),
-})
-
-export const deleteTransactionTransactionsTransactionIdDeleteHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const deleteTransactionTransactionsTransactionIdDeleteResponse = zod
-  .object({
-    success: zod.boolean(),
-    message: zod.string(),
-  })
-  .describe('Response schema for transaction deletion.')
 
 /**
  * Get accounts suitable for a transaction type.
@@ -9815,6 +9881,107 @@ export const quantPositionQuantPositionGetResponse = zod
   .describe('Net-worth and liquid-cash position at one business-date boundary.')
 
 /**
+ * Return the canonical position, flow, and comparison read for Overview.
+ * @summary Quant Overview Period
+ */
+export const quantOverviewPeriodQuantOverviewPeriodGetQueryParams = zod.object({
+  start_date: zod.string().date().describe('Inclusive Overview range start'),
+  end_date: zod.string().date().describe('Inclusive Overview range end'),
+})
+
+export const quantOverviewPeriodQuantOverviewPeriodGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const quantOverviewPeriodQuantOverviewPeriodGetResponse = zod
+  .object({
+    start_date: zod.string().date(),
+    end_date: zod.string().date(),
+    previous_start_date: zod.string().date(),
+    previous_end_date: zod.string().date(),
+    reporting_currency: zod.string(),
+    position_granularity: zod.enum(['day', 'month']),
+    flow_granularity: zod.enum(['day', 'month']),
+    positions: zod.array(
+      zod
+        .object({
+          date: zod.string().date(),
+          net_worth: zod.number(),
+          liquid_assets: zod.number(),
+        })
+        .describe('Actual end-of-day position used by the Overview stock chart.')
+    ),
+    flows: zod.array(
+      zod
+        .object({
+          start_date: zod.string().date(),
+          end_date: zod.string().date(),
+          income: zod.number(),
+          expense: zod.number(),
+          is_partial: zod.boolean(),
+        })
+        .describe('Exact date-clipped flow bucket used by Overview flow charts.')
+    ),
+    net_worth: zod
+      .object({
+        current: zod.number(),
+        baseline: zod.number(),
+        absolute_change: zod.number(),
+        percentage_change: zod.union([zod.number(), zod.null()]),
+        percentage_state: zod.enum(['available', 'unavailable']),
+        percentage_unavailable_reason: zod.union([
+          zod.enum(['zero_baseline', 'crosses_zero']),
+          zod.null(),
+        ]),
+        basis: zod.enum(['range_start', 'prior_period']),
+      })
+      .describe('Availability-aware comparison for one Overview period metric.'),
+    liquid_assets: zod
+      .object({
+        current: zod.number(),
+        baseline: zod.number(),
+        absolute_change: zod.number(),
+        percentage_change: zod.union([zod.number(), zod.null()]),
+        percentage_state: zod.enum(['available', 'unavailable']),
+        percentage_unavailable_reason: zod.union([
+          zod.enum(['zero_baseline', 'crosses_zero']),
+          zod.null(),
+        ]),
+        basis: zod.enum(['range_start', 'prior_period']),
+      })
+      .describe('Availability-aware comparison for one Overview period metric.'),
+    income: zod
+      .object({
+        current: zod.number(),
+        baseline: zod.number(),
+        absolute_change: zod.number(),
+        percentage_change: zod.union([zod.number(), zod.null()]),
+        percentage_state: zod.enum(['available', 'unavailable']),
+        percentage_unavailable_reason: zod.union([
+          zod.enum(['zero_baseline', 'crosses_zero']),
+          zod.null(),
+        ]),
+        basis: zod.enum(['range_start', 'prior_period']),
+      })
+      .describe('Availability-aware comparison for one Overview period metric.'),
+    expense: zod
+      .object({
+        current: zod.number(),
+        baseline: zod.number(),
+        absolute_change: zod.number(),
+        percentage_change: zod.union([zod.number(), zod.null()]),
+        percentage_state: zod.enum(['available', 'unavailable']),
+        percentage_unavailable_reason: zod.union([
+          zod.enum(['zero_baseline', 'crosses_zero']),
+          zod.null(),
+        ]),
+        basis: zod.enum(['range_start', 'prior_period']),
+      })
+      .describe('Availability-aware comparison for one Overview period metric.'),
+  })
+  .describe('Canonical period read consumed by every date-aware Overview surface.')
+
+/**
  * Run Quant deep scan analysis directly.
 
 This endpoint bypasses the full agent pipeline and returns
@@ -10752,6 +10919,114 @@ export const quantCategoryMatrixQuantCategoryMatrixGetResponse = zod
       .describe('Category rows with subtree rollups'),
   })
   .describe('Category x month matrix for the Accounts overview page.')
+
+/**
+ * Search user-facing entities, or return recent items when no query is supplied.
+ * @summary Global Search
+ */
+export const globalSearchSearchGlobalGetQueryQDefault = ''
+export const globalSearchSearchGlobalGetQueryQMax = 120
+
+export const globalSearchSearchGlobalGetQueryLimitPerEntityDefault = 5
+export const globalSearchSearchGlobalGetQueryLimitPerEntityMax = 12
+
+export const globalSearchSearchGlobalGetQueryParams = zod.object({
+  q: zod.string().max(globalSearchSearchGlobalGetQueryQMax).optional(),
+  limit_per_entity: zod
+    .number()
+    .min(1)
+    .max(globalSearchSearchGlobalGetQueryLimitPerEntityMax)
+    .default(globalSearchSearchGlobalGetQueryLimitPerEntityDefault),
+})
+
+export const globalSearchSearchGlobalGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const globalSearchSearchGlobalGetResponseGroupsItemItemsItemInstallmentProgressInstallmentsPaidMin = 0
+
+export const globalSearchSearchGlobalGetResponseGroupsItemItemsItemInstallmentProgressPaidAmountMin = 0
+
+export const globalSearchSearchGlobalGetResponseGroupsItemItemsItemInstallmentProgressRemainingAmountMin = 0
+
+export const globalSearchSearchGlobalGetResponseGroupsItemItemsItemScoreMin = 0
+
+export const globalSearchSearchGlobalGetResponse = zod.object({
+  query: zod.string(),
+  groups: zod.array(
+    zod.object({
+      entity: zod.enum([
+        'goal',
+        'subscription',
+        'account',
+        'chat_session',
+        'transaction',
+        'memory',
+        'dream',
+        'installment',
+      ]),
+      items: zod.array(
+        zod.object({
+          entity: zod.enum([
+            'goal',
+            'subscription',
+            'account',
+            'chat_session',
+            'transaction',
+            'memory',
+            'dream',
+            'installment',
+          ]),
+          id: zod.string(),
+          title: zod.string(),
+          subtitle: zod.union([zod.string(), zod.null()]).optional(),
+          amount: zod.union([zod.number(), zod.null()]).optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          installment_progress: zod
+            .union([
+              zod.object({
+                installments_paid: zod
+                  .number()
+                  .min(
+                    globalSearchSearchGlobalGetResponseGroupsItemItemsItemInstallmentProgressInstallmentsPaidMin
+                  ),
+                installments_total: zod.number(),
+                paid_amount: zod
+                  .number()
+                  .min(
+                    globalSearchSearchGlobalGetResponseGroupsItemItemsItemInstallmentProgressPaidAmountMin
+                  ),
+                remaining_amount: zod
+                  .number()
+                  .min(
+                    globalSearchSearchGlobalGetResponseGroupsItemItemsItemInstallmentProgressRemainingAmountMin
+                  ),
+                currency: zod.string(),
+              }),
+              zod.null(),
+            ])
+            .optional(),
+          updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          score: zod.number().min(globalSearchSearchGlobalGetResponseGroupsItemItemsItemScoreMin),
+        })
+      ),
+    })
+  ),
+  unavailable_entities: zod
+    .array(
+      zod.enum([
+        'goal',
+        'subscription',
+        'account',
+        'chat_session',
+        'transaction',
+        'memory',
+        'dream',
+        'installment',
+      ])
+    )
+    .optional(),
+})
 
 /**
  * @summary Get Proposal Group

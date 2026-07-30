@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from vestry.automation.models import Automation, AutomationStatus
 from vestry.automation.triggers import schedule_trigger
@@ -70,6 +71,68 @@ def test_chat_can_query_and_confirm_management_but_attempt_cannot() -> None:
     assert memory_attempt.decision == "allow"
 
 
+def test_manage_schema_declares_the_canonical_trigger_ast() -> None:
+    _query, manage, _memory = _defs(AsyncMock())
+    schema = manage.input_schema
+    assert schema is not None
+    assert "already durable structured records" in manage.render_description()
+    assert "Do not duplicate" in manage.render_description()
+
+    properties = schema["properties"]
+    assert "create" in properties["action"]["enum"]
+    assert "anyOf" in schema
+    trigger_schema = properties["triggers"]
+    assert trigger_schema["required"] == ["version", "root"]
+    assert trigger_schema["properties"]["root"] == {
+        "$ref": "#/properties/triggers/$defs/triggerNode"
+    }
+    assert set(trigger_schema["$defs"]) == {
+        "scalarValue",
+        "conditionNode",
+        "cronSchedule",
+        "onceSchedule",
+        "triggerNode",
+    }
+
+    valid = {
+        "action": "create",
+        "name": "Morning brief",
+        "instruction": "Review upcoming obligations.",
+        "enabled_tool_names": [],
+        "triggers": schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * 1-5",
+            }
+        ),
+    }
+    assert list(Draft202012Validator(schema).iter_errors(valid)) == []
+
+    invalid_payloads = [
+        {"action": "create"},
+        {
+            **valid,
+            "triggers": schedule_trigger({"kind": "cron"}),
+        },
+        {
+            **valid,
+            "triggers": {
+                "version": 1,
+                "root": {"kind": "event"},
+            },
+        },
+        {
+            **valid,
+            "triggers": {
+                "version": 1,
+                "root": {"op": "and", "children": [{}, {}]},
+            },
+        },
+    ]
+    for payload in invalid_payloads:
+        assert list(Draft202012Validator(schema).iter_errors(payload))
+
+
 @pytest.mark.asyncio
 async def test_chat_create_inherits_runtime_without_definition_session() -> None:
     automation_id = UUID("00000000-0000-0000-0000-000000000654")
@@ -119,7 +182,6 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
                     {
                         "kind": "cron",
                         "expression": "0 9 * * 1-5",
-                        "timezone": "Asia/Hong_Kong",
                     }
                 ),
                 "provider": "untrusted-provider",

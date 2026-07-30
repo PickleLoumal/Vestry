@@ -22,6 +22,18 @@ import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
 const DEFAULT_PROFILE_TITLE = 'Dream financial profile'
+// This is an initial editing scaffold only. Persisted Dream documents remain free-form Markdown.
+const DEFAULT_PROFILE_MARKDOWN = [
+  '## Cashflow profile',
+  '',
+  '## Spending pattern',
+  '',
+  '## Risk and constraints',
+  '',
+  '## Goals and upcoming events',
+  '',
+  '## Evidence boundary',
+].join('\n')
 const DreamProfileDiffView = lazy(() =>
   import('@/components/memory/DreamProfileDiffView').then((module) => ({
     default: module.DreamProfileDiffView,
@@ -55,12 +67,37 @@ function normalizeDreamProfileText(text: string): string {
   return text.replace(/\r\n/g, '\n').trim()
 }
 
-function profileBaselineFromDream(profile: DreamProfileResponse | null): ProfileBaseline {
+function profileBaselineFromValues({
+  exists,
+  revisionId,
+  title,
+  persistedBody,
+}: {
+  exists?: boolean
+  revisionId?: string | null
+  title?: string | null
+  persistedBody?: string | null
+}): ProfileBaseline {
+  const profileBody = persistedBody || ''
+  const body =
+    exists === false && normalizeDreamProfileText(profileBody).length === 0
+      ? DEFAULT_PROFILE_MARKDOWN
+      : profileBody
+
   return {
-    revisionId: profile?.current_revision_id ?? null,
-    title: profile?.title || DEFAULT_PROFILE_TITLE,
-    body: profile?.content_markdown || '',
+    revisionId: revisionId ?? null,
+    title: title || DEFAULT_PROFILE_TITLE,
+    body,
   }
+}
+
+function profileBaselineFromDream(profile: DreamProfileResponse | null): ProfileBaseline {
+  return profileBaselineFromValues({
+    exists: profile?.exists,
+    revisionId: profile?.current_revision_id,
+    title: profile?.title,
+    persistedBody: profile?.content_markdown,
+  })
 }
 
 function ProfileEditor({
@@ -81,8 +118,17 @@ function ProfileEditor({
   )
   const lastAutosavedDraftRef = useRef<string | null>(null)
   const lastSavedProfileRef = useRef<ProfileBaseline | null>(null)
+  const profileExists = profile?.exists
+  const profileRevisionId = profile?.current_revision_id
+  const profileTitle = profile?.title
+  const profileBody = profile?.content_markdown
   useEffect(() => {
-    const incoming = profileBaselineFromDream(profile)
+    const incoming = profileBaselineFromValues({
+      exists: profileExists,
+      revisionId: profileRevisionId,
+      title: profileTitle,
+      persistedBody: profileBody,
+    })
     const lastSaved = lastSavedProfileRef.current
     const isAutosaveEcho =
       lastSaved !== null &&
@@ -98,7 +144,7 @@ function ProfileEditor({
     setSaveState('idle')
     lastAutosavedDraftRef.current = null
     lastSavedProfileRef.current = incoming
-  }, [profile?.content_markdown, profile?.current_revision_id, profile?.title])
+  }, [profileBody, profileExists, profileRevisionId, profileTitle])
 
   const cleanTitle = title.trim()
   const cleanBody = normalizeDreamProfileText(body)

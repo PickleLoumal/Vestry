@@ -104,6 +104,9 @@ def _catalog_line(
     handle_required: bool,
 ) -> str:
     scope = item.quantity
+    marker = (
+        f"[value:{reference}]" if item.quantity is not None else f"[cite:{reference}]"
+    )
     qualifiers = [f"field={item.locator}"]
     if handle_required:
         qualifiers.insert(0, "binding=handle_required")
@@ -131,9 +134,8 @@ def _catalog_line(
         qualifiers.append(f"entity={literal_key.entity_id}")
         if literal_key.period_id:
             qualifiers.append(f"period_id={literal_key.period_id}")
-    return (
-        f"- {reference}: {item.label} = {item.display_value}; "
-        + "; ".join(qualifiers)
+    return f"- copy={marker}; {item.label} = {item.display_value}; " + "; ".join(
+        qualifiers
     )
 
 
@@ -150,16 +152,14 @@ def _record_catalog_line(
         qualifiers.append(f"collection={record.collection_label}")
     fields = " | ".join(
         (
-            f"{references.reference_for_evidence_id(field.evidence.evidence_id)} "
+            ("[value:" if field.evidence.quantity is not None else "[cite:")
+            + str(references.reference_for_evidence_id(field.evidence.evidence_id))
+            + "] "
             f"{field.field_label}={field.evidence.display_value}"
         )
         for field in record.fields
     )
-    return (
-        "- producer_record; "
-        + "; ".join(qualifiers)
-        + f"; fields=[{fields}]"
-    )
+    return "- producer_record; " + "; ".join(qualifiers) + f"; fields=[{fields}]"
 
 
 def format_evidence_catalog(
@@ -235,18 +235,30 @@ def format_evidence_catalog(
     if partial:
         heading += " (COMPACT, PARTIAL INDEX)"
     prelude = [heading]
+    prelude.append(
+        "For every producer-backed quantitative value in the final draft, use "
+        "the complete copy=[value:vN] marker shown on its catalog line. The "
+        "brackets and value: prefix are mandatory: [value:v7] is valid; [v7] "
+        "is invalid. The server renders the canonical "
+        "value during streaming; never copy the number or unit into the draft. "
+        "Use prose or a real Markdown table, never a fenced code block."
+    )
     if record_candidates:
         prelude.append(
-            "Producer record fields keep their vN refs for typed tool arguments. "
-            "Write the final answer normally with the exact field values; never "
-            "show refs to the user."
+            "Producer record fields keep their own vN refs. When presenting a "
+            "record, keep its scoped fields together and author every visible "
+            "quantity with that field's [value:vN]."
         )
     if partial:
         lines.append(
             "Additional refs remain in the canonical attribution frontier "
             "and originating tool output; do not treat this index as complete."
         )
-    return "\n".join((*prelude, *lines))
+    footer = (
+        "FINAL AUTHORING CHECK: copy complete [value:vN] or [cite:vN] markers "
+        "exactly as shown. Never shorten either form to [vN]."
+    )
+    return "\n".join((*prelude, *lines, footer))
 
 
 __all__ = [

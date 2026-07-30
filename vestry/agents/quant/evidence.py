@@ -17,6 +17,8 @@ from vestry.attribution.tool_evidence import (
 # Cap category observations so the evidence catalog stays usable.
 _MAX_TOP_EXPENSE_EVIDENCE = 24
 _MAX_INCOME_SOURCE_EVIDENCE = 16
+_MAX_CASH_FLOW_PERIOD_EVIDENCE = 24
+_MAX_CATEGORY_COMPARISON_EVIDENCE = 10
 _DEFAULT_DEEP_SCAN_WINDOW_MONTHS = 3
 
 
@@ -145,6 +147,7 @@ def _append_period_comparison_evidence(
     total_key: str,
     total_locator: str,
     metric_id: str,
+    quantity_measure: str,
     metric_label: str,
     currency: str,
     api_endpoint: str,
@@ -205,6 +208,7 @@ def _append_period_comparison_evidence(
             "locator": previous_total_locator,
             "api_endpoint": api_endpoint,
             "group": f"{metric_id}_comparison",
+            "measure": quantity_measure,
             "metric_id": metric_id,
             "period_id": f"{previous_start}/{previous_end}",
             "aggregation": "sum",
@@ -231,6 +235,7 @@ def _append_period_comparison_evidence(
             "locator": f"{comparison_locator}.change_amount",
             "api_endpoint": api_endpoint,
             "group": f"{metric_id}_comparison",
+            "measure": quantity_measure,
             "metric_id": f"{metric_id}_change_amount",
             "period_id": comparison_period_id,
             "aggregation": "sum",
@@ -284,6 +289,201 @@ def _append_period_comparison_evidence(
     )
 
 
+def _append_cash_flow_evidence(
+    rows: list[dict[str, Any]],
+    payload: dict[str, Any],
+    *,
+    base_currency_hint: str,
+) -> None:
+    cash_flow = payload.get("cash_flow")
+    if not isinstance(cash_flow, list):
+        return
+    currency = (
+        str(payload.get("reporting_currency") or base_currency_hint).strip().upper()
+    )
+    for index, item in enumerate(cash_flow[:_MAX_CASH_FLOW_PERIOD_EVIDENCE]):
+        if not isinstance(item, dict):
+            continue
+        period = str(item.get("period") or "").strip()
+        income = _coerce_decimal(item.get("income"))
+        expense = _coerce_decimal(item.get("expense"))
+        net = _coerce_decimal(item.get("net"))
+        if not period or income is None or expense is None:
+            continue
+        common = {
+            "api_endpoint": "ledger_sql/get_monthly_cashflow",
+            "temporal_scope": period,
+            "period_id": period,
+            "aggregation": "sum",
+            "entity_scope": f"cash_flow_period:{period}",
+            "raw_fields": [period],
+        }
+        income_locator = f"cash_flow.{index}.income"
+        expense_locator = f"cash_flow.{index}.expense"
+        rows.extend(
+            (
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": f"Monthly Income: {period}",
+                    "numeric_value": income,
+                    "display_value": _display_currency_amount(income, currency),
+                    "unit": "currency",
+                    "currency": currency,
+                    "scope": "user_financial",
+                    "locator": income_locator,
+                    "group": "monthly_cash_flow",
+                    "measure": "cash_flow_amount",
+                    "metric_id": "monthly_income",
+                    "metadata": {
+                        "metric_type": "monthly_income",
+                        "period": period,
+                        "is_partial": str(bool(item.get("is_partial"))).lower(),
+                    },
+                    **common,
+                },
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": f"Monthly Expense: {period}",
+                    "numeric_value": expense,
+                    "display_value": _display_currency_amount(expense, currency),
+                    "unit": "currency",
+                    "currency": currency,
+                    "scope": "user_financial",
+                    "locator": expense_locator,
+                    "group": "monthly_cash_flow",
+                    "measure": "cash_flow_amount",
+                    "metric_id": "monthly_expense",
+                    "metadata": {
+                        "metric_type": "monthly_expense",
+                        "period": period,
+                        "is_partial": str(bool(item.get("is_partial"))).lower(),
+                    },
+                    **common,
+                },
+            )
+        )
+        if net is not None and net.quantize(Decimal("0.01")) == (
+            income - expense
+        ).quantize(Decimal("0.01")):
+            rows.append(
+                {
+                    "source": "calc",
+                    "kind": "derived",
+                    "label": f"Monthly Net Cash Flow: {period}",
+                    "numeric_value": net,
+                    "display_value": _display_currency_amount(net, currency),
+                    "unit": "currency",
+                    "currency": currency,
+                    "scope": "derived",
+                    "locator": f"cash_flow.{index}.net",
+                    "group": "monthly_cash_flow",
+                    "measure": "cash_flow_amount",
+                    "metric_id": "monthly_net_cash_flow",
+                    "metadata": {
+                        "metric_type": "monthly_net_cash_flow",
+                        "period": period,
+                        "is_partial": str(bool(item.get("is_partial"))).lower(),
+                    },
+                    "derivation": {
+                        "expression": "x0 - x1",
+                        "evaluator_version": "decimal-expression-v1",
+                        "inputs": (
+                            {"locator": income_locator},
+                            {"locator": expense_locator},
+                        ),
+                    },
+                    **common,
+                }
+            )
+
+    summary = payload.get("cash_flow_summary")
+    if not isinstance(summary, dict):
+        return
+    window = payload.get("cash_flow_window")
+    window_map = window if isinstance(window, dict) else {}
+    start = str(window_map.get("start_date") or "").strip()
+    end = str(window_map.get("end_date") or "").strip()
+    period_id = f"{start}/{end}" if start and end else "cash_flow_window"
+    income_total = _coerce_decimal(summary.get("income_total"))
+    expense_total = _coerce_decimal(summary.get("expense_total"))
+    net_total = _coerce_decimal(summary.get("net_total"))
+    if income_total is None or expense_total is None:
+        return
+    summary_common = {
+        "api_endpoint": "ledger_sql/get_monthly_cashflow",
+        "temporal_scope": period_id,
+        "period_id": period_id,
+        "aggregation": "sum",
+        "entity_scope": "cash_flow_window",
+    }
+    income_total_locator = "cash_flow_summary.income_total"
+    expense_total_locator = "cash_flow_summary.expense_total"
+    rows.extend(
+        (
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": "Cash Flow Window Income",
+                "numeric_value": income_total,
+                "display_value": _display_currency_amount(income_total, currency),
+                "unit": "currency",
+                "currency": currency,
+                "scope": "user_financial",
+                "locator": income_total_locator,
+                "group": "cash_flow_summary",
+                "measure": "cash_flow_amount",
+                "metric_id": "cash_flow_income_total",
+                **summary_common,
+            },
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": "Cash Flow Window Expense",
+                "numeric_value": expense_total,
+                "display_value": _display_currency_amount(expense_total, currency),
+                "unit": "currency",
+                "currency": currency,
+                "scope": "user_financial",
+                "locator": expense_total_locator,
+                "group": "cash_flow_summary",
+                "measure": "cash_flow_amount",
+                "metric_id": "cash_flow_expense_total",
+                **summary_common,
+            },
+        )
+    )
+    if net_total is not None and net_total.quantize(Decimal("0.01")) == (
+        income_total - expense_total
+    ).quantize(Decimal("0.01")):
+        rows.append(
+            {
+                "source": "calc",
+                "kind": "derived",
+                "label": "Cash Flow Window Net",
+                "numeric_value": net_total,
+                "display_value": _display_currency_amount(net_total, currency),
+                "unit": "currency",
+                "currency": currency,
+                "scope": "derived",
+                "locator": "cash_flow_summary.net_total",
+                "group": "cash_flow_summary",
+                "measure": "cash_flow_amount",
+                "metric_id": "cash_flow_net_total",
+                "derivation": {
+                    "expression": "x0 - x1",
+                    "evaluator_version": "decimal-expression-v1",
+                    "inputs": (
+                        {"locator": income_total_locator},
+                        {"locator": expense_total_locator},
+                    ),
+                },
+                **summary_common,
+            }
+        )
+
+
 def _append_income_breakdown_evidence(
     rows: list[dict[str, Any]],
     breakdown: dict[str, Any],
@@ -317,6 +517,8 @@ def _append_income_breakdown_evidence(
                 "locator": "income_breakdown.total_income",
                 "api_endpoint": "ledger_sql/get_income_by_period",
                 "group": "income_total",
+                "measure": "income_amount",
+                "metric_id": "income_total",
                 "aggregation": "sum",
                 "metadata": {
                     "metric_type": "income_total",
@@ -332,6 +534,7 @@ def _append_income_breakdown_evidence(
         total_key="total_income",
         total_locator="income_breakdown.total_income",
         metric_id="income_total",
+        quantity_measure="income_amount",
         metric_label="Income",
         currency=currency,
         api_endpoint="ledger_sql/get_income_by_period",
@@ -339,7 +542,7 @@ def _append_income_breakdown_evidence(
 
     sources = breakdown.get("sources") or []
     if not isinstance(sources, list):
-        return
+        sources = []
 
     for item in sources[:_MAX_INCOME_SOURCE_EVIDENCE]:
         if not isinstance(item, dict):
@@ -369,6 +572,8 @@ def _append_income_breakdown_evidence(
                 "raw_fields": item,
                 "api_endpoint": "ledger_sql/get_income_by_period",
                 "group": "income_source",
+                "measure": "income_amount",
+                "metric_id": "income_source",
                 "metadata": {
                     "metric_type": "income_source",
                     "source_name": src_name,
@@ -422,6 +627,216 @@ def _append_income_breakdown_evidence(
                 }
             )
 
+    trend = breakdown.get("trend") or []
+    if not isinstance(trend, list):
+        return
+
+    for index, item in enumerate(trend[:_MAX_INCOME_SOURCE_EVIDENCE]):
+        if not isinstance(item, dict):
+            continue
+        trend_period = str(item.get("period") or "").strip()
+        amount = _coerce_decimal(item.get("amount"))
+        if not trend_period or amount is None:
+            continue
+        rows.append(
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": f"Monthly Income: {trend_period}",
+                "numeric_value": amount,
+                "display_value": _display_currency_amount(amount, currency),
+                "unit": "currency",
+                "currency": currency,
+                "scope": "user_financial",
+                "locator": f"income_breakdown.trend.{index}.amount",
+                "raw_fields": [trend_period],
+                "api_endpoint": "ledger_sql/get_income_by_period",
+                "group": "income_trend",
+                "temporal_scope": trend_period,
+                "measure": "income_amount",
+                "metric_id": "monthly_income",
+                "metadata": {
+                    "metric_type": "monthly_income",
+                    "period": trend_period,
+                    "group_by": "month",
+                },
+            }
+        )
+
+
+def _append_expense_category_comparison_evidence(
+    rows: list[dict[str, Any]],
+    breakdown: dict[str, Any],
+    *,
+    currency: str,
+) -> None:
+    comparison = breakdown.get("comparison")
+    if not isinstance(comparison, dict):
+        return
+    categories = comparison.get("categories")
+    if not isinstance(categories, list):
+        return
+    current_start = str(comparison.get("current_start_date") or "").strip()
+    current_end = str(comparison.get("current_end_date") or "").strip()
+    previous_start = str(comparison.get("previous_start_date") or "").strip()
+    previous_end = str(comparison.get("previous_end_date") or "").strip()
+    if not all((current_start, current_end, previous_start, previous_end)):
+        return
+    current_period = f"{current_start}/{current_end}"
+    previous_period = f"{previous_start}/{previous_end}"
+    comparison_period = f"{current_period}::vs::{previous_period}"
+    previous_total_locator = "expense_breakdown.comparison.prev_total"
+    for index, item in enumerate(categories[:_MAX_CATEGORY_COMPARISON_EVIDENCE]):
+        if not isinstance(item, dict):
+            continue
+        category_name = str(item.get("name") or item.get("path") or "").strip()
+        category_id = str(item.get("category_id") or "").strip()
+        category_key = category_id or str(item.get("path") or index).strip()
+        if not category_name or not category_key:
+            continue
+        current_amount = _coerce_decimal(item.get("current_amount"))
+        previous_amount = _coerce_decimal(item.get("previous_amount"))
+        change_amount = _coerce_decimal(item.get("change_amount"))
+        change_percentage = _coerce_decimal(item.get("change_pct"))
+        previous_share = _coerce_decimal(item.get("previous_percentage"))
+        if current_amount is None or previous_amount is None or change_amount is None:
+            continue
+        base_locator = f"expense_breakdown.comparison.categories.{category_key}"
+        current_locator = f"expense_breakdown.categories.{category_key}.amount"
+        previous_locator = f"{base_locator}.previous_amount"
+        entity_scope = f"category:{category_id or category_key}"
+        metadata = _clean_metadata(
+            {
+                "category": category_name,
+                "category_id": category_id,
+                "category_path": item.get("path"),
+                "category_view": item.get("category_view"),
+                "scope_relation": "comparison",
+            }
+        )
+        rows.extend(
+            (
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": f"Previous Category Expense: {category_name}",
+                    "numeric_value": previous_amount,
+                    "display_value": _display_currency_amount(
+                        previous_amount,
+                        currency,
+                    ),
+                    "unit": "currency",
+                    "currency": currency,
+                    "scope": "user_financial",
+                    "locator": previous_locator,
+                    "api_endpoint": "ledger_sql/get_expenses_by_period",
+                    "group": "expense_category_comparison",
+                    "temporal_scope": previous_period,
+                    "period_id": previous_period,
+                    "entity_scope": entity_scope,
+                    "measure": "expense_amount",
+                    "metric_id": "expense_category_total",
+                    "aggregation": "sum",
+                    "metadata": metadata,
+                },
+                {
+                    "source": "calc",
+                    "kind": "derived",
+                    "label": f"Category Expense Change: {category_name}",
+                    "numeric_value": change_amount,
+                    "display_value": _display_currency_amount(
+                        change_amount,
+                        currency,
+                    ),
+                    "unit": "currency",
+                    "currency": currency,
+                    "scope": "derived",
+                    "locator": f"{base_locator}.change_amount",
+                    "api_endpoint": "ledger_sql/get_expenses_by_period",
+                    "group": "expense_category_comparison",
+                    "period_id": comparison_period,
+                    "entity_scope": entity_scope,
+                    "measure": "expense_amount",
+                    "metric_id": "expense_category_change",
+                    "aggregation": "sum",
+                    "metadata": metadata,
+                    "derivation": {
+                        "expression": "x0 - x1",
+                        "evaluator_version": "decimal-expression-v1",
+                        "inputs": (
+                            {"locator": current_locator},
+                            {"locator": previous_locator},
+                        ),
+                    },
+                },
+            )
+        )
+        if previous_amount > 0 and change_percentage is not None:
+            rows.append(
+                {
+                    "source": "calc",
+                    "kind": "derived",
+                    "label": f"Category Expense Change Rate: {category_name}",
+                    "numeric_value": change_percentage,
+                    "display_value": _display_percent(
+                        change_percentage,
+                        decimal_places=2,
+                    ),
+                    "unit": "percent",
+                    "scope": "derived",
+                    "locator": f"{base_locator}.change_pct",
+                    "api_endpoint": "ledger_sql/get_expenses_by_period",
+                    "group": "expense_category_comparison",
+                    "period_id": comparison_period,
+                    "entity_scope": entity_scope,
+                    "measure": "expense_category_change_rate",
+                    "metric_id": "expense_category_change_rate",
+                    "aggregation": "sum",
+                    "metadata": metadata,
+                    "derivation": {
+                        "expression": "round((x0 - x1) / x1 * 100, 2)",
+                        "evaluator_version": "decimal-expression-v1",
+                        "inputs": (
+                            {"locator": current_locator},
+                            {"locator": previous_locator},
+                        ),
+                    },
+                }
+            )
+        if previous_share is None:
+            continue
+        previous_share_locator = f"{base_locator}.previous_percentage"
+        rows.append(
+            {
+                "source": "calc",
+                "kind": "derived",
+                "label": f"Previous Expense Share: {category_name}",
+                "numeric_value": previous_share,
+                "display_value": _display_percent(
+                    previous_share,
+                    decimal_places=2,
+                ),
+                "unit": "percent",
+                "scope": "derived",
+                "locator": previous_share_locator,
+                "api_endpoint": "ledger_sql/get_expenses_by_period",
+                "group": "expense_category_comparison",
+                "period_id": previous_period,
+                "entity_scope": entity_scope,
+                "measure": "expense_category_share",
+                "metric_id": "expense_category_share",
+                "metadata": metadata,
+                "derivation": {
+                    "expression": "round(x0 / x1 * 100, 2)",
+                    "evaluator_version": "decimal-expression-v1",
+                    "inputs": (
+                        {"locator": previous_locator},
+                        {"locator": previous_total_locator},
+                    ),
+                },
+            }
+        )
+
 
 def _append_expense_breakdown_evidence(
     rows: list[dict[str, Any]],
@@ -468,6 +883,8 @@ def _append_expense_breakdown_evidence(
             "locator": "expense_breakdown.total_expense",
             "api_endpoint": "ledger_sql/get_expenses_by_period",
             "group": "expense_total",
+            "measure": "expense_amount",
+            "metric_id": "expense_total",
             "aggregation": "sum",
             "metadata": _clean_metadata(
                 {
@@ -491,9 +908,15 @@ def _append_expense_breakdown_evidence(
         total_key="total_expense",
         total_locator="expense_breakdown.total_expense",
         metric_id="expense_total",
+        quantity_measure="expense_amount",
         metric_label="Expense",
         currency=currency,
         api_endpoint="ledger_sql/get_expenses_by_period",
+    )
+    _append_expense_category_comparison_evidence(
+        rows,
+        breakdown,
+        currency=currency,
     )
 
     categories = breakdown.get("categories") or []
@@ -528,6 +951,12 @@ def _append_expense_breakdown_evidence(
                 "raw_fields": item,
                 "api_endpoint": "ledger_sql/get_expenses_by_period",
                 "group": "expense_category",
+                "temporal_scope": period,
+                "period_id": period,
+                "entity_scope": f"category:{category_id or record_key}",
+                "measure": "expense_amount",
+                "metric_id": "expense_category_total",
+                "aggregation": "sum",
                 "metadata": _clean_metadata(
                     {
                         "metric_type": "expense_category",
@@ -621,6 +1050,9 @@ def _append_expense_breakdown_evidence(
                 "raw_fields": raw_fields,
                 "api_endpoint": "ledger_sql/get_expenses_by_period",
                 "group": "expense_trend",
+                "temporal_scope": trend_period,
+                "measure": "expense_amount",
+                "metric_id": "monthly_expense",
                 "metadata": _clean_metadata(
                     {
                         "metric_type": "monthly_expense",
@@ -1205,6 +1637,12 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "group": "duplicate_review_scan",
                 }
             )
+
+    _append_cash_flow_evidence(
+        rows,
+        payload,
+        base_currency_hint=base_currency_hint,
+    )
 
     if isinstance(income_breakdown, dict):
         _append_income_breakdown_evidence(

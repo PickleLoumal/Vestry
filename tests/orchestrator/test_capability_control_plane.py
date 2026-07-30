@@ -400,6 +400,61 @@ def test_schema_validation_failure_does_not_echo_unrecoverable_model_arguments(
     assert "pydantic.dev" not in str(output)
 
 
+@pytest.mark.parametrize(
+    ("arguments", "expected_reason"),
+    [
+        ({"action": "create"}, "missing required field 'name'"),
+        ({"action": "pause"}, "missing required field 'automation_id'"),
+        ({"action": "unsupported"}, "value is not one of the declared choices"),
+    ],
+)
+def test_union_schema_failure_reports_the_actionable_field(
+    arguments: dict[str, str],
+    expected_reason: str,
+) -> None:
+    target = ToolDef(
+        name="automation_manage",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["create", "pause"]},
+                "name": {"type": "string"},
+                "automation_id": {"type": "string"},
+            },
+            "required": ["action"],
+            "anyOf": [
+                {
+                    "properties": {
+                        "action": {"type": "string", "enum": ["create"]}
+                    },
+                    "required": ["action", "name"],
+                },
+                {
+                    "properties": {
+                        "action": {"type": "string", "enum": ["pause"]}
+                    },
+                    "required": ["action", "automation_id"],
+                },
+            ],
+            "additionalProperties": False,
+        },
+        handler=_handler,
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="call-invalid-create",
+            wire_tool_name=target.name,
+            wire_arguments=arguments,
+            registry=ToolRegistry((target,)),
+            runtime_state=ToolRuntimeState(),
+        )
+
+    error = raised.value
+    assert error.code == "schema_validation_failed"
+    assert expected_reason in str(error)
+
+
 def test_schema_directed_normalization_recurses_without_scalar_coercion() -> None:
     target = ToolDef(
         name="structured_payload",

@@ -25,6 +25,24 @@ A derived financial metric is either `available`, with its numeric value and
 calculation inputs, or `unavailable`, with a reason. Missing calculation context
 must never be encoded as a numeric zero or a large sentinel value.
 
+## Overview period series
+
+An Overview period series is the canonical read model for one inclusive
+Overview date range. It carries actual ledger position points for stock metrics,
+exact date-clipped buckets for flow metrics, and the immediately preceding
+equal-length comparison range. Net worth and liquid cash are never reconstructed
+from income minus expense. Every Overview KPI, trend, and period total must
+consume this same read model so results from different date contracts cannot be
+combined.
+
+## Global search
+
+Global search is one authenticated, actor-scoped read boundary across Ledger and
+RAG-owned entities. PostgreSQL full-text search and `pg_trgm` own matching and
+ranking; the client does not issue one request per domain or re-rank results.
+The command palette consumes the grouped `/search/global` contract and uses
+server results with client-side filtering disabled.
+
 ## Attributed tool run
 
 An Attributed tool run owns tool calls, evidence aliases, formula derivations,
@@ -54,17 +72,46 @@ A Quantity formula combines exact evidence values while preserving each input's
 dimension, unit, and currency identity. Its producer must reject incompatible
 arithmetic before publishing calculation evidence. A rejected formula is local
 to that derived claim; it does not invalidate other evidence or results in the
-same Attributed tool run.
+same Attributed tool run. A quantity `measure` names its additive family, while
+the semantic key's `metric_id` names its analytical role. Income, expense, and
+net-flow observations may therefore have distinct metric IDs while sharing one
+cash-flow amount measure when a producer explicitly derives their difference.
+
+## Comparable financial observations
+
+A financial growth claim compares at least two dated observations with the same
+measure, currency, entity scope, and aggregation contract. Period cash flow,
+current liquid assets, and an undated profile balance are different measures and
+cannot substitute for historical net-worth observations. When the required
+second observation is absent, the growth claim is unavailable rather than
+inferred from adjacent metrics.
+
+## Model evidence reference
+
+A Model evidence reference is the short, run-local `vN` identity projected to a
+model for selecting canonical evidence. It is never persisted and never shown
+to the user. Every producer-backed quantitative value in an authored answer
+uses a Model evidence reference; the server resolves it to the immutable
+evidence handle and renders the canonical display value during streaming and
+final publication. Opaque evidence aliases remain a compatibility input for
+older in-flight runs, not a model-facing interface.
+
+Evidence-bearing prose, lists, and tables are authored on attributable Markdown
+surfaces. Fenced and inline code are for executable or literal code only and
+cannot own evidence values. The authoring resolver removes an accidental fence
+around evidence-bearing table content before preview and compilation so a
+formatting mistake cannot create an attribution dead zone.
 
 ## Deterministic quantity binding
 
-Deterministic quantity binding is the finalization step that converts a
-provider-written visible quantity into a current-run evidence value marker.
-Binding requires canonical quantity identity, an explicit matching unit, and
-one unique evidence candidate. Evidence carrying an entity, category, or
-account scope additionally requires that exact scope for its first binding.
-Later copies may reuse an established binding unless they name a conflicting
-known scope. Ambiguous, mismatched, or untyped values remain visible but
+Deterministic quantity binding is the finalization step that resolves a Model
+evidence reference to one canonical evidence value marker. Reference resolution
+is the primary identity path; provider-written visible quantities are a legacy
+recovery path only. Recovery requires canonical quantity identity, an explicit
+matching unit, and one unique evidence candidate. Evidence carrying an entity,
+category, or account scope additionally requires that exact scope for its first
+recovery. Later copies may reuse an established binding unless they name a
+conflicting known scope. Ambiguous, mismatched, or untyped values remain
 unbound with an explicit claim-local verification flag. Compilation,
 verification, and evidence-graph defects never retract a non-blank answer:
 affected claims are delivered as unverifiable or unsupported with zero

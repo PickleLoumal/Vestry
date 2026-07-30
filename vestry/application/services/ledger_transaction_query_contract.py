@@ -274,6 +274,25 @@ class LedgerTransactionPeriodTotal(BaseModel):
         return self
 
 
+class LedgerTransactionDateTotal(BaseModel):
+    """Deterministic aggregate over returned rows for one calendar date."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    transaction_date: str
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    amount: str
+    count: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def validate_total(self) -> LedgerTransactionDateTotal:
+        value = Decimal(self.amount)
+        if not value.is_finite():
+            raise ValueError("transaction date total must be finite")
+        date.fromisoformat(self.transaction_date)
+        return self
+
+
 class LedgerTransactionMatchFrontier(BaseModel):
     """Complete generation-time identity frontier used to prove match counts."""
 
@@ -314,6 +333,9 @@ class LedgerTransactionsQueryResponse(BaseModel):
     returned_period_totals: list[LedgerTransactionPeriodTotal] = Field(
         default_factory=list
     )
+    returned_date_totals: list[LedgerTransactionDateTotal] = Field(
+        default_factory=list
+    )
     matched_count: int = Field(ge=0)
     distinct_transaction_dates: list[str]
     distinct_transaction_date_count: int = Field(ge=0)
@@ -326,10 +348,11 @@ class LedgerTransactionsQueryResponse(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def fill_legacy_period_totals(cls, value: Any) -> Any:
-        if not isinstance(value, Mapping) or "returned_period_totals" in value:
+    def fill_legacy_aggregates(cls, value: Any) -> Any:
+        if not isinstance(value, Mapping):
             return value
-        totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
+        period_totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
+        date_totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
         for raw_item in value.get("items") or []:
             if not isinstance(raw_item, Mapping):
                 continue
@@ -337,24 +360,46 @@ class LedgerTransactionsQueryResponse(BaseModel):
             currency = str(raw_item.get("currency") or "").upper()
             if len(transaction_date) < 7 or not currency:
                 continue
-            key = (transaction_date[:7], currency)
-            amount, count = totals.get(key, (Decimal("0"), 0))
-            totals[key] = (
-                amount + Decimal(str(raw_item.get("amount"))),
+            amount_value = Decimal(str(raw_item.get("amount")))
+            period_key = (transaction_date[:7], currency)
+            amount, count = period_totals.get(period_key, (Decimal("0"), 0))
+            period_totals[period_key] = (
+                amount + amount_value,
                 count + 1,
             )
-        return {
-            **value,
-            "returned_period_totals": [
+            date_key = (transaction_date, currency)
+            amount, count = date_totals.get(date_key, (Decimal("0"), 0))
+            date_totals[date_key] = (amount + amount_value, count + 1)
+        enriched = dict(value)
+        enriched.setdefault(
+            "returned_period_totals",
+            [
                 {
                     "period": period,
                     "currency": currency,
                     "amount": format(amount, "f"),
                     "count": count,
                 }
-                for (period, currency), (amount, count) in sorted(totals.items())
+                for (period, currency), (amount, count) in sorted(
+                    period_totals.items()
+                )
             ],
-        }
+        )
+        enriched.setdefault(
+            "returned_date_totals",
+            [
+                {
+                    "transaction_date": transaction_date,
+                    "currency": currency,
+                    "amount": format(amount, "f"),
+                    "count": count,
+                }
+                for (transaction_date, currency), (amount, count) in sorted(
+                    date_totals.items()
+                )
+            ],
+        )
+        return enriched
 
     @model_validator(mode="after")
     def validate_result(self) -> LedgerTransactionsQueryResponse:
@@ -376,6 +421,23 @@ class LedgerTransactionsQueryResponse(BaseModel):
         }
         if declared_period_totals != expected_period_totals:
             raise ValueError("transaction query returned period totals mismatch")
+        expected_date_totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
+        for item in self.items:
+            key = (item.transaction_date, item.currency)
+            amount, count = expected_date_totals.get(key, (Decimal("0"), 0))
+            expected_date_totals[key] = (
+                amount + Decimal(item.amount),
+                count + 1,
+            )
+        declared_date_totals = {
+            (total.transaction_date, total.currency): (
+                Decimal(total.amount),
+                total.count,
+            )
+            for total in self.returned_date_totals
+        }
+        if declared_date_totals != expected_date_totals:
+            raise ValueError("transaction query returned date totals mismatch")
         if self.source_revision != self.match_frontier.source_revision:
             raise ValueError("transaction query source revision mismatch")
         if self.matched_count != len(self.match_frontier.record_keys):

@@ -40,6 +40,7 @@ import type {
   TransactionListResponse,
   TransactionParseRequest,
   TransactionParseResponse,
+  TransactionResponse,
   TransactionSummaryResponse,
   TransactionSummaryTransactionsSummaryGetParams,
   TransactionUpdateRequest,
@@ -1249,129 +1250,187 @@ export const useSuggestTransactionDefaultsTransactionsSuggestDefaultsPost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Create a new transaction.
-
-Uses self-hosted ledger transaction semantics:
-- expense: source account outflow
-- income: destination account inflow
-- transfer: source account -> destination account
-
-Args:
-    request: Transaction creation request.
-
-Returns:
-    Created transaction with success status.
- * @summary Create Transaction
+ * Return one transaction using the same projection as the journal list.
+ * @summary Get Transaction
  */
-export type createTransactionTransactionsPostResponse200 = {
-  data: TransactionCreateResponse
+export type getTransactionTransactionsTransactionIdGetResponse200 = {
+  data: TransactionResponse
   status: 200
 }
 
-export type createTransactionTransactionsPostResponse422 = {
+export type getTransactionTransactionsTransactionIdGetResponse422 = {
   data: HTTPValidationError
   status: 422
 }
 
-export type createTransactionTransactionsPostResponseSuccess =
-  createTransactionTransactionsPostResponse200 & {
+export type getTransactionTransactionsTransactionIdGetResponseSuccess =
+  getTransactionTransactionsTransactionIdGetResponse200 & {
     headers: Headers
   }
-export type createTransactionTransactionsPostResponseError =
-  createTransactionTransactionsPostResponse422 & {
+export type getTransactionTransactionsTransactionIdGetResponseError =
+  getTransactionTransactionsTransactionIdGetResponse422 & {
     headers: Headers
   }
 
-export type createTransactionTransactionsPostResponse =
-  | createTransactionTransactionsPostResponseSuccess
-  | createTransactionTransactionsPostResponseError
+export type getTransactionTransactionsTransactionIdGetResponse =
+  | getTransactionTransactionsTransactionIdGetResponseSuccess
+  | getTransactionTransactionsTransactionIdGetResponseError
 
-export const getCreateTransactionTransactionsPostUrl = () => {
-  return `/transactions`
+export const getGetTransactionTransactionsTransactionIdGetUrl = (transactionId: string) => {
+  return `/transactions/${transactionId}`
 }
 
-export const createTransactionTransactionsPost = async (
-  transactionCreateRequest: TransactionCreateRequest,
+export const getTransactionTransactionsTransactionIdGet = async (
+  transactionId: string,
   options?: RequestInit
-): Promise<createTransactionTransactionsPostResponse> => {
-  return customFetch<createTransactionTransactionsPostResponse>(
-    getCreateTransactionTransactionsPostUrl(),
+): Promise<getTransactionTransactionsTransactionIdGetResponse> => {
+  return customFetch<getTransactionTransactionsTransactionIdGetResponse>(
+    getGetTransactionTransactionsTransactionIdGetUrl(transactionId),
     {
       ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(transactionCreateRequest),
+      method: 'GET',
     }
   )
 }
 
-export const getCreateTransactionTransactionsPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
-    TError,
-    { data: TransactionCreateRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
-  TError,
-  { data: TransactionCreateRequest },
-  TContext
-> => {
-  const mutationKey = ['createTransactionTransactionsPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
-    { data: TransactionCreateRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return createTransactionTransactionsPost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
+export const getGetTransactionTransactionsTransactionIdGetQueryKey = (transactionId?: string) => {
+  return [`/transactions/${transactionId}`] as const
 }
 
-export type CreateTransactionTransactionsPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof createTransactionTransactionsPost>>
->
-export type CreateTransactionTransactionsPostMutationBody = TransactionCreateRequest
-export type CreateTransactionTransactionsPostMutationError = HTTPValidationError
-
-/**
- * @summary Create Transaction
- */
-export const useCreateTransactionTransactionsPost = <
+export const getGetTransactionTransactionsTransactionIdGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
   TError = HTTPValidationError,
-  TContext = unknown,
 >(
+  transactionId: string,
   options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
-      TError,
-      { data: TransactionCreateRequest },
-      TContext
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetTransactionTransactionsTransactionIdGetQueryKey(transactionId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>
+  > = ({ signal }) => getTransactionTransactionsTransactionIdGet(transactionId, signal)
+
+  return { queryKey, queryFn, enabled: !!transactionId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetTransactionTransactionsTransactionIdGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>
+>
+export type GetTransactionTransactionsTransactionIdGetQueryError = HTTPValidationError
+
+export function useGetTransactionTransactionsTransactionIdGet<
+  TData = Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+  TError = HTTPValidationError,
+>(
+  transactionId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetTransactionTransactionsTransactionIdGet<
+  TData = Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+  TError = HTTPValidationError,
+>(
+  transactionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetTransactionTransactionsTransactionIdGet<
+  TData = Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+  TError = HTTPValidationError,
+>(
+  transactionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+        TError,
+        TData
+      >
     >
   },
   queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
-  TError,
-  { data: TransactionCreateRequest },
-  TContext
-> => {
-  const mutationOptions = getCreateTransactionTransactionsPostMutationOptions(options)
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Transaction
+ */
 
-  return useMutation(mutationOptions, queryClient)
+export function useGetTransactionTransactionsTransactionIdGet<
+  TData = Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+  TError = HTTPValidationError,
+>(
+  transactionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetTransactionTransactionsTransactionIdGetQueryOptions(
+    transactionId,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
 }
+
 /**
  * Update an existing transaction.
 
@@ -1608,6 +1667,130 @@ export const useDeleteTransactionTransactionsTransactionIdDelete = <
 > => {
   const mutationOptions =
     getDeleteTransactionTransactionsTransactionIdDeleteMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Create a new transaction.
+
+Uses self-hosted ledger transaction semantics:
+- expense: source account outflow
+- income: destination account inflow
+- transfer: source account -> destination account
+
+Args:
+    request: Transaction creation request.
+
+Returns:
+    Created transaction with success status.
+ * @summary Create Transaction
+ */
+export type createTransactionTransactionsPostResponse200 = {
+  data: TransactionCreateResponse
+  status: 200
+}
+
+export type createTransactionTransactionsPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type createTransactionTransactionsPostResponseSuccess =
+  createTransactionTransactionsPostResponse200 & {
+    headers: Headers
+  }
+export type createTransactionTransactionsPostResponseError =
+  createTransactionTransactionsPostResponse422 & {
+    headers: Headers
+  }
+
+export type createTransactionTransactionsPostResponse =
+  | createTransactionTransactionsPostResponseSuccess
+  | createTransactionTransactionsPostResponseError
+
+export const getCreateTransactionTransactionsPostUrl = () => {
+  return `/transactions`
+}
+
+export const createTransactionTransactionsPost = async (
+  transactionCreateRequest: TransactionCreateRequest,
+  options?: RequestInit
+): Promise<createTransactionTransactionsPostResponse> => {
+  return customFetch<createTransactionTransactionsPostResponse>(
+    getCreateTransactionTransactionsPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(transactionCreateRequest),
+    }
+  )
+}
+
+export const getCreateTransactionTransactionsPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
+    TError,
+    { data: TransactionCreateRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
+  TError,
+  { data: TransactionCreateRequest },
+  TContext
+> => {
+  const mutationKey = ['createTransactionTransactionsPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
+    { data: TransactionCreateRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return createTransactionTransactionsPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type CreateTransactionTransactionsPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createTransactionTransactionsPost>>
+>
+export type CreateTransactionTransactionsPostMutationBody = TransactionCreateRequest
+export type CreateTransactionTransactionsPostMutationError = HTTPValidationError
+
+/**
+ * @summary Create Transaction
+ */
+export const useCreateTransactionTransactionsPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
+      TError,
+      { data: TransactionCreateRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
+  TError,
+  { data: TransactionCreateRequest },
+  TContext
+> => {
+  const mutationOptions = getCreateTransactionTransactionsPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

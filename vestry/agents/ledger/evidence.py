@@ -566,6 +566,95 @@ def extract_transactions_query_evidence(
             raw_fields=item,
         )
 
+    for total_idx, total in enumerate(payload.get("returned_date_totals") or []):
+        if not isinstance(total, dict):
+            continue
+        transaction_date = str(total.get("transaction_date") or "").strip()
+        currency = str(total.get("currency") or "").strip().upper()
+        input_locators = tuple(
+            f"items.{item_idx}.amount"
+            for item_idx, item in enumerate(payload.get("items") or [])
+            if isinstance(item, dict)
+            and str(item.get("transaction_date") or "").strip() == transaction_date
+            and str(item.get("currency") or "").strip().upper() == currency
+            and _coerce_decimal(item.get("amount")) is not None
+        )
+        if not transaction_date or not currency or not input_locators:
+            continue
+        derivation = {
+            "expression": " + ".join(
+                f"x{input_index}" for input_index in range(len(input_locators))
+            ),
+            "evaluator_version": "decimal-expression-v1",
+            "inputs": tuple({"locator": locator} for locator in input_locators),
+        }
+        aggregate_entity = (
+            "transaction_query:"
+            f"{payload.get('scope_fingerprint')}:{transaction_date}:{currency}"
+        )
+        label_prefix = (
+            f"Matched transactions ({text_query})"
+            if text_query
+            else "Matched transactions"
+        )
+        _add_currency_evidence(
+            rows,
+            label=f"{label_prefix} total for {transaction_date}",
+            value=total.get("amount"),
+            currency=currency,
+            locator=f"returned_date_totals.{total_idx}.amount",
+            api_endpoint="tool:ledger_transactions_query",
+            calculation_method=(
+                "Deterministic sum of returned transaction amounts by calendar "
+                "date and currency"
+            ),
+            group="transaction_query_date_totals",
+            kind="derived",
+            metadata=_clean_metadata(
+                {
+                    "metric_type": "transaction_query_date_amount_total",
+                    "entity_id": aggregate_entity,
+                    "period_id": transaction_date,
+                    "text_query": text_query,
+                    "currency": currency,
+                    "returned_page_complete": payload.get("has_more") is False,
+                    "transaction_count": total.get("count"),
+                }
+            ),
+            temporal_scope=transaction_date,
+            entity_scope=aggregate_entity,
+            aggregation="sum",
+            measure="transaction_amount",
+            metric_id="transaction_date_amount_total",
+            derivation=derivation,
+        )
+        _add_scalar_evidence(
+            rows,
+            label=f"{label_prefix} count for {transaction_date}",
+            value=total.get("count"),
+            display_value=str(total.get("count")),
+            unit="count",
+            locator=f"returned_date_totals.{total_idx}.count",
+            api_endpoint="tool:ledger_transactions_query",
+            calculation_method=(
+                "Count of returned transactions by calendar date and currency"
+            ),
+            group="transaction_query_date_totals",
+            metadata=_clean_metadata(
+                {
+                    "metric_type": "transaction_query_date_count",
+                    "entity_id": aggregate_entity,
+                    "period_id": transaction_date,
+                    "text_query": text_query,
+                    "currency": currency,
+                    "returned_page_complete": payload.get("has_more") is False,
+                }
+            ),
+            temporal_scope=transaction_date,
+            entity_scope=aggregate_entity,
+            measure="transaction_count",
+        )
+
     for total_idx, total in enumerate(payload.get("returned_period_totals") or []):
         if not isinstance(total, dict):
             continue

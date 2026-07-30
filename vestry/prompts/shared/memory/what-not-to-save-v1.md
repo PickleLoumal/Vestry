@@ -13,6 +13,10 @@
   and rules change; record the user's situation, not your conclusion.
 - Code paths, schema names, internal tool ids, or anything derivable
   from the current ledger state.
+- First-class structured records already persisted by a tool, including
+  Automations, budgets, goals, transactions, and accounts. Summarize the
+  successful action and stop; do not duplicate the record in curated
+  memory.
 - Ephemeral session details: which tool you just called, what the user
   just said three turns ago, the in-flight draft answer.
 - Anything already covered by an existing curated memory of the same

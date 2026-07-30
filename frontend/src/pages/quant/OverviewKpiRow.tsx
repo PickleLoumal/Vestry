@@ -1,12 +1,10 @@
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
-import { compareMonthlySnapshots } from '@/components/dashboard/NetWorthTrendChart'
-import type { Goal } from '@/components/goals/api'
-import { useQuantPosition, useTransactionSummary } from '@/components/transactions/api'
-import { getComparisonSummaryParams } from '@/components/transactions/periodRange'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import type { QuantOverviewMetricComparison } from '@/shared/api/generated/model/quantOverviewMetricComparison'
+import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
 import type { QuantReport } from '@/shared/api/types'
 import {
   Cash01Icon,
@@ -152,6 +150,7 @@ function KpiPctParts({ pct, sign, className }: { pct: string; sign?: string; cla
  */
 export type MomDisplay =
   | { mode: 'dash' }
+  | { mode: 'unavailable'; reason: 'zero_baseline' | 'crosses_zero' | null }
   | { mode: 'flat'; pct: string }
   | { mode: 'trend'; direction: 'up' | 'down'; sentiment: 'up' | 'down'; pct: string }
 
@@ -164,6 +163,34 @@ function momCompare(cur: number, prev: number | undefined, invertTrend = false):
   if (Math.abs(raw) < 0.05) {
     return { mode: 'flat', pct: raw.toFixed(2) }
   }
+  const sentiment: 'up' | 'down' = invertTrend ? (direction === 'up' ? 'down' : 'up') : direction
+  return {
+    mode: 'trend',
+    direction,
+    sentiment,
+    pct: Math.abs(raw).toFixed(2),
+  }
+}
+
+function periodComparison(
+  comparison: QuantOverviewMetricComparison,
+  invertTrend = false
+): MomDisplay {
+  if (
+    comparison.percentage_state !== 'available' ||
+    comparison.percentage_change == null ||
+    !Number.isFinite(comparison.percentage_change)
+  ) {
+    return {
+      mode: 'unavailable',
+      reason: comparison.percentage_unavailable_reason,
+    }
+  }
+  const raw = comparison.percentage_change
+  if (Math.abs(raw) < 0.05) {
+    return { mode: 'flat', pct: raw.toFixed(2) }
+  }
+  const direction: 'up' | 'down' = raw >= 0 ? 'up' : 'down'
   const sentiment: 'up' | 'down' = invertTrend ? (direction === 'up' ? 'down' : 'up') : direction
   return {
     mode: 'trend',
@@ -202,6 +229,13 @@ function KpiMomRow({
         className={cn('rounded-md bg-zinc-200/80', compact ? 'h-2.5 w-14' : 'h-3 w-16')}
         aria-label="Comparison unavailable"
       />
+    )
+  }
+  if (mom.mode === 'unavailable') {
+    return (
+      <span className="text-muted-foreground">
+        {mom.reason === 'crosses_zero' ? 'Crossed zero' : 'No baseline'}
+      </span>
     )
   }
   if (mom.mode === 'flat') {
@@ -714,87 +748,34 @@ export function ExpenseKpiToolbarPanel({
 }
 
 export function OverviewKpiRow({
-  report,
+  period,
   isLoading,
   reportingCurrency,
-  startDate,
-  endDate,
   className,
   cardGridClassName,
 }: {
-  report: QuantReport | null | undefined
+  period: QuantOverviewPeriodResponse | null | undefined
   isLoading: boolean
   /** Settings reporting currency; the page-level hook is the only preference source. */
   reportingCurrency: string | null
-  /** Savings goals own the accounts included in the Total savings KPI. */
-  savingsGoals?: Goal[] | undefined
-  /** Resolved YYYY-MM-DD bounds from the page-level PeriodSelector. */
-  startDate?: string
-  endDate?: string
   className?: string
   cardGridClassName?: string
 }) {
-  const hasRange = Boolean(startDate && endDate)
-  const { data: summaryData, isPending: summaryPending } = useTransactionSummary({
-    startDate,
-    endDate,
-    enabled: hasRange,
-  })
-  const comparisonParams = useMemo(
-    () => getComparisonSummaryParams(startDate, endDate),
-    [startDate, endDate]
-  )
-  const { data: priorSummaryData } = useTransactionSummary({
-    ...(comparisonParams ?? {}),
-    enabled: comparisonParams !== null,
-  })
-  const { data: positionData, isPending: positionPending } = useQuantPosition(endDate, hasRange)
-  const { data: priorPositionData, isPending: priorPositionPending } = useQuantPosition(
-    comparisonParams?.endDate,
-    comparisonParams !== null
-  )
-
   const model = useMemo(() => {
-    const metrics = report?.metrics
-    const nw = metrics?.net_worth
-    const snaps = [...(metrics?.monthly_snapshots ?? [])].sort(compareMonthlySnapshots)
-    const balance = positionData?.net_worth ?? nw?.net_worth ?? null
-    const cash = positionData?.liquid_assets ?? nw?.financial_structure?.liquid_assets ?? null
-    const priorBalance = priorPositionData?.net_worth ?? snaps[snaps.length - 2]?.net_worth
-    const momBalance =
-      balance == null ? ({ mode: 'dash' } as const) : momCompare(balance, priorBalance, false)
-    const momCash =
-      cash == null
-        ? ({ mode: 'dash' } as const)
-        : momCompare(cash, priorPositionData?.liquid_assets, false)
-
-    /** Income/Expense follow the selected period via `/transactions/summary` (journal SSOT). */
-    const income = summaryData?.income ?? 0
-    const expense = summaryData?.expense ?? 0
-    const momIncome = momCompare(income, priorSummaryData?.income, false)
-    const momExpense = momCompare(expense, priorSummaryData?.expense, true)
-
     return {
-      currency: reportingCurrency ?? '',
-      balance,
-      cash,
-      income,
-      expense,
-      momBalance,
-      momCash,
-      momIncome,
-      momExpense,
+      currency: period?.reporting_currency ?? reportingCurrency ?? '',
+      balance: period?.net_worth.current ?? null,
+      cash: period?.liquid_assets.current ?? null,
+      income: period?.income.current ?? null,
+      expense: period?.expense.current ?? null,
+      momBalance: period ? periodComparison(period.net_worth) : ({ mode: 'dash' } as const),
+      momCash: period ? periodComparison(period.liquid_assets) : ({ mode: 'dash' } as const),
+      momIncome: period ? periodComparison(period.income) : ({ mode: 'dash' } as const),
+      momExpense: period ? periodComparison(period.expense, true) : ({ mode: 'dash' } as const),
     }
-  }, [positionData, priorPositionData, priorSummaryData, report, reportingCurrency, summaryData])
+  }, [period, reportingCurrency])
 
-  if (
-    isLoading ||
-    !reportingCurrency ||
-    (hasRange &&
-      ((summaryPending && summaryData === undefined) ||
-        (positionPending && positionData === undefined) ||
-        (priorPositionPending && priorPositionData === undefined)))
-  ) {
+  if (isLoading || !reportingCurrency || !period) {
     return (
       <div
         className={cn(
@@ -825,13 +806,13 @@ export function OverviewKpiRow({
       title: 'Net wealth',
       amount: model.balance,
       mom: model.momBalance,
-      compareSuffix: ' vs prior period',
+      compareSuffix: ' over selected period',
     },
     {
       title: 'Cash',
       amount: model.cash,
       mom: model.momCash,
-      compareSuffix: ' vs prior period',
+      compareSuffix: ' over selected period',
     },
     {
       title: 'Income',

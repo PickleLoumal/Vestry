@@ -72,6 +72,11 @@ vi.mock('@/components/layout/AppLayoutSpendToolbar', () => ({
   AppLayoutSpendToolbar: () => null,
 }))
 
+vi.mock('@/components/layout/AppGlobalSearch', () => ({
+  // biome-ignore lint/style/useNamingConvention: mock keys must match module exports.
+  AppGlobalSearch: () => null,
+}))
+
 function RouteProbe() {
   const location = useLocation()
   return <output data-testid="route">{`${location.pathname}${location.search}`}</output>
@@ -185,5 +190,19 @@ describe('AppLayout chat session navigation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand chats' }))
     expect(screen.getByTestId('active-session')).toBeVisible()
+  })
+
+  it('exposes budgeting as a primary Core Ledger destination', () => {
+    render(
+      <MemoryRouter initialEntries={['/subscriptions']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/subscriptions" element={<div>Subscriptions</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByRole('link', { name: 'Budgeting' })).toHaveAttribute('href', '/budgeting')
   })
 })

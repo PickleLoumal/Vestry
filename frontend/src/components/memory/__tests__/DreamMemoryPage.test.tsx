@@ -396,8 +396,9 @@ describe('DreamMemoryPage', () => {
     )
   })
 
-  it('creates an independent Dream profile when none exists', async () => {
+  it('prefills a starter template without creating a Dream revision until the user edits it', async () => {
     let postBody: unknown = null
+    let patchCount = 0
     const emptyProfile = {
       ...DREAM_PROFILE,
       id: null,
@@ -416,6 +417,7 @@ describe('DreamMemoryPage', () => {
       {
         match: (url, init) => url.includes('/memory/dream/profile') && init?.method === 'PATCH',
         handler: async (_url, init) => {
+          patchCount += 1
           postBody = JSON.parse(String(init?.body))
           return jsonResponse(200, DREAM_PROFILE)
         },
@@ -425,13 +427,36 @@ describe('DreamMemoryPage', () => {
     renderPage()
 
     const title = await screen.findByTestId('dream-profile-title')
+    for (const heading of [
+      'Cashflow profile',
+      'Spending pattern',
+      'Risk and constraints',
+      'Goals and upcoming events',
+      'Evidence boundary',
+    ]) {
+      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
+    }
+
+    await new Promise((resolve) => window.setTimeout(resolve, 2100))
+    expect(patchCount).toBe(0)
+
     fireEvent.change(title, { target: { value: 'My first Dream profile' } })
 
     await waitFor(
       () => {
         expect(postBody).toMatchObject({
           base_revision_id: null,
-          content_markdown: '',
+          content_markdown: [
+            '## Cashflow profile',
+            '',
+            '## Spending pattern',
+            '',
+            '## Risk and constraints',
+            '',
+            '## Goals and upcoming events',
+            '',
+            '## Evidence boundary',
+          ].join('\n'),
         })
       },
       { timeout: 3500 }

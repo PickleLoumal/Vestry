@@ -168,7 +168,7 @@ describe('GoalsPage', () => {
     expect(refetch).toHaveBeenCalledOnce()
   })
 
-  it('renders quantified goals with live financial indicators', async () => {
+  it('renders quantified goals without a duplicate financial indicators panel', async () => {
     mockGoals([
       {
         id: 'goal-1',
@@ -222,10 +222,10 @@ describe('GoalsPage', () => {
 
     expect(screen.getByRole('heading', { name: 'Goals' })).toBeInTheDocument()
     expect(screen.getAllByText('Keep runway above 5 months')[0]).toBeInTheDocument()
-    expect(screen.getByText('Financial indicators')).toBeInTheDocument()
+    expect(screen.queryByText('Financial indicators')).not.toBeInTheDocument()
     expect(screen.getAllByText('Net-burn runway')[0]).toBeInTheDocument()
     expect(screen.getAllByText('Savings rate')[0]).toBeInTheDocument()
-    expect(screen.getAllByText('5.4 mo')[0]).toBeInTheDocument()
+    expect(screen.getAllByText('5.4 months')[0]).toBeInTheDocument()
     expect(screen.getByText('On track')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /evaluate/i }))
@@ -336,7 +336,7 @@ describe('GoalsPage', () => {
     renderGoalsPage()
 
     expect(screen.getAllByText('重建3个月紧急备用金')[0]).toBeInTheDocument()
-    expect(screen.getAllByText('2.9 mo')[0]).toBeInTheDocument()
+    expect(screen.getAllByText('2.9 months')[0]).toBeInTheDocument()
     expect(screen.getByText('月度总支出')).toBeInTheDocument()
     expect(screen.getAllByLabelText('30,270 HKD')[0]).toBeInTheDocument()
   })

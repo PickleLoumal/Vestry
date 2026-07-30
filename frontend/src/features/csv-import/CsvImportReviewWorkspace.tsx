@@ -29,10 +29,10 @@ import {
 } from '@/components/transactions/review-detail'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
@@ -1896,9 +1896,7 @@ function RowDetail({
                   <AccountAssignmentPicker
                     label={row.counter_account ? entityName(row.counter_account) : 'Add account'}
                     filled={Boolean(row.counter_account)}
-                    account={
-                      row.counter_account ? accountMetaFor(row.counter_account) : null
-                    }
+                    account={row.counter_account ? accountMetaFor(row.counter_account) : null}
                     ariaLabel={`Set destination account for row ${row.row_number}`}
                     disabled={pending}
                     accounts={ledgerAccounts}
@@ -2511,10 +2509,17 @@ function FileSetup({
     answerableQuestions.length > 0 ||
     reviewOnlyQuestions.length > 0 ||
     (Boolean(session.mapping?.requires_historical_fx_input) && optionalFxFields.length > 0)
-  const mappingColumnWidth =
-    mappingColumns.length <= 5 ? 200 : mappingColumns.length <= 8 ? 168 : 148
+  const mappingColumnMinWidthRem = 9
+  const mappingColumnGapRem = 1
   const mappingGridStyle = {
-    gridTemplateColumns: `repeat(${mappingColumns.length}, ${mappingColumnWidth}px)`,
+    gridTemplateColumns: `repeat(${mappingColumns.length}, minmax(${mappingColumnMinWidthRem}rem, 1fr))`,
+  } as const
+  const mappingCanvasStyle = {
+    minWidth: `${Math.max(
+      0,
+      mappingColumns.length * mappingColumnMinWidthRem +
+        (mappingColumns.length - 1) * mappingColumnGapRem
+    )}rem`,
   } as const
 
   const mappedCount = roleSources.size
@@ -2634,18 +2639,21 @@ function FileSetup({
                   Left/right white fades soften the hard clip (same idea as the preview bottom fade). */}
               <div className="relative w-full max-w-[min(100%,1200px)]">
                 <div className="scrollbar-hide overflow-x-auto px-1 pb-2 pt-2">
-                  <div className="mx-auto w-max">
-                    <div className="grid gap-x-4" style={mappingGridStyle}>
+                  <div className="mx-auto w-full" style={mappingCanvasStyle}>
+                    <div
+                      className="grid gap-x-4"
+                      style={mappingGridStyle}
+                      data-csv-column-mapping-grid
+                    >
                       {mappingColumns.map((header) => {
                         const assigned = assignmentByHeader.get(header)
                         return (
-                          <div key={`field-${header}`} className="flex justify-center">
+                          <div key={`field-${header}`} className="flex min-w-0 justify-center">
                             <ColumnMappingPicker
                               header={header}
                               value={assigned ?? ''}
                               occupiedRoles={occupiedRoles}
                               pending={pending}
-                              maxWidth={mappingColumnWidth - 8}
                               onChange={(nextRole) => updateColumnAssignment(header, nextRole)}
                             />
                           </div>
@@ -2674,7 +2682,7 @@ function FileSetup({
                         {mappingColumns.map((header) => (
                           <div
                             key={`header-${header}`}
-                            className="truncate px-1.5 text-xs font-medium text-zinc-700"
+                            className="min-w-0 truncate px-1.5 text-xs font-medium text-zinc-700"
                             title={header}
                           >
                             {header}
@@ -2687,7 +2695,7 @@ function FileSetup({
                             <div
                               // biome-ignore lint/suspicious/noArrayIndexKey: preview rows are positional file excerpts.
                               key={`cell-${rowIndex}-${header}`}
-                              className="truncate px-1.5 py-2 text-xs tabular-nums text-zinc-600"
+                              className="min-w-0 truncate px-1.5 py-2 text-xs tabular-nums text-zinc-600"
                               title={row[header] ?? undefined}
                             >
                               {row[header]?.trim() ? row[header] : '—'}
@@ -2761,14 +2769,12 @@ function ColumnMappingPicker({
   value,
   occupiedRoles,
   pending,
-  maxWidth,
   onChange,
 }: {
   header: string
   value: CsvImportMappingRole | ''
   occupiedRoles: ReadonlySet<CsvImportMappingRole>
   pending: boolean
-  maxWidth: number
   onChange: (value: CsvImportMappingRole | '') => void
 }) {
   const [open, setOpen] = useState(false)
@@ -2835,7 +2841,6 @@ function ColumnMappingPicker({
               : 'border border-dashed border-zinc-300 text-zinc-400 hover:border-zinc-400',
             open && 'bg-zinc-100'
           )}
-          style={{ maxWidth }}
         >
           <span className="truncate">{value ? MAPPING_ROLE_LABELS[value] : 'Not imported'}</span>
           <HugeiconsIcon

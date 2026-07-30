@@ -259,6 +259,7 @@ class MemoryService:
         """Create the rag_conversations table if it doesn't exist."""
         # Enable pgvector extension
         await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
         await conn.execute(_PGCRYPTO_IF_AVAILABLE_SQL)
 
         # Create conversations table
@@ -620,6 +621,10 @@ class MemoryService:
             ON rag_session_meta (user_id, archived_at)
         """)
         await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_session_meta_global_search
+            ON rag_session_meta USING gin (lower(title) gin_trgm_ops)
+        """)
+        await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_session_meta_owner_pinned
             ON rag_session_meta (user_id, updated_at DESC)
             WHERE is_pinned = TRUE AND archived_at IS NULL
@@ -874,6 +879,12 @@ class MemoryService:
                 source TEXT,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_dream_profile_global_search
+            ON rag_dream_profile_blocks USING gin (
+                lower(title || ' ' || content_markdown) gin_trgm_ops
             )
         """)
         await conn.execute("""
@@ -1604,6 +1615,13 @@ class MemoryService:
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_curated_user_active
             ON rag_memory_curated (user_id)
+            WHERE superseded_by IS NULL
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_curated_global_search
+            ON rag_memory_curated USING gin (
+                lower(title || ' ' || body) gin_trgm_ops
+            )
             WHERE superseded_by IS NULL
         """)
         # HNSW index needs an HNSW-capable pgvector build; fall back to ivfflat

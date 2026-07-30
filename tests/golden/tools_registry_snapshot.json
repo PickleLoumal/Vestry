@@ -4531,7 +4531,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Point-in-time net worth, total assets, total liabilities, and liquid assets from the PostgreSQL ledger, in the ledger reporting currency. Use this—not quant_deep_scan—as the canonical source for balance-sheet figures.",
+        "description": "Point-in-time net worth, total assets, total liabilities, and liquid assets from the PostgreSQL ledger, in the ledger reporting currency. Use this—not quant_deep_scan—as the canonical source for balance-sheet figures. This is one current observation and cannot by itself prove net-worth growth.",
         "name": "quant_get_balance",
         "parameters": {
           "additionalProperties": false,
@@ -4701,7 +4701,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:ef5d18687f1b0a98b19705b78edb1b061b7b85c1504fe55fcd4c5dde4fe8832d",
+        "schema_digest": "sha256:b66b8adaef8a6760c3dee43f469bda57685138e9f1b7121513aa0b75cc108c39",
         "tool_ref": "quant_get_expenses@1"
       },
       "display": {
@@ -4737,7 +4737,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, and optional period-over-period comparison. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
+        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, and optional period-over-period comparison. With compare_to and group_by=category, returns ranked category amounts, rates, and period shares for equal-length windows. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
         "name": "quant_get_expenses",
         "parameters": {
           "additionalProperties": false,
@@ -4768,7 +4768,7 @@
               "type": "string"
             },
             "compare_to": {
-              "description": "Comparison baseline: yoy (prior-year same window) or omit for prior period of equal length immediately before the main window.",
+              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, or yoy for the prior-year same window. Omit to disable comparison.",
               "type": "string"
             },
             "end_date": {
@@ -4886,7 +4886,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:dc591f82b7be400669fd0084cd8a4fca2a932aad8a123fca34229d166917037e",
+        "schema_digest": "sha256:fb6751651cf10c7c071c970d7d4f60965c9daa784ca010af7613f62ff83046c4",
         "tool_ref": "quant_get_income@1"
       },
       "display": {
@@ -4953,7 +4953,7 @@
               "type": "string"
             },
             "compare_to": {
-              "description": "Comparison baseline: yoy for the prior-year window, or prior_period for the immediately preceding equal-length window.",
+              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, or yoy for the prior-year same window. Omit to disable comparison.",
               "type": "string"
             },
             "end_date": {

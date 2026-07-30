@@ -4035,15 +4035,24 @@
         }
       }
     },
-    "/transactions": {
-      "post": {
+    "/transactions/{transaction_id}": {
+      "get": {
         "tags": [
           "Transactions"
         ],
-        "summary": "Create Transaction",
-        "description": "Create a new transaction.\n\nUses self-hosted ledger transaction semantics:\n- expense: source account outflow\n- income: destination account inflow\n- transfer: source account -> destination account\n\nArgs:\n    request: Transaction creation request.\n\nReturns:\n    Created transaction with success status.",
-        "operationId": "create_transaction_transactions_post",
+        "summary": "Get Transaction",
+        "description": "Return one transaction using the same projection as the journal list.",
+        "operationId": "get_transaction_transactions__transaction_id__get",
         "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Transaction Id"
+            }
+          },
           {
             "name": "authorization",
             "in": "header",
@@ -4077,23 +4086,13 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TransactionCreateRequest"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TransactionCreateResponse"
+                  "$ref": "#/components/schemas/TransactionResponse"
                 }
               }
             }
@@ -4109,9 +4108,7 @@
             }
           }
         }
-      }
-    },
-    "/transactions/{transaction_id}": {
+      },
       "put": {
         "tags": [
           "Transactions"
@@ -4252,6 +4249,82 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TransactionDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Create Transaction",
+        "description": "Create a new transaction.\n\nUses self-hosted ledger transaction semantics:\n- expense: source account outflow\n- income: destination account inflow\n- transfer: source account -> destination account\n\nArgs:\n    request: Transaction creation request.\n\nReturns:\n    Created transaction with success status.",
+        "operationId": "create_transaction_transactions_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionCreateResponse"
                 }
               }
             }
@@ -9766,6 +9839,96 @@
         }
       }
     },
+    "/quant/overview-period": {
+      "get": {
+        "tags": [
+          "Quant"
+        ],
+        "summary": "Quant Overview Period",
+        "description": "Return the canonical position, flow, and comparison read for Overview.",
+        "operationId": "quant_overview_period_quant_overview_period_get",
+        "parameters": [
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Inclusive Overview range start",
+              "title": "Start Date"
+            },
+            "description": "Inclusive Overview range start"
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Inclusive Overview range end",
+              "title": "End Date"
+            },
+            "description": "Inclusive Overview range end"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuantOverviewPeriodResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/quant/deepscan": {
       "post": {
         "tags": [
@@ -9922,6 +10085,95 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CategoryMatrixResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search/global": {
+      "get": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Global Search",
+        "description": "Search user-facing entities, or return recent items when no query is supplied.",
+        "operationId": "global_search_search_global_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit_per_entity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 1,
+              "default": 5,
+              "title": "Limit Per Entity"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlobalSearchResponse"
                 }
               }
             }
@@ -27307,6 +27559,210 @@
         "title": "FinancialStructure",
         "description": "Financial structure analysis from ledger-derived metrics."
       },
+      "GlobalSearchGroup": {
+        "properties": {
+          "entity": {
+            "type": "string",
+            "enum": [
+              "goal",
+              "subscription",
+              "account",
+              "chat_session",
+              "transaction",
+              "memory",
+              "dream",
+              "installment"
+            ],
+            "title": "Entity"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GlobalSearchItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "entity",
+          "items"
+        ],
+        "title": "GlobalSearchGroup"
+      },
+      "GlobalSearchInstallmentProgress": {
+        "properties": {
+          "installments_paid": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Installments Paid"
+          },
+          "installments_total": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Installments Total"
+          },
+          "paid_amount": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Paid Amount"
+          },
+          "remaining_amount": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Remaining Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "installments_paid",
+          "installments_total",
+          "paid_amount",
+          "remaining_amount",
+          "currency"
+        ],
+        "title": "GlobalSearchInstallmentProgress"
+      },
+      "GlobalSearchItem": {
+        "properties": {
+          "entity": {
+            "type": "string",
+            "enum": [
+              "goal",
+              "subscription",
+              "account",
+              "chat_session",
+              "transaction",
+              "memory",
+              "dream",
+              "installment"
+            ],
+            "title": "Entity"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "installment_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GlobalSearchInstallmentProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Score"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "entity",
+          "id",
+          "title",
+          "score"
+        ],
+        "title": "GlobalSearchItem"
+      },
+      "GlobalSearchResponse": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GlobalSearchGroup"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "unavailable_entities": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "goal",
+                "subscription",
+                "account",
+                "chat_session",
+                "transaction",
+                "memory",
+                "dream",
+                "installment"
+              ]
+            },
+            "type": "array",
+            "title": "Unavailable Entities"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query",
+          "groups"
+        ],
+        "title": "GlobalSearchResponse"
+      },
       "GoalArchiveFxOverride": {
         "properties": {
           "settled_amount": {
@@ -35246,6 +35702,220 @@
         ],
         "title": "QuantMetrics",
         "description": "Aggregated Quant metrics for deep scan."
+      },
+      "QuantOverviewFlowBucket": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "income": {
+            "type": "number",
+            "title": "Income"
+          },
+          "expense": {
+            "type": "number",
+            "title": "Expense"
+          },
+          "is_partial": {
+            "type": "boolean",
+            "title": "Is Partial"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date",
+          "income",
+          "expense",
+          "is_partial"
+        ],
+        "title": "QuantOverviewFlowBucket",
+        "description": "Exact date-clipped flow bucket used by Overview flow charts."
+      },
+      "QuantOverviewMetricComparison": {
+        "properties": {
+          "current": {
+            "type": "number",
+            "title": "Current"
+          },
+          "baseline": {
+            "type": "number",
+            "title": "Baseline"
+          },
+          "absolute_change": {
+            "type": "number",
+            "title": "Absolute Change"
+          },
+          "percentage_change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage Change"
+          },
+          "percentage_state": {
+            "$ref": "#/components/schemas/MetricAvailability"
+          },
+          "percentage_unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "zero_baseline",
+                  "crosses_zero"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage Unavailable Reason"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "range_start",
+              "prior_period"
+            ],
+            "title": "Basis"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current",
+          "baseline",
+          "absolute_change",
+          "percentage_change",
+          "percentage_state",
+          "percentage_unavailable_reason",
+          "basis"
+        ],
+        "title": "QuantOverviewMetricComparison",
+        "description": "Availability-aware comparison for one Overview period metric."
+      },
+      "QuantOverviewPeriodResponse": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "previous_start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Previous Start Date"
+          },
+          "previous_end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Previous End Date"
+          },
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency"
+          },
+          "position_granularity": {
+            "type": "string",
+            "enum": [
+              "day",
+              "month"
+            ],
+            "title": "Position Granularity"
+          },
+          "flow_granularity": {
+            "type": "string",
+            "enum": [
+              "day",
+              "month"
+            ],
+            "title": "Flow Granularity"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/QuantOverviewPositionPoint"
+            },
+            "type": "array",
+            "title": "Positions"
+          },
+          "flows": {
+            "items": {
+              "$ref": "#/components/schemas/QuantOverviewFlowBucket"
+            },
+            "type": "array",
+            "title": "Flows"
+          },
+          "net_worth": {
+            "$ref": "#/components/schemas/QuantOverviewMetricComparison"
+          },
+          "liquid_assets": {
+            "$ref": "#/components/schemas/QuantOverviewMetricComparison"
+          },
+          "income": {
+            "$ref": "#/components/schemas/QuantOverviewMetricComparison"
+          },
+          "expense": {
+            "$ref": "#/components/schemas/QuantOverviewMetricComparison"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date",
+          "previous_start_date",
+          "previous_end_date",
+          "reporting_currency",
+          "position_granularity",
+          "flow_granularity",
+          "positions",
+          "flows",
+          "net_worth",
+          "liquid_assets",
+          "income",
+          "expense"
+        ],
+        "title": "QuantOverviewPeriodResponse",
+        "description": "Canonical period read consumed by every date-aware Overview surface."
+      },
+      "QuantOverviewPositionPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "net_worth": {
+            "type": "number",
+            "title": "Net Worth"
+          },
+          "liquid_assets": {
+            "type": "number",
+            "title": "Liquid Assets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "net_worth",
+          "liquid_assets"
+        ],
+        "title": "QuantOverviewPositionPoint",
+        "description": "Actual end-of-day position used by the Overview stock chart."
       },
       "QuantPositionResponse": {
         "properties": {

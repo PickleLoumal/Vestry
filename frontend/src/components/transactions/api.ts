@@ -6,6 +6,7 @@
  */
 
 import { customFetch } from '@/shared/api/fetcher'
+import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
 import { paymentOccurrenceKeys } from '@/shared/api/paymentOccurrences'
 import type { QuantDeepScanRequest, QuantReport } from '@/shared/api/types'
 import {
@@ -132,30 +133,32 @@ export const quantKeys = {
     ] as const,
   categoryMatrix: (params: { months: number; tag?: string | null }) =>
     ['quant', 'category-matrix', params.months, params.tag ?? null] as const,
-  position: (asOf: string | null) => ['quant', 'position', asOf] as const,
+  overviewPeriod: (startDate: string | null, endDate: string | null) =>
+    ['quant', 'overview-period', startDate, endDate] as const,
 }
 
 /** Shared Overview horizon so shell and page consumers reuse one deepscan request. */
 export const QUANT_OVERVIEW_CASH_FLOW_MONTHS = 60
 
-export type QuantPosition = {
-  as_of: string
-  net_worth: number
-  liquid_assets: number
-  reporting_currency: string
-}
-
-/** Stock KPIs at an inclusive business-date boundary. */
-export function useQuantPosition(asOf: string | undefined, enabled = true) {
+/** Canonical Overview read: actual positions, exact flows, and their comparisons. */
+export function useQuantOverviewPeriod(
+  startDate: string | undefined,
+  endDate: string | undefined,
+  enabled = true
+) {
   return useQuery({
-    queryKey: quantKeys.position(asOf ?? null),
+    queryKey: quantKeys.overviewPeriod(startDate ?? null, endDate ?? null),
     queryFn: () => {
-      if (!asOf) throw new Error('Quant position requires an as-of date')
-      return customFetch<QuantPosition>(`/quant/position?as_of=${encodeURIComponent(asOf)}`, {
+      if (!startDate || !endDate) throw new Error('Overview period requires both date bounds')
+      const params = new URLSearchParams({
+        start_date: startDate,
+        end_date: endDate,
+      })
+      return customFetch<QuantOverviewPeriodResponse>(`/quant/overview-period?${params}`, {
         method: 'GET',
       })
     },
-    enabled: enabled && Boolean(asOf),
+    enabled: enabled && Boolean(startDate && endDate),
     staleTime: 5 * 60_000,
   })
 }

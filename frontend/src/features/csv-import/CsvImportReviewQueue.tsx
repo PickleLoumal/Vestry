@@ -1,6 +1,6 @@
 import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
-import { MoneyParts } from '@/components/common/MoneyParts'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
 import { DashedAddPill, MetaFilledPill } from '@/components/transactions/review-detail'
@@ -21,15 +21,16 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { LoaderCircle } from 'lucide-react'
 import {
-  memo,
   type MutableRefObject,
   type ReactNode,
+  memo,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
+import { CsvImportTransactionTypeSelect } from './CsvImportTransactionTypeSelect'
 import type {
   CsvImportAssignmentField,
   CsvImportAssignmentOption,
@@ -38,9 +39,27 @@ import type {
   CsvImportRowTransactionType,
   CsvImportRowsResponse,
 } from './types'
-import { CsvImportTransactionTypeSelect } from './CsvImportTransactionTypeSelect'
 
-export const CSV_IMPORT_REVIEW_QUEUE_GRID = 'grid-cols-[40px_28px_260px_250px_120px_112px_170px]'
+const CSV_IMPORT_REVIEW_QUEUE_COLUMNS = [
+  { minWidthRem: 2.5, flex: 0.35 },
+  { minWidthRem: 1.75, flex: 0.25 },
+  { minWidthRem: 10, flex: 2 },
+  { minWidthRem: 9, flex: 1.65 },
+  { minWidthRem: 7.5, flex: 0.9 },
+  { minWidthRem: 7, flex: 0.8 },
+  { minWidthRem: 9, flex: 1.15 },
+] as const
+const CSV_IMPORT_REVIEW_QUEUE_GAP_REM = 0.5
+const CSV_IMPORT_REVIEW_QUEUE_GUTTER_REM = 2.5
+const CSV_IMPORT_REVIEW_QUEUE_GRID_STYLE = {
+  gridTemplateColumns: CSV_IMPORT_REVIEW_QUEUE_COLUMNS.map(
+    ({ minWidthRem, flex }) => `minmax(${minWidthRem}rem, ${flex}fr)`
+  ).join(' '),
+} as const
+const CSV_IMPORT_REVIEW_QUEUE_MIN_WIDTH_REM =
+  CSV_IMPORT_REVIEW_QUEUE_COLUMNS.reduce((sum, { minWidthRem }) => sum + minWidthRem, 0) +
+  CSV_IMPORT_REVIEW_QUEUE_GAP_REM * (CSV_IMPORT_REVIEW_QUEUE_COLUMNS.length - 1) +
+  CSV_IMPORT_REVIEW_QUEUE_GUTTER_REM
 
 const QueueAmountCell = memo(function QueueAmountCell({
   amount,
@@ -520,11 +539,11 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
       }}
       className={cn(
         'group relative isolate grid h-11 cursor-pointer items-center gap-2 rounded-[10px] py-2 text-[13px]',
-        CSV_IMPORT_REVIEW_QUEUE_GRID,
         painting && '[&>*]:pointer-events-none',
         dimmed &&
           'text-zinc-400 [&_[role=cell]]:text-zinc-400 [&_button]:!text-zinc-400 [&_.text-zinc-900]:!text-zinc-400 [&_.text-zinc-700]:!text-zinc-400 [&_.text-zinc-600]:!text-zinc-400 [&_span]:!text-zinc-400'
       )}
+      style={CSV_IMPORT_REVIEW_QUEUE_GRID_STYLE}
     >
       <span
         aria-hidden
@@ -774,15 +793,14 @@ export function CsvImportReviewQueue({
       <div
         role="table"
         aria-label="CSV rows awaiting review"
-        className="w-full min-w-[1028px] overflow-visible bg-white pl-10"
+        className="w-full overflow-visible bg-white pl-10"
+        style={{ minWidth: `${CSV_IMPORT_REVIEW_QUEUE_MIN_WIDTH_REM}rem` }}
         data-csv-review-queue
       >
         <div
           role="row"
-          className={cn(
-            'grid items-center gap-2 py-3 text-[11px] font-medium text-zinc-500',
-            CSV_IMPORT_REVIEW_QUEUE_GRID
-          )}
+          className="grid items-center gap-2 py-3 text-[11px] font-medium text-zinc-500"
+          style={CSV_IMPORT_REVIEW_QUEUE_GRID_STYLE}
         >
           <div role="columnheader" className="group/header relative">
             <CategorySelectionCheckbox
