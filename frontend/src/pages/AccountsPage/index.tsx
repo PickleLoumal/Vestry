@@ -13,6 +13,16 @@ import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { useCategoryMatrix, useQuantDeepscan } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
@@ -48,7 +58,12 @@ import {
   useListAccountsAccountsGet,
   useUpdateAccountAccountsAccountIdPut,
 } from '@/shared/api'
-import type { AccountCreateRequest, AccountResponse, AccountUpdateRequest } from '@/shared/api'
+import {
+  customFetch,
+  type AccountCreateRequest,
+  type AccountResponse,
+  type AccountUpdateRequest,
+} from '@/shared/api'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
   currencyAmountInputToWire,
@@ -56,10 +71,17 @@ import {
   currencyMinorUnits,
   formatCurrencyAmountForWire,
 } from '@/shared/currencyMoney'
-import { Cancel01Icon } from '@hugeicons/core-free-icons'
-import { Database01Icon, PlusSignIcon, WalletCardsIcon } from '@hugeicons/core-free-icons'
+import {
+  Archive03Icon,
+  ArchiveRestoreIcon,
+  Cancel01Icon,
+  Database01Icon,
+  Delete02Icon,
+  PlusSignIcon,
+  WalletCardsIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
@@ -168,6 +190,10 @@ export function AccountsPage() {
   const queryClient = useQueryClient()
   const [accountModal, setAccountModal] = useState<'create' | AccountResponse | null>(null)
   const [selectedCell, setSelectedCell] = useState<SelectedMatrixCell | null>(null)
+  const [archivedOpen, setArchivedOpen] = useState(false)
+  const [archivedPendingId, setArchivedPendingId] = useState<string | null>(null)
+  const [archivedDeleteAccount, setArchivedDeleteAccount] = useState<AccountResponse | null>(null)
+  const [archivedError, setArchivedError] = useState<string | null>(null)
 
   const {
     currency: reportingCurrency,
@@ -178,6 +204,13 @@ export function AccountsPage() {
   const { data: accountsRes } = useListAccountsAccountsGet()
   const accounts: AccountResponse[] =
     accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
+  const archivedAccountsQuery = useQuery({
+    queryKey: ['accounts', 'archived'],
+    queryFn: () =>
+      customFetch<{ data: AccountResponse[]; count: number }>('/accounts/?archived=true'),
+    enabled: archivedOpen,
+  })
+  const archivedAccounts = archivedAccountsQuery.data?.data ?? []
 
   const { data: quantReport } = useQuantDeepscan({
     cashFlowMonths: ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS,
@@ -192,6 +225,44 @@ export function AccountsPage() {
   const createLedger = useCreateLedgerLedgersPost()
   const createAccount = useCreateAccountAccountsPost()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
+
+  async function restoreArchivedAccount(account: AccountResponse) {
+    setArchivedError(null)
+    setArchivedPendingId(account.id)
+    try {
+      await customFetch(`/accounts/${account.id}/restore`, { method: 'POST' })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['/accounts/'] }),
+        queryClient.invalidateQueries({ queryKey: ['accounts', 'archived'] }),
+      ])
+    } catch (error) {
+      setArchivedError(error instanceof Error ? error.message : 'Failed to restore account.')
+    } finally {
+      setArchivedPendingId(null)
+    }
+  }
+
+  async function permanentlyDeleteArchivedAccount() {
+    if (!archivedDeleteAccount) return
+    setArchivedError(null)
+    setArchivedPendingId(archivedDeleteAccount.id)
+    try {
+      await customFetch(`/accounts/${archivedDeleteAccount.id}`, { method: 'DELETE' })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['/accounts/'] }),
+        queryClient.invalidateQueries({ queryKey: ['accounts', 'archived'] }),
+      ])
+      setArchivedDeleteAccount(null)
+    } catch (error) {
+      setArchivedError(
+        error instanceof Error
+          ? error.message
+          : 'This account still has active financial history or dependencies.'
+      )
+    } finally {
+      setArchivedPendingId(null)
+    }
+  }
 
   const handleInitializeSystem = async () => {
     try {
@@ -243,10 +314,24 @@ export function AccountsPage() {
               Initialize system
             </Button>
           ) : (
-            <Button type="button" size="sm" onClick={() => setAccountModal('create')}>
-              <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
-              New account
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setArchivedError(null)
+                  setArchivedOpen(true)
+                }}
+              >
+                <HugeiconsIcon icon={Archive03Icon} size={14} strokeWidth={1.7} aria-hidden />
+                Archived
+              </Button>
+              <Button type="button" size="sm" onClick={() => setAccountModal('create')}>
+                <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+                New account
+              </Button>
+            </>
           )
         }
       />
@@ -382,6 +467,155 @@ export function AccountsPage() {
           )}
         </main>
       </div>
+
+      <Dialog
+        open={archivedOpen}
+        onOpenChange={(next) => {
+          if (archivedPendingId) return
+          setArchivedOpen(next)
+          if (!next) setArchivedError(null)
+        }}
+      >
+        <DialogContent
+          className="w-[calc(100%-2rem)] max-w-[560px] gap-0 overflow-hidden p-0"
+          overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
+        >
+          <DialogHeader className="space-y-1.5 px-5 pb-4 pt-5 text-left">
+            <DialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-zinc-950">
+              Archived accounts
+            </DialogTitle>
+            <DialogDescription className="text-[13px] leading-5 text-zinc-500">
+              Archived accounts stay out of balances and account pickers until restored.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[420px] overflow-y-auto border-y border-zinc-100 px-5">
+            {archivedAccountsQuery.isLoading ? (
+              <p className="py-8 text-center text-sm text-zinc-400">Loading…</p>
+            ) : archivedAccountsQuery.isError ? (
+              <p role="alert" className="py-8 text-center text-sm text-red-600">
+                Archived accounts could not be loaded.
+              </p>
+            ) : archivedAccounts.length === 0 ? (
+              <div className="flex min-h-40 flex-col items-center justify-center text-center">
+                <HugeiconsIcon
+                  icon={Archive03Icon}
+                  size={22}
+                  strokeWidth={1.5}
+                  className="mb-2 text-zinc-300"
+                  aria-hidden
+                />
+                <p className="text-sm font-medium text-zinc-700">No archived accounts</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-zinc-100">
+                {archivedAccounts.map((account) => {
+                  const pending = archivedPendingId === account.id
+                  return (
+                    <li
+                      key={account.id}
+                      className="flex min-h-[64px] items-center justify-between gap-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-zinc-800">{account.name}</p>
+                        <p className="mt-0.5 text-xs text-zinc-400">{account.currency_code}</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() => void restoreArchivedAccount(account)}
+                        >
+                          <HugeiconsIcon
+                            icon={ArchiveRestoreIcon}
+                            size={14}
+                            strokeWidth={1.6}
+                            aria-hidden
+                          />
+                          Restore
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-zinc-400 hover:text-red-600"
+                          aria-label={`Delete ${account.name} permanently`}
+                          disabled={pending}
+                          onClick={() => setArchivedDeleteAccount(account)}
+                        >
+                          <HugeiconsIcon
+                            icon={Delete02Icon}
+                            size={14}
+                            strokeWidth={1.6}
+                            aria-hidden
+                          />
+                        </Button>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+          {archivedError ? (
+            <p role="alert" className="px-5 pt-3 text-[12px] leading-5 text-red-600">
+              {archivedError}
+            </p>
+          ) : null}
+          <DialogFooter className="px-5 py-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={archivedPendingId !== null}
+              onClick={() => setArchivedOpen(false)}
+            >
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={archivedDeleteAccount !== null}
+        onOpenChange={(next) => {
+          if (!next && !archivedPendingId) setArchivedDeleteAccount(null)
+        }}
+      >
+        <AlertDialogContent className="w-[min(92vw,440px)] max-w-none gap-0 rounded-[18px] p-0">
+          <AlertDialogHeader className="space-y-1.5 px-5 pb-3 pt-5 text-left">
+            <AlertDialogTitle className="text-[14px] font-medium text-zinc-950">
+              Delete archived account?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-[13px] leading-5 text-zinc-500">
+              {archivedDeleteAccount?.name} will be permanently removed. Posted history and active
+              dependencies will still block deletion.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-row justify-end gap-2 border-t border-zinc-100 px-5 py-3 sm:space-x-0">
+            <AlertDialogCancel asChild>
+              <Button type="button" variant="outline" size="sm" disabled={!!archivedPendingId}>
+                Cancel
+              </Button>
+            </AlertDialogCancel>
+            <AlertDialogAction asChild>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={!!archivedPendingId}
+                onClick={(event) => {
+                  event.preventDefault()
+                  void permanentlyDeleteArchivedAccount()
+                }}
+              >
+                Delete permanently
+              </Button>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog
         open={dialogOpen}

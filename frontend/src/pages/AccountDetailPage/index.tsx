@@ -1,4 +1,5 @@
 import {
+  Archive03Icon,
   Cancel01Icon,
   CheckmarkCircle02Icon,
   CreditCardIcon,
@@ -9,10 +10,7 @@ import {
   MinusPlus02Icon,
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
-import {
-  ArrowDown01Icon,
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
+import { ArrowDown01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDownIcon } from '@radix-ui/react-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -1081,6 +1079,7 @@ export function AccountDetailPage() {
   const [reconcileError, setReconcileError] = useState<string | null>(null)
   const [settingsEditOpen, setSettingsEditOpen] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
+  const [archiveBusy, setArchiveBusy] = useState(false)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -1513,9 +1512,7 @@ export function AccountDetailPage() {
       const updatePayload: AccountSettingsUpdatePayload = {
         name: metadataAccountName.trim(),
         ...(nextAccountType !== account.type ? { account_type: nextAccountType } : {}),
-        ...(settingsCurrency !== account.currency_code
-          ? { currency_code: settingsCurrency }
-          : {}),
+        ...(settingsCurrency !== account.currency_code ? { currency_code: settingsCurrency } : {}),
         card_network: metadataCardNetwork,
         card_last4: metadataCardLast4.trim() || null,
         credit_card:
@@ -1523,9 +1520,7 @@ export function AccountDetailPage() {
             ? {
                 // Issuer is no longer editable; preserve existing so card-face
                 // brand matching is not cleared on save.
-                ...(account.credit_card?.issuer
-                  ? { issuer: account.credit_card.issuer }
-                  : {}),
+                ...(account.credit_card?.issuer ? { issuer: account.credit_card.issuer } : {}),
                 credit_limit: creditLimitAmount,
                 statement_day: parseOptionalNumber(metadataStatementDay),
                 payment_due_day: parseOptionalNumber(metadataPaymentDueDay),
@@ -1571,6 +1566,24 @@ export function AccountDetailPage() {
         return
       }
       setDeleteError(error instanceof Error ? error.message : 'Failed to delete account.')
+    }
+  }
+
+  async function submitAccountArchive() {
+    if (!account || archiveBusy) return
+    setSettingsError(null)
+    setArchiveBusy(true)
+    try {
+      await customFetch(`/accounts/${account.id}/archive`, { method: 'POST' })
+      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await invalidateLedgerDerivedQueries(queryClient)
+      toast.success('Account archived.', { description: account.name })
+      setSettingsEditOpen(false)
+      navigate('/accounts', { replace: true })
+    } catch (error) {
+      setSettingsError(error instanceof Error ? error.message : 'Failed to archive account.')
+    } finally {
+      setArchiveBusy(false)
     }
   }
 
@@ -1958,7 +1971,9 @@ export function AccountDetailPage() {
                 variant="outline"
                 size="sm"
                 aria-pressed={detailSidebarOpen}
-                aria-label={detailSidebarOpen ? 'Hide transaction details' : 'Show transaction details'}
+                aria-label={
+                  detailSidebarOpen ? 'Hide transaction details' : 'Show transaction details'
+                }
                 title={detailSidebarOpen ? 'Hide transaction details' : 'Show transaction details'}
                 onClick={() => {
                   if (detailSidebarOpen) {
@@ -2003,527 +2018,549 @@ export function AccountDetailPage() {
               </div>
             </div>
           ) : (
-          <div className="relative flex min-h-0 flex-1 flex-col xl:flex-row">
-            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {isCreditCard ? (
-            <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide pt-2">
-              {statementsLoading || transactionsLoading ? (
-                <div className="rounded-xl border border-zinc-200/60 bg-white p-8 text-center text-sm text-zinc-500">
-                  Loading statement activity...
-                </div>
-              ) : statementGroups.length === 0 ? (
-                <div className="rounded-xl border border-zinc-200/60 bg-white p-8 text-center text-sm text-zinc-500">
-                  No statement cycles found for this card.
-                </div>
-              ) : (
-                <div
-                  className="relative"
-                  style={
-                    {
-                      '--timeline-x': '12px',
-                      '--timeline-node-y': '18px',
-                    } as React.CSSProperties
-                  }
-                >
-                  {statementGroups.map(({ statement, credits, charges }, index) => {
-                    const statementDisplayStatus = resolveStatementDisplayStatus(
-                      statement,
-                      account.currency_code
-                    )
-                    const isLastStatement = index >= statementGroups.length - 1
-                    const segmentClassName = isLastStatement
-                      ? null
-                      : timelineSegmentClassName(statement.timeline_segment_state)
-                    const statementKey = statementKeyFor(statement)
-                    const statementTitle = formatStatementTitle(statement)
-                    const isStatementCollapsed = collapsedStatementKeys.has(statementKey)
-                    const showStatementDateRange = hoveredStatementKey === statementKey
-                    const segmentStyle = {
-                      bottom: 'calc(-1 * var(--timeline-node-y))',
-                    } as React.CSSProperties
-                    return (
-                      <section
-                        key={statementKey}
-                        className="grid grid-cols-[24px_minmax(0,1fr)] gap-2 bg-transparent"
+            <div className="relative flex min-h-0 flex-1 flex-col xl:flex-row">
+              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                {isCreditCard ? (
+                  <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide pt-2">
+                    {statementsLoading || transactionsLoading ? (
+                      <div className="rounded-xl border border-zinc-200/60 bg-white p-8 text-center text-sm text-zinc-500">
+                        Loading statement activity...
+                      </div>
+                    ) : statementGroups.length === 0 ? (
+                      <div className="rounded-xl border border-zinc-200/60 bg-white p-8 text-center text-sm text-zinc-500">
+                        No statement cycles found for this card.
+                      </div>
+                    ) : (
+                      <div
+                        className="relative"
+                        style={
+                          {
+                            '--timeline-x': '12px',
+                            '--timeline-node-y': '18px',
+                          } as React.CSSProperties
+                        }
                       >
-                        <div className="relative">
-                          {segmentClassName ? (
-                            <span
-                              aria-hidden
-                              className={cn(
-                                'absolute left-[var(--timeline-x)] top-[var(--timeline-node-y)] w-px -translate-x-1/2',
-                                segmentClassName
-                              )}
-                              style={segmentStyle}
-                            />
-                          ) : null}
-                          <div
-                            className="relative h-9 w-full"
-                            onMouseEnter={() => setHoveredStatementKey(statementKey)}
-                            onMouseLeave={() =>
-                              setHoveredStatementKey((current) =>
-                                current === statementKey ? null : current
-                              )
-                            }
-                            onFocus={() => setHoveredStatementKey(statementKey)}
-                            onBlur={() =>
-                              setHoveredStatementKey((current) =>
-                                current === statementKey ? null : current
-                              )
-                            }
-                          >
-                            <span
-                              className={cn(
-                                'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white',
-                                timelineNodeClassName(statement.timeline_node_state)
-                              )}
-                              aria-label={formatStatementDateRange(statement)}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="min-w-0 pb-5">
-                          {showStatementDateRange ? (
-                            <div className="flex h-9 items-center text-[13px] font-normal text-zinc-500 tabular-nums">
-                              {formatStatementDateRange(statement)}
-                            </div>
-                          ) : (
-                            <div className="flex h-9 items-center justify-between gap-3 overflow-visible px-0">
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <StatementStatusIcon
-                                    progressPercent={statement.payment_progress_paid_percent}
-                                    status={statement.status}
+                        {statementGroups.map(({ statement, credits, charges }, index) => {
+                          const statementDisplayStatus = resolveStatementDisplayStatus(
+                            statement,
+                            account.currency_code
+                          )
+                          const isLastStatement = index >= statementGroups.length - 1
+                          const segmentClassName = isLastStatement
+                            ? null
+                            : timelineSegmentClassName(statement.timeline_segment_state)
+                          const statementKey = statementKeyFor(statement)
+                          const statementTitle = formatStatementTitle(statement)
+                          const isStatementCollapsed = collapsedStatementKeys.has(statementKey)
+                          const showStatementDateRange = hoveredStatementKey === statementKey
+                          const segmentStyle = {
+                            bottom: 'calc(-1 * var(--timeline-node-y))',
+                          } as React.CSSProperties
+                          return (
+                            <section
+                              key={statementKey}
+                              className="grid grid-cols-[24px_minmax(0,1fr)] gap-2 bg-transparent"
+                            >
+                              <div className="relative">
+                                {segmentClassName ? (
+                                  <span
+                                    aria-hidden
+                                    className={cn(
+                                      'absolute left-[var(--timeline-x)] top-[var(--timeline-node-y)] w-px -translate-x-1/2',
+                                      segmentClassName
+                                    )}
+                                    style={segmentStyle}
                                   />
-                                  <h3 className="text-[14px] font-normal tracking-tight text-zinc-900">
-                                    {statementTitle}
-                                  </h3>
-                                  <span className="whitespace-nowrap text-[13px] text-zinc-500 tabular-nums">
-                                    {formatStatementDueDate(statement)}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    className="inline-flex size-5 shrink-0 items-center justify-center text-zinc-400 outline-none transition-colors hover:text-zinc-900 focus-visible:text-zinc-900"
-                                    aria-label={
-                                      isStatementCollapsed
-                                        ? `Expand ${statementTitle}`
-                                        : `Collapse ${statementTitle}`
-                                    }
-                                    aria-expanded={!isStatementCollapsed}
-                                    onClick={() => toggleStatementCollapsed(statementKey)}
-                                  >
-                                    <HugeiconsIcon
-                                      icon={ArrowRight01Icon}
-                                      size={14}
-                                      strokeWidth={1.8}
-                                      className={cn(
-                                        'transition-transform duration-150',
-                                        !isStatementCollapsed && 'rotate-90'
-                                      )}
-                                      aria-hidden
-                                    />
-                                  </button>
+                                ) : null}
+                                <div
+                                  className="relative h-9 w-full"
+                                  onMouseEnter={() => setHoveredStatementKey(statementKey)}
+                                  onMouseLeave={() =>
+                                    setHoveredStatementKey((current) =>
+                                      current === statementKey ? null : current
+                                    )
+                                  }
+                                  onFocus={() => setHoveredStatementKey(statementKey)}
+                                  onBlur={() =>
+                                    setHoveredStatementKey((current) =>
+                                      current === statementKey ? null : current
+                                    )
+                                  }
+                                >
+                                  <span
+                                    className={cn(
+                                      'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white',
+                                      timelineNodeClassName(statement.timeline_node_state)
+                                    )}
+                                    aria-label={formatStatementDateRange(statement)}
+                                  />
                                 </div>
                               </div>
-                              <div className="flex items-center justify-end gap-4 text-[13px] sm:min-w-[560px]">
-                                <span
-                                  className={cn(
-                                    'rounded px-1.5 py-0.5 text-[12px] font-normal capitalize leading-none',
-                                    statementStatusBadgeClassName(statementDisplayStatus)
-                                  )}
-                                >
-                                  {statementDisplayStatus}
-                                </span>
-                                <span className="flex items-center gap-1.5 whitespace-nowrap text-zinc-600">
-                                  <PaymentProgressRing
-                                    kind={statement.payment_progress_kind}
-                                    paidPercent={statement.payment_progress_paid_percent}
-                                    overpaidPercent={statement.payment_progress_overpaid_percent}
-                                    state={statement.timeline_node_state}
-                                  />
-                                  <span className="tabular-nums">
-                                    {statement.payment_progress_label}
-                                  </span>
-                                </span>
-                                <span className="whitespace-nowrap tabular-nums text-zinc-700">
-                                  <MoneyParts
-                                    amount={statement.paid_amount}
-                                    currency={account.currency_code}
-                                    options={currencyMoneyOptions(account.currency_code)}
-                                  />{' '}
-                                  paid
-                                </span>
-                                <div className="group relative flex justify-end whitespace-nowrap">
-                                  <button
-                                    type="button"
-                                    className="text-sm text-zinc-900 tabular-nums outline-none"
-                                  >
-                                    <span
-                                      className={cn(
-                                        'inline rounded-sm font-medium underline underline-offset-2 transition-colors',
-                                        dueAmountUnderlineClassName(statement.timeline_node_state)
-                                      )}
-                                    >
-                                      <MoneyParts
-                                        amount={statement.statement_balance}
-                                        currency={account.currency_code}
-                                        options={currencyMoneyOptions(account.currency_code)}
-                                      />
-                                    </span>{' '}
-                                    <span className="font-normal">due</span>
-                                  </button>
-                                  <dl className="pointer-events-auto absolute right-0 top-full z-20 mt-2 hidden w-[340px] flex-col gap-1 rounded-md border border-zinc-200 bg-white px-3 py-2 text-xs tabular-nums shadow-lg group-hover:flex group-focus-within:flex">
-                                    <div className="flex items-center justify-between gap-4 text-zinc-500">
-                                      <dt>Previous balance</dt>
-                                      <dd className="text-zinc-700">
-                                        <MoneyParts
-                                          amount={statement.previous_balance}
-                                          currency={account.currency_code}
-                                          options={currencyMoneyOptions(account.currency_code)}
+
+                              <div className="min-w-0 pb-5">
+                                {showStatementDateRange ? (
+                                  <div className="flex h-9 items-center text-[13px] font-normal text-zinc-500 tabular-nums">
+                                    {formatStatementDateRange(statement)}
+                                  </div>
+                                ) : (
+                                  <div className="flex h-9 items-center justify-between gap-3 overflow-visible px-0">
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <StatementStatusIcon
+                                          progressPercent={statement.payment_progress_paid_percent}
+                                          status={statement.status}
                                         />
-                                      </dd>
+                                        <h3 className="text-[14px] font-normal tracking-tight text-zinc-900">
+                                          {statementTitle}
+                                        </h3>
+                                        <span className="whitespace-nowrap text-[13px] text-zinc-500 tabular-nums">
+                                          {formatStatementDueDate(statement)}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="inline-flex size-5 shrink-0 items-center justify-center text-zinc-400 outline-none transition-colors hover:text-zinc-900 focus-visible:text-zinc-900"
+                                          aria-label={
+                                            isStatementCollapsed
+                                              ? `Expand ${statementTitle}`
+                                              : `Collapse ${statementTitle}`
+                                          }
+                                          aria-expanded={!isStatementCollapsed}
+                                          onClick={() => toggleStatementCollapsed(statementKey)}
+                                        >
+                                          <HugeiconsIcon
+                                            icon={ArrowRight01Icon}
+                                            size={14}
+                                            strokeWidth={1.8}
+                                            className={cn(
+                                              'transition-transform duration-150',
+                                              !isStatementCollapsed && 'rotate-90'
+                                            )}
+                                            aria-hidden
+                                          />
+                                        </button>
+                                      </div>
                                     </div>
-                                    <div className="flex items-center justify-between gap-4 text-zinc-500">
-                                      <dt>
-                                        <span className="mr-1 text-zinc-400">+</span>This cycle
-                                        spend
-                                      </dt>
-                                      <dd className="text-zinc-700">
-                                        <MoneyParts
-                                          amount={statement.new_charges}
-                                          currency={account.currency_code}
-                                          options={currencyMoneyOptions(account.currency_code)}
+                                    <div className="flex items-center justify-end gap-4 text-[13px] sm:min-w-[560px]">
+                                      <span
+                                        className={cn(
+                                          'rounded px-1.5 py-0.5 text-[12px] font-normal capitalize leading-none',
+                                          statementStatusBadgeClassName(statementDisplayStatus)
+                                        )}
+                                      >
+                                        {statementDisplayStatus}
+                                      </span>
+                                      <span className="flex items-center gap-1.5 whitespace-nowrap text-zinc-600">
+                                        <PaymentProgressRing
+                                          kind={statement.payment_progress_kind}
+                                          paidPercent={statement.payment_progress_paid_percent}
+                                          overpaidPercent={
+                                            statement.payment_progress_overpaid_percent
+                                          }
+                                          state={statement.timeline_node_state}
                                         />
-                                      </dd>
-                                    </div>
-                                    <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1 text-zinc-600">
-                                      <dt>
-                                        <span className="mr-1 text-zinc-400">=</span>Statement owed
-                                      </dt>
-                                      <dd className="font-normal text-zinc-900">
-                                        <MoneyParts
-                                          amount={statement.statement_balance}
-                                          currency={account.currency_code}
-                                          options={currencyMoneyOptions(account.currency_code)}
-                                        />
-                                      </dd>
-                                    </div>
-                                    <div className="flex items-center justify-between gap-4 text-zinc-500">
-                                      <dt>
-                                        <span className="mr-1 text-zinc-400">-</span>Paid
-                                      </dt>
-                                      <dd className="text-zinc-700">
+                                        <span className="tabular-nums">
+                                          {statement.payment_progress_label}
+                                        </span>
+                                      </span>
+                                      <span className="whitespace-nowrap tabular-nums text-zinc-700">
                                         <MoneyParts
                                           amount={statement.paid_amount}
                                           currency={account.currency_code}
                                           options={currencyMoneyOptions(account.currency_code)}
-                                        />
-                                      </dd>
-                                    </div>
-                                    {(() => {
-                                      const carry = statementCarryForward(
-                                        statement,
-                                        account.currency_code
-                                      )
-                                      const label =
-                                        carry.kind === 'overpaid'
-                                          ? 'Overpaid credit'
-                                          : carry.kind === 'owing'
-                                            ? 'Carried debt'
-                                            : 'Settled'
-                                      const carryBusy =
-                                        carryForwardBusyStatementId === statement.id &&
-                                        carryForwardBusy
-                                      return (
-                                        <>
-                                          <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1">
-                                            <dt className="font-normal text-zinc-600">
-                                              {statement.carry_forward_disabled
-                                                ? `Would carry · ${label}`
-                                                : `Carry forward · ${label}`}
-                                            </dt>
-                                            <dd className="font-normal text-zinc-900">
+                                        />{' '}
+                                        paid
+                                      </span>
+                                      <div className="group relative flex justify-end whitespace-nowrap">
+                                        <button
+                                          type="button"
+                                          className="text-sm text-zinc-900 tabular-nums outline-none"
+                                        >
+                                          <span
+                                            className={cn(
+                                              'inline rounded-sm font-medium underline underline-offset-2 transition-colors',
+                                              dueAmountUnderlineClassName(
+                                                statement.timeline_node_state
+                                              )
+                                            )}
+                                          >
+                                            <MoneyParts
+                                              amount={statement.statement_balance}
+                                              currency={account.currency_code}
+                                              options={currencyMoneyOptions(account.currency_code)}
+                                            />
+                                          </span>{' '}
+                                          <span className="font-normal">due</span>
+                                        </button>
+                                        <dl className="pointer-events-auto absolute right-0 top-full z-20 mt-2 hidden w-[340px] flex-col gap-1 rounded-md border border-zinc-200 bg-white px-3 py-2 text-xs tabular-nums shadow-lg group-hover:flex group-focus-within:flex">
+                                          <div className="flex items-center justify-between gap-4 text-zinc-500">
+                                            <dt>Previous balance</dt>
+                                            <dd className="text-zinc-700">
                                               <MoneyParts
-                                                amount={carry.magnitude}
+                                                amount={statement.previous_balance}
                                                 currency={account.currency_code}
-                                                sign={
-                                                  carry.kind === 'settled'
-                                                    ? ''
-                                                    : carry.kind === 'overpaid'
-                                                      ? '+'
-                                                      : '−'
-                                                }
                                                 options={currencyMoneyOptions(
                                                   account.currency_code
                                                 )}
                                               />
                                             </dd>
                                           </div>
-                                          {statement.carry_forward_disabled ? (
-                                            <div className="flex flex-col gap-1 border-t border-zinc-200/70 pt-1">
-                                              <div className="flex items-center justify-between gap-4">
-                                                <dt className="font-normal text-zinc-600">
-                                                  Carry forward
-                                                </dt>
-                                                <dd className="font-normal text-zinc-900">
-                                                  Disabled
-                                                </dd>
-                                              </div>
-                                              {statement.carry_forward_note ? (
-                                                <div className="text-[11px] leading-4 text-zinc-500">
-                                                  {statement.carry_forward_note}
-                                                </div>
-                                              ) : null}
-                                              <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="sm"
-                                                className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
-                                                disabled={carryBusy || !statement.id}
-                                                onClick={() =>
-                                                  void updateStatementCarryForward(
-                                                    statement,
-                                                    false,
-                                                    null
-                                                  )
-                                                }
-                                              >
-                                                {carryBusy
-                                                  ? 'Restoring...'
-                                                  : 'Restore carry forward'}
-                                              </Button>
-                                            </div>
-                                          ) : carry.kind !== 'settled' ? (
-                                            <div className="border-t border-zinc-200/70 pt-1">
-                                              <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="sm"
-                                                className="h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
-                                                disabled={carryBusy || !statement.id}
-                                                onClick={() => {
-                                                  setCarryForwardDialogStatement(statement)
-                                                  setCarryForwardNote('')
-                                                  setCarryForwardError(null)
-                                                }}
-                                              >
-                                                Disable carry forward
-                                              </Button>
-                                            </div>
-                                          ) : null}
-                                        </>
-                                      )
-                                    })()}
-                                    {(() => {
-                                      const manualCloseBusy =
-                                        manualCloseBusyStatementId === statement.id
-                                      return statement.manually_closed ? (
-                                        <div className="flex flex-col gap-1 border-t border-zinc-200/70 pt-1">
-                                          <div className="flex items-center justify-between gap-4">
-                                            <dt className="font-normal text-zinc-600">
-                                              Statement closed
+                                          <div className="flex items-center justify-between gap-4 text-zinc-500">
+                                            <dt>
+                                              <span className="mr-1 text-zinc-400">+</span>This
+                                              cycle spend
                                             </dt>
-                                            <dd className="font-normal text-zinc-900">
-                                              {statement.manual_close_date
-                                                ? formatTimelineDateLabel(
-                                                    statement.manual_close_date
-                                                  )
-                                                : 'Manual'}
+                                            <dd className="text-zinc-700">
+                                              <MoneyParts
+                                                amount={statement.new_charges}
+                                                currency={account.currency_code}
+                                                options={currencyMoneyOptions(
+                                                  account.currency_code
+                                                )}
+                                              />
                                             </dd>
                                           </div>
-                                          {statement.manual_close_actionable ? (
-                                            <Button
-                                              type="button"
-                                              variant="ghost"
-                                              size="sm"
-                                              className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
-                                              disabled={manualCloseBusy || !statement.id}
-                                              onClick={() =>
-                                                void updateStatementManualClose(statement, false)
-                                              }
-                                            >
-                                              {manualCloseBusy
-                                                ? 'Reopening...'
-                                                : 'Reopen statement'}
-                                            </Button>
+                                          <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1 text-zinc-600">
+                                            <dt>
+                                              <span className="mr-1 text-zinc-400">=</span>Statement
+                                              owed
+                                            </dt>
+                                            <dd className="font-normal text-zinc-900">
+                                              <MoneyParts
+                                                amount={statement.statement_balance}
+                                                currency={account.currency_code}
+                                                options={currencyMoneyOptions(
+                                                  account.currency_code
+                                                )}
+                                              />
+                                            </dd>
+                                          </div>
+                                          <div className="flex items-center justify-between gap-4 text-zinc-500">
+                                            <dt>
+                                              <span className="mr-1 text-zinc-400">-</span>Paid
+                                            </dt>
+                                            <dd className="text-zinc-700">
+                                              <MoneyParts
+                                                amount={statement.paid_amount}
+                                                currency={account.currency_code}
+                                                options={currencyMoneyOptions(
+                                                  account.currency_code
+                                                )}
+                                              />
+                                            </dd>
+                                          </div>
+                                          {(() => {
+                                            const carry = statementCarryForward(
+                                              statement,
+                                              account.currency_code
+                                            )
+                                            const label =
+                                              carry.kind === 'overpaid'
+                                                ? 'Overpaid credit'
+                                                : carry.kind === 'owing'
+                                                  ? 'Carried debt'
+                                                  : 'Settled'
+                                            const carryBusy =
+                                              carryForwardBusyStatementId === statement.id &&
+                                              carryForwardBusy
+                                            return (
+                                              <>
+                                                <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1">
+                                                  <dt className="font-normal text-zinc-600">
+                                                    {statement.carry_forward_disabled
+                                                      ? `Would carry · ${label}`
+                                                      : `Carry forward · ${label}`}
+                                                  </dt>
+                                                  <dd className="font-normal text-zinc-900">
+                                                    <MoneyParts
+                                                      amount={carry.magnitude}
+                                                      currency={account.currency_code}
+                                                      sign={
+                                                        carry.kind === 'settled'
+                                                          ? ''
+                                                          : carry.kind === 'overpaid'
+                                                            ? '+'
+                                                            : '−'
+                                                      }
+                                                      options={currencyMoneyOptions(
+                                                        account.currency_code
+                                                      )}
+                                                    />
+                                                  </dd>
+                                                </div>
+                                                {statement.carry_forward_disabled ? (
+                                                  <div className="flex flex-col gap-1 border-t border-zinc-200/70 pt-1">
+                                                    <div className="flex items-center justify-between gap-4">
+                                                      <dt className="font-normal text-zinc-600">
+                                                        Carry forward
+                                                      </dt>
+                                                      <dd className="font-normal text-zinc-900">
+                                                        Disabled
+                                                      </dd>
+                                                    </div>
+                                                    {statement.carry_forward_note ? (
+                                                      <div className="text-[11px] leading-4 text-zinc-500">
+                                                        {statement.carry_forward_note}
+                                                      </div>
+                                                    ) : null}
+                                                    <Button
+                                                      type="button"
+                                                      variant="ghost"
+                                                      size="sm"
+                                                      className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
+                                                      disabled={carryBusy || !statement.id}
+                                                      onClick={() =>
+                                                        void updateStatementCarryForward(
+                                                          statement,
+                                                          false,
+                                                          null
+                                                        )
+                                                      }
+                                                    >
+                                                      {carryBusy
+                                                        ? 'Restoring...'
+                                                        : 'Restore carry forward'}
+                                                    </Button>
+                                                  </div>
+                                                ) : carry.kind !== 'settled' ? (
+                                                  <div className="border-t border-zinc-200/70 pt-1">
+                                                    <Button
+                                                      type="button"
+                                                      variant="ghost"
+                                                      size="sm"
+                                                      className="h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
+                                                      disabled={carryBusy || !statement.id}
+                                                      onClick={() => {
+                                                        setCarryForwardDialogStatement(statement)
+                                                        setCarryForwardNote('')
+                                                        setCarryForwardError(null)
+                                                      }}
+                                                    >
+                                                      Disable carry forward
+                                                    </Button>
+                                                  </div>
+                                                ) : null}
+                                              </>
+                                            )
+                                          })()}
+                                          {(() => {
+                                            const manualCloseBusy =
+                                              manualCloseBusyStatementId === statement.id
+                                            return statement.manually_closed ? (
+                                              <div className="flex flex-col gap-1 border-t border-zinc-200/70 pt-1">
+                                                <div className="flex items-center justify-between gap-4">
+                                                  <dt className="font-normal text-zinc-600">
+                                                    Statement closed
+                                                  </dt>
+                                                  <dd className="font-normal text-zinc-900">
+                                                    {statement.manual_close_date
+                                                      ? formatTimelineDateLabel(
+                                                          statement.manual_close_date
+                                                        )
+                                                      : 'Manual'}
+                                                  </dd>
+                                                </div>
+                                                {statement.manual_close_actionable ? (
+                                                  <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
+                                                    disabled={manualCloseBusy || !statement.id}
+                                                    onClick={() =>
+                                                      void updateStatementManualClose(
+                                                        statement,
+                                                        false
+                                                      )
+                                                    }
+                                                  >
+                                                    {manualCloseBusy
+                                                      ? 'Reopening...'
+                                                      : 'Reopen statement'}
+                                                  </Button>
+                                                ) : null}
+                                              </div>
+                                            ) : statement.manual_close_actionable ? (
+                                              <div className="border-t border-zinc-200/70 pt-1">
+                                                <Button
+                                                  type="button"
+                                                  variant="ghost"
+                                                  size="sm"
+                                                  className="h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
+                                                  disabled={manualCloseBusy || !statement.id}
+                                                  onClick={() =>
+                                                    void updateStatementManualClose(statement, true)
+                                                  }
+                                                >
+                                                  {manualCloseBusy
+                                                    ? 'Closing...'
+                                                    : 'Close statement'}
+                                                </Button>
+                                              </div>
+                                            ) : null
+                                          })()}
+                                          {manualCloseError?.statementId === statement.id ? (
+                                            <div className="border-t border-zinc-200/70 pt-1 text-[11px] leading-4 text-red-600">
+                                              {manualCloseError.message}
+                                            </div>
                                           ) : null}
-                                        </div>
-                                      ) : statement.manual_close_actionable ? (
-                                        <div className="border-t border-zinc-200/70 pt-1">
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
-                                            disabled={manualCloseBusy || !statement.id}
-                                            onClick={() =>
-                                              void updateStatementManualClose(statement, true)
-                                            }
-                                          >
-                                            {manualCloseBusy ? 'Closing...' : 'Close statement'}
-                                          </Button>
-                                        </div>
-                                      ) : null
-                                    })()}
-                                    {manualCloseError?.statementId === statement.id ? (
-                                      <div className="border-t border-zinc-200/70 pt-1 text-[11px] leading-4 text-red-600">
-                                        {manualCloseError.message}
+                                        </dl>
                                       </div>
-                                    ) : null}
-                                  </dl>
-                                </div>
-                                {statement.id &&
-                                statementRemainingDue(statement) > accountMoneyTolerance ? (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="size-7 p-0 text-zinc-500 shadow-none hover:text-zinc-900"
-                                    onClick={() => openPayDialog(statement)}
-                                    aria-label={
-                                      statement.is_open ? 'Pay current balance' : 'Pay statement'
-                                    }
-                                    title={
-                                      statement.is_open ? 'Pay current balance' : 'Pay statement'
-                                    }
-                                  >
-                                    <HugeiconsIcon
-                                      icon={CreditCardIcon}
-                                      size={14}
-                                      strokeWidth={1.8}
-                                      aria-hidden
-                                    />
-                                  </Button>
+                                      {statement.id &&
+                                      statementRemainingDue(statement) > accountMoneyTolerance ? (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          className="size-7 p-0 text-zinc-500 shadow-none hover:text-zinc-900"
+                                          onClick={() => openPayDialog(statement)}
+                                          aria-label={
+                                            statement.is_open
+                                              ? 'Pay current balance'
+                                              : 'Pay statement'
+                                          }
+                                          title={
+                                            statement.is_open
+                                              ? 'Pay current balance'
+                                              : 'Pay statement'
+                                          }
+                                        >
+                                          <HugeiconsIcon
+                                            icon={CreditCardIcon}
+                                            size={14}
+                                            strokeWidth={1.8}
+                                            aria-hidden
+                                          />
+                                        </Button>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                )}
+                                {!isStatementCollapsed ? (
+                                  credits.length === 0 && charges.length === 0 ? (
+                                    <div className="px-5 py-8 text-center text-[13px] text-zinc-400">
+                                      No activity in this cycle.
+                                    </div>
+                                  ) : (
+                                    <div className="flex flex-col">
+                                      <StatementActivityGroup
+                                        label="Payments & credits"
+                                        direction="in"
+                                        transactions={credits}
+                                        currencyCode={account.currency_code}
+                                        subtotalAmount={statement.payments_credits}
+                                        onEdit={activateTransaction}
+                                      />
+                                      <StatementActivityGroup
+                                        label="Charges"
+                                        direction="out"
+                                        transactions={charges}
+                                        currencyCode={account.currency_code}
+                                        subtotalAmount={statement.new_charges}
+                                        onEdit={activateTransaction}
+                                      />
+                                    </div>
+                                  )
                                 ) : null}
                               </div>
-                            </div>
-                          )}
-                          {!isStatementCollapsed ? (
-                            credits.length === 0 && charges.length === 0 ? (
-                              <div className="px-5 py-8 text-center text-[13px] text-zinc-400">
-                                No activity in this cycle.
-                              </div>
-                            ) : (
-                              <div className="flex flex-col">
-                                <StatementActivityGroup
-                                  label="Payments & credits"
-                                  direction="in"
-                                  transactions={credits}
-                                  currencyCode={account.currency_code}
-                                  subtotalAmount={statement.payments_credits}
-                                  onEdit={activateTransaction}
-                                />
-                                <StatementActivityGroup
-                                  label="Charges"
-                                  direction="out"
-                                  transactions={charges}
-                                  currencyCode={account.currency_code}
-                                  subtotalAmount={statement.new_charges}
-                                  onEdit={activateTransaction}
-                                />
-                              </div>
-                            )
-                          ) : null}
-                        </div>
-                      </section>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          ) : (
-            // Same bleed pattern as Categories, tighter gutters for account detail density.
-            <div className="scrollbar-hide -mx-10 h-full min-h-0 w-[calc(100%+5rem)] min-w-0 flex-1 overflow-auto px-10 pb-28 pt-1">
-              <TransactionActivityTable
-                transactions={paginatedTransactions}
-                activeTransactionId={activeTransaction?.id ?? null}
-                selectedIds={checkedTransactionIds}
-                accounts={accounts.map((item) => ({
-                  id: item.id,
-                  name: item.name,
-                  card_last4: item.card_last4,
-                  card_network: item.card_network,
-                  currency_code: item.currency_code,
-                  current_balance: item.current_balance,
-                }))}
-                loading={transactionsLoading}
-                onActivate={activateTransaction}
-                onToggleSelect={toggleCheckedTransaction}
-                onToggleSelectAll={toggleCheckedAllVisible}
-                buttonRefs={queueButtonRefs}
-                edgeBleed
-              />
-            </div>
-          )}
-
-          {!isCreditCard && accountTransactions.length > 0 ? (
-            <div
-              className="absolute bottom-6 left-0 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
-              data-account-pagination-pill
-            >
-              <p className="mr-1 flex items-baseline gap-3 whitespace-nowrap text-[12px] font-medium tabular-nums text-zinc-700">
-                <span>
-                  Page {page} of {totalPages}
-                </span>
-                <span className="text-zinc-400">
-                  {accountTransactions.length.toLocaleString()}{' '}
-                  {accountTransactions.length === 1 ? 'transaction' : 'transactions'}
-                </span>
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-                className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
-              >
-                Previous
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={page >= totalPages}
-                onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
-              >
-                Next
-              </Button>
-            </div>
-          ) : null}
-            </div>
-
-            <aside
-              aria-label="Selected transaction"
-              aria-hidden={!detailSidebarOpen}
-              inert={!detailSidebarOpen ? true : undefined}
-              className={cn(
-                'relative flex min-h-0 flex-col overflow-hidden border-t border-zinc-100 xl:shrink-0 xl:border-t-0',
-                reduceMotion
-                  ? 'transition-none'
-                  : 'transition-[width,min-height,max-height,flex-grow,flex-basis,border-color] duration-300 ease-in-out',
-                detailSidebarOpen
-                  ? 'min-h-[240px] flex-[1.1_1_0%] xl:w-[clamp(420px,35%,520px)] xl:min-h-0 xl:flex-none'
-                  : 'pointer-events-none min-h-0 max-h-0 flex-none border-transparent xl:max-h-none xl:w-0'
-              )}
-            >
-              <div className="flex min-h-0 min-w-[min(100%,clamp(420px,35%,520px))] flex-1 flex-col xl:min-w-[clamp(420px,35%,520px)]">
-                {activeTransaction ? (
-                  <AccountTransactionDetailSidebar
-                    transaction={activeTransaction}
-                    categoryOptions={categoriesQuery.data?.items ?? []}
-                    reduceMotion={reduceMotion}
-                  />
+                            </section>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
                 ) : (
-                  <TransactionReviewDetailEmpty
-                    title="No transaction selected"
-                    description="Select a row to review details."
-                  />
+                  // Same bleed pattern as Categories, tighter gutters for account detail density.
+                  <div className="scrollbar-hide -mx-10 h-full min-h-0 w-[calc(100%+5rem)] min-w-0 flex-1 overflow-auto px-10 pb-28 pt-1">
+                    <TransactionActivityTable
+                      transactions={paginatedTransactions}
+                      activeTransactionId={activeTransaction?.id ?? null}
+                      selectedIds={checkedTransactionIds}
+                      accounts={accounts.map((item) => ({
+                        id: item.id,
+                        name: item.name,
+                        card_last4: item.card_last4,
+                        card_network: item.card_network,
+                        currency_code: item.currency_code,
+                        current_balance: item.current_balance,
+                      }))}
+                      loading={transactionsLoading}
+                      onActivate={activateTransaction}
+                      onToggleSelect={toggleCheckedTransaction}
+                      onToggleSelectAll={toggleCheckedAllVisible}
+                      buttonRefs={queueButtonRefs}
+                      edgeBleed
+                    />
+                  </div>
                 )}
+
+                {!isCreditCard && accountTransactions.length > 0 ? (
+                  <div
+                    className="absolute bottom-6 left-0 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
+                    data-account-pagination-pill
+                  >
+                    <p className="mr-1 flex items-baseline gap-3 whitespace-nowrap text-[12px] font-medium tabular-nums text-zinc-700">
+                      <span>
+                        Page {page} of {totalPages}
+                      </span>
+                      <span className="text-zinc-400">
+                        {accountTransactions.length.toLocaleString()}{' '}
+                        {accountTransactions.length === 1 ? 'transaction' : 'transactions'}
+                      </span>
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={page <= 1}
+                      onClick={() => setPage((current) => Math.max(1, current - 1))}
+                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+                    >
+                      Next
+                    </Button>
+                  </div>
+                ) : null}
               </div>
-            </aside>
-          </div>
+
+              <aside
+                aria-label="Selected transaction"
+                aria-hidden={!detailSidebarOpen}
+                inert={!detailSidebarOpen ? true : undefined}
+                className={cn(
+                  'relative flex min-h-0 flex-col overflow-hidden border-t border-zinc-100 xl:shrink-0 xl:border-t-0',
+                  reduceMotion
+                    ? 'transition-none'
+                    : 'transition-[width,min-height,max-height,flex-grow,flex-basis,border-color] duration-300 ease-in-out',
+                  detailSidebarOpen
+                    ? 'min-h-[240px] flex-[1.1_1_0%] xl:w-[clamp(420px,35%,520px)] xl:min-h-0 xl:flex-none'
+                    : 'pointer-events-none min-h-0 max-h-0 flex-none border-transparent xl:max-h-none xl:w-0'
+                )}
+              >
+                <div className="flex min-h-0 min-w-[min(100%,clamp(420px,35%,520px))] flex-1 flex-col xl:min-w-[clamp(420px,35%,520px)]">
+                  {activeTransaction ? (
+                    <AccountTransactionDetailSidebar
+                      transaction={activeTransaction}
+                      categoryOptions={categoriesQuery.data?.items ?? []}
+                      reduceMotion={reduceMotion}
+                    />
+                  ) : (
+                    <TransactionReviewDetailEmpty
+                      title="No transaction selected"
+                      description="Select a row to review details."
+                    />
+                  )}
+                </div>
+              </aside>
+            </div>
           )}
 
           {statementToPay ? (
@@ -2710,7 +2747,10 @@ export function AccountDetailPage() {
                           id="account-detail-card-mode"
                           aria-label="Mode"
                           aria-expanded={cardModeMenuOpen}
-                          className={cn('flex w-full items-center', cardSetupSelectTriggerClassName)}
+                          className={cn(
+                            'flex w-full items-center',
+                            cardSetupSelectTriggerClassName
+                          )}
                         >
                           <span className="min-w-0 flex-1 truncate">
                             {CARD_MODE_OPTIONS.find((option) => option.value === cardMode)?.label ??
@@ -2909,280 +2949,282 @@ export function AccountDetailPage() {
 
                 {cardMode === 'credit_card' ? (
                   <TooltipProvider delayDuration={150}>
-                  <div className="flex flex-col gap-2">
-                    <h3 className="text-sm font-medium text-zinc-950">Billing profile</h3>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <div className="flex flex-col gap-2">
-                        <CardSetupFieldLabel htmlFor="account-detail-credit-limit">
-                          Credit limit
-                        </CardSetupFieldLabel>
-                        <Input
-                          id="account-detail-credit-limit"
-                          value={metadataCreditLimit}
-                          onChange={(e) => setMetadataCreditLimit(e.target.value)}
-                          placeholder="e.g. 50000"
-                          inputMode="decimal"
-                          min="0"
-                          step={currencyInputStep(metadataCurrencyCode || account.currency_code)}
-                          autoComplete="off"
-                          className={cn(cardSetupControlClassName, 'tabular-nums')}
-                        />
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        <CardSetupFieldLabel
-                          htmlFor="account-detail-statement-day"
-                          tip="Applies to future cycles only."
-                        >
-                          Statement day
-                        </CardSetupFieldLabel>
-                        <Input
-                          id="account-detail-statement-day"
-                          type="number"
-                          min={1}
-                          max={31}
-                          value={metadataStatementDay}
-                          onChange={(e) => setMetadataStatementDay(e.target.value)}
-                          placeholder="1-31"
-                          autoComplete="off"
-                          className={cardSetupControlClassName}
-                        />
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        <CardSetupFieldLabel
-                          htmlFor="account-detail-payment-due-day"
-                          tip="Next matching calendar day after close."
-                        >
-                          Payment due day
-                        </CardSetupFieldLabel>
-                        <Input
-                          id="account-detail-payment-due-day"
-                          type="number"
-                          min={1}
-                          max={31}
-                          value={metadataPaymentDueDay}
-                          onChange={(e) => setMetadataPaymentDueDay(e.target.value)}
-                          placeholder="1-31"
-                          autoComplete="off"
-                          className={cardSetupControlClassName}
-                        />
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        <CardSetupFieldLabel tip="Preference only — no bank transfer.">
-                          Payment plan preference
-                        </CardSetupFieldLabel>
-                        <Popover open={autopayMenuOpen} onOpenChange={setAutopayMenuOpen}>
-                          <PopoverTrigger asChild>
-                            <button
-                              type="button"
-                              id="account-detail-autopay"
-                              aria-label="Payment plan preference"
-                              aria-expanded={autopayMenuOpen}
-                              className={cn(
-                                'flex w-full items-center',
-                                cardSetupSelectTriggerClassName
-                              )}
-                            >
-                              <span className="min-w-0 flex-1 truncate">
-                                {AUTOPAY_MODE_OPTIONS.find(
-                                  (option) => option.value === metadataAutopayMode
-                                )?.label ?? 'Autopay'}
-                              </span>
-                              <HugeiconsIcon
-                                icon={ArrowDown01Icon}
-                                size={13}
-                                strokeWidth={1.7}
-                                className="shrink-0 text-zinc-400"
-                                aria-hidden
-                              />
-                            </button>
-                          </PopoverTrigger>
-                          <VestrySelectionMenuContent
-                            align="start"
-                            side="bottom"
-                            sideOffset={6}
-                            className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
-                          >
-                            {AUTOPAY_MODE_OPTIONS.map((option) => (
-                              <VestrySelectionMenuOption
-                                key={option.value}
-                                label={option.label}
-                                selected={option.value === metadataAutopayMode}
-                                onSelect={() => {
-                                  setMetadataAutopayMode(option.value)
-                                  setAutopayMenuOpen(false)
-                                }}
-                              />
-                            ))}
-                          </VestrySelectionMenuContent>
-                        </Popover>
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        <CardSetupFieldLabel tip="Falls back to full statement balance.">
-                          Minimum payment rule
-                        </CardSetupFieldLabel>
-                        <Popover
-                          open={minPaymentRuleMenuOpen}
-                          onOpenChange={setMinPaymentRuleMenuOpen}
-                        >
-                          <PopoverTrigger asChild>
-                            <button
-                              type="button"
-                              id="account-detail-minimum-rule"
-                              aria-label="Minimum payment rule"
-                              aria-expanded={minPaymentRuleMenuOpen}
-                              className={cn(
-                                'flex w-full items-center',
-                                cardSetupSelectTriggerClassName
-                              )}
-                            >
-                              <span className="min-w-0 flex-1 truncate">
-                                {MINIMUM_PAYMENT_RULE_OPTIONS.find(
-                                  (option) => option.value === metadataMinimumPaymentRule
-                                )?.label ?? 'Minimum payment rule'}
-                              </span>
-                              <HugeiconsIcon
-                                icon={ArrowDown01Icon}
-                                size={13}
-                                strokeWidth={1.7}
-                                className="shrink-0 text-zinc-400"
-                                aria-hidden
-                              />
-                            </button>
-                          </PopoverTrigger>
-                          <VestrySelectionMenuContent
-                            align="start"
-                            side="bottom"
-                            sideOffset={6}
-                            className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
-                          >
-                            {MINIMUM_PAYMENT_RULE_OPTIONS.map((option) => (
-                              <VestrySelectionMenuOption
-                                key={option.value}
-                                label={option.label}
-                                selected={option.value === metadataMinimumPaymentRule}
-                                onSelect={() => {
-                                  setMetadataMinimumPaymentRule(option.value)
-                                  setMinPaymentRuleMenuOpen(false)
-                                }}
-                              />
-                            ))}
-                          </VestrySelectionMenuContent>
-                        </Popover>
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        <CardSetupFieldLabel tip="Default source for repayments.">
-                          Default funding account
-                        </CardSetupFieldLabel>
-                        <Popover
-                          open={fundingAccountMenuOpen}
-                          onOpenChange={setFundingAccountMenuOpen}
-                        >
-                          <PopoverTrigger asChild>
-                            <button
-                              type="button"
-                              id="account-detail-default-funding"
-                              aria-label="Default funding account"
-                              aria-expanded={fundingAccountMenuOpen}
-                              className={cn(
-                                'flex w-full items-center gap-2',
-                                cardSetupSelectTriggerClassName
-                              )}
-                            >
-                              {selectedFundingAccount ? (
-                                <AccountNetworkMark
-                                  account={selectedFundingAccount}
-                                  iconSize={15}
-                                  className="size-4"
-                                />
-                              ) : (
-                                <HugeiconsIcon
-                                  icon={WalletCardsIcon}
-                                  size={15}
-                                  strokeWidth={1.7}
-                                  className="shrink-0 text-zinc-400"
-                                  aria-hidden
-                                />
-                              )}
-                              <span className="min-w-0 flex-1 truncate">
-                                {selectedFundingAccount?.name ?? 'No default'}
-                              </span>
-                              <HugeiconsIcon
-                                icon={ArrowDown01Icon}
-                                size={13}
-                                strokeWidth={1.7}
-                                className="shrink-0 text-zinc-400"
-                                aria-hidden
-                              />
-                            </button>
-                          </PopoverTrigger>
-                          <VestrySelectionMenuContent
-                            align="start"
-                            side="bottom"
-                            sideOffset={6}
-                            className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
-                          >
-                            <div className="relative flex max-h-72 flex-col">
-                              <div className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide">
-                                <VestrySelectionMenuOption
-                                  className="mx-0 w-full"
-                                  icon={
-                                    <HugeiconsIcon
-                                      icon={WalletCardsIcon}
-                                      size={15}
-                                      strokeWidth={1.7}
-                                      className="text-zinc-300"
-                                      aria-hidden
-                                    />
-                                  }
-                                  label="No default"
-                                  selected={metadataDefaultFundingAccountId === 'none'}
-                                  onSelect={() => {
-                                    setMetadataDefaultFundingAccountId('none')
-                                    setFundingAccountMenuOpen(false)
-                                  }}
-                                />
-                                {fundingAccounts.map((candidate) => (
-                                  <AccountVestrySelectionOption
-                                    key={candidate.id}
-                                    account={candidate}
-                                    className="mx-0 w-full"
-                                    selected={candidate.id === metadataDefaultFundingAccountId}
-                                    value={candidate.currency_code}
-                                    onSelect={() => {
-                                      setMetadataDefaultFundingAccountId(candidate.id)
-                                      setFundingAccountMenuOpen(false)
-                                    }}
-                                  />
-                                ))}
-                              </div>
-                            </div>
-                          </VestrySelectionMenuContent>
-                        </Popover>
-                      </div>
-                      {metadataMinimumPaymentRule === 'fixed_amount' ? (
-                        <div className="flex flex-col gap-2 sm:col-span-2">
-                          <Label
-                            htmlFor="account-detail-minimum-fixed-amount"
-                            className={workspaceFormLabelClassName}
-                          >
-                            Fixed minimum amount
-                          </Label>
+                    <div className="flex flex-col gap-2">
+                      <h3 className="text-sm font-medium text-zinc-950">Billing profile</h3>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div className="flex flex-col gap-2">
+                          <CardSetupFieldLabel htmlFor="account-detail-credit-limit">
+                            Credit limit
+                          </CardSetupFieldLabel>
                           <Input
-                            id="account-detail-minimum-fixed-amount"
-                            value={metadataMinimumPaymentFixedAmount}
-                            onChange={(e) => setMetadataMinimumPaymentFixedAmount(e.target.value)}
-                            placeholder="e.g. 500"
+                            id="account-detail-credit-limit"
+                            value={metadataCreditLimit}
+                            onChange={(e) => setMetadataCreditLimit(e.target.value)}
+                            placeholder="e.g. 50000"
                             inputMode="decimal"
-                            min={currencyInputStep(metadataCurrencyCode || account.currency_code)}
+                            min="0"
                             step={currencyInputStep(metadataCurrencyCode || account.currency_code)}
-                            required={metadataMinimumPaymentRule === 'fixed_amount'}
                             autoComplete="off"
                             className={cn(cardSetupControlClassName, 'tabular-nums')}
                           />
                         </div>
-                      ) : null}
+                        <div className="flex flex-col gap-2">
+                          <CardSetupFieldLabel
+                            htmlFor="account-detail-statement-day"
+                            tip="Applies to future cycles only."
+                          >
+                            Statement day
+                          </CardSetupFieldLabel>
+                          <Input
+                            id="account-detail-statement-day"
+                            type="number"
+                            min={1}
+                            max={31}
+                            value={metadataStatementDay}
+                            onChange={(e) => setMetadataStatementDay(e.target.value)}
+                            placeholder="1-31"
+                            autoComplete="off"
+                            className={cardSetupControlClassName}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          <CardSetupFieldLabel
+                            htmlFor="account-detail-payment-due-day"
+                            tip="Next matching calendar day after close."
+                          >
+                            Payment due day
+                          </CardSetupFieldLabel>
+                          <Input
+                            id="account-detail-payment-due-day"
+                            type="number"
+                            min={1}
+                            max={31}
+                            value={metadataPaymentDueDay}
+                            onChange={(e) => setMetadataPaymentDueDay(e.target.value)}
+                            placeholder="1-31"
+                            autoComplete="off"
+                            className={cardSetupControlClassName}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          <CardSetupFieldLabel tip="Preference only — no bank transfer.">
+                            Payment plan preference
+                          </CardSetupFieldLabel>
+                          <Popover open={autopayMenuOpen} onOpenChange={setAutopayMenuOpen}>
+                            <PopoverTrigger asChild>
+                              <button
+                                type="button"
+                                id="account-detail-autopay"
+                                aria-label="Payment plan preference"
+                                aria-expanded={autopayMenuOpen}
+                                className={cn(
+                                  'flex w-full items-center',
+                                  cardSetupSelectTriggerClassName
+                                )}
+                              >
+                                <span className="min-w-0 flex-1 truncate">
+                                  {AUTOPAY_MODE_OPTIONS.find(
+                                    (option) => option.value === metadataAutopayMode
+                                  )?.label ?? 'Autopay'}
+                                </span>
+                                <HugeiconsIcon
+                                  icon={ArrowDown01Icon}
+                                  size={13}
+                                  strokeWidth={1.7}
+                                  className="shrink-0 text-zinc-400"
+                                  aria-hidden
+                                />
+                              </button>
+                            </PopoverTrigger>
+                            <VestrySelectionMenuContent
+                              align="start"
+                              side="bottom"
+                              sideOffset={6}
+                              className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
+                            >
+                              {AUTOPAY_MODE_OPTIONS.map((option) => (
+                                <VestrySelectionMenuOption
+                                  key={option.value}
+                                  label={option.label}
+                                  selected={option.value === metadataAutopayMode}
+                                  onSelect={() => {
+                                    setMetadataAutopayMode(option.value)
+                                    setAutopayMenuOpen(false)
+                                  }}
+                                />
+                              ))}
+                            </VestrySelectionMenuContent>
+                          </Popover>
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          <CardSetupFieldLabel tip="Falls back to full statement balance.">
+                            Minimum payment rule
+                          </CardSetupFieldLabel>
+                          <Popover
+                            open={minPaymentRuleMenuOpen}
+                            onOpenChange={setMinPaymentRuleMenuOpen}
+                          >
+                            <PopoverTrigger asChild>
+                              <button
+                                type="button"
+                                id="account-detail-minimum-rule"
+                                aria-label="Minimum payment rule"
+                                aria-expanded={minPaymentRuleMenuOpen}
+                                className={cn(
+                                  'flex w-full items-center',
+                                  cardSetupSelectTriggerClassName
+                                )}
+                              >
+                                <span className="min-w-0 flex-1 truncate">
+                                  {MINIMUM_PAYMENT_RULE_OPTIONS.find(
+                                    (option) => option.value === metadataMinimumPaymentRule
+                                  )?.label ?? 'Minimum payment rule'}
+                                </span>
+                                <HugeiconsIcon
+                                  icon={ArrowDown01Icon}
+                                  size={13}
+                                  strokeWidth={1.7}
+                                  className="shrink-0 text-zinc-400"
+                                  aria-hidden
+                                />
+                              </button>
+                            </PopoverTrigger>
+                            <VestrySelectionMenuContent
+                              align="start"
+                              side="bottom"
+                              sideOffset={6}
+                              className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
+                            >
+                              {MINIMUM_PAYMENT_RULE_OPTIONS.map((option) => (
+                                <VestrySelectionMenuOption
+                                  key={option.value}
+                                  label={option.label}
+                                  selected={option.value === metadataMinimumPaymentRule}
+                                  onSelect={() => {
+                                    setMetadataMinimumPaymentRule(option.value)
+                                    setMinPaymentRuleMenuOpen(false)
+                                  }}
+                                />
+                              ))}
+                            </VestrySelectionMenuContent>
+                          </Popover>
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          <CardSetupFieldLabel tip="Default source for repayments.">
+                            Default funding account
+                          </CardSetupFieldLabel>
+                          <Popover
+                            open={fundingAccountMenuOpen}
+                            onOpenChange={setFundingAccountMenuOpen}
+                          >
+                            <PopoverTrigger asChild>
+                              <button
+                                type="button"
+                                id="account-detail-default-funding"
+                                aria-label="Default funding account"
+                                aria-expanded={fundingAccountMenuOpen}
+                                className={cn(
+                                  'flex w-full items-center gap-2',
+                                  cardSetupSelectTriggerClassName
+                                )}
+                              >
+                                {selectedFundingAccount ? (
+                                  <AccountNetworkMark
+                                    account={selectedFundingAccount}
+                                    iconSize={15}
+                                    className="size-4"
+                                  />
+                                ) : (
+                                  <HugeiconsIcon
+                                    icon={WalletCardsIcon}
+                                    size={15}
+                                    strokeWidth={1.7}
+                                    className="shrink-0 text-zinc-400"
+                                    aria-hidden
+                                  />
+                                )}
+                                <span className="min-w-0 flex-1 truncate">
+                                  {selectedFundingAccount?.name ?? 'No default'}
+                                </span>
+                                <HugeiconsIcon
+                                  icon={ArrowDown01Icon}
+                                  size={13}
+                                  strokeWidth={1.7}
+                                  className="shrink-0 text-zinc-400"
+                                  aria-hidden
+                                />
+                              </button>
+                            </PopoverTrigger>
+                            <VestrySelectionMenuContent
+                              align="start"
+                              side="bottom"
+                              sideOffset={6}
+                              className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
+                            >
+                              <div className="relative flex max-h-72 flex-col">
+                                <div className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide">
+                                  <VestrySelectionMenuOption
+                                    className="mx-0 w-full"
+                                    icon={
+                                      <HugeiconsIcon
+                                        icon={WalletCardsIcon}
+                                        size={15}
+                                        strokeWidth={1.7}
+                                        className="text-zinc-300"
+                                        aria-hidden
+                                      />
+                                    }
+                                    label="No default"
+                                    selected={metadataDefaultFundingAccountId === 'none'}
+                                    onSelect={() => {
+                                      setMetadataDefaultFundingAccountId('none')
+                                      setFundingAccountMenuOpen(false)
+                                    }}
+                                  />
+                                  {fundingAccounts.map((candidate) => (
+                                    <AccountVestrySelectionOption
+                                      key={candidate.id}
+                                      account={candidate}
+                                      className="mx-0 w-full"
+                                      selected={candidate.id === metadataDefaultFundingAccountId}
+                                      value={candidate.currency_code}
+                                      onSelect={() => {
+                                        setMetadataDefaultFundingAccountId(candidate.id)
+                                        setFundingAccountMenuOpen(false)
+                                      }}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                            </VestrySelectionMenuContent>
+                          </Popover>
+                        </div>
+                        {metadataMinimumPaymentRule === 'fixed_amount' ? (
+                          <div className="flex flex-col gap-2 sm:col-span-2">
+                            <Label
+                              htmlFor="account-detail-minimum-fixed-amount"
+                              className={workspaceFormLabelClassName}
+                            >
+                              Fixed minimum amount
+                            </Label>
+                            <Input
+                              id="account-detail-minimum-fixed-amount"
+                              value={metadataMinimumPaymentFixedAmount}
+                              onChange={(e) => setMetadataMinimumPaymentFixedAmount(e.target.value)}
+                              placeholder="e.g. 500"
+                              inputMode="decimal"
+                              min={currencyInputStep(metadataCurrencyCode || account.currency_code)}
+                              step={currencyInputStep(
+                                metadataCurrencyCode || account.currency_code
+                              )}
+                              required={metadataMinimumPaymentRule === 'fixed_amount'}
+                              autoComplete="off"
+                              className={cn(cardSetupControlClassName, 'tabular-nums')}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
                   </TooltipProvider>
                 ) : null}
 
@@ -3192,20 +3234,33 @@ export function AccountDetailPage() {
               </div>
 
               <DialogFooter className="shrink-0 flex-row items-center justify-between gap-2 px-5 py-3 sm:space-x-0">
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => {
-                    setSettingsEditOpen(false)
-                    setDeleteError(null)
-                    setDeleteOpen(true)
-                  }}
-                  disabled={settingsBusy}
-                >
-                  <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
-                  Delete account
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void submitAccountArchive()}
+                    disabled={settingsBusy || archiveBusy}
+                  >
+                    <HugeiconsIcon icon={Archive03Icon} size={14} strokeWidth={1.7} aria-hidden />
+                    {archiveBusy ? 'Archiving…' : 'Archive account'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-red-600 hover:text-red-700"
+                    onClick={() => {
+                      setSettingsEditOpen(false)
+                      setDeleteError(null)
+                      setDeleteOpen(true)
+                    }}
+                    disabled={settingsBusy || archiveBusy}
+                  >
+                    <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
+                    Delete account
+                  </Button>
+                </div>
                 <div className="flex items-center gap-2">
                   <Button
                     type="button"
@@ -3247,8 +3302,8 @@ export function AccountDetailPage() {
                 </AlertDialogTitle>
                 <AlertDialogDescription className="text-[13px] leading-5 text-zinc-500">
                   <span className="font-medium text-zinc-800">{account.name}</span> will be
-                  permanently removed. Accounts with financial history or active dependencies
-                  cannot be deleted.
+                  permanently removed. Accounts with financial history or active dependencies cannot
+                  be deleted.
                 </AlertDialogDescription>
               </AlertDialogHeader>
 
