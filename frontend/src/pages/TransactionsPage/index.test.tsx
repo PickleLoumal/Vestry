@@ -45,47 +45,95 @@ vi.mock('../../components/transactions/useTransactionBusinessTags', () => ({
 }))
 
 vi.mock('../../components/transactions', async () => {
-  const { DialogDescription, DialogTitle } = await import('@/components/ui/dialog')
+  const { Dialog, DialogDescription, DialogTitle } = await import('@/components/ui/dialog')
+  const { VestryLightDialogContent } = await import('@/components/ui/VestryLightDialog')
+  const { useState } = await import('react')
+  const MockTransactionForm = ({
+    transaction,
+    initialCategoryId,
+    initialTag,
+    onCancel,
+    onCreated,
+    onSubmittingChange,
+  }: {
+    transaction?: { id: string } | null
+    initialCategoryId?: string | null
+    initialTag?: string | null
+    onCancel: () => void
+    onCreated: () => void
+    onSubmittingChange?: (isSubmitting: boolean) => void
+  }) => (
+    <div
+      data-testid="transaction-form"
+      data-mode={transaction ? 'edit' : 'create'}
+      data-category-id={initialCategoryId ?? ''}
+      data-tag={initialTag ?? ''}
+    >
+      <DialogTitle className="sr-only">
+        {transaction ? 'Edit transaction' : 'New transaction'}
+      </DialogTitle>
+      <DialogDescription className="sr-only">
+        {transaction ? 'Update a transaction.' : 'Add a transaction.'}
+      </DialogDescription>
+      <button type="button" onClick={onCancel}>
+        Close form
+      </button>
+      <button type="button" onClick={onCreated}>
+        Complete form
+      </button>
+      <button type="button" onClick={() => onSubmittingChange?.(true)}>
+        Start submitting
+      </button>
+    </div>
+  )
   return {
     TAG_FILTER_UNTAGGED: '__untagged__',
-    AccountTransactionCreateForm: ({
+    TransactionEditorDialog: ({
+      open,
       transaction,
       initialCategoryId,
       initialTag,
-      onCancel,
-      onCreated,
-      onSubmittingChange,
+      onOpenChange,
     }: {
+      open: boolean
       transaction?: { id: string } | null
+      categories: unknown[]
       initialCategoryId?: string | null
       initialTag?: string | null
-      onCancel: () => void
-      onCreated: () => void
-      onSubmittingChange?: (isSubmitting: boolean) => void
-    }) => (
-      <div
-        data-testid="transaction-form"
-        data-mode={transaction ? 'edit' : 'create'}
-        data-category-id={initialCategoryId ?? ''}
-        data-tag={initialTag ?? ''}
-      >
-        <DialogTitle className="sr-only">
-          {transaction ? 'Edit transaction' : 'New transaction'}
-        </DialogTitle>
-        <DialogDescription className="sr-only">
-          {transaction ? 'Update a transaction.' : 'Add a transaction.'}
-        </DialogDescription>
-        <button type="button" onClick={onCancel}>
-          Close form
-        </button>
-        <button type="button" onClick={onCreated}>
-          Complete form
-        </button>
-        <button type="button" onClick={() => onSubmittingChange?.(true)}>
-          Start submitting
-        </button>
-      </div>
-    ),
+      onOpenChange: (open: boolean) => void
+    }) => {
+      const [submitting, setSubmitting] = useState(false)
+      return (
+        <Dialog
+          open={open}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen && submitting) return
+            onOpenChange(nextOpen)
+          }}
+        >
+          <VestryLightDialogContent
+            onEscapeKeyDown={(event) => {
+              if (submitting) event.preventDefault()
+            }}
+            className="flex h-[480px] min-h-[480px] max-h-[calc(100vh-2rem)] flex-col overflow-visible has-[[data-transaction-type=transfer]]:h-[672px] has-[[data-transaction-type=transfer]]:min-h-[672px]"
+          >
+            {open ? (
+              <MockTransactionForm
+                transaction={transaction}
+                initialCategoryId={initialCategoryId}
+                initialTag={initialTag}
+                onCancel={() => onOpenChange(false)}
+                onCreated={() => {
+                  setSubmitting(false)
+                  onOpenChange(false)
+                }}
+                onSubmittingChange={setSubmitting}
+              />
+            ) : null}
+          </VestryLightDialogContent>
+        </Dialog>
+      )
+    },
     TransactionList: ({
       onEdit,
       onAddTransaction,
