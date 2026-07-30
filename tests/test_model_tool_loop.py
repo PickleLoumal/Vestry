@@ -595,6 +595,154 @@ def _tool_schema(name: str) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
+async def test_evidence_run_cannot_publish_free_text_outside_terminal_tool() -> None:
+    from decimal import Decimal
+
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tools.attributed_answer import (
+        SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME,
+        attributed_answer_tool_def,
+        validate_attributed_answer,
+    )
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeAnswerDraftRetract,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
+
+    run = AttributionRun.open(
+        run_id="run-terminal-boundary",
+        session_id="session-terminal-boundary",
+    )
+    free_draft = "净资产为 HKD 89,062.01。"
+    terminal_arguments = {
+        "blocks": [
+            {"kind": "markdown", "template": "净资产为 {{v1}}。"},
+        ]
+    }
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call-balance",
+                    tool_name="balance_read",
+                    arguments="{}",
+                ),
+                ResponseCompleted(
+                    response_id="resp-balance",
+                    usage={},
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text=free_draft),
+                ResponseCompleted(
+                    response_id="resp-free-draft",
+                    usage={},
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseToolCall(
+                    call_id="call-submit",
+                    tool_name=SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME,
+                    arguments=json.dumps(terminal_arguments, ensure_ascii=False),
+                ),
+                ResponseCompleted(
+                    response_id="resp-submit",
+                    usage={},
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    @_runtime_tool_handler
+    async def _balance_read(_arguments: dict[str, object]) -> dict[str, object]:
+        run.ingest_tool_result(
+            call_id="call-balance",
+            tool_name="balance_read",
+            drafts=(
+                EvidenceDraft(
+                    source="quant",
+                    kind="fact",
+                    label="Net worth",
+                    display_value="HKD 89,062.01",
+                    quantity=CanonicalQuantity(
+                        decimal_value=Decimal("89062.01"),
+                        dimension="currency",
+                        canonical_unit="HKD",
+                        currency="HKD",
+                        temporal_scope="2026-07-29",
+                        entity_scope="ledger",
+                        measure="net_worth",
+                        aggregation="snapshot",
+                    ),
+                    source_revision="balance-v1",
+                    locator="net_worth.amount",
+                ),
+            ),
+        )
+        return {"summary": "Balance loaded"}
+
+    @_runtime_tool_handler
+    async def _submit(arguments: dict[str, object]) -> dict[str, object]:
+        return validate_attributed_answer(arguments, snapshot=run.freeze())
+
+    terminal_tool = attributed_answer_tool_def().render_tool()
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            custom_tool_handlers={
+                "balance_read": _balance_read,
+                SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME: _submit,
+            },
+            attribution_snapshot_provider=run.freeze,
+        ).run(
+            model="qwen-test",
+            input=[{"role": "user", "content": "净资产是多少?"}],
+            tools=[_tool_schema("balance_read"), terminal_tool],
+            metadata={"run_id": "run-terminal-boundary", "provider": "qwen"},
+            extra_body={
+                "provider_options": {
+                    "thinking": True,
+                    "reasoning_effort": "high",
+                }
+            },
+            max_output_tokens=81_920,
+        )
+    ]
+
+    assert len(client.create_calls) == 3
+    assert client.create_calls[2]["tools"] == [terminal_tool]
+    assert client.create_calls[2]["tool_choice"] == "required"
+    assert client.create_calls[2]["parallel_tool_calls"] is False
+    assert client.create_calls[0]["max_output_tokens"] == 81_920
+    assert client.create_calls[1]["max_output_tokens"] == 81_920
+    assert client.create_calls[2]["max_output_tokens"] == 8_192
+    assert client.create_calls[2]["extra_body"] == {
+        "provider_options": {
+            "thinking": True,
+            "reasoning_effort": "high",
+        }
+    }
+    assert [
+        event.chars
+        for event in events
+        if isinstance(event, RuntimeAnswerDraftRetract)
+    ] == [len(free_draft)]
+    published = [
+        event.text for event in events if isinstance(event, RuntimeTextDelta)
+    ][-1]
+    assert published.startswith("净资产为 [value:e_")
+    assert published.endswith("]。")
+    assert isinstance(events[-1], RuntimeCompleted)
+
+
+@pytest.mark.asyncio
 async def test_reasoning_window_protocol_is_ordered_and_complete() -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
@@ -3806,16 +3954,16 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
 
 
 @pytest.mark.asyncio
-async def test_tool_result_fetch_rejects_evidence_alias_with_cursor_guidance() -> None:
+async def test_tool_result_fetch_rejects_evidence_ref_with_cursor_guidance() -> None:
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
     output = await ModelToolLoop(
         client=_FakeResponsesClient(streams=[]),
     )._execute_tool_result_fetch(
-        {"reference_id": "e_dd9cfb66152972a84f2f", "view": "full"},
+        {"reference_id": "v17", "view": "full"},
         metadata={"session_id": "sess-1"},
     )
 
-    assert output["error_code"] == "evidence_alias_is_not_tool_result_reference"
+    assert output["error_code"] == "evidence_ref_is_not_tool_result_reference"
     assert "ledger_transactions_query" in output["summary"]
     assert "pagination.next_cursor" in output["summary"]

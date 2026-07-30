@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
@@ -89,6 +90,27 @@ class ToolOutcomeAdapter:
         if group_id is None:
             return None
         return proposal_anchor(group_id)
+
+    @staticmethod
+    def server_owned_attributed_answer(output: Any) -> str | None:
+        """Return a terminal answer only from a validated authoring result."""
+
+        if (
+            not isinstance(output, dict)
+            or output.get("kind") != "attributed_answer_submission"
+            or output.get("status") != "accepted"
+        ):
+            return None
+        answer_markdown = output.get("answer_markdown")
+        answer_sha256 = output.get("answer_sha256")
+        if (
+            not isinstance(answer_markdown, str)
+            or not answer_markdown.strip()
+            or not isinstance(answer_sha256, str)
+        ):
+            return None
+        expected_hash = hashlib.sha256(answer_markdown.encode("utf-8")).hexdigest()
+        return answer_markdown if answer_sha256 == expected_hash else None
 
     @staticmethod
     def server_owned_proposal_group_id(output: Any) -> str | None:

@@ -51,6 +51,9 @@ from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
 from vestry.orchestrator.tool_result_store import project_model_output
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+from vestry.orchestrator.tools.attributed_answer import (
+    bind_attributed_answer_handler,
+)
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
@@ -1050,7 +1053,10 @@ async def execute_tool_playground(
         attribution_run = AttributionRun.from_snapshot(previous_snapshot)
     call_id = str(uuid.uuid4())
     runtime_handler = build_runtime_tool_handlers(
-        custom_tool_handlers={tool_def.name: handler},
+        custom_tool_handlers=bind_attributed_answer_handler(
+            {tool_def.name: handler},
+            attribution_run=attribution_run,
+        ),
         attribution_run=attribution_run,
     )[tool_def.name]
 

@@ -14,6 +14,7 @@ import httpx
 
 from vestry.attribution.anchors import BLOCK_ANCHOR_SEPARATOR
 from vestry.attribution.contracts import AttributionRunSnapshot
+from vestry.attribution.references import MODEL_EVIDENCE_REFERENCE_RE
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -66,9 +67,18 @@ from vestry.orchestrator.tool_scheduler import (
     ToolSchedulerV2,
 )
 from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.orchestrator.tools.attributed_answer import (
+    SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME,
+)
 from vestry.runtime.durable_intent import (
     IntentFrontierCompaction,
     IntentFrontierState,
+)
+from vestry.runtime.loop.evidence_catalog import (
+    ATTRIBUTION_CATALOG_DELTA_MAX_CHARS,
+    ATTRIBUTION_CATALOG_DELTA_MAX_ITEMS,
+    format_evidence_catalog,
+    handle_required_evidence_ids,
 )
 from vestry.runtime.ordered_rollout import OrderedRollout
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
@@ -523,7 +533,8 @@ class RuntimeCompleted:
     )
 
 
-_LOOP_STATE_SCHEMA_VERSION = 5
+_LOOP_STATE_SCHEMA_VERSION = 8
+_TERMINAL_AUTHORING_MAX_OUTPUT_TOKENS = 8_192
 _USAGE_KEYS = (
     "input_tokens",
     "cached_input_tokens",
@@ -555,13 +566,16 @@ class ResponsesLoopState:
     response_items: tuple[dict[str, Any], ...] = ()
     last_frontier_fingerprint: str | None = None
     repeated_frontier_count: int = 0
+    catalog_seen_evidence_ids: tuple[str, ...] = ()
+    catalog_delivered_risk_evidence_ids: tuple[str, ...] = ()
+    terminal_submission_required: bool = False
 
     @classmethod
     def from_payload(cls, payload: object) -> ResponsesLoopState | None:
         if not isinstance(payload, Mapping):
             return None
         schema_version = payload.get("schema_version")
-        if schema_version not in {3, 4, _LOOP_STATE_SCHEMA_VERSION}:
+        if schema_version not in {3, 4, 5, 6, 7, _LOOP_STATE_SCHEMA_VERSION}:
             return None
         raw_usage = payload.get("accumulated_usage")
         usage = {
@@ -594,6 +608,35 @@ class ResponsesLoopState:
             if isinstance(raw_max, int) and not isinstance(raw_max, bool)
             else None
         )
+        raw_catalog_seen_evidence_ids = payload.get("catalog_seen_evidence_ids")
+        catalog_seen_evidence_ids = tuple(
+            dict.fromkeys(
+                evidence_id.strip()
+                for evidence_id in (
+                    raw_catalog_seen_evidence_ids
+                    if isinstance(raw_catalog_seen_evidence_ids, (list, tuple))
+                    else ()
+                )
+                if isinstance(evidence_id, str) and evidence_id.strip()
+            )
+        )
+        raw_catalog_delivered_risk_evidence_ids = payload.get(
+            "catalog_delivered_risk_evidence_ids"
+        )
+        catalog_delivered_risk_evidence_ids = tuple(
+            dict.fromkeys(
+                evidence_id.strip()
+                for evidence_id in (
+                    raw_catalog_delivered_risk_evidence_ids
+                    if isinstance(
+                        raw_catalog_delivered_risk_evidence_ids,
+                        (list, tuple),
+                    )
+                    else ()
+                )
+                if isinstance(evidence_id, str) and evidence_id.strip()
+            )
+        )
         return cls(
             emitted_source_urls=urls,
             accumulated_usage=usage,
@@ -618,6 +661,13 @@ class ResponsesLoopState:
             repeated_frontier_count=_nonnegative_int(
                 payload.get("repeated_frontier_count")
             ),
+            catalog_seen_evidence_ids=catalog_seen_evidence_ids,
+            catalog_delivered_risk_evidence_ids=(
+                catalog_delivered_risk_evidence_ids
+            ),
+            terminal_submission_required=(
+                payload.get("terminal_submission_required") is True
+            ),
         )
 
     def to_payload(self) -> dict[str, Any]:
@@ -638,6 +688,11 @@ class ResponsesLoopState:
             "response_items": [dict(item) for item in self.response_items],
             "last_frontier_fingerprint": self.last_frontier_fingerprint,
             "repeated_frontier_count": self.repeated_frontier_count,
+            "catalog_seen_evidence_ids": list(self.catalog_seen_evidence_ids),
+            "catalog_delivered_risk_evidence_ids": list(
+                self.catalog_delivered_risk_evidence_ids
+            ),
+            "terminal_submission_required": self.terminal_submission_required,
         }
 
 
@@ -709,7 +764,19 @@ def _scheduled_turn_transition(
         _successful_text_only_transition_kind(event) == "proposal"
         for event in result_events
     )
+    attributed_answer = (
+        ToolOutcomeAdapter.server_owned_attributed_answer(result_events[0].output)
+        if len(result_events) == 1
+        and result_events[0].tool_name == SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME
+        else None
+    )
     if (
+        attributed_answer is not None
+        and not result.pending_permission_requests
+        and not result.deferred_calls
+    ):
+        server_owned_answer = attributed_answer
+    elif (
         proposal_only
         and not result.pending_permission_requests
         and not result.deferred_calls
@@ -762,6 +829,23 @@ _ERROR_FINISH_REASONS = frozenset(
         "model_context_window_exceeded",
     }
 )
+
+
+def _terminal_authoring_tool(
+    tools: list[dict[str, Any]] | None,
+) -> dict[str, Any] | None:
+    """Return the provider schema that owns attributed publication."""
+
+    for tool in tools or ():
+        if tool.get("name") == SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME:
+            return tool
+        function = tool.get("function")
+        if (
+            isinstance(function, Mapping)
+            and function.get("name") == SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME
+        ):
+            return tool
+    return None
 
 
 def _normalize_commentary_text(text: str) -> str:
@@ -1322,14 +1406,17 @@ class ModelToolLoop:
                 "summary": "Tool result fetch failed: missing reference_id.",
             }
         reference_id = reference_id.strip()
-        if reference_id.startswith("e_"):
+        if (
+            reference_id.startswith("e_")
+            or MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference_id)
+        ):
             return {
                 "error": True,
-                "error_code": "evidence_alias_is_not_tool_result_reference",
+                "error_code": "evidence_ref_is_not_tool_result_reference",
                 "summary": (
-                    "Tool result fetch rejected an evidence alias. Evidence aliases "
-                    "(e_...) bind answer facts and cannot be fetched. Use only a "
-                    "tr_... id from a prior tool_result_reference payload; for "
+                    "Tool result fetch rejected an evidence ref. Evidence refs bind "
+                    "answer facts and cannot be fetched. Use only a tr_... id from "
+                    "a prior tool_result_reference payload; for "
                     "transaction pages, call ledger_transactions_query with "
                     "pagination.next_cursor."
                 ),
@@ -1472,6 +1559,25 @@ class ModelToolLoop:
             dict(continuation_state) if continuation_state is not None else None
         )
         restored_loop_state = ResponsesLoopState.from_payload(resume_state)
+        if restored_loop_state is not None:
+            catalog_seen_evidence_ids = set(
+                restored_loop_state.catalog_seen_evidence_ids
+            )
+            catalog_delivered_risk_evidence_ids = set(
+                restored_loop_state.catalog_delivered_risk_evidence_ids
+            )
+        elif self._attribution_snapshot_provider is not None:
+            initial_attribution_snapshot = self._attribution_snapshot_provider()
+            catalog_seen_evidence_ids = {
+                item.evidence_id
+                for item in initial_attribution_snapshot.evidence
+            }
+            catalog_delivered_risk_evidence_ids = set(
+                handle_required_evidence_ids(initial_attribution_snapshot)
+            )
+        else:
+            catalog_seen_evidence_ids = set()
+            catalog_delivered_risk_evidence_ids = set()
         rollout_response_items = [
             validate_response_item(item)
             for item in (
@@ -1565,6 +1671,10 @@ class ModelToolLoop:
             if restored_loop_state is not None
             else 0
         )
+        terminal_submission_required = bool(
+            restored_loop_state is not None
+            and restored_loop_state.terminal_submission_required
+        )
         final_response_identity: dict[str, Any] | None = None
         force_final_synthesis = False
 
@@ -1584,6 +1694,11 @@ class ModelToolLoop:
                 ),
                 last_frontier_fingerprint=last_frontier_fingerprint,
                 repeated_frontier_count=repeated_frontier_count,
+                catalog_seen_evidence_ids=tuple(sorted(catalog_seen_evidence_ids)),
+                catalog_delivered_risk_evidence_ids=tuple(
+                    sorted(catalog_delivered_risk_evidence_ids)
+                ),
+                terminal_submission_required=terminal_submission_required,
             ).to_payload()
 
         def _reset_recorded_item_ids() -> None:
@@ -1597,6 +1712,73 @@ class ModelToolLoop:
                     recorded_call_ids.add(item.call_id)
                 elif isinstance(item, ModelFunctionCallOutputItem):
                     recorded_output_call_ids.add(item.call_id)
+
+        def _append_attribution_catalog_delta(
+            target: list[dict[str, Any]],
+            *,
+            retained: list[dict[str, Any]] | None = None,
+        ) -> None:
+            if self._attribution_snapshot_provider is None:
+                return
+            snapshot = self._attribution_snapshot_provider()
+            current_risk_ids = handle_required_evidence_ids(snapshot)
+            undelivered_risk_ids = (
+                current_risk_ids - catalog_delivered_risk_evidence_ids
+            )
+            unseen_ids = {
+                item.evidence_id
+                for item in snapshot.evidence
+                if item.evidence_id not in catalog_seen_evidence_ids
+            }
+            delta_ids = tuple(
+                item.evidence_id
+                for item in snapshot.evidence
+                if (
+                    item.evidence_id in unseen_ids
+                    or item.evidence_id in undelivered_risk_ids
+                )
+            )
+            if not delta_ids:
+                return
+            catalog = format_evidence_catalog(
+                snapshot,
+                evidence_ids=delta_ids,
+                max_items=ATTRIBUTION_CATALOG_DELTA_MAX_ITEMS,
+                max_chars=ATTRIBUTION_CATALOG_DELTA_MAX_CHARS,
+            )
+            catalog_seen_evidence_ids.update(unseen_ids)
+            catalog_delivered_risk_evidence_ids.update(undelivered_risk_ids)
+            if not catalog:
+                return
+            # Continuation adapters preserve a user context item after tool
+            # outputs; some providers do not accept a mid-conversation system
+            # message. Keep the item explicitly scoped to the original intent.
+            context_item = {
+                "role": "user",
+                "content": (
+                    "Runtime evidence update from completed tools; the original "
+                    "user request is unchanged.\n\n"
+                    f"{catalog}"
+                ),
+            }
+            target.append(context_item)
+            if retained is not None:
+                retained.append(context_item)
+
+        if restored_loop_state is not None:
+            if isinstance(current_input, list):
+                resumed_input = [
+                    dict(item) if isinstance(item, Mapping) else item
+                    for item in current_input
+                ]
+            elif isinstance(current_input, Mapping):
+                resumed_input = [dict(current_input)]
+            else:
+                resumed_input = [{"role": "user", "content": str(current_input)}]
+            previous_length = len(resumed_input)
+            _append_attribution_catalog_delta(resumed_input)
+            if len(resumed_input) != previous_length:
+                current_input = resumed_input
 
         async def _commit_frontier(
             *,
@@ -1663,6 +1845,8 @@ class ModelToolLoop:
             return next_input, previous_response_id, continuation
 
         while True:
+            turn_attribution_context: list[dict[str, Any]] = []
+            unstructured_terminal_attempt = False
             if turn_index >= self._progress_policy.max_provider_turns + 2:
                 raise RuntimeError(
                     "Provider did not produce a terminal answer after the "
@@ -1693,6 +1877,28 @@ class ModelToolLoop:
                     else (True if resolved_tools else None)
                 )
             )
+            terminal_tool_schema = _terminal_authoring_tool(resolved_tools)
+            request_max_output_tokens = max_output_tokens
+            if terminal_submission_required:
+                if terminal_tool_schema is None:
+                    raise RuntimeError(
+                        "Attributed terminal publication is required but its "
+                        "tool schema is unavailable"
+                    )
+                # Some thinking-mode providers do not support forcing a named
+                # tool. Preserve the selected reasoning mode and make the
+                # publication boundary the sole available action instead.
+                resolved_tools = [terminal_tool_schema]
+                resolved_tool_choice = "required"
+                request_max_tool_calls = None
+                resolved_parallel_tool_calls = False
+                force_final_synthesis = False
+                request_max_output_tokens = min(
+                    max_output_tokens
+                    if max_output_tokens is not None
+                    else _TERMINAL_AUTHORING_MAX_OUTPUT_TOKENS,
+                    _TERMINAL_AUTHORING_MAX_OUTPUT_TOKENS,
+                )
             request_provider = self._request_ctx.provider or (
                 (metadata or {}).get("provider")
             )
@@ -1760,7 +1966,7 @@ class ModelToolLoop:
                 "reasoning": reasoning,
                 "instructions": turn_instructions,
                 "temperature": temperature,
-                "max_output_tokens": max_output_tokens,
+                "max_output_tokens": request_max_output_tokens,
                 "tool_choice": resolved_tool_choice,
                 "parallel_tool_calls": resolved_parallel_tool_calls,
                 "max_tool_calls": request_max_tool_calls,
@@ -2567,7 +2773,29 @@ class ModelToolLoop:
                 ):
                     for text in response_text_chunks:
                         yield RuntimeTextDelta(text=text)
-                if not stream_text_as_answer_candidate and turn_text.strip():
+                snapshot_has_evidence = bool(
+                    self._attribution_snapshot_provider is not None
+                    and self._attribution_snapshot_provider().evidence
+                )
+                requires_terminal_publication = bool(
+                    turn_text.strip()
+                    and terminal_tool_schema is not None
+                    and (terminal_submission_required or snapshot_has_evidence)
+                )
+                if requires_terminal_publication:
+                    terminal_submission_required = True
+                    unstructured_terminal_attempt = True
+                    streamed_chars = (
+                        len(turn_text)
+                        if stream_text_as_answer_candidate
+                        else ambiguous_streamed_chars
+                    )
+                    if streamed_chars > 0:
+                        yield RuntimeAnswerDraftRetract(chars=streamed_chars)
+                    ambiguous_streamed_chars = 0
+                    final_item_id = None
+                    final_output_index = None
+                elif not stream_text_as_answer_candidate and turn_text.strip():
                     # The model stopped calling tools, and by the loop contract
                     # that choice ends the run. Promote this turn's text instead
                     # of regenerating the same answer in another provider turn.
@@ -2832,12 +3060,18 @@ class ModelToolLoop:
                     calls=buffered_tool_calls,
                     response_id=last_completed.response_id,
                 )
-                prepared_outputs = tuple(
-                    _ordered_tool_outputs(
-                        pending_tool_outputs,
-                        calls=buffered_tool_calls,
-                    )
+                prepared_output_items = _ordered_tool_outputs(
+                    pending_tool_outputs,
+                    calls=buffered_tool_calls,
                 )
+                prepared_output_items.extend(
+                    dict(item) for item in turn_attribution_context
+                )
+                _append_attribution_catalog_delta(
+                    prepared_output_items,
+                    retained=turn_attribution_context,
+                )
+                prepared_outputs = tuple(prepared_output_items)
                 pending_runtime_metadata = dict(turn_runtime_metadata)
                 if self._request_ctx.automation_id is not None:
                     pending_runtime_metadata["automation_id"] = (
@@ -3023,6 +3257,31 @@ class ModelToolLoop:
                 if completed_turn_results
                 else None
             )
+            if unstructured_terminal_attempt:
+                next_turn_index = turn_index + 1
+                (
+                    current_input,
+                    current_previous_response_id,
+                    current_continuation_state,
+                ) = await _commit_frontier(
+                    next_input=[
+                        {
+                            "role": "user",
+                            "content": (
+                                "The draft was not published because this run "
+                                "contains canonical evidence. Call "
+                                "submit_attributed_answer now with ordered answer "
+                                "blocks and current-run {{vN}} placeholders. "
+                                "Do not return prose outside that tool."
+                            ),
+                        }
+                    ],
+                    completed=last_completed,
+                    next_turn_index=next_turn_index,
+                    allow_compaction=False,
+                )
+                turn_index = next_turn_index
+                continue
             force_progress_closeout = False
             if buffered_tool_calls and pending_tool_outputs:
                 frontier_fingerprint = hashlib.sha256(
@@ -3095,14 +3354,32 @@ class ModelToolLoop:
                     pending_tool_outputs,
                     calls=buffered_tool_calls,
                 )
+                next_input.extend(
+                    dict(item) for item in turn_attribution_context
+                )
+                _append_attribution_catalog_delta(
+                    next_input,
+                    retained=turn_attribution_context,
+                )
                 if force_progress_closeout:
                     next_input.append(
                         {
                             "role": "user",
                             "content": (
-                                "The last tool frontier repeated without new state. "
-                                "Stop calling tools and deliver the best supported "
-                                "answer now. Mark unresolved points with confidence."
+                                (
+                                    "The terminal submission repeated without "
+                                    "becoming valid. Revise only the rejected "
+                                    "answer blocks and call "
+                                    "submit_attributed_answer again; prose cannot "
+                                    "be published."
+                                )
+                                if terminal_submission_required
+                                else (
+                                    "The last tool frontier repeated without new "
+                                    "state. Stop calling tools and deliver the best "
+                                    "supported answer now. Mark unresolved points "
+                                    "with confidence."
+                                )
                             ),
                         }
                     )
@@ -3116,13 +3393,20 @@ class ModelToolLoop:
                     completed=last_completed,
                     next_turn_index=next_turn_index,
                 )
-                if force_progress_closeout:
+                if force_progress_closeout and not terminal_submission_required:
                     force_final_synthesis = True
                 turn_index = next_turn_index
                 continue
 
             if pending_tool_outputs:
                 pending_frontier = [dict(item) for item in pending_tool_outputs]
+                pending_frontier.extend(
+                    dict(item) for item in turn_attribution_context
+                )
+                _append_attribution_catalog_delta(
+                    pending_frontier,
+                    retained=turn_attribution_context,
+                )
                 next_turn_index = turn_index + 1
                 (
                     current_input,
@@ -3137,16 +3421,24 @@ class ModelToolLoop:
                 continue
 
             if not stream_text_as_answer_candidate and not promoted_final_answer:
-                # Degenerate fallback: the turn produced neither tool calls nor
-                # text, so nothing can be promoted. Continue the same provider
-                # transcript with tools disabled to recover an answer while
-                # preserving the run's selected model profile.
+                # A terminal publication boundary may never degrade to prose.
+                # Otherwise preserve the existing text-only recovery for a
+                # turn that produced neither tool calls nor text.
                 next_input = [
                     {
                         "role": "user",
                         "content": (
-                            "Now produce the final user-facing answer from the "
-                            "evidence already gathered. Do not call tools."
+                            (
+                                "Call submit_attributed_answer with the complete "
+                                "ordered answer blocks and current-run {{vN}} "
+                                "placeholders. Do not return prose outside that "
+                                "tool."
+                            )
+                            if terminal_submission_required
+                            else (
+                                "Now produce the final user-facing answer from the "
+                                "evidence already gathered. Do not call tools."
+                            )
                         ),
                     }
                 ]
@@ -3160,7 +3452,8 @@ class ModelToolLoop:
                     completed=last_completed,
                     next_turn_index=next_turn_index,
                 )
-                force_final_synthesis = True
+                if not terminal_submission_required:
+                    force_final_synthesis = True
                 turn_index = next_turn_index
                 continue
 
