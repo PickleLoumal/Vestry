@@ -337,6 +337,63 @@ class TestSpaMount:
         client = TestClient(spa_app)
         assert client.get("/health").json() == {"status": "ok"}
 
+    def test_browser_navigation_wins_over_colliding_api_route(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "index.html").write_text("<html>SPA</html>", encoding="utf-8")
+        app = FastAPI()
+
+        @app.get("/accounts/{account_id}")
+        async def account(account_id: str) -> dict[str, str]:
+            return {"id": account_id}
+
+        mount_spa(app, tmp_path)
+        client = TestClient(app)
+
+        response = client.get(
+            "/accounts/account-123",
+            headers={"accept": "text/html,application/xhtml+xml"},
+        )
+
+        assert response.status_code == 200
+        assert "SPA" in response.text
+
+    def test_json_api_request_wins_over_colliding_spa_route(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "index.html").write_text("<html>SPA</html>", encoding="utf-8")
+        app = FastAPI()
+
+        @app.get("/accounts/{account_id}")
+        async def account(account_id: str) -> dict[str, str]:
+            return {"id": account_id}
+
+        mount_spa(app, tmp_path)
+        response = TestClient(app).get(
+            "/accounts/account-123",
+            headers={"accept": "application/json"},
+        )
+
+        assert response.json() == {"id": "account-123"}
+
+    def test_startup_guard_still_wraps_spa_navigation(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        (tmp_path / "index.html").write_text("<html>SPA</html>", encoding="utf-8")
+        monkeypatch.setenv("VESTRY_DESKTOP_STARTUP_TOKEN", "desktop-secret")
+        app = FastAPI()
+        mount_spa(app, tmp_path)
+        serve.install_desktop_startup_guard(app)
+
+        response = TestClient(app).get(
+            "/accounts/account-123",
+            headers={"accept": "text/html"},
+        )
+
+        assert response.status_code == 403
+
     def test_index_served_at_root(self, spa_app: FastAPI) -> None:
         client = TestClient(spa_app)
         response = client.get("/")

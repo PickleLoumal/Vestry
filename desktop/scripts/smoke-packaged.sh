@@ -154,8 +154,28 @@ auth_me_response="$(curl --fail --silent --show-error \
   -b "vestry_desktop_startup=${startup_token}" \
   "http://127.0.0.1:${smoke_port}/auth/me")"
 jq -e \
-  '.authenticated == true and (.capabilities | type == "object")' \
+  '.authenticated == true
+   and .capabilities.curated_memory == true
+   and .capabilities.dream_profile == true' \
   <<<"$auth_me_response" >/dev/null
+
+echo "==> GET /memory/dream/profile"
+dream_profile_response="$(curl --fail --silent --show-error \
+  -b "$cookie_jar" \
+  -b "vestry_desktop_startup=${startup_token}" \
+  "http://127.0.0.1:${smoke_port}/memory/dream/profile")"
+jq -e \
+  '.user_id | type == "string"' \
+  <<<"$dream_profile_response" >/dev/null
+
+echo "==> GET /memory/curated"
+curated_memory_response="$(curl --fail --silent --show-error \
+  -b "$cookie_jar" \
+  -b "vestry_desktop_startup=${startup_token}" \
+  "http://127.0.0.1:${smoke_port}/memory/curated")"
+jq -e \
+  '.memories | type == "array"' \
+  <<<"$curated_memory_response" >/dev/null
 
 echo "==> GET /ledgers"
 ledger_response="$(curl --fail --silent --show-error \

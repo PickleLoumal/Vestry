@@ -71,6 +71,8 @@ def test_local_app_runtime_forces_local_ledger_and_rag_profiles() -> None:
     assert settings.ledger_db_dsn == "postgresql://local:pass@localhost:5434/vestry_ledger"
     assert settings.rag_dsn == "postgresql://local:pass@localhost:5433/vestry_rag"
     assert settings.memory_schema_bootstrap_enabled is True
+    assert settings.use_tiered_memory is True
+    assert settings.use_curated_memory is True
 
 
 def test_cors_origins_use_json_list_environment_contract() -> None:

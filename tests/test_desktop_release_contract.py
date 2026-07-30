@@ -517,6 +517,10 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert 'SUPABASE_URL="$SMOKE_SUPABASE_URL"' in smoke_script
     assert '-X POST "http://127.0.0.1:${smoke_port}/auth/session"' in smoke_script
     assert '"http://127.0.0.1:${smoke_port}/auth/me"' in smoke_script
+    assert ".capabilities.curated_memory == true" in smoke_script
+    assert ".capabilities.dream_profile == true" in smoke_script
+    assert '"http://127.0.0.1:${smoke_port}/memory/dream/profile"' in smoke_script
+    assert '"http://127.0.0.1:${smoke_port}/memory/curated"' in smoke_script
     assert '"http://127.0.0.1:${smoke_port}/ledgers"' in smoke_script
     assert 'name: "Vestry packaged smoke cash"' in smoke_script
     account_write = smoke_script.split(

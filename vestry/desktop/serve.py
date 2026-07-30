@@ -456,7 +456,6 @@ def create_desktop_app():
     _init_sentry()
     from vestry.presentation.app import app
 
-    install_desktop_startup_guard(app)
     if os.environ.get(_NO_SPA_ENV) != "1":
         static_root = Path(
             os.environ.get(_STATIC_ROOT_ENV, backend_root() / "frontend" / "dist")
@@ -465,6 +464,9 @@ def create_desktop_app():
             mount_spa(app, static_root)
         except FileNotFoundError as exc:
             print(f"VESTRY_DESKTOP_WARN stage=spa error={exc}", flush=True)
+    # Install this last so it remains the outer authorization boundary even
+    # when SPA navigation middleware serves index.html before API routing.
+    install_desktop_startup_guard(app)
     return app
 
 

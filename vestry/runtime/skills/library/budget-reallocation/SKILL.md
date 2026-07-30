@@ -53,7 +53,7 @@ For a full budget recommendation, read `workflow.md`, `fit-framework.md`, `alloc
 
 ## Mandatory summary
 
-1. Call `budget_get_plan` for the target month with an explicit `as_of` date to read the authored allocation snapshot and proposal revision. Stop if `availability` is not `available`; do not treat unavailable values as zero facts. Call `budget_analyze_execution` separately when current spend, utilization, pace, ETA, or daily allowance is needed.
+1. Call `budget_get_plan` for the target month with an explicit `as_of` date to read the authored allocation snapshot and proposal revision. When it reports `no_effective_plan`, treat that only as permission to propose the first plan; do not invent current-plan financial facts. Call `budget_analyze_execution` separately when current spend, utilization, pace, ETA, or daily allowance is needed.
 2. `quant_get_budget_diagnostics` is searchable rather than directly exposed:
    resolve it by exact name with `tool_search`, invoke it through `use_tool`, and
    use 3 recent complete months.
@@ -62,7 +62,7 @@ For a full budget recommendation, read `workflow.md`, `fit-framework.md`, `alloc
 5. Present three total-budget tiers: loose, balanced, tight.
 6. The total-budget tier choice must be collected with **`ask_user_question`**. Never ask the user to type the tier choice in chat.
 7. Sparse categories and `fixed_candidate` confirmations must be collected with **`ask_user_question`** before zeroing, cutting, or fixed treatment.
-8. Only call `propose_budget_plan` after the validation checklist passes. Copy `source_revision` and `scope_fingerprint` from the same `budget_get_plan` result and submit complete replacement snapshots. `propose_budget_plan` is a searchable capability: resolve its schema with `tool_search` (`exact: "propose_budget_plan"`) — ideally in parallel with the diagnostic reads — and invoke it through `use_tool`.
+8. Only call `propose_budget_plan` after the validation checklist passes. Copy `scope_fingerprint` and, when present, `source_revision` from the same `budget_get_plan` result. Existing plans require complete replacement snapshots; a `no_effective_plan` read may create the first plan without a source revision. `propose_budget_plan` is a searchable capability: resolve its schema with `tool_search` (`exact: "propose_budget_plan"`) — ideally in parallel with the diagnostic reads — and invoke it through `use_tool`.
 
 Do not call `propose_budget_plan` directly from a fresh reallocation request unless the user already selected a goal, selected a total-budget tier, and resolved sparse necessary-category questions in the same context.
 

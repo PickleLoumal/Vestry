@@ -1321,6 +1321,12 @@ class Settings(BaseSettings):
             object.__setattr__(self, "ledger_db_mode", "local")
             object.__setattr__(self, "rag_db_mode", "local")
             object.__setattr__(self, "rag_db_local_schema_bootstrap", True)
+            # The signed desktop bundle intentionally ships without repository
+            # .env files. Memory and Dream are core local-product surfaces, so
+            # local_app must not silently inherit the server-safe opt-in
+            # defaults and advertise both capabilities as unavailable.
+            object.__setattr__(self, "use_tiered_memory", True)
+            object.__setattr__(self, "use_curated_memory", True)
         return self
 
     # =====================================================

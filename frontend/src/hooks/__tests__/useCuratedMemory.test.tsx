@@ -5,7 +5,7 @@ import type { PropsWithChildren } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   dreamProfileStatusRefetchInterval,
-  shouldRetryDreamProfileStatus,
+  shouldRetryMemoryQuery,
   useCuratedList,
   useDreamProfile,
 } from '../useCuratedMemory'
@@ -72,13 +72,33 @@ describe('useCuratedMemory', () => {
     expect(calls).toEqual(['/memory/dream/profile'])
   })
 
-  it('stops retrying and polling when curated memory is disabled', () => {
+  it('stops retrying memory reads and polling when curated memory is disabled', () => {
     const disabled = new UserApiError(409, 'curated memory is disabled', {
       detail: 'curated memory is disabled',
     })
 
-    expect(shouldRetryDreamProfileStatus(0, disabled)).toBe(false)
+    expect(shouldRetryMemoryQuery(0, disabled)).toBe(false)
     expect(dreamProfileStatusRefetchInterval(disabled, 15_000)).toBe(false)
     expect(dreamProfileStatusRefetchInterval(null, 15_000)).toBe(15_000)
+  })
+
+  it('uses the non-retrying memory policy for profile and curated-list reads', () => {
+    const disabled = new UserApiError(409, 'curated memory is disabled', {
+      detail: 'curated memory is disabled',
+    })
+    const client = makeQueryClient()
+    const localWrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+
+    renderHook(() => useCuratedList({}, { enabled: false }), { wrapper: localWrapper })
+    renderHook(() => useDreamProfile('alice', { enabled: false }), { wrapper: localWrapper })
+
+    const queries = client.getQueryCache().getAll()
+    expect(queries).toHaveLength(2)
+    for (const query of queries) {
+      expect(query.options.retry).toBe(shouldRetryMemoryQuery)
+      expect((query.options.retry as typeof shouldRetryMemoryQuery)(0, disabled)).toBe(false)
+    }
   })
 })

@@ -5,7 +5,7 @@ A budget proposal is incomplete until the user has selected a goal, selected a t
 ## Required order
 
 1. Load `budget-reallocation`; follow the system's inline attribution contract for any tool-backed quantities or claims.
-2. Fetch the authored allocation snapshot with `budget_get_plan` and an explicit user-local `as_of` date. If the result is unavailable, report that no effective plan exists. When the request needs current spend, utilization, pace, ETA, or daily allowance, call `budget_analyze_execution` for the same month and cut-off; never derive those values from the plan-definition response.
+2. Fetch the authored allocation snapshot with `budget_get_plan` and an explicit user-local `as_of` date. If it reports `no_effective_plan`, continue with the first-plan workflow without treating missing plan values as zero facts. When the request needs current spend, utilization, pace, ETA, or daily allowance, call `budget_analyze_execution` for the same month and cut-off; never derive those values from the plan-definition response.
 3. Resolve `quant_get_budget_diagnostics` by exact name with `tool_search`, invoke
    the returned tool reference through `use_tool`, and default to `months=3`.
 4. If the user did not state the primary goal, the next tool call must be `ask_user_question` before budget math. Valid goal choices include sustainable spending control, savings improvement, cash-flow stress reduction, or preserving lifestyle with minimal cuts. Do not ask for this in prose.
@@ -18,8 +18,8 @@ A budget proposal is incomplete until the user has selected a goal, selected a t
 8. For every sparse or zero-observed category, call `ask_user_question` before setting it to zero or cutting it below the current budget floor.
 9. Produce category allocation evidence and proposed targets. For flexible categories with distribution metrics, use P75 as the normal target anchor, P90 as the reserve-planning bound, and P95 only as tail-risk context.
 10. Run `validation-checklist.md`.
-11. Build every proposal scenario as a complete replacement snapshot. Include every root category and budget tag returned by the plan read, even when unchanged or zero.
-12. Call `propose_budget_plan` only after every gate above is satisfied, passing the unchanged `source_revision` and `scope_fingerprint` from that plan read.
+11. For an existing plan, build every proposal scenario as a complete replacement snapshot and include every root category and budget tag returned by the plan read, even when unchanged or zero. For the first plan, include every category and tag the user selected or the diagnostics support; unallocated room may remain as buffer.
+12. Call `propose_budget_plan` only after every gate above is satisfied, passing the unchanged `scope_fingerprint` and, when present, `source_revision` from that plan read.
 
 ## Data requirements
 

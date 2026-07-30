@@ -234,7 +234,7 @@ Do not put `Why:` or `How to apply:` in the same paragraph as the fact.
 - Live numbers. Balances, PnL, exposure, runway months, recent expense
   totals — these belong to `quant_*` tools, not memory. They go stale
   within hours.
-- Turn-local evidence aliases and attribution authoring syntax. They are
+- Turn-local evidence refs and attribution authoring syntax. They are
   meaningful only during the current synthesis turn. The runtime, not
   memory, resolves them to global evidence IDs and persists the
   claim/evidence graph.

@@ -15,6 +15,11 @@ const USER = {
   display_name: 'Alice',
   avatar_url: null,
   is_admin: false,
+  timezone: 'Asia/Hong_Kong',
+  capabilities: {
+    curated_memory: true,
+    dream_profile: true,
+  },
 }
 
 const SAMPLE_LIST = {
@@ -163,7 +168,7 @@ describe('MemoryManagerPage', () => {
 
     renderPage()
 
-    const dreamLink = await screen.findByTestId('dream-page-link')
+    const dreamLink = await screen.findByTestId('dream-profile-preview')
     expect(dreamLink).toHaveAttribute('href', '/settings/memory/dream')
     expect(screen.queryByTestId('dream-inspector')).not.toBeInTheDocument()
   })
