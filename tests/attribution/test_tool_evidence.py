@@ -31,6 +31,7 @@ from vestry.attribution.scope import (
 )
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
+    canonical_tool_result_payload,
     observation_to_evidence,
     observations_to_evidence,
     source_revision_for_tool_result,
@@ -40,6 +41,43 @@ from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.evidence import _attach_evidence
+
+
+def _formula_issue_codes(
+    observations: list[EvidenceObservation],
+    *,
+    run_id: str,
+) -> set[str]:
+    run = AttributionRun.open(run_id=run_id, session_id=f"session-{run_id}")
+    run.ingest_tool_result(
+        call_id=f"call-{run_id}",
+        tool_name="quant",
+        drafts=observations_to_evidence(
+            observations,
+            source_revision=f"{run_id}-v1",
+        ),
+    )
+    snapshot = run.freeze()
+    output_ids = {formula.output_evidence_id for formula in snapshot.formulas}
+    handles = [
+        handle for handle in snapshot.handles if handle.evidence_id in output_ids
+    ]
+    answer = AnswerAttributor.compile(
+        raw_markdown="; ".join(f"Result [value:{handle.alias}]" for handle in handles),
+        evidence=snapshot,
+    )
+    return {issue.code for issue in GuardianAgent().validate(answer).issues}
+
+
+def test_model_claim_constraints_do_not_change_source_proof_identity() -> None:
+    payload = {
+        "balance": {"net_worth": "100.00"},
+        "claim_constraints": ["Point-in-time observation only."],
+    }
+
+    assert canonical_tool_result_payload(payload) == {
+        "balance": {"net_worth": "100.00"}
+    }
 
 
 def test_extracted_currency_value_becomes_exact_typed_evidence() -> None:
@@ -414,6 +452,208 @@ def test_period_comparison_evidence_preserves_producer_scope_and_lineage() -> No
                 evidence_by_id[evidence_id].locator
                 for evidence_id in formula.input_evidence_ids
             } == expected_inputs
+
+
+def test_monthly_income_and_expense_trends_have_row_level_evidence_identity() -> None:
+    observations = extract_quant_evidence(
+        {
+            "reporting_currency": "HKD",
+            "cash_flow_window": {
+                "start_date": "2026-05-01",
+                "end_date": "2026-07-31",
+            },
+            "cash_flow": [
+                {
+                    "period": "2026-05",
+                    "income": "90.00",
+                    "expense": "70.00",
+                    "net": "20.00",
+                },
+                {
+                    "period": "2026-06",
+                    "income": "100.00",
+                    "expense": "80.00",
+                    "net": "20.00",
+                },
+                {
+                    "period": "2026-07",
+                    "income": "110.00",
+                    "expense": "90.00",
+                    "net": "20.00",
+                    "is_partial": True,
+                },
+            ],
+            "cash_flow_summary": {
+                "income_total": "300.00",
+                "expense_total": "240.00",
+                "net_total": "60.00",
+                "month_count": 3,
+            },
+            "income_breakdown": {
+                "currency": "HKD",
+                "period": "2026-05-01_to_2026-07-29",
+                "total_income": "300.00",
+                "sources": [],
+                "trend": [
+                    {"period": "2026-05", "amount": "90.00"},
+                    {"period": "2026-06", "amount": "100.00"},
+                    {"period": "2026-07", "amount": "110.00"},
+                ],
+            },
+            "expense_breakdown": {
+                "currency": "HKD",
+                "period": "2026-05-01_to_2026-07-29",
+                "total_expense": "240.00",
+                "categories": [],
+                "trend": [
+                    {"period": "2026-05", "amount": "70.00"},
+                    {"period": "2026-06", "amount": "80.00"},
+                    {"period": "2026-07", "amount": "90.00"},
+                ],
+            },
+        }
+    )
+
+    by_locator = {item.locator: item for item in observations}
+    for index, period in enumerate(("2026-05", "2026-06", "2026-07")):
+        income = by_locator[f"income_breakdown.trend.{index}.amount"]
+        expense = by_locator[f"expense_breakdown.trend.{index}.amount"]
+        assert income.temporal_scope == period
+        assert income.period_id == period
+        assert income.measure == "income_amount"
+        assert income.metric_id == "monthly_income"
+        assert expense.temporal_scope == period
+        assert expense.period_id == period
+        assert expense.measure == "expense_amount"
+        assert expense.metric_id == "monthly_expense"
+        assert by_locator[f"cash_flow.{index}.income"].period_id == period
+        assert by_locator[f"cash_flow.{index}.expense"].period_id == period
+        assert by_locator[f"cash_flow.{index}.income"].measure == "cash_flow_amount"
+        assert by_locator[f"cash_flow.{index}.expense"].measure == "cash_flow_amount"
+        assert by_locator[f"cash_flow.{index}.net"].measure == "cash_flow_amount"
+    assert by_locator["cash_flow_summary.net_total"].numeric_value == Decimal("60.00")
+    assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" not in _formula_issue_codes(
+        observations,
+        run_id="cash-flow-quantity-identity",
+    )
+
+
+def test_category_period_comparison_materializes_ranked_change_evidence() -> None:
+    from vestry.agents.quant.tools import _category_period_comparison
+
+    comparisons = _category_period_comparison(
+        current=[
+            {
+                "category_id": "dining",
+                "name": "餐饮",
+                "path": "餐饮",
+                "amount": 150,
+                "percentage": 30,
+            },
+            {
+                "category_id": "social",
+                "name": "社交",
+                "path": "社交",
+                "amount": 80,
+                "percentage": 16,
+            },
+        ],
+        previous=[
+            {
+                "category_id": "dining",
+                "name": "餐饮",
+                "path": "餐饮",
+                "amount": 100,
+                "percentage": 25,
+            },
+            {
+                "category_id": "social",
+                "name": "社交",
+                "path": "社交",
+                "amount": 20,
+                "percentage": 5,
+            },
+        ],
+        limit=10,
+    )
+
+    assert [item["category_id"] for item in comparisons] == ["social", "dining"]
+    dining = next(item for item in comparisons if item["category_id"] == "dining")
+    assert dining["change_amount"] == 50.0
+    assert dining["change_pct"] == 50.0
+    assert dining["share_change_points"] == 5.0
+
+    observations = extract_quant_evidence(
+        {
+            "expense_breakdown": {
+                "currency": "HKD",
+                "period": "2026-05-01_to_2026-07-31",
+                "start_date": "2026-05-01",
+                "end_date": "2026-07-31",
+                "total_expense": "500.00",
+                "categories": [
+                    {
+                        "category_id": item["category_id"],
+                        "name": item["name"],
+                        "path": item["path"],
+                        "amount": item["current_amount"],
+                        "percentage": item["current_percentage"],
+                    }
+                    for item in comparisons
+                ],
+                "comparison": {
+                    "compare_to": "prev_period",
+                    "current_start_date": "2026-05-01",
+                    "current_end_date": "2026-07-31",
+                    "previous_start_date": "2026-01-29",
+                    "previous_end_date": "2026-04-30",
+                    "prev_total": "400.00",
+                    "change_amount": "100.00",
+                    "change_pct": "25.00",
+                    "categories": comparisons,
+                },
+            }
+        }
+    )
+    by_locator = {item.locator: item for item in observations}
+    base = "expense_breakdown.comparison.categories.dining"
+    assert by_locator[
+        "expense_breakdown.categories.dining.amount"
+    ].numeric_value == Decimal("150")
+    assert by_locator[
+        "expense_breakdown.categories.dining.share_pct"
+    ].numeric_value == Decimal("30.0")
+    assert by_locator[f"{base}.previous_amount"].numeric_value == Decimal("100")
+    assert by_locator[f"{base}.change_amount"].numeric_value == Decimal("50")
+    assert by_locator[f"{base}.change_pct"].numeric_value == Decimal("50")
+    assert by_locator[f"{base}.previous_percentage"].numeric_value == Decimal("25")
+
+    run = AttributionRun.open(
+        run_id="run-category-period-comparison",
+        session_id="session-category-period-comparison",
+    )
+    run.ingest_tool_result(
+        call_id="call-category-period-comparison",
+        tool_name="quant_get_expenses",
+        drafts=observations_to_evidence(
+            observations,
+            source_revision="category-comparison-v1",
+        ),
+    )
+    evidence_by_id = {item.evidence_id: item for item in run.freeze().evidence}
+    formula_locators = {
+        evidence_by_id[formula.output_evidence_id].locator
+        for formula in run.freeze().formulas
+    }
+    assert {
+        f"{base}.change_amount",
+        f"{base}.change_pct",
+        f"{base}.previous_percentage",
+    } <= formula_locators
+    assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" not in _formula_issue_codes(
+        observations,
+        run_id="category-comparison-quantity-identity",
+    )
 
 
 def test_period_comparison_omits_undefined_rate_when_previous_total_is_zero() -> None:

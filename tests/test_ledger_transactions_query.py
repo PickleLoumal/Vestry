@@ -203,6 +203,32 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
 
     assert output["matched_count"] == 4
     assert output["returned_count"] == 4
+    assert output["returned_date_totals"] == [
+        {
+            "transaction_date": "2026-07-07",
+            "currency": "HKD",
+            "amount": "118.00",
+            "count": 1,
+        },
+        {
+            "transaction_date": "2026-07-09",
+            "currency": "HKD",
+            "amount": "275.63",
+            "count": 1,
+        },
+        {
+            "transaction_date": "2026-07-17",
+            "currency": "HKD",
+            "amount": "160.00",
+            "count": 1,
+        },
+        {
+            "transaction_date": "2026-07-20",
+            "currency": "HKD",
+            "amount": "267.00",
+            "count": 1,
+        },
+    ]
     assert [item["transaction_id"] for item in output["items"]] == [
         "social",
         "brunch",
@@ -269,6 +295,14 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
     assert total["quantity"]["measure"] == "transaction_amount"
     assert total["quantity"]["semantic_key"]["metric_id"] == (
         "transaction_amount_total"
+    )
+    date_total = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "returned_date_totals.0.amount"
+    )
+    assert date_total["quantity"]["semantic_key"]["metric_id"] == (
+        "transaction_date_amount_total"
     )
 
     run = AttributionRun.open(
@@ -1029,10 +1063,14 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
         {"field_id": "amount", "label": "Amount", "value": "HKD 275.63"},
     ]
     assert all(field["ref"].startswith("v") for field in fields)
+    assert fields[2]["value_marker"] == f"[value:{fields[2]['ref']}]"
+    assert fields[2]["formula_ref"] == fields[2]["ref"]
+    assert fields[1]["citation_marker"] == f"[cite:{fields[1]['ref']}]"
     assert "amount" not in projected_by_id["transport"]
     assert "description" not in projected_by_id["transport"]
     assert "transaction_date" not in projected_by_id["transport"]
     assert projected["matched_count"]["ref"].startswith("v")
+    assert projected["matched_count"]["value_marker"].startswith("[value:v")
     assert re.search(r"\be_[a-f0-9]{20}\b", json.dumps(projected)) is None
     assert '"amount": "275.63"' not in json.dumps(projected)
     catalog = format_evidence_catalog(snapshot)
@@ -1085,7 +1123,10 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "alias": "e_count",
                         "display_value": "4",
                     },
-                    "item": {"locator": "matched_count"},
+                    "item": {
+                        "locator": "matched_count",
+                        "quantity": {"dimension": "count"},
+                    },
                 },
                 {
                     "model_ref": "v2",
@@ -1093,7 +1134,10 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "alias": "e_amount",
                         "display_value": "HKD 118.00",
                     },
-                    "item": {"locator": "items.0.amount"},
+                    "item": {
+                        "locator": "items.0.amount",
+                        "quantity": {"dimension": "currency"},
+                    },
                 },
                 {
                     "model_ref": "v3",
@@ -1101,7 +1145,10 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "alias": "e_activity_days",
                         "display_value": "1",
                     },
-                    "item": {"locator": "distinct_transaction_date_count"},
+                    "item": {
+                        "locator": "distinct_transaction_date_count",
+                        "quantity": {"dimension": "count"},
+                    },
                 },
                 {
                     "model_ref": "v4",
@@ -1109,7 +1156,10 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "alias": "e_description",
                         "display_value": "Lydia Brunch",
                     },
-                    "item": {"locator": "items.0.description"},
+                    "item": {
+                        "locator": "items.0.description",
+                        "literal": {"datatype": "string"},
+                    },
                 },
                 {
                     "model_ref": "v5",
@@ -1117,7 +1167,10 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "alias": "e_date",
                         "display_value": "2026-07-07",
                     },
-                    "item": {"locator": "items.0.transaction_date"},
+                    "item": {
+                        "locator": "items.0.transaction_date",
+                        "literal": {"datatype": "date"},
+                    },
                 },
                 {
                     "model_ref": "v6",
@@ -1125,13 +1178,21 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "alias": "e_activity_date",
                         "display_value": "2026-07-07",
                     },
-                    "item": {"locator": "distinct_transaction_dates.0"},
+                    "item": {
+                        "locator": "distinct_transaction_dates.0",
+                        "literal": {"datatype": "date"},
+                    },
                 },
             ],
         }
     )
 
-    assert projected["matched_count"] == {"ref": "v1", "value": "4"}
+    assert projected["matched_count"] == {
+        "ref": "v1",
+        "value": "4",
+        "formula_ref": "v1",
+        "value_marker": "[value:v1]",
+    }
     assert projected["pagination"]["continuation_tool"] == (
         "ledger_transactions_query"
     )
@@ -1139,21 +1200,119 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
     assert projected["items"][0]["amount"] == {
         "ref": "v2",
         "value": "HKD 118.00",
+        "formula_ref": "v2",
+        "value_marker": "[value:v2]",
     }
     assert projected["activity_dates"]["count"] == {
         "ref": "v3",
         "value": "1",
+        "formula_ref": "v3",
+        "value_marker": "[value:v3]",
     }
     assert projected["activity_dates"]["dates"] == [
-        {"ref": "v6", "value": "2026-07-07"}
+        {
+            "ref": "v6",
+            "value": "2026-07-07",
+            "citation_marker": "[cite:v6]",
+        }
     ]
     assert projected["items"][0]["description"] == {
         "ref": "v4",
         "value": "Lydia Brunch",
+        "citation_marker": "[cite:v4]",
     }
     assert projected["items"][0]["transaction_date"] == {
         "ref": "v5",
         "value": "2026-07-07",
+        "citation_marker": "[cite:v5]",
     }
     assert "not proven meetings" in projected["activity_dates"]["semantics"]
     assert "returned_count" not in projected
+
+
+@pytest.mark.asyncio
+async def test_transaction_query_binds_multiple_unique_amounts_and_date_total(
+) -> None:
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(
+            [
+                _transaction(
+                    "gokan",
+                    transaction_date=date(2026, 7, 5),
+                    description="Kiona Gokan 喝酒",
+                    amount="750.00",
+                    category_id="cat-social",
+                    category_name="社交",
+                ),
+                _transaction(
+                    "birdie",
+                    transaction_date=date(2026, 7, 5),
+                    description="Kiona Birdie 晚餐",
+                    amount="1000.00",
+                    category_id="cat-dining",
+                    category_name="餐饮",
+                ),
+            ]
+        ),
+        account_repo=_AccountRepository(),
+        today_provider=lambda: date(2026, 7, 30),
+    )
+    payload = await service.query_transactions(
+        as_of=date(2026, 7, 30),
+        text_query="Kiona",
+    )
+    attached = _attach_evidence("ledger_transactions_query", payload)
+    drafts = tuple(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in attached["evidence"]
+    )
+    run = AttributionRun.open(
+        run_id="run-kiona-combined-row",
+        session_id="session-kiona-combined-row",
+    )
+    handles = run.ingest_tool_result(
+        call_id="call-kiona",
+        tool_name="ledger_transactions_query",
+        drafts=drafts,
+    )
+    snapshot = run.freeze()
+    evidence_by_id = {item.evidence_id: item for item in snapshot.evidence}
+    refs = {
+        evidence_by_id[handle.evidence_id].locator: f"v{position}"
+        for position, handle in enumerate(handles, start=1)
+    }
+    materialized = {
+        **attached,
+        "evidence": [
+            {
+                **MaterializedToolEvidence(
+                    handle=handle,
+                    item=evidence_by_id[handle.evidence_id],
+                ).model_dump(mode="json"),
+                "model_ref": f"v{position}",
+            }
+            for position, handle in enumerate(handles, start=1)
+        ],
+    }
+    projected = project_transactions_query_for_model(materialized)
+
+    assert projected["date_totals"][0]["amount"]["value"] == "HKD 1,750.00"
+    assert projected["date_totals"][0]["amount"]["value_marker"] == (
+        f"[value:{refs['returned_date_totals.0.amount']}]"
+    )
+
+    answer = AnswerAttributor.compile(
+        raw_markdown=(
+            "| 日期 | 活动 | 金额 |\n"
+            "| --- | --- | --- |\n"
+            "| 7/5 | Kiona Gokan 喝酒 + Kiona Birdie 晚餐 "
+            "| HKD 750.00 + HKD 1,000.00 |"
+        ),
+        evidence=snapshot,
+    )
+
+    assert not [
+        issue
+        for issue in answer.attribution.issues
+        if issue.code == "BARE_QUANTITY"
+    ]

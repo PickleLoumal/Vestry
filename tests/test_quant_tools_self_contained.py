@@ -324,6 +324,149 @@ async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics(
 
 
 @pytest.mark.asyncio
+async def test_expense_tool_compares_categories_across_equal_periods() -> None:
+    from vestry.agents.quant.tools import quant_get_expenses_impl
+
+    class _ExpenseRepo:
+        def __init__(self) -> None:
+            self.calls: list[dict] = []
+
+        async def get_expenses_by_period(self, **kwargs):
+            self.calls.append(kwargs)
+            if kwargs.get("start_date") == "2026-01-01":
+                return {
+                    "currency": "HKD",
+                    "total_expense": 120.0,
+                    "categories": [
+                        {
+                            "category_id": "dining",
+                            "name": "餐饮",
+                            "path": "餐饮",
+                            "amount": 100.0,
+                            "percentage": 83.33,
+                        },
+                        {
+                            "category_id": "social",
+                            "name": "社交",
+                            "path": "社交",
+                            "amount": 20.0,
+                            "percentage": 16.67,
+                        },
+                    ],
+                }
+            return {
+                "currency": "HKD",
+                "period": "2026-03-01_to_2026-04-30",
+                "start_date": "2026-03-01",
+                "end_date": "2026-04-30",
+                "total_expense": 230.0,
+                "categories": [
+                    {
+                        "category_id": "dining",
+                        "name": "餐饮",
+                        "path": "餐饮",
+                        "amount": 150.0,
+                        "percentage": 65.22,
+                    },
+                    {
+                        "category_id": "social",
+                        "name": "社交",
+                        "path": "社交",
+                        "amount": 80.0,
+                        "percentage": 34.78,
+                    },
+                ],
+                "comparison": {
+                    "compare_to": "prev_period",
+                    "current_start_date": "2026-03-01",
+                    "current_end_date": "2026-04-30",
+                    "previous_start_date": "2026-01-01",
+                    "previous_end_date": "2026-02-28",
+                    "prev_total": 120.0,
+                    "change_amount": 110.0,
+                    "change_pct": 91.67,
+                },
+            }
+
+    repo = _ExpenseRepo()
+    out = await quant_get_expenses_impl(
+        SimpleNamespace(sql_repo=repo),
+        period="last_2_complete_months",
+        compare_to="prev_period",
+        top_n=1,
+    )
+
+    assert len(repo.calls) == 2
+    assert repo.calls[0]["top_n"] == 0
+    assert repo.calls[1]["top_n"] == 0
+    assert [item["category_id"] for item in out["expense_breakdown"]["categories"]] == [
+        "social"
+    ]
+    comparison = out["expense_breakdown"]["comparison"]["categories"]
+    assert [item["category_id"] for item in comparison] == ["social"]
+    assert comparison[0]["change_amount"] == 60.0
+    assert comparison[0]["change_pct"] == 300.0
+
+
+@pytest.mark.asyncio
+async def test_balance_tool_marks_point_in_time_claim_limit() -> None:
+    from vestry.orchestrator.tools.handlers.quant import _contractualize_quant_result
+
+    out = await _contractualize_quant_result(
+        tool_name="quant_get_balance",
+        arguments={},
+        result={
+            "balance": {
+                "currency": "USD",
+                "net_worth": 500_000.0,
+                "total_assets": 600_000.0,
+                "total_liabilities": 100_000.0,
+                "liquid_assets": 200_000.0,
+            }
+        },
+        quant_agent=SimpleNamespace(sql_repo=_StubSqlRepo()),
+    )
+
+    assert out["claim_constraints"] == [
+        "This result is one point-in-time balance observation.",
+        (
+            "Do not claim net-worth growth, decline, or income conversion into net "
+            "worth unless another dated net-worth observation with the same scope "
+            "is available."
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_cashflow_tool_publishes_monthly_and_window_net_evidence() -> None:
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    out = await build_quant_handlers(
+        SimpleNamespace(sql_repo=_StubSqlRepo())
+    )["quant_get_cashflow"]({"months": 2})
+
+    assert out["cash_flow_summary"] == {
+        "income_total": 20_000.0,
+        "expense_total": 12_800.0,
+        "net_total": 7_200.0,
+        "month_count": 2,
+    }
+    evidence_by_label = {item["label"]: item for item in out["evidence"]}
+    assert evidence_by_label["Monthly Net Cash Flow: 2026-01"][
+        "display_value"
+    ] == "4,000.00 USD"
+    assert evidence_by_label["Cash Flow Window Net"]["display_value"] == (
+        "7,200.00 USD"
+    )
+    assert out["claim_constraints"] == [
+        (
+            "Cash flow can establish income, expense, and net-saving changes; it "
+            "cannot by itself establish a change in net worth."
+        )
+    ]
+
+
+@pytest.mark.asyncio
 async def test_empty_cashflow_emits_availability_without_zero_facts() -> None:
     from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 

@@ -636,7 +636,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         description=(
             "Point-in-time net worth, total assets, total liabilities, and liquid assets "
             "from the PostgreSQL ledger, in the ledger reporting currency. Use this—not "
-            "quant_deep_scan—as the canonical source for balance-sheet figures."
+            "quant_deep_scan—as the canonical source for balance-sheet figures. This is "
+            "one current observation and cannot by itself prove net-worth growth."
         ),
         parameters={
             "type": "object",
@@ -654,8 +655,10 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         name="quant_get_expenses",
         description=(
             "Expense aggregation from the ledger: totals, category (or time-bucket) "
-            "breakdown, and optional period-over-period comparison. Use group_by "
-            "day/week/month for spend trends; category for ranking. "
+            "breakdown, and optional period-over-period comparison. With compare_to and "
+            "group_by=category, returns ranked category amounts, rates, and period shares "
+            "for equal-length windows. Use group_by day/week/month for spend trends; "
+            "category for ranking. "
             "Do not use this for merchant/item-specific transaction questions like "
             "'麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; "
             "use ledger_transactions_query with text_query instead."
@@ -684,8 +687,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 "compare_to": {
                     "type": "string",
                     "description": (
-                        "Comparison baseline: yoy (prior-year same window) or omit for "
-                        "prior period of equal length immediately before the main window."
+                        "Comparison baseline: prev_period for the immediately preceding "
+                        "equal-length window, or yoy for the prior-year same window. "
+                        "Omit to disable comparison."
                     ),
                 },
                 "categories": {
@@ -774,8 +778,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 "compare_to": {
                     "type": "string",
                     "description": (
-                        "Comparison baseline: yoy for the prior-year window, or "
-                        "prior_period for the immediately preceding equal-length window."
+                        "Comparison baseline: prev_period for the immediately preceding "
+                        "equal-length window, or yoy for the prior-year same window. "
+                        "Omit to disable comparison."
                     ),
                 },
                 "categories": {

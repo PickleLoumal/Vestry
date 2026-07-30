@@ -45,6 +45,36 @@ _SUMMARY_TEXT: dict[str, str] = {
     "quant_eval_formula": "Requested financial formulas were evaluated.",
 }
 
+_CLAIM_CONSTRAINTS: dict[str, list[str]] = {
+    "quant_get_balance": [
+        "This result is one point-in-time balance observation.",
+        (
+            "Do not claim net-worth growth, decline, or income conversion into net "
+            "worth unless another dated net-worth observation with the same scope "
+            "is available."
+        ),
+    ],
+    "quant_get_cashflow": [
+        (
+            "Cash flow can establish income, expense, and net-saving changes; it "
+            "cannot by itself establish a change in net worth."
+        ),
+    ],
+    "quant_get_expenses": [
+        (
+            "Expense patterns do not establish motives, relationship state, "
+            "psychological mechanisms, or future behavior; label any such "
+            "interpretation as a hypothesis."
+        ),
+    ],
+    "quant_get_income": [
+        (
+            "Income changes do not establish their cause unless the returned source "
+            "breakdown directly identifies that cause."
+        ),
+    ],
+}
+
 
 def _nested_mapping(payload: dict[str, Any], *path: str) -> dict[str, Any]:
     value: Any = payload
@@ -232,6 +262,7 @@ async def _contractualize_quant_result(
         "query_scope": query_scope,
         "scope_fingerprint": query_scope["scope_fingerprint"],
         "summary_text": summary_text,
+        "claim_constraints": _CLAIM_CONSTRAINTS.get(tool_name, []),
     }
     return validate_quant_tool_result(tool_name, enriched)
 

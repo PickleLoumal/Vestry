@@ -609,6 +609,9 @@ async def quant_get_expenses_impl(
     category_match: str = "exact",
     category_view: str | None = None,
 ) -> dict[str, Any]:
+    compare_categories = bool(
+        compare_to and (group_by or "category").strip().lower() == "category"
+    )
     result = await agent.sql_repo.get_expenses_by_period(
         period=period,
         start_date=start_date,
@@ -621,10 +624,73 @@ async def quant_get_expenses_impl(
         group_by=group_by,
         sort_by=sort_by,
         include_transactions=include_transactions,
-        top_n=top_n,
+        top_n=0 if compare_categories else top_n,
         category_match=category_match,
         category_view=category_view,
     )
+
+    if compare_categories and isinstance(result.get("comparison"), dict):
+        comparison = result["comparison"]
+        previous_start = str(comparison.get("previous_start_date") or "").strip()
+        previous_end = str(comparison.get("previous_end_date") or "").strip()
+        if previous_start and previous_end:
+            previous = await agent.sql_repo.get_expenses_by_period(
+                period="custom",
+                start_date=previous_start,
+                end_date=previous_end,
+                compare_to=None,
+                categories=categories,
+                exclude_categories=exclude_categories,
+                min_amount=min_amount,
+                max_amount=max_amount,
+                group_by=group_by,
+                sort_by=sort_by,
+                include_transactions=False,
+                top_n=0,
+                category_match=category_match,
+                category_view=category_view,
+            )
+            category_comparison = _category_period_comparison(
+                current=result.get("categories"),
+                previous=previous.get("categories"),
+                limit=top_n,
+            )
+            comparison["categories"] = category_comparison
+            current_rows = (
+                result.get("categories")
+                if isinstance(result.get("categories"), list)
+                else []
+            )
+            current_by_id = {
+                str(
+                    item.get("category_id")
+                    or item.get("path")
+                    or item.get("name")
+                    or ""
+                ).strip(): item
+                for item in current_rows
+                if isinstance(item, dict)
+            }
+            result["categories"] = [
+                current_by_id.get(
+                    str(
+                        item.get("category_id")
+                        or item.get("path")
+                        or item.get("name")
+                        or ""
+                    ).strip(),
+                    {
+                        "category_id": item.get("category_id"),
+                        "root_category_id": item.get("root_category_id"),
+                        "name": item.get("name"),
+                        "path": item.get("path"),
+                        "category_view": item.get("category_view"),
+                        "amount": item.get("current_amount", 0),
+                        "percentage": item.get("current_percentage", 0),
+                    },
+                )
+                for item in category_comparison
+            ]
 
     currency = _required_currency(result.get("currency"), context="expense breakdown")
     expenses = [
@@ -667,6 +733,86 @@ async def quant_get_expenses_impl(
         "expense_breakdown": result,
         "summary_text": _qualitative_summary_text("expenses"),
     }
+
+
+def _category_period_comparison(
+    *,
+    current: Any,
+    previous: Any,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Join two producer category snapshots and calculate exact deltas."""
+
+    def _rows_by_identity(raw: Any) -> dict[str, dict[str, Any]]:
+        if not isinstance(raw, list):
+            return {}
+        rows: dict[str, dict[str, Any]] = {}
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            identity = str(
+                item.get("category_id")
+                or item.get("path")
+                or item.get("name")
+                or ""
+            ).strip()
+            if identity:
+                rows[identity] = item
+        return rows
+
+    current_by_id = _rows_by_identity(current)
+    previous_by_id = _rows_by_identity(previous)
+    comparisons: list[dict[str, Any]] = []
+    for identity in current_by_id.keys() | previous_by_id.keys():
+        current_row = current_by_id.get(identity, {})
+        previous_row = previous_by_id.get(identity, {})
+        descriptor = current_row or previous_row
+        current_amount = Decimal(str(current_row.get("amount") or 0))
+        previous_amount = Decimal(str(previous_row.get("amount") or 0))
+        current_percentage = Decimal(str(current_row.get("percentage") or 0))
+        previous_percentage = Decimal(str(previous_row.get("percentage") or 0))
+        change_amount = current_amount - previous_amount
+        change_percentage = (
+            ((change_amount / previous_amount) * Decimal("100")).quantize(
+                Decimal("0.01")
+            )
+            if previous_amount > 0
+            else None
+        )
+        comparisons.append(
+            {
+                "category_id": descriptor.get("category_id"),
+                "root_category_id": descriptor.get("root_category_id"),
+                "name": str(descriptor.get("name") or identity),
+                "path": str(
+                    descriptor.get("path") or descriptor.get("name") or identity
+                ),
+                "category_view": str(
+                    descriptor.get("category_view") or "full_path"
+                ),
+                "current_amount": float(current_amount),
+                "previous_amount": float(previous_amount),
+                "change_amount": float(change_amount),
+                "change_pct": (
+                    float(change_percentage)
+                    if change_percentage is not None
+                    else None
+                ),
+                "current_percentage": float(current_percentage),
+                "previous_percentage": float(previous_percentage),
+                "share_change_points": float(
+                    current_percentage - previous_percentage
+                ),
+            }
+        )
+    comparisons.sort(
+        key=lambda item: (
+            abs(Decimal(str(item["change_amount"]))),
+            str(item["path"]),
+        ),
+        reverse=True,
+    )
+    return comparisons if limit <= 0 else comparisons[:limit]
 
 
 async def quant_get_income_impl(
@@ -761,6 +907,16 @@ async def quant_get_cashflow_impl(
             "cash_flow_window": window.metadata(),
         },
     )
+    income_total = sum(
+        Decimal(str(item.get("income") or 0))
+        for item in cash_flow
+        if isinstance(item, dict)
+    )
+    expense_total = sum(
+        Decimal(str(item.get("expense") or 0))
+        for item in cash_flow
+        if isinstance(item, dict)
+    )
     return {
         "report": _model_dump_json_safe(report),
         "health": _health_to_dict(
@@ -769,6 +925,12 @@ async def quant_get_cashflow_impl(
             else DataHealthReport.empty()
         ),
         "cash_flow": cash_flow,
+        "cash_flow_summary": {
+            "income_total": float(income_total),
+            "expense_total": float(expense_total),
+            "net_total": float(income_total - expense_total),
+            "month_count": len(cash_flow),
+        },
         "cash_flow_window": window.metadata(),
         "reporting_currency": reporting_currency,
         "summary_text": _qualitative_summary_text("cashflow"),

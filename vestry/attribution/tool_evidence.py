@@ -47,7 +47,14 @@ _PERCENT_UNITS = frozenset({"%", "pct", "percent", "percentage"})
 _COUNT_UNITS = frozenset({"count", "items", "transactions"})
 _SHARE_UNITS = frozenset({"share", "shares"})
 _NON_SOURCE_RESULT_KEYS = frozenset(
-    {"_artifacts", "evidence", "summary", "summary_text", "tool_name"}
+    {
+        "_artifacts",
+        "claim_constraints",
+        "evidence",
+        "summary",
+        "summary_text",
+        "tool_name",
+    }
 )
 
 
@@ -232,9 +239,7 @@ def canonical_tool_result_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     return canonical
 
 
-def tool_result_payload_hash(
-    *, tool_name: str, payload: Mapping[str, Any]
-) -> str:
+def tool_result_payload_hash(*, tool_name: str, payload: Mapping[str, Any]) -> str:
     """Hash one canonical tool result with its tool contract identity."""
 
     canonical = json.dumps(
@@ -421,9 +426,7 @@ def _presentation_transforms(
                 quantity=quantity,
                 display_decimal=alternative,
                 operation=(
-                    "identity"
-                    if alternative == quantity.decimal_value
-                    else "quantize"
+                    "identity" if alternative == quantity.decimal_value else "quantize"
                 ),
                 quantum=allowed_quantum,
                 notation_scale=Decimal("1"),
@@ -501,9 +504,7 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
     metadata = value.metadata
     metadata_map = metadata if isinstance(metadata, Mapping) else {}
     raw_scope_payload = metadata_map.get("scope_payload")
-    scope_payload = (
-        raw_scope_payload if isinstance(raw_scope_payload, Mapping) else {}
-    )
+    scope_payload = raw_scope_payload if isinstance(raw_scope_payload, Mapping) else {}
     temporal_scope = (
         value.temporal_scope
         or metadata_map.get("temporal_scope")
@@ -575,21 +576,13 @@ def _semantic_quantity_key(
         or metadata.get("account_id")
         or entity_scope
     )
-    period_id = (
-        value.period_id
-        or metadata.get("period_id")
-        or temporal_scope
-    )
+    period_id = value.period_id or metadata.get("period_id") or temporal_scope
     return QuantitySemanticKey(
         metric_id=str(metric_id),
         entity_id=str(entity_id) if entity_id not in (None, "") else None,
         period_id=str(period_id) if period_id not in (None, "") else None,
-        aggregation=(
-            str(aggregation) if aggregation not in (None, "") else None
-        ),
-        scenario_id=(
-            str(scenario_id) if scenario_id not in (None, "") else None
-        ),
+        aggregation=(str(aggregation) if aggregation not in (None, "") else None),
+        scenario_id=(str(scenario_id) if scenario_id not in (None, "") else None),
         canonical_unit=canonical_unit,
     )
 
