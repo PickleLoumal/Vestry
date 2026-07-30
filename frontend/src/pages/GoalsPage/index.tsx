@@ -41,123 +41,83 @@ const STATUS_OPTIONS: Array<{ value: GoalStatus; label: string }> = [
   { value: 'archived', label: 'Archived' },
 ]
 
-type MetricFormat = 'currency' | 'number' | 'percent' | 'months'
-
-type DashboardMetric = {
-  id: string
+type GoalMetricLabel = {
   label: string
   path: string
-  format: MetricFormat
 }
 
-const METRIC_CATALOG: DashboardMetric[] = [
+const GOAL_METRIC_LABELS: GoalMetricLabel[] = [
   {
-    id: 'liquid_assets',
     label: 'Liquid assets',
     path: 'metrics.net_worth.financial_structure.liquid_assets',
-    format: 'currency',
   },
   {
-    id: 'liquidity_coverage',
     label: 'Emergency runway',
     path: 'metrics.net_worth.financial_structure.liquidity_coverage.months',
-    format: 'months',
   },
   {
-    id: 'survival_runway',
     label: 'Net-burn runway',
     path: 'metrics.survival_runway.months',
-    format: 'months',
   },
   {
-    id: 'savings_rate_percent',
     label: 'Savings rate',
     path: 'metrics.savings_rate_percent',
-    format: 'percent',
   },
   {
-    id: 'avg_income',
     label: 'Avg monthly income',
     path: 'metrics.avg_monthly_income',
-    format: 'currency',
   },
   {
-    id: 'avg_expense',
     label: 'Avg monthly expense',
     path: 'metrics.avg_monthly_expense',
-    format: 'currency',
   },
   {
-    id: 'avg_net_flow',
     label: 'Avg net cash flow',
     path: 'metrics.avg_monthly_net_flow',
-    format: 'currency',
   },
   {
-    id: 'net_worth',
     label: 'Net worth',
     path: 'metrics.net_worth.net_worth',
-    format: 'currency',
   },
   {
-    id: 'total_assets',
     label: 'Total assets',
     path: 'metrics.net_worth.total_assets',
-    format: 'currency',
   },
   {
-    id: 'total_liabilities',
     label: 'Total liabilities',
     path: 'metrics.net_worth.total_liabilities',
-    format: 'currency',
   },
   {
-    id: 'operational_net_worth',
     label: 'Operational net worth',
     path: 'metrics.net_worth.financial_structure.operational_net_worth',
-    format: 'currency',
   },
   {
-    id: 'debt_quality',
     label: 'Debt quality',
     path: 'metrics.net_worth.financial_structure.debt_quality_score',
-    format: 'percent',
   },
   {
-    id: 'mortgage_debt',
     label: 'Mortgage debt',
     path: 'metrics.net_worth.financial_structure.mortgage_debt',
-    format: 'currency',
   },
   {
-    id: 'other_debt',
     label: 'Other debt',
     path: 'metrics.net_worth.financial_structure.other_debt',
-    format: 'currency',
   },
   {
-    id: 'installments',
     label: 'Installment commitments',
     path: 'metrics.net_worth.financial_structure.installment_commitments',
-    format: 'currency',
   },
   {
-    id: 'burn_mean',
     label: 'Mean burn',
     path: 'metrics.burn_rate.mean',
-    format: 'currency',
   },
   {
-    id: 'burn_median',
     label: 'Median burn',
     path: 'metrics.burn_rate.median',
-    format: 'currency',
   },
   {
-    id: 'shock_runway',
     label: 'Stress runway',
     path: 'metrics.shock_case.new_runway_months',
-    format: 'months',
   },
 ]
 
@@ -233,16 +193,6 @@ function formatNumber(value: number, maximumFractionDigits = 1): string {
   }).format(value)
 }
 
-function formatMetricValue(
-  value: number | null,
-  format: Exclude<MetricFormat, 'currency'>
-): string {
-  if (value === null) return '-'
-  if (format === 'percent') return `${formatNumber(value)}%`
-  if (format === 'months') return `${formatNumber(value)} mo`
-  return formatNumber(value)
-}
-
 function isSavingsGoal(goal: Goal): goal is Goal & { kind: 'savings'; savings: GoalSavings } {
   return goal.kind === 'savings' && goal.savings != null
 }
@@ -261,7 +211,7 @@ function metricLabel(metric?: GoalMetricTarget | GoalGuardrail | null): string {
 }
 
 function readableMetricName(metricId: string): string {
-  const catalog = METRIC_CATALOG.find((item) =>
+  const catalog = GOAL_METRIC_LABELS.find((item) =>
     metricId.endsWith(item.path.replace(/^metrics\./, ''))
   )
   if (catalog) return catalog.label
@@ -688,51 +638,6 @@ function MetricRow({
   )
 }
 
-function DashboardMetricGrid({
-  quantReport,
-  currency,
-}: {
-  quantReport: QuantReport | null | undefined
-  currency: string
-}) {
-  const metrics = METRIC_CATALOG.map((metric) => ({
-    ...metric,
-    value: toNumber(resolvePath(quantReport, metric.path)),
-  })).filter((metric) => metric.value !== null)
-
-  return (
-    <MetricCard
-      as="section"
-      label="Financial indicators"
-      headerEnd={<span className="tabular-nums">{metrics.length} available</span>}
-      contentClassName="pt-2"
-    >
-      <div className="grid grid-cols-2 gap-x-5 gap-y-4 md:grid-cols-3 xl:grid-cols-6">
-        {metrics.map((metric) => (
-          <div key={metric.id} className="min-w-0 border-t border-zinc-100 pt-3">
-            <div className="truncate text-xs text-zinc-500">{metric.label}</div>
-            <div className="mt-1 truncate text-sm font-medium tabular-nums text-zinc-900">
-              {metric.format === 'currency' ? (
-                metric.value !== null ? (
-                  <MoneyParts
-                    amount={metric.value}
-                    currency={currency}
-                    options={goalMoneyOptions(currency)}
-                  />
-                ) : (
-                  '-'
-                )
-              ) : (
-                formatMetricValue(metric.value, metric.format)
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    </MetricCard>
-  )
-}
-
 function GoalDetail({
   goal,
   quantReport,
@@ -984,10 +889,6 @@ export function GoalsPage() {
                   <GoalDetail goal={selectedGoal} quantReport={quantReport} />
                 </div>
               ) : null}
-
-              <Separator className="bg-zinc-200/70" decorative />
-
-              <DashboardMetricGrid quantReport={quantReport} currency={currency} />
             </>
           )}
         </main>
