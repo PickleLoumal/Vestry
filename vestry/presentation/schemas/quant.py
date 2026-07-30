@@ -442,6 +442,62 @@ class QuantPositionResponse(BaseModel):
     reporting_currency: str
 
 
+class QuantOverviewMetricComparison(BaseModel):
+    """Availability-aware comparison for one Overview period metric."""
+
+    model_config = ConfigDict(strict=True)
+
+    current: float
+    baseline: float
+    absolute_change: float
+    percentage_change: float | None
+    percentage_state: MetricAvailability
+    percentage_unavailable_reason: Literal["zero_baseline", "crosses_zero"] | None
+    basis: Literal["range_start", "prior_period"]
+
+
+class QuantOverviewPositionPoint(BaseModel):
+    """Actual end-of-day position used by the Overview stock chart."""
+
+    model_config = ConfigDict(strict=True)
+
+    date: date
+    net_worth: float
+    liquid_assets: float
+
+
+class QuantOverviewFlowBucket(BaseModel):
+    """Exact date-clipped flow bucket used by Overview flow charts."""
+
+    model_config = ConfigDict(strict=True)
+
+    start_date: date
+    end_date: date
+    income: float
+    expense: float
+    is_partial: bool
+
+
+class QuantOverviewPeriodResponse(BaseModel):
+    """Canonical period read consumed by every date-aware Overview surface."""
+
+    model_config = ConfigDict(strict=True)
+
+    start_date: date
+    end_date: date
+    previous_start_date: date
+    previous_end_date: date
+    reporting_currency: str
+    position_granularity: Literal["day", "month"]
+    flow_granularity: Literal["day", "month"]
+    positions: list[QuantOverviewPositionPoint]
+    flows: list[QuantOverviewFlowBucket]
+    net_worth: QuantOverviewMetricComparison
+    liquid_assets: QuantOverviewMetricComparison
+    income: QuantOverviewMetricComparison
+    expense: QuantOverviewMetricComparison
+
+
 class QuantDeepScanRequest(BaseModel):
     """Request parameters for Quant deep scan."""
 

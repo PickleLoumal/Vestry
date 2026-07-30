@@ -796,6 +796,85 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
             return result
 
+    async def get_cashflow_period(
+        self,
+        *,
+        start_date: date,
+        end_date: date,
+        buckets: tuple[tuple[date, date], ...],
+    ) -> dict[str, Any]:
+        """Return exact period totals and non-overlapping date-clipped buckets."""
+        if end_date < start_date:
+            raise ValueError("end_date must be on or after start_date")
+        if not buckets:
+            raise ValueError("cash-flow period requires at least one bucket")
+
+        previous_end: date | None = None
+        for bucket_start, bucket_end in buckets:
+            if bucket_end < bucket_start:
+                raise ValueError("cash-flow bucket end must be on or after its start")
+            if bucket_start < start_date or bucket_end > end_date:
+                raise ValueError(
+                    "cash-flow bucket must stay inside the requested period"
+                )
+            if previous_end is not None and bucket_start <= previous_end:
+                raise ValueError(
+                    "cash-flow buckets must be ordered and non-overlapping"
+                )
+            previous_end = bucket_end
+
+        async with session_scope() as session:
+            ledger_id = await self._analytics_ledger_id(session)
+            base_currency = await self._reporting_currency(session, ledger_id)
+            flow_rows = await self._flow_rows(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=base_currency,
+                start_bound=start_date,
+                end_bound=end_date,
+                tx_type=None,
+                respect_ei_exclusion=True,
+            )
+
+        totals = [{"income": Decimal("0"), "expense": Decimal("0")} for _ in buckets]
+        period_income = Decimal("0")
+        period_expense = Decimal("0")
+        for row in flow_rows:
+            flow_type = row["type"]
+            amount = Decimal(str(row["amount_base"]))
+            if flow_type == "income":
+                period_income += amount
+            elif flow_type == "expense":
+                period_expense += amount
+            else:
+                continue
+            transaction_date: date = row["transaction_date"]
+            for index, (bucket_start, bucket_end) in enumerate(buckets):
+                if bucket_start <= transaction_date <= bucket_end:
+                    totals[index][flow_type] += amount
+                    break
+
+        return {
+            "reporting_currency": base_currency,
+            "income": float(quantize_currency_amount(period_income, base_currency)),
+            "expense": float(quantize_currency_amount(period_expense, base_currency)),
+            "buckets": [
+                {
+                    "start_date": bucket_start,
+                    "end_date": bucket_end,
+                    "income": float(
+                        quantize_currency_amount(values["income"], base_currency)
+                    ),
+                    "expense": float(
+                        quantize_currency_amount(values["expense"], base_currency)
+                    ),
+                }
+                for (bucket_start, bucket_end), values in zip(
+                    buckets, totals, strict=True
+                )
+            ],
+        }
+
     async def get_transaction_duplicate_candidates(
         self,
         *,
