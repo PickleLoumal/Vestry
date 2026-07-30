@@ -5,7 +5,37 @@ import re
 import subprocess
 from pathlib import Path
 
+from vestry.attribution.contracts import (
+    CanonicalLiteral,
+    CanonicalQuantity,
+    EvidenceItem,
+    LiteralSemanticKey,
+    QuantityPresentationTransform,
+    QuantitySemanticKey,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_attribution_evidence_openapi_matches_backend_wire_contract() -> None:
+    openapi = json.loads(
+        (ROOT / "frontend/src/shared/api/openapi.json").read_text(encoding="utf-8")
+    )
+    evidence_models = (
+        CanonicalLiteral,
+        CanonicalQuantity,
+        EvidenceItem,
+        LiteralSemanticKey,
+        QuantityPresentationTransform,
+        QuantitySemanticKey,
+    )
+
+    for model in evidence_models:
+        backend_properties = model.model_json_schema(by_alias=True)["properties"]
+        openapi_properties = openapi["components"]["schemas"][model.__name__][
+            "properties"
+        ]
+        assert set(openapi_properties) == set(backend_properties), model.__name__
 
 
 def test_runtime_bytecode_pruner_removes_generated_files_and_cache_dirs(
