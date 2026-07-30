@@ -67,9 +67,6 @@ from vestry.orchestrator.tool_scheduler import (
     ToolSchedulerV2,
 )
 from vestry.orchestrator.tools import ResponseToolRegistry
-from vestry.orchestrator.tools.attributed_answer import (
-    SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME,
-)
 from vestry.runtime.durable_intent import (
     IntentFrontierCompaction,
     IntentFrontierState,
@@ -534,7 +531,6 @@ class RuntimeCompleted:
 
 
 _LOOP_STATE_SCHEMA_VERSION = 8
-_TERMINAL_AUTHORING_MAX_OUTPUT_TOKENS = 8_192
 _USAGE_KEYS = (
     "input_tokens",
     "cached_input_tokens",
@@ -568,7 +564,6 @@ class ResponsesLoopState:
     repeated_frontier_count: int = 0
     catalog_seen_evidence_ids: tuple[str, ...] = ()
     catalog_delivered_risk_evidence_ids: tuple[str, ...] = ()
-    terminal_submission_required: bool = False
 
     @classmethod
     def from_payload(cls, payload: object) -> ResponsesLoopState | None:
@@ -665,9 +660,6 @@ class ResponsesLoopState:
             catalog_delivered_risk_evidence_ids=(
                 catalog_delivered_risk_evidence_ids
             ),
-            terminal_submission_required=(
-                payload.get("terminal_submission_required") is True
-            ),
         )
 
     def to_payload(self) -> dict[str, Any]:
@@ -692,7 +684,6 @@ class ResponsesLoopState:
             "catalog_delivered_risk_evidence_ids": list(
                 self.catalog_delivered_risk_evidence_ids
             ),
-            "terminal_submission_required": self.terminal_submission_required,
         }
 
 
@@ -764,19 +755,7 @@ def _scheduled_turn_transition(
         _successful_text_only_transition_kind(event) == "proposal"
         for event in result_events
     )
-    attributed_answer = (
-        ToolOutcomeAdapter.server_owned_attributed_answer(result_events[0].output)
-        if len(result_events) == 1
-        and result_events[0].tool_name == SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME
-        else None
-    )
     if (
-        attributed_answer is not None
-        and not result.pending_permission_requests
-        and not result.deferred_calls
-    ):
-        server_owned_answer = attributed_answer
-    elif (
         proposal_only
         and not result.pending_permission_requests
         and not result.deferred_calls
@@ -829,23 +808,6 @@ _ERROR_FINISH_REASONS = frozenset(
         "model_context_window_exceeded",
     }
 )
-
-
-def _terminal_authoring_tool(
-    tools: list[dict[str, Any]] | None,
-) -> dict[str, Any] | None:
-    """Return the provider schema that owns attributed publication."""
-
-    for tool in tools or ():
-        if tool.get("name") == SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME:
-            return tool
-        function = tool.get("function")
-        if (
-            isinstance(function, Mapping)
-            and function.get("name") == SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME
-        ):
-            return tool
-    return None
 
 
 def _normalize_commentary_text(text: str) -> str:
@@ -1671,10 +1633,6 @@ class ModelToolLoop:
             if restored_loop_state is not None
             else 0
         )
-        terminal_submission_required = bool(
-            restored_loop_state is not None
-            and restored_loop_state.terminal_submission_required
-        )
         final_response_identity: dict[str, Any] | None = None
         force_final_synthesis = False
 
@@ -1698,7 +1656,6 @@ class ModelToolLoop:
                 catalog_delivered_risk_evidence_ids=tuple(
                     sorted(catalog_delivered_risk_evidence_ids)
                 ),
-                terminal_submission_required=terminal_submission_required,
             ).to_payload()
 
         def _reset_recorded_item_ids() -> None:
@@ -1846,7 +1803,6 @@ class ModelToolLoop:
 
         while True:
             turn_attribution_context: list[dict[str, Any]] = []
-            unstructured_terminal_attempt = False
             if turn_index >= self._progress_policy.max_provider_turns + 2:
                 raise RuntimeError(
                     "Provider did not produce a terminal answer after the "
@@ -1877,28 +1833,7 @@ class ModelToolLoop:
                     else (True if resolved_tools else None)
                 )
             )
-            terminal_tool_schema = _terminal_authoring_tool(resolved_tools)
             request_max_output_tokens = max_output_tokens
-            if terminal_submission_required:
-                if terminal_tool_schema is None:
-                    raise RuntimeError(
-                        "Attributed terminal publication is required but its "
-                        "tool schema is unavailable"
-                    )
-                # Some thinking-mode providers do not support forcing a named
-                # tool. Preserve the selected reasoning mode and make the
-                # publication boundary the sole available action instead.
-                resolved_tools = [terminal_tool_schema]
-                resolved_tool_choice = "required"
-                request_max_tool_calls = None
-                resolved_parallel_tool_calls = False
-                force_final_synthesis = False
-                request_max_output_tokens = min(
-                    max_output_tokens
-                    if max_output_tokens is not None
-                    else _TERMINAL_AUTHORING_MAX_OUTPUT_TOKENS,
-                    _TERMINAL_AUTHORING_MAX_OUTPUT_TOKENS,
-                )
             request_provider = self._request_ctx.provider or (
                 (metadata or {}).get("provider")
             )
@@ -2773,29 +2708,7 @@ class ModelToolLoop:
                 ):
                     for text in response_text_chunks:
                         yield RuntimeTextDelta(text=text)
-                snapshot_has_evidence = bool(
-                    self._attribution_snapshot_provider is not None
-                    and self._attribution_snapshot_provider().evidence
-                )
-                requires_terminal_publication = bool(
-                    turn_text.strip()
-                    and terminal_tool_schema is not None
-                    and (terminal_submission_required or snapshot_has_evidence)
-                )
-                if requires_terminal_publication:
-                    terminal_submission_required = True
-                    unstructured_terminal_attempt = True
-                    streamed_chars = (
-                        len(turn_text)
-                        if stream_text_as_answer_candidate
-                        else ambiguous_streamed_chars
-                    )
-                    if streamed_chars > 0:
-                        yield RuntimeAnswerDraftRetract(chars=streamed_chars)
-                    ambiguous_streamed_chars = 0
-                    final_item_id = None
-                    final_output_index = None
-                elif not stream_text_as_answer_candidate and turn_text.strip():
+                if not stream_text_as_answer_candidate and turn_text.strip():
                     # The model stopped calling tools, and by the loop contract
                     # that choice ends the run. Promote this turn's text instead
                     # of regenerating the same answer in another provider turn.
@@ -3248,7 +3161,7 @@ class ModelToolLoop:
                         # Earlier frontiers retain the permission/deferred
                         # snapshot that made them resumable.  At this point the
                         # live permission loop has resolved that frontier, so
-                        # terminal semantics must use the current state rather
+                        # proposal closeout must use the current state rather
                         # than stale interruption metadata.
                         pending_permission_requests=tuple(pending_permission_requests),
                         deferred_calls=(),
@@ -3257,31 +3170,6 @@ class ModelToolLoop:
                 if completed_turn_results
                 else None
             )
-            if unstructured_terminal_attempt:
-                next_turn_index = turn_index + 1
-                (
-                    current_input,
-                    current_previous_response_id,
-                    current_continuation_state,
-                ) = await _commit_frontier(
-                    next_input=[
-                        {
-                            "role": "user",
-                            "content": (
-                                "The draft was not published because this run "
-                                "contains canonical evidence. Call "
-                                "submit_attributed_answer now with ordered answer "
-                                "blocks and current-run {{vN}} placeholders. "
-                                "Do not return prose outside that tool."
-                            ),
-                        }
-                    ],
-                    completed=last_completed,
-                    next_turn_index=next_turn_index,
-                    allow_compaction=False,
-                )
-                turn_index = next_turn_index
-                continue
             force_progress_closeout = False
             if buffered_tool_calls and pending_tool_outputs:
                 frontier_fingerprint = hashlib.sha256(
@@ -3324,8 +3212,8 @@ class ModelToolLoop:
                 )
                 # Even though no further provider turn is needed, commit the
                 # completed tool frontier before exposing the server-owned
-                # terminal answer. A process exit in the narrow publish window
-                # can then resume without executing those tools again.
+                # proposal anchor. A process exit in the publish window can then
+                # resume without executing those tools again.
                 await _commit_frontier(
                     next_input=_ordered_tool_outputs(
                         pending_tool_outputs,
@@ -3366,20 +3254,10 @@ class ModelToolLoop:
                         {
                             "role": "user",
                             "content": (
-                                (
-                                    "The terminal submission repeated without "
-                                    "becoming valid. Revise only the rejected "
-                                    "answer blocks and call "
-                                    "submit_attributed_answer again; prose cannot "
-                                    "be published."
-                                )
-                                if terminal_submission_required
-                                else (
-                                    "The last tool frontier repeated without new "
-                                    "state. Stop calling tools and deliver the best "
-                                    "supported answer now. Mark unresolved points "
-                                    "with confidence."
-                                )
+                                "The last tool frontier repeated without new "
+                                "state. Stop calling tools and deliver the best "
+                                "supported answer now. Mark unresolved points "
+                                "with confidence."
                             ),
                         }
                     )
@@ -3393,7 +3271,7 @@ class ModelToolLoop:
                     completed=last_completed,
                     next_turn_index=next_turn_index,
                 )
-                if force_progress_closeout and not terminal_submission_required:
+                if force_progress_closeout:
                     force_final_synthesis = True
                 turn_index = next_turn_index
                 continue
@@ -3421,24 +3299,14 @@ class ModelToolLoop:
                 continue
 
             if not stream_text_as_answer_candidate and not promoted_final_answer:
-                # A terminal publication boundary may never degrade to prose.
-                # Otherwise preserve the existing text-only recovery for a
-                # turn that produced neither tool calls nor text.
+                # Preserve the existing text-only recovery for a turn that
+                # produced neither tool calls nor text.
                 next_input = [
                     {
                         "role": "user",
                         "content": (
-                            (
-                                "Call submit_attributed_answer with the complete "
-                                "ordered answer blocks and current-run {{vN}} "
-                                "placeholders. Do not return prose outside that "
-                                "tool."
-                            )
-                            if terminal_submission_required
-                            else (
-                                "Now produce the final user-facing answer from the "
-                                "evidence already gathered. Do not call tools."
-                            )
+                            "Now produce the final user-facing answer from the "
+                            "evidence already gathered. Do not call tools."
                         ),
                     }
                 ]
@@ -3452,8 +3320,7 @@ class ModelToolLoop:
                     completed=last_completed,
                     next_turn_index=next_turn_index,
                 )
-                if not terminal_submission_required:
-                    force_final_synthesis = True
+                force_final_synthesis = True
                 turn_index = next_turn_index
                 continue
 

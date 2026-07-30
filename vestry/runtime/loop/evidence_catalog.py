@@ -7,8 +7,8 @@ from decimal import Decimal
 
 from vestry.attribution.contracts import AttributionRunSnapshot, EvidenceItem
 from vestry.attribution.references import (
-    ModelEvidenceRecord,
-    ModelEvidenceRecordIndex,
+    EvidenceRecord,
+    EvidenceRecordIndex,
     ModelEvidenceReferenceIndex,
 )
 
@@ -137,7 +137,11 @@ def _catalog_line(
     )
 
 
-def _record_catalog_line(record: ModelEvidenceRecord) -> str:
+def _record_catalog_line(
+    record: EvidenceRecord,
+    *,
+    references: ModelEvidenceReferenceIndex,
+) -> str:
     qualifiers = [
         f"schema={record.schema_id}",
         f"record_id={record.record_id}",
@@ -145,11 +149,14 @@ def _record_catalog_line(record: ModelEvidenceRecord) -> str:
     if record.collection_label:
         qualifiers.append(f"collection={record.collection_label}")
     fields = " | ".join(
-        f"{field.field_label}={field.evidence.display_value}"
+        (
+            f"{references.reference_for_evidence_id(field.evidence.evidence_id)} "
+            f"{field.field_label}={field.evidence.display_value}"
+        )
         for field in record.fields
     )
     return (
-        f"- {record.reference}: producer_record; "
+        "- producer_record; "
         + "; ".join(qualifiers)
         + f"; fields=[{fields}]"
     )
@@ -166,11 +173,11 @@ def format_evidence_catalog(
 
     selected_ids = set(evidence_ids) if evidence_ids is not None else None
     references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-    record_references = ModelEvidenceRecordIndex.from_snapshot(snapshot)
+    record_index = EvidenceRecordIndex.from_snapshot(snapshot)
     handle_required_ids = handle_required_evidence_ids(snapshot)
     record_candidates = [
         record
-        for record in record_references.record_by_reference.values()
+        for record in record_index.records
         if selected_ids is None
         or any(evidence_id in selected_ids for evidence_id in record.evidence_ids)
     ]
@@ -178,7 +185,7 @@ def format_evidence_catalog(
         (index, item)
         for index, item in enumerate(snapshot.evidence)
         if references.reference_for_evidence_id(item.evidence_id) is not None
-        and item.evidence_id not in record_references.grouped_evidence_ids
+        and item.evidence_id not in record_index.grouped_evidence_ids
         and (selected_ids is None or item.evidence_id in selected_ids)
     ]
     # Ambiguous or derived quantities must remain selectable even when a large
@@ -194,7 +201,7 @@ def format_evidence_catalog(
     partial = False
     rendered_chars = 0
     for record in record_candidates:
-        line = _record_catalog_line(record)
+        line = _record_catalog_line(record, references=references)
         if max_items is not None and len(lines) >= max_items:
             partial = True
             continue
@@ -230,9 +237,9 @@ def format_evidence_catalog(
     prelude = [heading]
     if record_candidates:
         prelude.append(
-            "Producer records use rN as an atomic selection. Select and place them "
-            "in submit_attributed_answer blocks with kind=record_table; the server "
-            "renders their canonical child fields."
+            "Producer record fields keep their vN refs for typed tool arguments. "
+            "Write the final answer normally with the exact field values; never "
+            "show refs to the user."
         )
     if partial:
         lines.append(

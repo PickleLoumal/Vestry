@@ -595,19 +595,13 @@ def _tool_schema(name: str) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
-async def test_evidence_run_cannot_publish_free_text_outside_terminal_tool() -> None:
+async def test_evidence_run_publishes_nonblank_draft_without_terminal_retry() -> None:
     from decimal import Decimal
 
     from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
     from vestry.attribution.run import AttributionRun
-    from vestry.orchestrator.tools.attributed_answer import (
-        SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME,
-        attributed_answer_tool_def,
-        validate_attributed_answer,
-    )
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
-        RuntimeAnswerDraftRetract,
         RuntimeCompleted,
         RuntimeTextDelta,
     )
@@ -617,11 +611,6 @@ async def test_evidence_run_cannot_publish_free_text_outside_terminal_tool() -> 
         session_id="session-terminal-boundary",
     )
     free_draft = "净资产为 HKD 89,062.01。"
-    terminal_arguments = {
-        "blocks": [
-            {"kind": "markdown", "template": "净资产为 {{v1}}。"},
-        ]
-    }
     client = _FakeResponsesClient(
         streams=[
             [
@@ -640,18 +629,6 @@ async def test_evidence_run_cannot_publish_free_text_outside_terminal_tool() -> 
                 ResponseTextDelta(text=free_draft),
                 ResponseCompleted(
                     response_id="resp-free-draft",
-                    usage={},
-                    sources=[],
-                ),
-            ],
-            [
-                ResponseToolCall(
-                    call_id="call-submit",
-                    tool_name=SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME,
-                    arguments=json.dumps(terminal_arguments, ensure_ascii=False),
-                ),
-                ResponseCompleted(
-                    response_id="resp-submit",
                     usage={},
                     sources=[],
                 ),
@@ -687,24 +664,16 @@ async def test_evidence_run_cannot_publish_free_text_outside_terminal_tool() -> 
         )
         return {"summary": "Balance loaded"}
 
-    @_runtime_tool_handler
-    async def _submit(arguments: dict[str, object]) -> dict[str, object]:
-        return validate_attributed_answer(arguments, snapshot=run.freeze())
-
-    terminal_tool = attributed_answer_tool_def().render_tool()
     events = [
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={
-                "balance_read": _balance_read,
-                SUBMIT_ATTRIBUTED_ANSWER_TOOL_NAME: _submit,
-            },
+            custom_tool_handlers={"balance_read": _balance_read},
             attribution_snapshot_provider=run.freeze,
         ).run(
             model="qwen-test",
             input=[{"role": "user", "content": "净资产是多少?"}],
-            tools=[_tool_schema("balance_read"), terminal_tool],
+            tools=[_tool_schema("balance_read")],
             metadata={"run_id": "run-terminal-boundary", "provider": "qwen"},
             extra_body={
                 "provider_options": {
@@ -716,29 +685,12 @@ async def test_evidence_run_cannot_publish_free_text_outside_terminal_tool() -> 
         )
     ]
 
-    assert len(client.create_calls) == 3
-    assert client.create_calls[2]["tools"] == [terminal_tool]
-    assert client.create_calls[2]["tool_choice"] == "required"
-    assert client.create_calls[2]["parallel_tool_calls"] is False
+    assert len(client.create_calls) == 2
     assert client.create_calls[0]["max_output_tokens"] == 81_920
     assert client.create_calls[1]["max_output_tokens"] == 81_920
-    assert client.create_calls[2]["max_output_tokens"] == 8_192
-    assert client.create_calls[2]["extra_body"] == {
-        "provider_options": {
-            "thinking": True,
-            "reasoning_effort": "high",
-        }
-    }
     assert [
-        event.chars
-        for event in events
-        if isinstance(event, RuntimeAnswerDraftRetract)
-    ] == [len(free_draft)]
-    published = [
         event.text for event in events if isinstance(event, RuntimeTextDelta)
-    ][-1]
-    assert published.startswith("净资产为 [value:e_")
-    assert published.endswith("]。")
+    ] == [free_draft]
     assert isinstance(events[-1], RuntimeCompleted)
 
 

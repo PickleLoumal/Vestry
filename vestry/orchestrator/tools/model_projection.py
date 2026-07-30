@@ -91,55 +91,90 @@ def _authoring_record_index(
     evidence: Iterable[dict[str, Any]],
 ) -> tuple[dict[str, dict[str, Any]], dict[int, str]]:
     records: dict[str, dict[str, Any]] = {}
-    reference_by_item_position: dict[int, str] = {}
+    record_key_by_item_position: dict[int, str] = {}
+    invalid_record_keys: set[str] = set()
     for entry in evidence:
-        reference = str(entry.get("model_record_ref") or "").strip()
         item = _item(entry)
         metadata = _metadata(entry)
         raw_record = metadata.get("authoring_record")
         locator = str(item.get("locator") or "").strip()
-        if not reference or not isinstance(raw_record, dict):
+        if not isinstance(raw_record, dict):
             continue
+        schema_id = str(raw_record.get("schema_id") or "").strip()
+        record_id = str(raw_record.get("record_id") or "").strip()
+        if not schema_id or not record_id:
+            continue
+        record_key = f"{schema_id}\x1f{record_id}"
         parts = locator.split(".")
         if len(parts) >= 3 and parts[0] == "items" and parts[1].isdigit():
-            reference_by_item_position[int(parts[1])] = reference
+            record_key_by_item_position[int(parts[1])] = record_key
         field_id = str(raw_record.get("field_id") or "").strip()
         field_label = str(raw_record.get("field_label") or "").strip()
         field_order = raw_record.get("field_order")
+        field_reference = str(entry.get("model_ref") or "").strip()
         value = str(item.get("display_value") or "").strip()
+        required_field_ids = raw_record.get("required_field_ids")
         if (
             not field_id
             or not field_label
+            or not field_reference
             or not isinstance(field_order, int)
             or isinstance(field_order, bool)
             or not value
+            or not isinstance(required_field_ids, list)
+            or not required_field_ids
+            or any(
+                not isinstance(required_field_id, str)
+                or not required_field_id.strip()
+                for required_field_id in required_field_ids
+            )
         ):
             continue
+        normalized_required_field_ids = tuple(
+            required_field_id.strip() for required_field_id in required_field_ids
+        )
         record = records.setdefault(
-            reference,
+            record_key,
             {
-                "ref": reference,
-                "schema_id": str(raw_record.get("schema_id") or "").strip(),
-                "record_id": str(raw_record.get("record_id") or "").strip(),
+                "schema_id": schema_id,
+                "record_id": record_id,
                 "fields": [],
+                "_required_field_ids": normalized_required_field_ids,
             },
         )
+        if record["_required_field_ids"] != normalized_required_field_ids:
+            invalid_record_keys.add(record_key)
         record["fields"].append(
             {
                 "field_id": field_id,
                 "label": field_label,
+                "ref": field_reference,
                 "value": value,
                 "_order": field_order,
             }
         )
-    for record in records.values():
+    for record_key, record in tuple(records.items()):
         fields = record["fields"]
         fields.sort(key=lambda field: field["_order"])
+        field_ids = tuple(field["field_id"] for field in fields)
+        if (
+            record_key in invalid_record_keys
+            or len(set(field_ids)) != len(field_ids)
+            or field_ids != record["_required_field_ids"]
+        ):
+            records.pop(record_key)
+            record_key_by_item_position = {
+                position: key
+                for position, key in record_key_by_item_position.items()
+                if key != record_key
+            }
+            continue
         record["fields"] = [
             {key: value for key, value in field.items() if key != "_order"}
             for field in fields
         ]
-    return records, reference_by_item_position
+        record.pop("_required_field_ids")
+    return records, record_key_by_item_position
 
 
 def _selected_metrics(
@@ -683,13 +718,13 @@ def project_subscriptions_for_model(output: Any) -> Any:
 
 
 def project_transactions_query_for_model(output: Any) -> Any:
-    """Expose producer records as atomic authoring selections."""
+    """Keep every producer-owned transaction field addressable in normal prose."""
 
     if not isinstance(output, dict):
         return output
     materialized_evidence = _materialized_evidence(output)
     locators = _locator_index(materialized_evidence)
-    records, record_reference_by_position = _authoring_record_index(
+    records, record_key_by_position = _authoring_record_index(
         materialized_evidence
     )
     query_scope = output.get("query_scope")
@@ -769,19 +804,18 @@ def project_transactions_query_for_model(output: Any) -> Any:
         },
         "record_authoring": {
             "instruction": (
-                "Each item record is one producer-owned selection unit. When "
-                "presenting record rows, select and place its rN ref in one "
-                "submit_attributed_answer block with kind=record_table; never "
-                "rewrite or select the child date, description, and amount "
-                "independently."
+                "Each item is one producer-owned record. When presenting a row, "
+                "keep its exact date, description, and amount fields together. "
+                "Field refs are for typed tool arguments such as formulas; never "
+                "show refs to the user. The answer compiler binds uniquely matched "
+                "record fields without a separate publication step."
             ),
-            "terminal_block_kind": "record_table",
         },
         "items": [
             {
                 "transaction_id": item.get("transaction_id"),
                 "transaction_type": item.get("transaction_type"),
-                "record": records.get(record_reference_by_position.get(position, "")),
+                "record": records.get(record_key_by_position.get(position, "")),
                 "currency": item.get("currency"),
                 "category": item.get("category"),
                 "category_id": item.get("category_id"),
@@ -791,7 +825,7 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 "card_last4": item.get("card_last4"),
                 **(
                     {}
-                    if position in record_reference_by_position
+                    if position in record_key_by_position
                     else {
                         "description": locators.get(f"items.{position}.description"),
                         "transaction_date": locators.get(

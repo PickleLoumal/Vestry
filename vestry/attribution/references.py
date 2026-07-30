@@ -15,11 +15,10 @@ from vestry.attribution.contracts import (
 )
 
 MODEL_EVIDENCE_REFERENCE_RE = re.compile(r"^v[1-9][0-9]*$")
-MODEL_EVIDENCE_RECORD_REFERENCE_RE = re.compile(r"^r[1-9][0-9]*$")
 
 
 @dataclass(frozen=True, slots=True)
-class ModelEvidenceRecordField:
+class EvidenceRecordField:
     """One canonical child value in a producer-declared authoring record."""
 
     field_id: str
@@ -30,16 +29,15 @@ class ModelEvidenceRecordField:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelEvidenceRecord:
+class EvidenceRecord:
     """A run-local selection unit whose children remain canonical evidence."""
 
-    reference: str
     schema_id: str
     record_id: str
     origin_call_id: str
     collection_id: str | None
     collection_label: str | None
-    fields: tuple[ModelEvidenceRecordField, ...]
+    fields: tuple[EvidenceRecordField, ...]
 
     @property
     def evidence_ids(self) -> tuple[str, ...]:
@@ -69,21 +67,16 @@ def _required_field_ids(value: Any) -> tuple[str, ...] | None:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelEvidenceRecordIndex:
-    """A validated record view derived entirely from producer metadata.
+class EvidenceRecordIndex:
+    """Validated producer records derived entirely from canonical metadata."""
 
-    Record refs are ephemeral authoring aids. They are never persisted in the
-    attribution graph and never replace their canonical child evidence.
-    """
-
-    record_by_reference: dict[str, ModelEvidenceRecord]
-    reference_by_evidence_id: dict[str, str]
+    records: tuple[EvidenceRecord, ...]
 
     @classmethod
     def from_snapshot(
         cls,
         snapshot: AttributionRunSnapshot,
-    ) -> ModelEvidenceRecordIndex:
+    ) -> EvidenceRecordIndex:
         evidence_by_id = {item.evidence_id: item for item in snapshot.evidence}
         grouped: dict[
             tuple[str, str, str],
@@ -132,14 +125,13 @@ class ModelEvidenceRecordIndex:
                 invalid_groups.add(group_key)
             grouped[group_key].append((evidence, handle, raw_record))
 
-        record_by_reference: dict[str, ModelEvidenceRecord] = {}
-        reference_by_evidence_id: dict[str, str] = {}
+        records: list[EvidenceRecord] = []
         for group_key in group_order:
             if group_key in invalid_groups:
                 continue
             required_field_ids = required_by_group[group_key]
             candidates = grouped[group_key]
-            fields_by_id: dict[str, ModelEvidenceRecordField] = {}
+            fields_by_id: dict[str, EvidenceRecordField] = {}
             collection_ids: set[str | None] = set()
             collection_labels: set[str | None] = set()
             malformed = False
@@ -154,7 +146,7 @@ class ModelEvidenceRecordIndex:
                 ):
                     malformed = True
                     break
-                fields_by_id[field_id] = ModelEvidenceRecordField(
+                fields_by_id[field_id] = EvidenceRecordField(
                     field_id=field_id,
                     field_label=field_label,
                     field_order=field_order,
@@ -172,9 +164,7 @@ class ModelEvidenceRecordIndex:
             fields = tuple(
                 fields_by_id[field_id] for field_id in required_field_ids
             )
-            reference = f"r{len(record_by_reference) + 1}"
-            record = ModelEvidenceRecord(
-                reference=reference,
+            record = EvidenceRecord(
                 schema_id=group_key[1],
                 record_id=group_key[2],
                 origin_call_id=group_key[0],
@@ -182,23 +172,16 @@ class ModelEvidenceRecordIndex:
                 collection_label=next(iter(collection_labels), None),
                 fields=fields,
             )
-            record_by_reference[reference] = record
-            for field in fields:
-                reference_by_evidence_id[field.evidence.evidence_id] = reference
-        return cls(
-            record_by_reference=record_by_reference,
-            reference_by_evidence_id=reference_by_evidence_id,
-        )
+            records.append(record)
+        return cls(records=tuple(records))
 
     @property
     def grouped_evidence_ids(self) -> frozenset[str]:
-        return frozenset(self.reference_by_evidence_id)
-
-    def record_for_reference(self, reference: str) -> ModelEvidenceRecord | None:
-        return self.record_by_reference.get(reference)
-
-    def reference_for_evidence_id(self, evidence_id: str) -> str | None:
-        return self.reference_by_evidence_id.get(evidence_id)
+        return frozenset(
+            field.evidence.evidence_id
+            for record in self.records
+            for field in record.fields
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,10 +234,9 @@ class ModelEvidenceReferenceIndex:
 
 __all__ = [
     "AUTHORING_RECORD_METADATA_KEY",
-    "MODEL_EVIDENCE_RECORD_REFERENCE_RE",
     "MODEL_EVIDENCE_REFERENCE_RE",
-    "ModelEvidenceRecord",
-    "ModelEvidenceRecordField",
-    "ModelEvidenceRecordIndex",
+    "EvidenceRecord",
+    "EvidenceRecordField",
+    "EvidenceRecordIndex",
     "ModelEvidenceReferenceIndex",
 ]

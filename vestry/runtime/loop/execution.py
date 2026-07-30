@@ -71,6 +71,8 @@ from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handler
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
+    AnswerPreviewDeltaEvent,
+    AnswerPreviewRetractEvent,
     ArtifactPayload,
     AssistantMessageDeltaEvent,
     AssistantMessageEvent,
@@ -1641,6 +1643,34 @@ class AgentTurnExecutor:
         answer_visibility: Literal["user", "transient"] = "user"
         commentary_raw_chunks: dict[str, list[str]] = {}
         commentary_output_indices: dict[str, int] = {}
+        preview_text = ""
+
+        def _publish_preview(raw_markdown: str) -> None:
+            nonlocal preview_text
+            projected = _project_answer_preview(
+                raw_markdown,
+                display_for_alias=attribution_run.display_for_alias,
+            )
+            common = 0
+            common_limit = min(len(preview_text), len(projected))
+            while common < common_limit and preview_text[common] == projected[common]:
+                common += 1
+            retract_chars = len(preview_text) - common
+            if retract_chars:
+                context.emitter.emit(
+                    AnswerPreviewRetractEvent,
+                    node=phase_node,
+                    chars=retract_chars,
+                )
+            delta = projected[common:]
+            if delta:
+                context.emitter.emit(
+                    AnswerPreviewDeltaEvent,
+                    node=phase_node,
+                    delta=delta,
+                )
+            preview_text = projected
+
         analysis_started_at = time.perf_counter()
         publish_work_activity("starting_analysis", "started")
         analysis_started_completed = False
@@ -1679,6 +1709,7 @@ class AgentTurnExecutor:
                     elif event.visibility == "user":
                         answer_visibility = "user"
                     draft_chunks.append(event.text)
+                    _publish_preview("".join(draft_chunks))
                     continue
 
                 if isinstance(event, LoopAnswerDraftRetract):
@@ -1689,6 +1720,7 @@ class AgentTurnExecutor:
                         remaining = draft_text[: len(draft_text) - retract_chars]
                         if remaining:
                             draft_chunks.append(remaining)
+                        _publish_preview(remaining)
                     continue
 
                 if isinstance(event, RuntimeAssistantMessageStart):

@@ -73,6 +73,10 @@ from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
 )
+from vestry.attribution.references import (
+    EvidenceRecordField,
+    EvidenceRecordIndex,
+)
 
 _CLAIM_BOUNDARY_RE = re.compile(
     # CJK prose normally has no whitespace after sentence punctuation. Latin
@@ -149,6 +153,14 @@ _MONTH_SCOPE_NAMES = (
     ("november", "nov"),
     ("december", "dec"),
 )
+_ENGLISH_MONTH_NUMBER = {
+    name: month
+    for month, names in enumerate(_MONTH_SCOPE_NAMES, start=1)
+    for name in names
+}
+_ENGLISH_MONTH_PATTERN = "(?:" + "|".join(
+    sorted(_ENGLISH_MONTH_NUMBER, key=len, reverse=True)
+) + ")"
 _CHINESE_MONTH_SCOPE_NAMES = (
     "一月",
     "二月",
@@ -177,7 +189,7 @@ _CURRENCY_VALUE_SLOT_RE = re.compile(
     re.IGNORECASE,
 )
 _LOCAL_QUANTITY_CONTEXT_BOUNDARY_RE = re.compile(
-    rf"(?:\.(?!\d)|[!?。！？\n，,、]|"  # noqa: RUF001
+    rf"(?:\.(?!\d)|[!?。！？\n，、]|,(?!\s*(?:19|20)\d{{2}}\b)|"  # noqa: RUF001
     rf"[;；](?!{_STRUCTURED_SCOPE_QUALIFIER_PREFIX}))"  # noqa: RUF001
 )
 _ATX_HEADING_RE = re.compile(
@@ -385,6 +397,10 @@ class AnswerAttributor:
                 raw_markdown=raw_markdown,
                 evidence=evidence,
             )
+            raw_markdown = _bind_unique_snapshot_record_fields(
+                raw_markdown,
+                snapshot=evidence,
+            )
             raw_markdown = _bind_unique_snapshot_quantities(
                 raw_markdown,
                 snapshot=evidence,
@@ -503,6 +519,9 @@ def _repair_model_value_references(
 
     candidates = _contextual_value_candidates(snapshot)
     known_aliases = tuple(handle.alias for handle in snapshot.handles)
+    display_by_alias = {
+        handle.alias: handle.display_value for handle in snapshot.handles
+    }
     quantity_candidates = _quantity_binding_candidates(snapshot)
     quantity_candidate_by_alias = {
         candidate.handle.alias: candidate
@@ -525,6 +544,25 @@ def _repair_model_value_references(
             require_scope=require_scope,
         )
 
+    def _scope_explicitly_conflicts(alias: str, *, line: str) -> bool:
+        candidate = quantity_candidate_by_alias.get(alias)
+        if candidate is None:
+            return False
+        if not _structured_scope_is_compatible(candidate, line=line):
+            return True
+        normalized_line = _normalize_scope_phrase(line)
+        evidence_id = candidate.handle.evidence_id
+        for facet, phrases in _quantity_binding_candidate_facets(candidate):
+            if not phrases:
+                continue
+            if any(
+                _scope_phrase_is_present(phrase, normalized_line)
+                and evidence_id not in evidence_ids
+                for phrase, evidence_ids in scope_owners[facet].items()
+            ):
+                return True
+        return _candidate_temporal_conflicts_with_context(candidate, line)
+
     def _repair_marker(match: re.Match[str]) -> str:
         if match.group("kind").lower() != "value":
             return match.group(0)
@@ -535,19 +573,20 @@ def _repair_model_value_references(
             return match.group(0)
         alias = raw_aliases[0]
         if alias in known_aliases:
-            # A current-run handle is already the structured evidence identity.
-            # Lexical scope heuristics are only a bounded recovery mechanism for
-            # missing or malformed references; they must not overrule an exact
-            # explicit reference authored by the model.
+            local_context = _local_quantity_context(
+                raw_markdown,
+                start=match.start(),
+                end=match.end(),
+            )
+            if _scope_explicitly_conflicts(alias, line=local_context):
+                return display_by_alias[alias]
             return match.group(0)
         line = _line_containing(raw_markdown, match.start(), match.end())
-        nearby_alias = _unique_nearby_alias(alias, known_aliases)
-        if nearby_alias is not None:
-            # Aliases are opaque current-run pointers. A single-edit repair is
-            # accepted only when the run has exactly one structural candidate;
-            # natural-language scope heuristics must not overrule that identity
-            # or introduce language/domain-specific binding behavior.
-            return value_anchor(nearby_alias)
+        if _ALIAS_CANDIDATE_RE.fullmatch(alias) is not None:
+            # A well-formed but unknown opaque handle is never guessed back to a
+            # current-run identity. Finalization removes only the bad binding and
+            # records a claim-local verification flag.
+            return match.group(0)
         candidate = _resolve_contextual_value_candidate(candidates, line=line)
         contextual_alias = candidate.handle.alias if candidate is not None else None
         repaired_alias = (
@@ -644,55 +683,6 @@ def _placeholder_replacement_span(
         if suffix_match is not None:
             end += suffix_match.end()
     return start, end
-
-
-def _unique_nearby_alias(
-    alias: str,
-    known_aliases: tuple[str, ...],
-) -> str | None:
-    normalized = alias.casefold()
-    if _ALIAS_CANDIDATE_RE.fullmatch(normalized) is None:
-        return None
-    matches = tuple(
-        candidate
-        for candidate in known_aliases
-        if normalized == candidate.casefold()
-        or _is_single_alias_edit(normalized, candidate.casefold())
-    )
-    return matches[0] if len(matches) == 1 else None
-
-
-def _is_single_alias_edit(left: str, right: str) -> bool:
-    if left == right or abs(len(left) - len(right)) > 1:
-        return False
-    if len(left) == len(right):
-        differing = [
-            index
-            for index, pair in enumerate(zip(left, right, strict=True))
-            if pair[0] != pair[1]
-        ]
-        if len(differing) == 1:
-            return True
-        return (
-            len(differing) == 2
-            and differing[1] == differing[0] + 1
-            and left[differing[0]] == right[differing[1]]
-            and left[differing[1]] == right[differing[0]]
-        )
-    shorter, longer = (left, right) if len(left) < len(right) else (right, left)
-    short_index = 0
-    long_index = 0
-    skipped = False
-    while short_index < len(shorter) and long_index < len(longer):
-        if shorter[short_index] == longer[long_index]:
-            short_index += 1
-            long_index += 1
-            continue
-        if skipped:
-            return False
-        skipped = True
-        long_index += 1
-    return True
 
 
 def _contextual_value_candidates(
@@ -1168,6 +1158,128 @@ def _bind_unique_snapshot_quantities(
                     value_anchor(candidate.handle.alias),
                 )
             )
+
+    repaired = raw_markdown
+    for start, end, replacement in reversed(replacements):
+        repaired = f"{repaired[:start]}{replacement}{repaired[end:]}"
+    return repaired
+
+
+def _record_field_match_span(
+    line: str,
+    *,
+    field: EvidenceRecordField,
+    global_line_start: int,
+    protected_spans: tuple[tuple[int, int], ...],
+) -> tuple[int, int] | None:
+    """Return one exact producer-field occurrence, otherwise abstain."""
+
+    item = field.evidence
+    local_spans: set[tuple[int, int]] = set()
+    if item.quantity is not None:
+        canonical_unit = normalize_visible_unit(item.quantity.canonical_unit)
+        for visible in parse_visible_quantities(line):
+            visible_unit = normalize_visible_unit(visible.unit)
+            if (visible_unit or "count") != (canonical_unit or "count"):
+                continue
+            if visible.decimal_value == item.quantity.decimal_value or any(
+                presentation.canonical_unit == item.quantity.canonical_unit
+                and presentation.display_decimal == visible.decimal_value
+                for presentation in item.presentations
+            ):
+                local_spans.add((visible.start, visible.end))
+    elif item.literal is not None:
+        literal_values = tuple(
+            dict.fromkeys(
+                value
+                for value in (item.display_value, item.literal.lexical_value)
+                if value
+            )
+        )
+        for value in literal_values:
+            local_spans.update(
+                match.span() for match in re.finditer(re.escape(value), line)
+            )
+
+    unprotected = tuple(
+        span
+        for span in local_spans
+        if not any(
+            global_line_start + span[0] < protected_end
+            and global_line_start + span[1] > protected_start
+            for protected_start, protected_end in protected_spans
+        )
+    )
+    return unprotected[0] if len(unprotected) == 1 else None
+
+
+def _bind_unique_snapshot_record_fields(
+    raw_markdown: str,
+    *,
+    snapshot: AttributionRunSnapshot,
+) -> str:
+    """Bind producer-record fields in ordinary Markdown without a terminal IR.
+
+    A line must uniquely identify one current-run producer record through at
+    least two exact child fields. Ambiguous or partially transformed rows stay
+    visible and flow to claim-local verification flags.
+    """
+
+    records = EvidenceRecordIndex.from_snapshot(snapshot).records
+    if not records:
+        return raw_markdown
+
+    protected_spans = _quantity_binding_protected_spans(raw_markdown)
+    replacements: list[tuple[int, int, str]] = []
+    line_start = 0
+    for raw_line in raw_markdown.splitlines(keepends=True):
+        line = raw_line.rstrip("\r\n")
+        if not line:
+            line_start += len(raw_line)
+            continue
+        candidates: list[
+            tuple[int, tuple[tuple[EvidenceRecordField, tuple[int, int]], ...]]
+        ] = []
+        for record in records:
+            matches = tuple(
+                (field, span)
+                for field in record.fields
+                if (
+                    span := _record_field_match_span(
+                        line,
+                        field=field,
+                        global_line_start=line_start,
+                        protected_spans=protected_spans,
+                    )
+                )
+                is not None
+            )
+            spans = tuple(span for _field, span in matches)
+            spans_are_distinct = len(set(spans)) == len(spans)
+            spans_do_not_overlap = all(
+                left_end <= right_start or right_end <= left_start
+                for index, (left_start, left_end) in enumerate(spans)
+                for right_start, right_end in spans[index + 1 :]
+            )
+            if len(matches) >= 2 and spans_are_distinct and spans_do_not_overlap:
+                candidates.append((len(matches), matches))
+        if candidates:
+            best_score = max(score for score, _matches in candidates)
+            best = tuple(
+                matches
+                for score, matches in candidates
+                if score == best_score
+            )
+            if len(best) == 1:
+                for field, (start, end) in best[0]:
+                    replacements.append(
+                        (
+                            line_start + start,
+                            line_start + end,
+                            value_anchor(field.handle.alias),
+                        )
+                    )
+        line_start += len(raw_line)
 
     repaired = raw_markdown
     for start, end, replacement in reversed(replacements):
@@ -1868,6 +1980,30 @@ def _temporal_context_dates(
         normalized,
     ):
         add(*(int(part) for part in match.groups()))
+    for match in re.finditer(
+        rf"\b({_ENGLISH_MONTH_PATTERN})\s+(\d{{1,2}})\s*"
+        rf"(?:to|through|-|\u2013)\s*"
+        rf"(?:({_ENGLISH_MONTH_PATTERN})\s+)?"
+        r"(\d{1,2}),?\s+(\d{4})\b",
+        normalized,
+    ):
+        start_month_name, start_day, end_month_name, end_day, year = match.groups()
+        start_month = _ENGLISH_MONTH_NUMBER[start_month_name]
+        end_month = _ENGLISH_MONTH_NUMBER[end_month_name or start_month_name]
+        add(int(year), start_month, int(start_day))
+        add(int(year), end_month, int(end_day))
+    for match in re.finditer(
+        rf"\b({_ENGLISH_MONTH_PATTERN})\s+(\d{{1,2}}),?\s+(\d{{4}})\b",
+        normalized,
+    ):
+        month_name, day, year = match.groups()
+        add(int(year), _ENGLISH_MONTH_NUMBER[month_name], int(day))
+    for match in re.finditer(
+        rf"\b(\d{{1,2}})\s+({_ENGLISH_MONTH_PATTERN})\s+(\d{{4}})\b",
+        normalized,
+    ):
+        day, month_name, year = match.groups()
+        add(int(year), _ENGLISH_MONTH_NUMBER[month_name], int(day))
     if reference_date is not None:
         if any(token in normalized for token in ("today", "今日", "今天")):
             add(reference_date.year, reference_date.month, reference_date.day)

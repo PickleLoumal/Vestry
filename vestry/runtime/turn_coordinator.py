@@ -63,9 +63,6 @@ from vestry.orchestrator.tool_scheduler import (
     ToolSchedulerV2,
 )
 from vestry.orchestrator.tools import ResponseToolRegistry
-from vestry.orchestrator.tools.attributed_answer import (
-    bind_attributed_answer_handler,
-)
 from vestry.runtime import (
     AnswerDocumentEvent,
     AnswerPreviewDeltaEvent,
@@ -1931,10 +1928,7 @@ class TurnCoordinator:
         snapshot_ledger_id: str | None,
     ) -> AsyncGenerator[RuntimeStreamEvent | _ResumedToolCallCompleted, None]:
         runtime_handlers = build_runtime_tool_handlers(
-            custom_tool_handlers=bind_attributed_answer_handler(
-                tool_registry.custom_tool_handlers,
-                attribution_run=attribution_run,
-            ),
+            custom_tool_handlers=tool_registry.custom_tool_handlers,
             attribution_run=attribution_run,
             tool_defs=tool_registry.tool_defs,
             intent_store=self._intent_store,

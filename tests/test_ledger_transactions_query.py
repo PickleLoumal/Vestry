@@ -19,7 +19,7 @@ from vestry.application.services.ledger_transaction_query_contract import (
 from vestry.attribution import AnswerAttributor
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
-from vestry.attribution.references import ModelEvidenceRecordIndex
+from vestry.attribution.references import EvidenceRecordIndex
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint
 from vestry.attribution.source_snapshot import ToolResultSnapshot
@@ -726,7 +726,7 @@ async def test_transaction_amount_replays_against_immutable_source_record() -> N
                     amount="275.63",
                     category_id="cat-transport",
                     category_name="交通",
-                )
+                ),
             ]
         ),
         account_repo=_AccountRepository(),
@@ -953,7 +953,15 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
                     amount="275.63",
                     category_id="cat-transport",
                     category_name="交通",
-                )
+                ),
+                _transaction(
+                    "dining",
+                    transaction_date=date(2026, 7, 9),
+                    description="Lydia Brunch",
+                    amount="118.00",
+                    category_id="cat-dining",
+                    category_name="餐饮",
+                ),
             ]
         ),
         account_repo=_AccountRepository(),
@@ -982,7 +990,7 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
         handle.evidence_id: f"v{position}"
         for position, handle in enumerate(snapshot.handles, start=1)
     }
-    record_refs = ModelEvidenceRecordIndex.from_snapshot(snapshot)
+    record_index = EvidenceRecordIndex.from_snapshot(snapshot)
     materialized = {
         **attached,
         "evidence": [
@@ -992,15 +1000,6 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
                     item=evidence_by_id[handle.evidence_id],
                 ).model_dump(mode="json"),
                 "model_ref": refs[handle.evidence_id],
-                **(
-                    {"model_record_ref": record_ref}
-                    if (
-                        record_ref
-                        := record_refs.reference_for_evidence_id(handle.evidence_id)
-                    )
-                    is not None
-                    else {}
-                ),
             }
             for handle in handles
         ],
@@ -1008,35 +1007,57 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
 
     projected = project_transactions_query_for_model(materialized)
 
-    assert projected["items"][0]["transaction_id"] == "transport"
-    assert projected["items"][0]["record"]["ref"].startswith("r")
-    assert projected["items"][0]["record"]["fields"] == [
+    projected_by_id = {
+        item["transaction_id"]: item for item in projected["items"]
+    }
+    assert set(projected_by_id) == {"transport", "dining"}
+    fields = projected_by_id["transport"]["record"]["fields"]
+    assert [
         {
-            "field_id": "transaction_date",
-            "label": "Date",
-            "value": "2026-07-09",
-        },
+            "field_id": field["field_id"],
+            "label": field["label"],
+            "value": field["value"],
+        }
+        for field in fields
+    ] == [
+        {"field_id": "transaction_date", "label": "Date", "value": "2026-07-09"},
         {
             "field_id": "description",
             "label": "Description",
             "value": "Uber打车送Lydia",
         },
-        {
-            "field_id": "amount",
-            "label": "Amount",
-            "value": "HKD 275.63",
-        },
+        {"field_id": "amount", "label": "Amount", "value": "HKD 275.63"},
     ]
-    assert "amount" not in projected["items"][0]
-    assert "description" not in projected["items"][0]
-    assert "transaction_date" not in projected["items"][0]
+    assert all(field["ref"].startswith("v") for field in fields)
+    assert "amount" not in projected_by_id["transport"]
+    assert "description" not in projected_by_id["transport"]
+    assert "transaction_date" not in projected_by_id["transport"]
     assert projected["matched_count"]["ref"].startswith("v")
     assert re.search(r"\be_[a-f0-9]{20}\b", json.dumps(projected)) is None
     assert '"amount": "275.63"' not in json.dumps(projected)
     catalog = format_evidence_catalog(snapshot)
-    assert "- r1: producer_record" in catalog
-    for evidence_id in record_refs.grouped_evidence_ids:
-        assert f"- {refs[evidence_id]}:" not in catalog
+    assert "- producer_record" in catalog
+    for evidence_id in record_index.grouped_evidence_ids:
+        assert refs[evidence_id] in catalog
+
+    answer = AnswerAttributor.compile(
+        raw_markdown=(
+            "| 日期 | 描述 | 金额 |\n"
+            "| --- | --- | --- |\n"
+            "| 2026-07-09 | Uber打车送Lydia | 275.63 HKD |\n"
+            "| 2026-07-09 | Lydia Brunch | 118.00 HKD |"
+        ),
+        evidence=snapshot,
+    )
+    bound_ids = {
+        binding.evidence_id
+        for edge in answer.attribution.edges
+        for binding in edge.bindings
+    }
+    assert record_index.grouped_evidence_ids <= bound_ids
+    assert "BARE_QUANTITY" not in {
+        issue.code for issue in answer.attribution.issues
+    }
 
 
 def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:

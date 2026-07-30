@@ -306,7 +306,7 @@ def test_direct_tool_outside_durable_admission_is_rejected() -> None:
 
 def test_schema_directed_normalization_decodes_json_encoded_blocks() -> None:
     target = ToolDef(
-        name="submit_attributed_answer",
+        name="structured_report",
         input_schema={
             "type": "object",
             "properties": {
@@ -355,7 +355,7 @@ def test_schema_validation_failure_does_not_echo_unrecoverable_model_arguments(
     invalid_model_value: str,
 ) -> None:
     target = ToolDef(
-        name="submit_attributed_answer",
+        name="structured_report",
         input_schema={
             "type": "object",
             "properties": {
@@ -385,12 +385,12 @@ def test_schema_validation_failure_does_not_echo_unrecoverable_model_arguments(
     output = error.to_output()
     assert error.code == "schema_validation_failed"
     assert error.details == {
-        "tool_ref": "submit_attributed_answer@5",
+        "tool_ref": "structured_report@5",
         "validation_path": '$["blocks"]',
         "validation_keyword": "type",
     }
     assert output["summary"] == (
-        "Arguments for submit_attributed_answer@5 do not satisfy the declared "
+        "Arguments for structured_report@5 do not satisfy the declared "
         'schema at $["blocks"]: expected type array. Revise that field and retry.'
     )
     assert invalid_model_value not in str(output)

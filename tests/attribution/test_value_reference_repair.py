@@ -41,43 +41,20 @@ def _snapshot_with_amounts(
     return run.freeze(), handles
 
 
-def test_repairs_unique_single_character_alias_copy_error() -> None:
+def test_does_not_guess_well_formed_unknown_alias() -> None:
     snapshot, (handle,) = _snapshot_with_amounts(
         ("Balance", "HKD 10,000.00", "10000.00", "Primary account"),
     )
     replacement = "0" if handle.alias[-1] != "0" else "1"
     mistyped_alias = f"{handle.alias[:-1]}{replacement}"
 
-    compiled = AnswerAttributor.compile(
-        raw_markdown=f"Balance: [value:{mistyped_alias}].",
-        evidence=snapshot,
-    )
-
-    assert compiled.document.plain_text == "Balance: HKD 10,000.00."
-    assert compiled.attribution.evidence[0].evidence_id == handle.evidence_id
-
-
-def test_repairs_unique_alias_deletion_without_lexical_scope() -> None:
-    snapshot, handles = _snapshot_with_amounts(
-        ("First opaque metric", "HKD 10,000.00", "10000.00", "First"),
-        ("Second opaque metric", "HKD 20,000.00", "20000.00", "Second"),
-    )
-    handle = handles[0]
-    mistyped_alias = f"{handle.alias[:6]}{handle.alias[7:]}"
-    raw_markdown = f"| 未命名维度 | [value:{mistyped_alias}] |"
-
+    raw_markdown = f"Balance: [value:{mistyped_alias}]."
     repaired = AnswerAttributor.repair_value_references(
         raw_markdown=raw_markdown,
         evidence=snapshot,
     )
-    compiled = AnswerAttributor.compile(
-        raw_markdown=raw_markdown,
-        evidence=snapshot,
-    )
 
-    assert repaired == f"| 未命名维度 | [value:{handle.alias}] |"
-    assert compiled.document.plain_text == "| 未命名维度 | HKD 10,000.00 |"
-    assert compiled.attribution.evidence[0].evidence_id == handle.evidence_id
+    assert repaired == raw_markdown
 
 
 def test_repairs_placeholder_from_unique_transaction_context() -> None:

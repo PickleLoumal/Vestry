@@ -13,10 +13,7 @@ from pydantic_core import to_jsonable_python
 
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.formula_constants import normalize_typed_formula_constant
-from vestry.attribution.references import (
-    ModelEvidenceRecordIndex,
-    ModelEvidenceReferenceIndex,
-)
+from vestry.attribution.references import ModelEvidenceReferenceIndex
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import (
@@ -530,7 +527,6 @@ def build_runtime_tool_handlers(
             snapshot = attribution_run.freeze()
             items_by_id = {item.evidence_id: item for item in snapshot.evidence}
             references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-            record_references = ModelEvidenceRecordIndex.from_snapshot(snapshot)
             materialized: list[dict[str, Any]] = []
             for handle in handles:
                 model_visible = MaterializedToolEvidence(
@@ -545,11 +541,6 @@ def build_runtime_tool_handlers(
                         "Materialized evidence lacks a run-local model reference"
                     )
                 model_visible["model_ref"] = model_reference
-                model_record_reference = (
-                    record_references.reference_for_evidence_id(handle.evidence_id)
-                )
-                if model_record_reference is not None:
-                    model_visible["model_record_ref"] = model_record_reference
                 item_payload = model_visible.get("item")
                 if isinstance(item_payload, dict):
                     raw_metadata = item_payload.get("metadata")

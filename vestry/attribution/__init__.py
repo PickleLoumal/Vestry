@@ -37,7 +37,7 @@ from .posthoc_verification import (
     required_tool_result_proof_refs,
     verify_answer_snapshot,
 )
-from .references import ModelEvidenceRecordIndex, ModelEvidenceReferenceIndex
+from .references import EvidenceRecordIndex, ModelEvidenceReferenceIndex
 from .run import AttributionRun, DerivationResolutionError
 from .source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from .tool_evidence import EvidenceObservation
@@ -69,9 +69,9 @@ __all__ = [
     "EvidenceIdentity",
     "EvidenceItem",
     "EvidenceObservation",
+    "EvidenceRecordIndex",
     "FormulaRecord",
     "LiteralSemanticKey",
-    "ModelEvidenceRecordIndex",
     "ModelEvidenceReferenceIndex",
     "PostHocVerificationRecord",
     "PostHocVerificationResult",
