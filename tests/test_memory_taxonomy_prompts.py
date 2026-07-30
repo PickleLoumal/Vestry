@@ -27,6 +27,8 @@ from vestry.orchestrator.prompts.system import (
     MEMORY_HYGIENE_PROMPT_SECTION,
     build_unified_system_prompt,
 )
+from vestry.orchestrator.tools_remember import render_remember_tool_description
+from vestry.prompts import get_prompt
 from vestry.prompts.scout.synthesizer import SCOUT_SYNTHESIZER
 
 # ---------------------------------------------------------------------------
@@ -59,6 +61,20 @@ def test_what_not_to_save_blocks_local_attribution_syntax() -> None:
 
 def test_what_not_to_save_blocks_tax_legal_conclusions() -> None:
     assert "tax" in WHAT_NOT_TO_SAVE_SECTION.lower()
+
+
+def test_memory_prompts_do_not_duplicate_structured_product_records() -> None:
+    extractor_prompt = get_prompt("nodes/memory-extractor/system-v1")
+    remember_description = render_remember_tool_description()
+
+    for prompt in (
+        MEMORY_TAXONOMY_SECTION,
+        WHAT_NOT_TO_SAVE_SECTION,
+        remember_description,
+        extractor_prompt,
+    ):
+        assert "Automation" in prompt
+        assert "structured record" in prompt
 
 
 def test_trusting_recall_demands_tool_reverification() -> None:
@@ -125,7 +141,7 @@ def test_build_system_prompt_includes_hygiene_when_memory_present() -> None:
     assert prompt.index(fake_memory) < prompt.index(MEMORY_HYGIENE_PROMPT_SECTION)
 
 
-def test_memory_prompt_does_not_override_visible_number_first_protocol() -> None:
+def test_memory_prompt_keeps_short_ref_authoring_contract_before_history() -> None:
     from vestry.runtime.skills.catalog_formatter import skill_runtime_section
 
     runtime_section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
@@ -140,8 +156,8 @@ def test_memory_prompt_does_not_override_visible_number_first_protocol() -> None
     assert prompt.index("## Evidence authoring contract") < prompt.index(
         "## Conversation History"
     )
-    assert "[value:" not in prompt
-    assert "canonical display value exactly as returned" in " ".join(prompt.split())
+    assert "[value:vN]" in prompt
+    assert "complete current-turn ref" in " ".join(prompt.split())
 
 
 # ---------------------------------------------------------------------------

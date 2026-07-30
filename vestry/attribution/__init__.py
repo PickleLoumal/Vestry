@@ -1,5 +1,6 @@
 """Claim-to-evidence attribution domain."""
 
+from .authoring import EvidenceAuthoringResolver, EvidenceAuthoringResult
 from .compiler import AnswerAttributor, AttributionContractError
 from .contracts import (
     AnswerDocument,
@@ -62,6 +63,8 @@ __all__ = [
     "CanonicalQuantity",
     "ClaimEvidenceEdge",
     "DerivationResolutionError",
+    "EvidenceAuthoringResolver",
+    "EvidenceAuthoringResult",
     "EvidenceAuthorityClass",
     "EvidenceDerivationDraft",
     "EvidenceDerivationInput",

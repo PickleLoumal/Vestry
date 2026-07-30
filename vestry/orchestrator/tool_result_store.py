@@ -369,6 +369,11 @@ def project_model_output(output: Any, model_view: str) -> Any:
     availability = output.get("availability")
     if availability is not None:
         projected["availability"] = availability
+    claim_constraints = output.get("claim_constraints")
+    if isinstance(claim_constraints, list) and all(
+        isinstance(item, str) and item.strip() for item in claim_constraints
+    ):
+        projected["claim_constraints"] = claim_constraints
     evidence = output.get("evidence")
     if isinstance(evidence, list):
         compact: list[dict[str, Any]] = []
@@ -381,8 +386,10 @@ def project_model_output(output: Any, model_view: str) -> Any:
                 continue
             quantity = item.get("quantity")
             quantity_map = quantity if isinstance(quantity, dict) else {}
+            literal = item.get("literal")
+            has_literal = isinstance(literal, dict)
+            reference = str(entry.get("model_ref") or "").strip()
             compact_entry = {
-                "ref": entry.get("model_ref"),
                 "label": item.get("label"),
                 "display_value": handle.get("display_value")
                 or item.get("display_value"),
@@ -391,6 +398,11 @@ def project_model_output(output: Any, model_view: str) -> Any:
                 "temporal_scope": quantity_map.get("temporal_scope"),
                 "entity_scope": quantity_map.get("entity_scope"),
             }
+            if reference and quantity_map:
+                compact_entry["formula_ref"] = reference
+                compact_entry["value_marker"] = f"[value:{reference}]"
+            elif reference and has_literal:
+                compact_entry["citation_marker"] = f"[cite:{reference}]"
             for field in ("measure", "aggregation", "scenario_id"):
                 value = quantity_map.get(field)
                 if value is not None:

@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 
 MARKER_RE = re.compile(
-    r"\[(?P<kind>value|cite|artifact|proposal):(?P<ids>[^\]\n]+)\]",
+    r"\[(?P<kind>value|cite|artifact|proposal):(?P<ids>[^\[\]\n]+)\]",
     re.IGNORECASE,
 )
 
@@ -39,7 +39,7 @@ BLOCK_ANCHOR_RENDER_CONTRACT = (
 
 def _validated_reference_id(reference_id: str, *, kind: str) -> str:
     normalized = reference_id.strip()
-    if not normalized or re.search(r"[\]\n,]", normalized):
+    if not normalized or re.search(r"[\[\]\n,]", normalized):
         raise ValueError(f"Invalid {kind} anchor reference id: {reference_id!r}")
     return normalized
 

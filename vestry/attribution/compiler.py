@@ -1139,10 +1139,23 @@ def _bind_unique_snapshot_quantities(
             local_context=context,
             scope_owners=scope_owners,
         )
-        if not _structured_quantity_context_is_singular(
-            context,
-            candidates_by_key=candidates_by_key,
+        if (
+            not _structured_quantity_context_is_singular(
+                context,
+                candidates_by_key=candidates_by_key,
+            )
+            and len(
+                {
+                    _quantity_binding_candidate_semantic_key(candidate)
+                    for candidate in candidates
+                }
+            )
+            != 1
         ):
+            # A table row may intentionally contain several producer values.
+            # Bind each one only when its exact value/unit still resolves to a
+            # single semantic producer identity. Duplicate amounts owned by
+            # different records remain visible and flagged.
             continue
         candidate = _resolve_quantity_binding_candidate(
             candidates,
@@ -1270,8 +1283,25 @@ def _bind_unique_snapshot_record_fields(
                 for score, matches in candidates
                 if score == best_score
             )
+            selected: tuple[
+                tuple[EvidenceRecordField, tuple[int, int]], ...
+            ] = ()
             if len(best) == 1:
-                for field, (start, end) in best[0]:
+                selected = best[0]
+            else:
+                combined = tuple(match for matches in best for match in matches)
+                combined_spans = tuple(span for _field, span in combined)
+                if len(set(combined_spans)) == len(combined_spans) and all(
+                    left_end <= right_start or right_end <= left_start
+                    for index, (left_start, left_end) in enumerate(combined_spans)
+                    for right_start, right_end in combined_spans[index + 1 :]
+                ):
+                    # Multiple complete producer records may intentionally share
+                    # one row. Their fields are independently bindable only
+                    # when every matched surface is disjoint.
+                    selected = combined
+            if selected:
+                for field, (start, end) in selected:
                     replacements.append(
                         (
                             line_start + start,
@@ -1282,7 +1312,11 @@ def _bind_unique_snapshot_record_fields(
         line_start += len(raw_line)
 
     repaired = raw_markdown
-    for start, end, replacement in reversed(replacements):
+    for start, end, replacement in sorted(
+        replacements,
+        key=lambda item: (item[0], item[1]),
+        reverse=True,
+    ):
         repaired = f"{repaired[:start]}{replacement}{repaired[end:]}"
     return repaired
 

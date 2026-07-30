@@ -118,6 +118,7 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
         "tool_name": "quant_deep_scan",
         "summary_text": "Liquidity coverage is healthy.",
         "availability": "available",
+        "claim_constraints": ["This result is one point-in-time balance observation."],
         "report": {
             "metrics": {
                 "net_worth": {
@@ -155,12 +156,14 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
         "tool_name",
         "summary_text",
         "availability",
+        "claim_constraints",
         "evidence",
     }
     assert "report" not in result
     assert result["evidence"] == [
         {
-            "ref": "v1",
+            "formula_ref": "v1",
+            "value_marker": "[value:v1]",
             "label": "Liquid Assets",
             "display_value": "HKD 163,850",
             "kind": None,
@@ -173,6 +176,9 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
         }
     ]
     assert result["availability"] == "available"
+    assert result["claim_constraints"] == [
+        "This result is one point-in-time balance observation."
+    ]
     assert "evidence_id" not in json.dumps(result)
     assert "decimal_value" not in json.dumps(result)
     assert thaw_json_value(freeze_json_value(result)) == result
@@ -223,6 +229,10 @@ def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
     assert "measure=gross_inflow" in catalog
     assert "aggregation=monthly" in catalog
     assert "scenario=forecast" in catalog
+    assert "copy=[value:v1]" in catalog
+    assert "[value:v7] is valid; [v7] is invalid" in catalog
+    assert "never copy the number or unit into the draft" in catalog
+    assert "never a fenced code block" in catalog
 
 
 def test_project_model_output_interaction_ref_keeps_anchor_not_rich_card() -> None:

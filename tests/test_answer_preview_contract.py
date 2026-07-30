@@ -56,6 +56,61 @@ def test_answer_preview_delta_is_a_typed_runtime_event() -> None:
     )
 
 
+def test_authoring_resolver_projects_fenced_value_as_normal_markdown() -> None:
+    from decimal import Decimal
+
+    from vestry.attribution.authoring import EvidenceAuthoringResolver
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.attribution.run import AttributionRun
+
+    run = AttributionRun.open(
+        run_id="run-fenced-preview",
+        session_id="session-fenced-preview",
+    )
+    run.ingest_tool_result(
+        call_id="call-fenced-preview",
+        tool_name="quant_get_expenses",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Dining expense",
+                display_value="HKD 28,479.19",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("28479.19"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="expense-v1",
+                locator="expense_breakdown.categories.dining.amount",
+            ),
+        ),
+    )
+    resolver = EvidenceAuthoringResolver.from_snapshot(run.freeze())
+
+    projected = resolver.render_preview(
+        "```text\n"
+        "| 类别 | 金额 |\n"
+        "| --- | --- |\n"
+        "| 餐饮 | [value:v1] |"
+    )
+
+    assert projected == (
+        "| 类别 | 金额 |\n"
+        "| --- | --- |\n"
+        "| 餐饮 | HKD 28,479.19 |\n"
+    )
+    assert "```" not in projected
+    assert "v1" not in projected
+    assert resolver.render_preview("餐饮金额为 `[value:v1]`。") == (
+        "餐饮金额为 HKD 28,479.19。"
+    )
+    unknown = resolver.render_preview("餐饮金额为 [value:v99]。")
+    assert unknown == "餐饮金额为 value unavailable。"
+    assert "…" not in unknown
+
+
 def test_answer_preview_is_excluded_from_interaction_snapshots() -> None:
     from vestry.runtime import AnswerPreviewDeltaEvent, RunStartedEvent
     from vestry.runtime.turn_coordinator import _public_runtime_events
@@ -225,7 +280,7 @@ async def test_agent_turn_projects_attribution_markers_without_leaking_aliases(
         run_id="run-preview",
         session_id="run-preview",
     )
-    handle = attribution_run.ingest_tool_result(
+    attribution_run.ingest_tool_result(
         call_id="call-preview",
         tool_name="ledger",
         drafts=[
@@ -254,11 +309,11 @@ async def test_agent_turn_projects_attribution_markers_without_leaking_aliases(
             yield RuntimeTextDelta(text="## Spotify — HKD **[val")
             yield RuntimeTextDelta(
                 text=(
-                    f"ue:{handle.alias}]**\n\n"
-                    f"交通 — **[value:{handle.alias}]** HKD。 [ci"
+                    "ue:v1]**\n\n"
+                    "交通 — **[value:v1]** HKD。 [ci"
                 )
             )
-            yield RuntimeTextDelta(text=f"te:{handle.alias}]")
+            yield RuntimeTextDelta(text="te:v1]")
             yield RuntimeCompleted(response_id="resp-preview", usage={})
 
     monkeypatch.setattr(
@@ -290,8 +345,8 @@ async def test_agent_turn_projects_attribution_markers_without_leaking_aliases(
     assert projected == ("## Spotify — **HKD 500.00**\n\n交通 — **HKD 500.00**。 ")
     assert "[value:" not in projected
     assert "[cite:" not in projected
-    assert handle.alias not in projected
+    assert "v1" not in projected
     assert result.draft_markdown == (
-        f"## Spotify — HKD **[value:{handle.alias}]**\n\n"
-        f"交通 — **[value:{handle.alias}]** HKD。 [cite:{handle.alias}]"
+        "## Spotify — HKD **[value:v1]**\n\n"
+        "交通 — **[value:v1]** HKD。 [cite:v1]"
     )

@@ -84,7 +84,7 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "Always-loaded internal protocols" in section
     assert "`fact-citation`" in section
     assert "## Evidence authoring contract" in section
-    assert "**Emit every producer value through a short placeholder.**" in section
+    assert "**Emit every producer value through a short reference.**" in section
     assert "[value:<alias>]" not in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
     # No recommendations passed -> no "Recommended for this turn" block.
@@ -142,7 +142,7 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
     assert "`fact-citation` (already loaded)" in prompt
     assert "## Evidence authoring contract" in prompt
-    assert "**Emit every producer value through a short placeholder.**" in prompt
+    assert "**Emit every producer value through a short reference.**" in prompt
     assert "The server renders the canonical display value" in " ".join(
         prompt.split()
     )
@@ -155,14 +155,17 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     assert "not catalog syntax such as `field=...`" in prompt
     assert "**Select refs; never invent them.**" in prompt
     assert "For every tool-backed amount" in " ".join(prompt.split())
-    assert "do not copy that number or unit into the template" in " ".join(
+    assert "Do not copy the number or unit into the draft" in " ".join(
         prompt.split()
     )
     assert "Copy one complete `vN`" in " ".join(prompt.split())
     assert "**Cite qualitative claims.**" in prompt
     assert "**Make derivations reproducible.**" in prompt
-    assert "**Attribution failure never hides a known value.**" in prompt
-    assert "preserve the value for an explicit unverified fallback" in prompt
+    assert "**Use attributable Markdown surfaces.**" in prompt
+    assert "**Attribution failure never manufactures a value.**" in prompt
+    assert "describe the missing evidence without a numeric claim" in " ".join(
+        prompt.split()
+    )
     assert "**Never hand-write an unbound exact value.**" not in prompt
     assert "[value:e_a1b2c3d4e5f60718293a]" not in prompt
     assert "ToolResultSnapshot" not in prompt
@@ -255,15 +258,15 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert result.get("error") is not True
     assert result.get("summary") == "Learning fact citation skill"
     assert "protocol_markdown" in result
-    assert "**Emit every producer value through a short placeholder.**" in (
+    assert "**Emit every producer value through a short reference.**" in (
         result["protocol_markdown"]
     )
     assert "[value:<alias>]" not in result["protocol_markdown"]
-    assert "{{cite:vN,vM}}" in result["protocol_markdown"]
+    assert "[cite:vN,vM]" in result["protocol_markdown"]
     assert result.get("skill_id") == "fact-citation"
     protocol = result["protocol_markdown"]
-    assert SkillRegistry.default().get("fact-citation").version == "15"
-    assert "**Emit every producer value through a short placeholder.**" in protocol
+    assert SkillRegistry.default().get("fact-citation").version == "17"
+    assert "**Emit every producer value through a short reference.**" in protocol
     assert "The server renders the canonical display value" in " ".join(
         protocol.split()
     )
@@ -271,19 +274,29 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert "same natural-language clause" in protocol
     assert "not catalog syntax such as `field=...`" in protocol
     assert "**Select refs; never invent them.**" in protocol
+    assert "**Use attributable Markdown surfaces.**" in protocol
+    assert "Never put an evidence-backed value" in " ".join(protocol.split())
+    assert "inside a fenced code block" in " ".join(protocol.split())
     assert "For every tool-backed amount" in " ".join(protocol.split())
-    assert "do not copy that number or unit into the template" in " ".join(
+    assert "Do not copy the number or unit into the draft" in " ".join(
         protocol.split()
     )
     assert "Copy one complete `vN`" in " ".join(protocol.split())
     assert "**Cite qualitative claims.**" in protocol
-    assert "{{cite:vN,vM}}" in protocol
+    assert "[cite:vN,vM]" in protocol
     assert "**Make derivations reproducible.**" in protocol
-    assert "sums, subtotals, averages, ratios, growth rates, differences" in (
-        " ".join(protocol.split())
+    assert "**Compare like with like.**" in protocol
+    assert "Net-worth growth requires two dated net-worth observations" in " ".join(
+        protocol.split()
     )
-    assert "**Attribution failure never hides a known value.**" in protocol
-    assert "preserve the value for an explicit unverified fallback" in protocol
+    assert (
+        "Sums, subtotals, averages, ratios, growth rates, differences"
+        in " ".join(protocol.split())
+    )
+    assert "**Attribution failure never manufactures a value.**" in protocol
+    assert "describe the missing evidence without a numeric claim" in " ".join(
+        protocol.split()
+    )
     assert "**Never hand-write an unbound exact value.**" not in protocol
     assert "ToolResultSnapshot" not in protocol
     assert "AttributionGraphSnapshot" not in protocol
@@ -363,7 +376,7 @@ def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "15"),
+        ("fact-citation", "17"),
         ("travel-budget", "7"),
         ("goal-builder", "2"),
         ("mkt-yfinance-data", "3"),

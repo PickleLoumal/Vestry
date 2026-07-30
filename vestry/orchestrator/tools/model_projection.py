@@ -26,7 +26,16 @@ def _cell(entry: dict[str, Any]) -> dict[str, str] | None:
     value = str(handle.get("display_value") or item.get("display_value") or "").strip()
     if not reference or not value:
         return None
-    return {"ref": reference, "value": value}
+    cell = {
+        "ref": reference,
+        "value": value,
+    }
+    if isinstance(item.get("quantity"), dict):
+        cell["formula_ref"] = reference
+        cell["value_marker"] = f"[value:{reference}]"
+    elif isinstance(item.get("literal"), dict):
+        cell["citation_marker"] = f"[cite:{reference}]"
+    return cell
 
 
 def _item(entry: dict[str, Any]) -> dict[str, Any]:
@@ -144,15 +153,19 @@ def _authoring_record_index(
         )
         if record["_required_field_ids"] != normalized_required_field_ids:
             invalid_record_keys.add(record_key)
-        record["fields"].append(
-            {
-                "field_id": field_id,
-                "label": field_label,
-                "ref": field_reference,
-                "value": value,
-                "_order": field_order,
-            }
-        )
+        field = {
+            "field_id": field_id,
+            "label": field_label,
+            "ref": field_reference,
+            "value": value,
+            "_order": field_order,
+        }
+        if item.get("quantity") is not None:
+            field["formula_ref"] = field_reference
+            field["value_marker"] = f"[value:{field_reference}]"
+        elif item.get("literal") is not None:
+            field["citation_marker"] = f"[cite:{field_reference}]"
+        record["fields"].append(field)
     for record_key, record in tuple(records.items()):
         fields = record["fields"]
         fields.sort(key=lambda field: field["_order"])
@@ -792,6 +805,27 @@ def project_transactions_query_for_model(output: Any) -> Any:
             )
             if isinstance(total, dict)
         ],
+        "date_totals": [
+            {
+                "transaction_date": total.get("transaction_date"),
+                "currency": total.get("currency"),
+                "amount": locators.get(
+                    f"returned_date_totals.{position}.amount"
+                ),
+                "count": locators.get(
+                    f"returned_date_totals.{position}.count"
+                ),
+                "completeness": (
+                    "complete_match_set"
+                    if output.get("has_more") is False
+                    else "returned_page_only"
+                ),
+            }
+            for position, total in enumerate(
+                output.get("returned_date_totals") or []
+            )
+            if isinstance(total, dict)
+        ],
         "pagination": {
             "has_more": output.get("has_more"),
             "next_cursor": output.get("next_cursor"),
@@ -803,13 +837,26 @@ def project_transactions_query_for_model(output: Any) -> Any:
             ),
         },
         "record_authoring": {
-            "instruction": (
-                "Each item is one producer-owned record. When presenting a row, "
-                "keep its exact date, description, and amount fields together. "
-                "Field refs are for typed tool arguments such as formulas; never "
-                "show refs to the user. The answer compiler binds uniquely matched "
-                "record fields without a separate publication step."
-            ),
+            "rules": [
+                (
+                    "Each item is one producer-owned record. Keep one item per "
+                    "Markdown table row; do not merge multiple items into one row."
+                ),
+                (
+                    "For every quantitative field, copy value_marker verbatim. "
+                    "Never copy its numeric value and unit into the answer."
+                ),
+                (
+                    "For a grouped calendar-date row, use the matching date_totals "
+                    "amount value_marker only when completeness is "
+                    "complete_match_set. Otherwise paginate first. Never add or "
+                    "round item amounts in prose."
+                ),
+                (
+                    "Use a real Markdown table, never a fenced code block. "
+                    "formula_ref is for typed calculation-tool arguments."
+                ),
+            ],
         },
         "items": [
             {

@@ -196,6 +196,8 @@ class ModelEvidenceReferenceIndex:
     evidence_by_reference: dict[str, EvidenceItem]
     handle_by_reference: dict[str, EvidenceHandle]
     reference_by_evidence_id: dict[str, str]
+    evidence_by_id: dict[str, EvidenceItem]
+    handle_by_alias: dict[str, EvidenceHandle]
 
     @classmethod
     def from_snapshot(
@@ -206,6 +208,7 @@ class ModelEvidenceReferenceIndex:
         evidence_by_reference: dict[str, EvidenceItem] = {}
         handle_by_reference: dict[str, EvidenceHandle] = {}
         reference_by_evidence_id: dict[str, str] = {}
+        handle_by_alias: dict[str, EvidenceHandle] = {}
         ordinal = 0
         for handle in snapshot.handles:
             evidence = evidence_by_id.get(handle.evidence_id)
@@ -216,10 +219,13 @@ class ModelEvidenceReferenceIndex:
             evidence_by_reference[reference] = evidence
             handle_by_reference[reference] = handle
             reference_by_evidence_id[handle.evidence_id] = reference
+            handle_by_alias[handle.alias] = handle
         return cls(
             evidence_by_reference=evidence_by_reference,
             handle_by_reference=handle_by_reference,
             reference_by_evidence_id=reference_by_evidence_id,
+            evidence_by_id=evidence_by_id,
+            handle_by_alias=handle_by_alias,
         )
 
     def reference_for_evidence_id(self, evidence_id: str) -> str | None:
@@ -230,6 +236,43 @@ class ModelEvidenceReferenceIndex:
 
     def handle_for_reference(self, reference: str) -> EvidenceHandle | None:
         return self.handle_by_reference.get(reference)
+
+    def handle_for_authoring_reference(
+        self,
+        reference: str,
+    ) -> EvidenceHandle | None:
+        """Resolve one model-authored ref, including legacy opaque aliases.
+
+        ``vN`` is the public authoring interface. Opaque aliases remain accepted
+        only so in-flight durable runs and older providers can finish safely;
+        they are never projected back to the model.
+        """
+
+        normalized = reference.strip()
+        handle = self.handle_by_reference.get(normalized)
+        if handle is not None:
+            return handle
+        return self.handle_by_alias.get(normalized)
+
+    def evidence_for_authoring_reference(
+        self,
+        reference: str,
+    ) -> EvidenceItem | None:
+        handle = self.handle_for_authoring_reference(reference)
+        if handle is None:
+            return None
+        return self.evidence_by_id.get(handle.evidence_id)
+
+    def canonical_alias_for_authoring_reference(
+        self,
+        reference: str,
+    ) -> str | None:
+        handle = self.handle_for_authoring_reference(reference)
+        return handle.alias if handle is not None else None
+
+    def display_for_authoring_reference(self, reference: str) -> str | None:
+        handle = self.handle_for_authoring_reference(reference)
+        return handle.display_value if handle is not None else None
 
 
 __all__ = [
