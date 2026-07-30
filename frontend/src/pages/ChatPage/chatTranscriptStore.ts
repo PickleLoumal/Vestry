@@ -392,7 +392,19 @@ export class ChatTranscriptStore {
   cancelActiveRun(sessionId: string, options: { removeLoadingMessage?: boolean } = {}): void {
     const runtime = this.runtimes.get(sessionId)
     const run = runtime?.activeRun
-    if (!runtime || !run) {
+    if (!runtime) {
+      return
+    }
+    if (!run) {
+      if (!runtime.snapshot.isProcessing) {
+        return
+      }
+      this.patch(sessionId, {
+        isProcessing: false,
+        activeRunId: null,
+        lastRunOutcome: 'cancelled',
+      })
+      this.emit()
       return
     }
     run.thinkingThrottle.flush()

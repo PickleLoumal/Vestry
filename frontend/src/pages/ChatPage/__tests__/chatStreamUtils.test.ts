@@ -571,6 +571,61 @@ describe('tool result and permission contracts', () => {
     })
   })
 
+  it('does not replay free-form validation internals from failed tool results', () => {
+    const event = parseRuntimeStreamEvent({
+      event: 'tool_result',
+      run_id: 'run-legacy-validation',
+      sequence: 1,
+      call_id: 'call-invalid-plan',
+      tool_name: 'submit_attribution_plan',
+      status: 'error',
+      summary:
+        "Tool 'submit_attribution_plan' failed: ValidationError: input_value={'answer_units': []}",
+      output: {
+        error: true,
+        error_type: 'tool_contract_validation',
+        error_message: 'Tool input or output did not satisfy its contract.',
+      },
+      artifacts: [],
+      duration_ms: 4,
+      display: {
+        ...display,
+        user_facing_name: 'Submit Attribution Plan',
+        state: 'error',
+        label:
+          "Tool 'submit_attribution_plan' failed: ValidationError: input_value={'answer_units': []}",
+      },
+    })
+    if (event.event !== 'tool_result') throw new Error('Expected a tool result')
+
+    const metadata = metadataForRuntimeToolResult(event)
+
+    expect(metadata).toMatchObject({
+      tool: 'submit_attribution_plan',
+      status: 'error',
+      error_code: 'tool_contract_validation',
+      display: {
+        state: 'error',
+        label: 'Failed Submit Attribution Plan',
+      },
+    })
+    expect(metadata).not.toHaveProperty('summary')
+    expect(JSON.stringify(metadata)).not.toContain('ValidationError')
+    expect(JSON.stringify(metadata)).not.toContain('input_value')
+
+    const timeline = runtimeEventToThinkingTimeline(event)
+    expect(timeline).toMatchObject([
+      {
+        type: 'log',
+        action: 'Failed Submit Attribution Plan',
+        metadata: {
+          error_code: 'tool_contract_validation',
+        },
+      },
+    ])
+    expect(JSON.stringify(timeline)).not.toContain('ValidationError')
+  })
+
   it('maps permission request and resolution without losing call identity', () => {
     const request = parseRuntimeStreamEvent({
       event: 'tool_permission_request',

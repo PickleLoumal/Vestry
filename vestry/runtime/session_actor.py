@@ -1091,11 +1091,93 @@ class SessionActor:
 
     async def _interrupt(self) -> None:
         turn = self._active_turn
-        if turn is None or turn.done():
+        if turn is not None and not turn.done():
+            interrupted_run_id = self._active_run_id
+            turn.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await turn
+            if interrupted_run_id is not None:
+                await self._repair_interrupted_tool_permissions(
+                    (interrupted_run_id,)
+                )
+
+        # A desktop restart intentionally preserves an unresolved permission
+        # frontier, but the new actor may not yet own a live asyncio task for
+        # it. Explicit Stop must still terminate that persisted run; otherwise
+        # both the durable permission and the UI's replayed "running" state
+        # survive every relaunch while this method silently does nothing.
+        try:
+            with ledger_owner_scope(self.owner_user_id):
+                run_ids = await self._store.running_run_ids(
+                    self.session_id,
+                    user_id=self.owner_user_id,
+                )
+                for run_id in run_ids:
+                    try:
+                        await self._intent_store.abandon(
+                            user_id=self.owner_user_id,
+                            session_id=self.session_id,
+                            run_id=run_id,
+                            lease_id=None,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "session_actor_orphan_interrupt_intent_abandon_failed",
+                            session_id=self.session_id,
+                            run_id=run_id,
+                            error=str(exc),
+                        )
+                    self._next_abort_seq = await self._next_seq_for_run(run_id)
+                    await self._emit_aborted(run_id, reason="interrupted")
+                await self._repair_interrupted_tool_permissions(tuple(run_ids))
+        except Exception as exc:
+            logger.warning(
+                "session_actor_orphan_interrupt_failed",
+                session_id=self.session_id,
+                error=str(exc),
+            )
+
+    async def _repair_interrupted_tool_permissions(
+        self,
+        run_ids: tuple[str, ...],
+    ) -> None:
+        if not run_ids:
             return
-        turn.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await turn
+        list_states = getattr(
+            self._coordinator,
+            "list_tool_continuation_states",
+            None,
+        )
+        repair_permission = getattr(
+            self._coordinator,
+            "repair_completed_tool_permission_continuation",
+            None,
+        )
+        if not callable(list_states) or not callable(repair_permission):
+            return
+        try:
+            durable_states = await list_states(
+                session_id=self.session_id,
+                user_id=self.owner_user_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "session_actor_interrupt_permission_list_failed",
+                session_id=self.session_id,
+                error=str(exc),
+            )
+            return
+        interrupted_run_ids = frozenset(run_ids)
+        for state in durable_states:
+            if state.run_id not in interrupted_run_ids:
+                continue
+            with contextlib.suppress(Exception):
+                await repair_permission(
+                    session_id=self.session_id,
+                    call_id=state.call_id,
+                    actor=self.owner_user_id,
+                    user_id=self.owner_user_id,
+                )
 
     async def _resolve_tool_permission(self, op: ToolPermissionOp) -> None:
         # Fast path: when the original turn is still alive, notify the
