@@ -1,7 +1,6 @@
 import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { VestryCard } from '@/components/ui/VestryCard'
-import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useUserAuth } from '@/contexts/UserAuthContext'
@@ -10,16 +9,10 @@ import { getAutomationRunPreview, listAutomationRuns } from '@/features/automati
 import { automationExpertIdentity } from '@/features/automations/avatar'
 import {
   automationKeys,
-  useAutomationSkills,
   useAutomations,
   useMarkAutomationRunReviewed,
 } from '@/features/automations/hooks'
-import type {
-  Automation,
-  AutomationRun,
-  AutomationRunPreview,
-  AutomationSkill,
-} from '@/features/automations/types'
+import type { Automation, AutomationRun, AutomationRunPreview } from '@/features/automations/types'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
@@ -28,7 +21,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueries } from '@tanstack/react-query'
 import BoringAvatar from 'boring-avatars'
 import { formatDistanceToNow } from 'date-fns'
-import { GitBranch, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { type ReactNode, useMemo, useRef } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { getCurrentBudgetMonthValue } from './overviewBudgetPeriod'
@@ -123,28 +116,6 @@ function previewText(
     return run.error || 'The latest review did not complete. Open the automation to inspect it.'
   }
   return automation.instruction
-}
-
-function humanizeIdentifier(value: string) {
-  return value
-    .replace(/[-_]+/g, ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .trim()
-}
-
-function skillLabels(automation: Automation, skills: AutomationSkill[]) {
-  const skillNames = new Map(skills.map((skill) => [skill.id, skill.display_name]))
-  const configuredSkills = automation.execution_config.skill_ids
-    .map((skillId) => skillNames.get(skillId) || humanizeIdentifier(skillId))
-    .filter(Boolean)
-    .slice(0, 3)
-  if (configuredSkills.length) return configuredSkills
-
-  const capabilities = automation.execution_config.enabled_tool_names
-    .map(humanizeIdentifier)
-    .slice(0, 3)
-  if (capabilities.length) return capabilities
-  return ['Financial review', 'Evidence', 'Follow-through']
 }
 
 function AutomationPersonaAvatar({
@@ -315,27 +286,20 @@ function BudgetProgressHero({
 
 function ExpertAutomationCard({
   item,
-  skills,
   onOpen,
 }: {
   item: OverviewAutomationExpert
-  skills: AutomationSkill[]
   onOpen?: (item: OverviewAutomationExpert) => void
 }) {
   const profile = automationExpertIdentity(item.automation)
   const finding = previewText(item.automation, item.run, item.preview)
-  const labels = skillLabels(item.automation, skills)
 
   if (item.isLoading) {
     return (
       <VestryCard
         padding="md"
         data-expert-card
-        className={cn(
-          EXPERT_CARD_WIDTH_CLASS,
-          'min-h-44 shrink-0 snap-start',
-          OVERVIEW_CARD_EDGE_CLASS
-        )}
+        className={cn(EXPERT_CARD_WIDTH_CLASS, 'shrink-0 snap-start', OVERVIEW_CARD_EDGE_CLASS)}
       >
         <div className="flex h-full flex-col">
           <div className="flex items-center gap-4">
@@ -348,12 +312,6 @@ function ExpertAutomationCard({
           <div className="mt-4 space-y-2">
             <Skeleton className="h-3.5 w-full" />
             <Skeleton className="h-3.5 w-4/5" />
-          </div>
-          <div className="-mx-4 -mb-4 mt-auto bg-zinc-50/70 px-4 py-3">
-            <div className="flex gap-1.5">
-              <Skeleton className="h-5 w-24 rounded-full" />
-              <Skeleton className="h-5 w-20 rounded-full" />
-            </div>
           </div>
         </div>
       </VestryCard>
@@ -372,10 +330,10 @@ function ExpertAutomationCard({
       <button
         type="button"
         onClick={() => onOpen?.(item)}
-        className="flex h-full min-h-44 w-full origin-center flex-col rounded-[18px] text-left transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-inset active:scale-[0.96]"
+        className="flex h-full w-full origin-center flex-col rounded-[18px] p-4 text-left transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-inset active:scale-[0.96]"
         aria-label={`Open ${item.automation.name}`}
       >
-        <div className="flex items-center gap-4 px-4 pt-4">
+        <div className="flex items-center gap-4">
           <AutomationPersonaAvatar automation={item.automation} className="size-10" />
           <div className="min-w-0 flex-1">
             <span className="block truncate text-[14px] font-medium tracking-[-0.015em] text-zinc-950">
@@ -401,38 +359,19 @@ function ExpertAutomationCard({
         </div>
 
         {item.isPreviewLoading ? (
-          <div className="mt-4 px-4 pb-4">
+          <div className="mt-4 min-h-10">
             <div className="space-y-2">
               <Skeleton className="block h-3.5 w-full" />
               <Skeleton className="block h-3.5 w-4/5" />
             </div>
           </div>
         ) : (
-          <div className="mt-4 px-4 pb-4">
+          <div className="mt-4 min-h-10">
             <p className="line-clamp-2 text-[13px] leading-5 text-pretty text-zinc-500">
               {finding}
             </p>
           </div>
         )}
-
-        <div className="mt-auto w-full bg-zinc-50/70 px-4 py-3">
-          <div className="flex min-w-0 flex-wrap gap-1.5">
-            {labels.map((label) => (
-              <VestryStatusPill
-                key={label}
-                icon={
-                  <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">
-                    <GitBranch className="size-2.5" strokeWidth={1.8} aria-hidden />
-                  </span>
-                }
-                className="h-7 max-w-full gap-1.5 border-zinc-200 bg-white py-0 pl-1 pr-2.5 text-[12px] leading-4 text-zinc-400 shadow-none hover:bg-white"
-                title={label}
-              >
-                <span className="truncate !text-[12px] !leading-4 !text-zinc-400">{label}</span>
-              </VestryStatusPill>
-            ))}
-          </div>
-        </div>
       </button>
     </VestryCard>
   )
@@ -440,7 +379,6 @@ function ExpertAutomationCard({
 
 export type OverviewExpertTeamViewProps = {
   experts: OverviewAutomationExpert[]
-  skills?: AutomationSkill[]
   isLoading?: boolean
   className?: string
   onOpenExpert?: (item: OverviewAutomationExpert) => void
@@ -448,7 +386,6 @@ export type OverviewExpertTeamViewProps = {
 
 export function OverviewExpertTeamView({
   experts,
-  skills = [],
   isLoading = false,
   className,
   onOpenExpert,
@@ -517,12 +454,7 @@ export function OverviewExpertTeamView({
         className="scrollbar-hide -mx-2 -mt-2 flex snap-x snap-mandatory scroll-px-2 gap-3 overflow-x-auto px-2 pb-3 pt-4 scroll-smooth"
       >
         {experts.map((item) => (
-          <ExpertAutomationCard
-            key={item.automation.id}
-            item={item}
-            skills={skills}
-            onOpen={onOpenExpert}
-          />
+          <ExpertAutomationCard key={item.automation.id} item={item} onOpen={onOpenExpert} />
         ))}
         <VestryCard
           padding="md"
@@ -534,7 +466,7 @@ export function OverviewExpertTeamView({
                 'Help me create another financial expert for my Overview. Ask what role it should own, then choose the right skills and schedule for its Automation.'
               )
             )}`}
-            className="group flex min-h-[8rem] flex-col items-center justify-center gap-3 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="group flex min-h-24 flex-col items-center justify-center gap-3 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             <Plus className="size-5 text-zinc-400" strokeWidth={1.6} aria-hidden />
             <span className="block text-[13px] font-medium text-zinc-400">
@@ -553,7 +485,6 @@ export type OverviewAutomationPreviewViewProps = {
   run: AutomationRun | null
   preview: AutomationRunPreview | null
   experts?: OverviewAutomationExpert[]
-  skills?: AutomationSkill[]
   isLoading?: boolean
   isPreviewLoading?: boolean
   budgetProgress?: number | null
@@ -575,7 +506,6 @@ export function OverviewAutomationPreviewView({
   run,
   preview,
   experts,
-  skills = [],
   isLoading = false,
   isPreviewLoading = false,
   budgetProgress = null,
@@ -623,11 +553,7 @@ export function OverviewAutomationPreviewView({
       />
 
       {showExpertTeam ? (
-        <OverviewExpertTeamView
-          experts={resolvedExperts}
-          skills={skills}
-          onOpenExpert={onOpenExpert}
-        />
+        <OverviewExpertTeamView experts={resolvedExperts} onOpenExpert={onOpenExpert} />
       ) : null}
     </section>
   )
@@ -636,7 +562,6 @@ export function OverviewAutomationPreviewView({
 function useOverviewExpertTeamState() {
   const navigate = useNavigate()
   const automationsQuery = useAutomations()
-  const skillsQuery = useAutomationSkills()
   const automations = automationsQuery.data ?? []
 
   const runQueries = useQueries({
@@ -649,22 +574,38 @@ function useOverviewExpertTeamState() {
   })
   const runs = runQueries.map((query) => latestRun(query.data))
   const sessionIds = runs.map((run) => run?.attempts.at(-1)?.session_id ?? '')
+  const previewTargetsBySessionId = new Map<string, { sessionId: string; isActive: boolean }>()
+  sessionIds.forEach((sessionId, index) => {
+    if (!sessionId) return
+    const run = runs[index]
+    const isActive = run?.status === 'queued' || run?.status === 'running'
+    const existing = previewTargetsBySessionId.get(sessionId)
+    previewTargetsBySessionId.set(sessionId, {
+      sessionId,
+      isActive: Boolean(existing?.isActive || isActive),
+    })
+  })
+  const previewTargets = [...previewTargetsBySessionId.values()]
   const previewQueries = useQueries({
-    queries: sessionIds.map((sessionId, index) => ({
-      queryKey: automationKeys.runPreview(sessionId),
-      queryFn: () => getAutomationRunPreview(sessionId),
-      enabled: Boolean(sessionId),
-      refetchInterval:
-        runs[index]?.status === 'queued' || runs[index]?.status === 'running' ? 5_000 : false,
+    queries: previewTargets.map((target) => ({
+      queryKey: automationKeys.runPreview(target.sessionId),
+      queryFn: () => getAutomationRunPreview(target.sessionId),
+      refetchInterval: target.isActive ? 5_000 : false,
     })),
   })
-  const expertItems: OverviewAutomationExpert[] = automations.map((automation, index) => ({
-    automation,
-    run: runs[index] ?? null,
-    preview: previewQueries[index]?.data ?? null,
-    isLoading: runQueries[index]?.isLoading,
-    isPreviewLoading: Boolean(sessionIds[index]) && previewQueries[index]?.isLoading,
-  }))
+  const previewQueryBySessionId = new Map(
+    previewTargets.map((target, index) => [target.sessionId, previewQueries[index]] as const)
+  )
+  const expertItems: OverviewAutomationExpert[] = automations.map((automation, index) => {
+    const previewQuery = previewQueryBySessionId.get(sessionIds[index] ?? '')
+    return {
+      automation,
+      run: runs[index] ?? null,
+      preview: previewQuery?.data ?? null,
+      isLoading: runQueries[index]?.isLoading,
+      isPreviewLoading: Boolean(sessionIds[index]) && previewQuery?.isLoading,
+    }
+  })
   const automation = useMemo(() => {
     return automations.find((item) => item.status === 'active') ?? automations[0] ?? null
   }, [automations])
@@ -692,19 +633,17 @@ function useOverviewExpertTeamState() {
     automation,
     briefing,
     expertItems,
-    skills: skillsQuery.data ?? [],
     isLoading: automationsQuery.isLoading,
     openExpert,
   }
 }
 
 export function OverviewExpertTeam({ className }: { className?: string }) {
-  const { expertItems, skills, isLoading, openExpert } = useOverviewExpertTeamState()
+  const { expertItems, isLoading, openExpert } = useOverviewExpertTeamState()
 
   return (
     <OverviewExpertTeamView
       experts={expertItems}
-      skills={skills}
       isLoading={isLoading}
       className={className}
       onOpenExpert={(item) => void openExpert(item)}
@@ -725,7 +664,7 @@ export function OverviewAutomationPreview({
   const timezone = useProfileTimezone()
   const currentBudgetMonth = getCurrentBudgetMonthValue(timezone)
   const budgetPlanQuery = useBudgetPlan(currentBudgetMonth)
-  const { automations, automation, briefing, expertItems, skills, isLoading, openExpert } =
+  const { automations, automation, briefing, expertItems, isLoading, openExpert } =
     useOverviewExpertTeamState()
 
   return (
@@ -735,7 +674,6 @@ export function OverviewAutomationPreview({
       run={briefing?.run ?? null}
       preview={briefing?.preview ?? null}
       experts={expertItems}
-      skills={skills}
       isLoading={showExpertTeam && isLoading}
       isPreviewLoading={briefing?.isPreviewLoading}
       budgetProgress={

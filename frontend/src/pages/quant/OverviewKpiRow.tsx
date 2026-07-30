@@ -1,7 +1,7 @@
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { compareMonthlySnapshots } from '@/components/dashboard/NetWorthTrendChart'
 import type { Goal } from '@/components/goals/api'
-import { useTransactionSummary } from '@/components/transactions/api'
+import { useQuantPosition, useTransactionSummary } from '@/components/transactions/api'
 import { getComparisonSummaryParams } from '@/components/transactions/periodRange'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { QuantReport } from '@/shared/api/types'
 import {
-  DashboardSpeed01Icon,
+  Cash01Icon,
   MoneyReceive01Icon,
   MoneySend01Icon,
   WalletCardsIcon,
@@ -21,7 +21,7 @@ import { type ReactNode, useMemo } from 'react'
 
 const KPI_TICKS = 40
 const KPI_TICK_INDICES = Array.from({ length: KPI_TICKS }, (_, tick) => tick)
-const KPI_LOADING_CARD_KEYS = ['net-wealth', 'runway', 'income', 'expenses'] as const
+const KPI_LOADING_CARD_KEYS = ['net-wealth', 'cash', 'income', 'expenses'] as const
 
 /** All KPI currency figures: always two decimal places (Quant display SSOT). */
 const KPI_MONEY_FMT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
@@ -48,12 +48,12 @@ const KPI_TICK_NEEDLE_HEIGHT = 14
 const KPI_TICK_SVG_WIDTH = KPI_TICKS * KPI_TICK_WIDTH + (KPI_TICKS - 1) * KPI_TICK_GAP
 const KPI_TICK_SVG_HEIGHT = KPI_TICK_NEEDLE_HEIGHT
 
-function KpiTitle({ title }: { title: 'Net wealth' | 'Runway' | 'Income' | 'Expenses' }) {
+function KpiTitle({ title }: { title: 'Net wealth' | 'Cash' | 'Income' | 'Expenses' }) {
   const icon =
     title === 'Net wealth'
       ? WalletCardsIcon
-      : title === 'Runway'
-        ? DashboardSpeed01Icon
+      : title === 'Cash'
+        ? Cash01Icon
         : title === 'Income'
           ? MoneyReceive01Icon
           : MoneySend01Icon
@@ -190,11 +190,11 @@ function KpiMomRow({
   compact?: boolean
   /** When true (toolbar), match `TransactionList` NumberFlow digit transitions. */
   animatePct?: boolean
-  /** Non-compact KPI row only; e.g. quarter/year income comparisons. */
+  /** Non-compact KPI row only; page ranges compare with the adjacent prior range. */
   compareSuffix?: string
 }) {
   const iconCls = compact ? 'h-2.5 w-2.5' : 'h-3 w-3'
-  const longSuffix = compareSuffixProp ?? ' MoM'
+  const longSuffix = compareSuffixProp ?? ' vs prior period'
   const suffix = compact ? ' MoM' : longSuffix
   if (mom.mode === 'dash') {
     return (
@@ -748,14 +748,25 @@ export function OverviewKpiRow({
     ...(comparisonParams ?? {}),
     enabled: comparisonParams !== null,
   })
+  const { data: positionData, isPending: positionPending } = useQuantPosition(endDate, hasRange)
+  const { data: priorPositionData, isPending: priorPositionPending } = useQuantPosition(
+    comparisonParams?.endDate,
+    comparisonParams !== null
+  )
 
   const model = useMemo(() => {
     const metrics = report?.metrics
     const nw = metrics?.net_worth
     const snaps = [...(metrics?.monthly_snapshots ?? [])].sort(compareMonthlySnapshots)
-    const balance = nw?.net_worth ?? 0
-    const prevSnap = snaps[snaps.length - 2]?.net_worth
-    const momBalance = momCompare(balance, prevSnap, false)
+    const balance = positionData?.net_worth ?? nw?.net_worth ?? null
+    const cash = positionData?.liquid_assets ?? nw?.financial_structure?.liquid_assets ?? null
+    const priorBalance = priorPositionData?.net_worth ?? snaps[snaps.length - 2]?.net_worth
+    const momBalance =
+      balance == null ? ({ mode: 'dash' } as const) : momCompare(balance, priorBalance, false)
+    const momCash =
+      cash == null
+        ? ({ mode: 'dash' } as const)
+        : momCompare(cash, priorPositionData?.liquid_assets, false)
 
     /** Income/Expense follow the selected period via `/transactions/summary` (journal SSOT). */
     const income = summaryData?.income ?? 0
@@ -766,19 +777,23 @@ export function OverviewKpiRow({
     return {
       currency: reportingCurrency ?? '',
       balance,
+      cash,
       income,
       expense,
-      runway: metrics?.survival_runway,
       momBalance,
+      momCash,
       momIncome,
       momExpense,
     }
-  }, [priorSummaryData, report, reportingCurrency, summaryData])
+  }, [positionData, priorPositionData, priorSummaryData, report, reportingCurrency, summaryData])
 
   if (
     isLoading ||
     !reportingCurrency ||
-    (hasRange && summaryPending && summaryData === undefined)
+    (hasRange &&
+      ((summaryPending && summaryData === undefined) ||
+        (positionPending && positionData === undefined) ||
+        (priorPositionPending && priorPositionData === undefined)))
   ) {
     return (
       <div
@@ -795,7 +810,7 @@ export function OverviewKpiRow({
             padding="md"
             label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
             labelClassName="vestry-type-small quant-overview-title"
-            contentClassName="!h-auto pt-2 pb-3"
+            contentClassName="!h-auto pt-3 pb-2"
             className="ring-1 ring-black/[0.045] shadow-none"
           >
             <Skeleton className="h-12 w-full rounded-lg" />
@@ -810,22 +825,25 @@ export function OverviewKpiRow({
       title: 'Net wealth',
       amount: model.balance,
       mom: model.momBalance,
+      compareSuffix: ' vs prior period',
     },
     {
-      title: 'Runway',
-      runway: model.runway,
+      title: 'Cash',
+      amount: model.cash,
+      mom: model.momCash,
+      compareSuffix: ' vs prior period',
     },
     {
       title: 'Income',
       amount: model.income,
       mom: model.momIncome,
-      compareSuffix: ' vs prior',
+      compareSuffix: ' vs prior period',
     },
     {
       title: 'Expenses',
       amount: model.expense,
       mom: model.momExpense,
-      compareSuffix: ' vs prior',
+      compareSuffix: ' vs prior period',
     },
   ] as const
 
@@ -838,16 +856,6 @@ export function OverviewKpiRow({
       )}
     >
       {cards.map((c) => {
-        const isRunway = 'runway' in c
-        const runway = isRunway ? c.runway : null
-        const runwayValue =
-          runway?.state === 'not_depleting'
-            ? 'Stable'
-            : runway?.state === 'beyond_horizon' && runway.horizon_months != null
-              ? `${runway.horizon_months.toFixed(1)}+ months`
-              : runway?.months != null
-                ? `${runway.months.toFixed(1)} months`
-                : '—'
         return (
           <MetricCard
             key={c.title}
@@ -855,33 +863,27 @@ export function OverviewKpiRow({
             padding="md"
             label={<KpiTitle title={c.title} />}
             labelClassName="vestry-type-small quant-overview-title"
-            contentClassName="!h-auto pt-2 pb-3"
+            contentClassName="!h-auto pt-3 pb-2"
             className="relative ring-1 ring-black/[0.045] shadow-none"
           >
             <div className="flex h-7 min-w-0 items-center justify-between gap-3">
               <p className="vestry-type-money min-w-0 text-foreground">
-                {isRunway ? (
-                  <span className="tabular-nums">{runwayValue}</span>
-                ) : c.amount === null ? (
+                {c.amount === null ? (
                   <span aria-label="Total unavailable">—</span>
                 ) : (
                   <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
                 )}
               </p>
               <div className="flex min-h-4 shrink-0 items-center gap-x-1 text-[11px] font-normal tabular-nums">
-                {isRunway ? (
-                  <span className="text-muted-foreground">{runway?.status || 'Unavailable'}</span>
-                ) : (
-                  <KpiMomRow
-                    mom={c.mom}
-                    animatePct
-                    compareSuffix={
-                      'compareSuffix' in c && typeof c.compareSuffix === 'string'
-                        ? c.compareSuffix
-                        : undefined
-                    }
-                  />
-                )}
+                <KpiMomRow
+                  mom={c.mom}
+                  animatePct
+                  compareSuffix={
+                    'compareSuffix' in c && typeof c.compareSuffix === 'string'
+                      ? c.compareSuffix
+                      : undefined
+                  }
+                />
               </div>
             </div>
           </MetricCard>

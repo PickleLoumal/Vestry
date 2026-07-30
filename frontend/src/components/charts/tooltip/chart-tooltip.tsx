@@ -295,6 +295,7 @@ const ChartTooltipInner = memo(function ChartTooltipInner({
 
       {/* Date/Category Ticker - only show for vertical charts */}
       <DatePillTracker
+        containerWidth={width}
         currentIndex={tooltipData?.index ?? 0}
         discreteInteraction={discreteInteraction}
         enabled={showDatePill && !isHorizontal}
@@ -329,6 +330,7 @@ export function ChartTooltip(props: ChartTooltipProps) {
 ChartTooltip.displayName = "ChartTooltip";
 
 interface DatePillTrackerProps {
+  containerWidth: number;
   enabled: boolean;
   visible: boolean;
   labels: string[];
@@ -348,6 +350,7 @@ function DatePillTracker(props: DatePillTrackerProps) {
 }
 
 function DatePillTrackerInner({
+  containerWidth,
   labels,
   currentIndex,
   xWithMargin,
@@ -357,22 +360,27 @@ function DatePillTrackerInner({
 }: DatePillTrackerProps) {
   const { tooltipSpring } = useChartConfig();
   const effectiveSpring = springConfig ?? tooltipSpring;
-  const animatedX = useSpring(xWithMargin, effectiveSpring);
+  const edgeInset = Math.min(50, containerWidth / 2);
+  const clampedX = Math.min(
+    containerWidth - edgeInset,
+    Math.max(edgeInset, xWithMargin)
+  );
+  const animatedX = useSpring(clampedX, effectiveSpring);
 
   if (!discreteInteraction) {
-    animatedX.set(xWithMargin);
+    animatedX.set(clampedX);
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: we need to jump the animatedX when the visible prop changes
   useEffect(() => {
-    animatedX.set(xWithMargin);
-  }, [animatedX, visible]);
+    animatedX.set(clampedX);
+  }, [animatedX, clampedX, visible]);
 
   return (
     <motion.div
       className="pointer-events-none absolute z-50"
       style={{
-        left: discreteInteraction ? xWithMargin : animatedX,
+        left: discreteInteraction ? clampedX : animatedX,
         transform: "translateX(-50%)",
         bottom: 4,
       }}

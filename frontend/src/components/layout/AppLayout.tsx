@@ -1299,9 +1299,9 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   return (
     <div className="relative flex h-screen w-full overflow-hidden bg-[#FCFCFC] text-zinc-900 font-sans">
       {isDesktopShell ? (
-        /* Titlebar chrome above the main TopBar (z-310). Drag only the
-           traffic-light gutter — never the toggle/navigation controls or the
-           spend toolbar. Horizontal positions come from titlebarGeometry. */
+        /* Titlebar chrome above the main content. Drag only the
+           traffic-light gutter — never the toggle/navigation controls.
+           Horizontal positions come from titlebarGeometry. */
         <div className="electron-titlebar-h pointer-events-none absolute inset-x-0 top-0 z-[400] hidden md:block">
           <div
             aria-hidden
@@ -1483,13 +1483,13 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           ========================================== */}
         <div
           style={mainColumnStyle}
-          className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#FCFCFC] pr-2 pb-2 md:z-10"
+          className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#FCFCFC] pr-2 pb-2 md:pt-2 md:z-10"
         >
           {/* TopBar below titlebar chrome (z-400). Shell is pointer-events-none
               so it never covers the toggle; chips/drag-gap re-enable hits. */}
           <div
             className={cn(
-              'relative z-40 shrink-0 overflow-visible pb-0',
+              'relative z-40 shrink-0 overflow-visible pb-0 md:hidden',
               isDesktopShell ? 'pointer-events-none pt-[5px] md:z-[310]' : 'pt-2.5 md:z-[100]'
             )}
           >

@@ -132,6 +132,111 @@ def test_resolve_last_complete_months_excludes_current_month() -> None:
     assert end.day >= 28
 
 
+@pytest.mark.parametrize(
+    ("period", "expected_start", "expected_end"),
+    [
+        ("last_6_months", date(2026, 2, 1), date(2026, 7, 30)),
+        ("last_12_months", date(2025, 8, 1), date(2026, 7, 30)),
+    ],
+)
+def test_resolve_parameterized_trailing_months_with_canonical_window(
+    monkeypatch,
+    period: str,
+    expected_start: date,
+    expected_end: date,
+) -> None:
+    repo = LedgerAnalyticsRepository()
+    monkeypatch.setattr(repo, "_today", lambda: date(2026, 7, 30))
+
+    start, end, label = repo._resolve_period_bounds(
+        period=period,
+        start_date=None,
+        end_date=None,
+    )
+
+    assert (start, end, label) == (expected_start, expected_end, period)
+
+
+@pytest.mark.parametrize(
+    "period",
+    ["last_many_months", "last_0_months", "last_x_complete_months", "quarter"],
+)
+def test_resolve_period_rejects_tokens_outside_declared_grammar(
+    period: str,
+) -> None:
+    repo = LedgerAnalyticsRepository()
+
+    with pytest.raises(ValueError, match="Unsupported period token"):
+        repo._resolve_period_bounds(
+            period=period,
+            start_date=None,
+            end_date=None,
+        )
+
+
+@pytest.mark.asyncio
+async def test_flow_comparison_returns_exact_current_and_previous_bounds(
+    monkeypatch,
+) -> None:
+    repo = LedgerAnalyticsRepository()
+
+    @asynccontextmanager
+    async def _session_scope():
+        yield SimpleNamespace()
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope",
+        _session_scope,
+    )
+    monkeypatch.setattr(
+        repo,
+        "_analytics_ledger_id",
+        AsyncMock(return_value=uuid4()),
+    )
+    monkeypatch.setattr(
+        repo,
+        "_reporting_currency",
+        AsyncMock(return_value="HKD"),
+    )
+    monkeypatch.setattr(
+        repo,
+        "_flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "amount_base": 26051.704,
+                    "category": "Salary",
+                    "category_name": "Salary",
+                    "category_path": "Salary",
+                    "category_id": None,
+                    "root_category_id": None,
+                    "root_category_name": "Salary",
+                    "transaction_date": date(2026, 6, 30),
+                }
+            ]
+        ),
+    )
+    monkeypatch.setattr(repo, "_sum_by_range", AsyncMock(return_value=42279.269))
+
+    result = await repo.get_income_by_period(
+        start_date="2026-05-01",
+        end_date="2026-07-29",
+        compare_to="prev_period",
+    )
+
+    assert result["comparison"] == {
+        "compare_to": "prev_period",
+        "current_start_date": "2026-05-01",
+        "current_end_date": "2026-07-29",
+        "previous_start_date": "2026-01-31",
+        "previous_end_date": "2026-04-30",
+        "prev_total": 42279.27,
+        "change_pct": -38.38,
+        "change_amount": -16227.57,
+    }
+    assert result["total_income"] == 26051.7
+
+
 @pytest.mark.asyncio
 async def test_income_by_period_preserves_flow_query_context(monkeypatch) -> None:
     repo = LedgerAnalyticsRepository()

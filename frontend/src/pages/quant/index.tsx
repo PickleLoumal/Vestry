@@ -9,7 +9,7 @@ import {
 } from '@/components/transactions/periodRange'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
-import { useMemo, useState } from 'react'
+import { type CSSProperties, useMemo, useState } from 'react'
 import { OverviewAutomationPreview, OverviewExpertTeam } from './OverviewAutomationPreview'
 import { OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewQuickActions } from './OverviewQuickActions'
@@ -19,6 +19,11 @@ import { OverviewSpendingPanel, OverviewWealthTrendPanel } from './OverviewWealt
 
 const FINANCIAL_POSITION_CARD_EDGE_CLASS =
   '[&>div]:ring-1 [&>div]:ring-black/[0.035] [&>div]:shadow-[0_1px_4px_rgba(0,0,0,0.012)]'
+
+const OVERVIEW_TYPOGRAPHY_STYLE = {
+  '--vestry-type-display-weight': 500,
+  '--vestry-type-money-weight': 400,
+} as CSSProperties
 
 /**
  * Pin deepscan overview daily series to the page PeriodSelector range when the
@@ -61,7 +66,10 @@ export function QuantPage() {
   const resilienceFloor = quantReport?.metrics?.resilience_floor
 
   return (
-    <div className="vestry-compact-typography vestry-quant-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+    <div
+      style={OVERVIEW_TYPOGRAPHY_STYLE}
+      className="vestry-compact-typography vestry-quant-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground"
+    >
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Overview' }]}
         actions={
@@ -121,7 +129,6 @@ export function QuantPage() {
               </div>
 
               <aside className="flex min-w-0 flex-col gap-4">
-                <OverviewQuickActions className={FINANCIAL_POSITION_CARD_EDGE_CLASS} />
                 <OverviewSpendingPanel
                   startDate={startDate}
                   endDate={endDate}
@@ -129,6 +136,7 @@ export function QuantPage() {
                   baseCurrency={reportingCurrency}
                   className={FINANCIAL_POSITION_CARD_EDGE_CLASS}
                 />
+                <OverviewQuickActions className={FINANCIAL_POSITION_CARD_EDGE_CLASS} />
                 <OverviewRecentActivity
                   startDate={startDate}
                   endDate={endDate}
