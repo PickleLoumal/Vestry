@@ -8,7 +8,6 @@
 import type { AutomationCreateRequestMeta } from './automationCreateRequestMeta'
 import type { AutomationTriggerExpression } from './automationTriggerExpression'
 import type { AutomationExecutionConfig } from './automationExecutionConfig'
-import type { AutomationGrant } from './automationGrant'
 
 export interface AutomationCreateRequest {
   /**
@@ -24,5 +23,4 @@ export interface AutomationCreateRequest {
   meta?: AutomationCreateRequestMeta
   triggers: AutomationTriggerExpression
   execution_config?: AutomationExecutionConfig
-  grants?: AutomationGrant[]
 }

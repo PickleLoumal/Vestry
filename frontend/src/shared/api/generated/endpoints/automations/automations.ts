@@ -31,8 +31,6 @@ import type {
   AutomationToolCatalogResponse,
   AutomationUnreadCountResponse,
   AutomationUpdateRequest,
-  GrantInferenceRequest,
-  GrantInferenceResponse,
   HTTPValidationError,
   ListAutomationReviewRunsAutomationRunsGetParams,
   TriggerCompileRequest,
@@ -414,118 +412,6 @@ export function useListAutomationsAutomationsGet<
   return query
 }
 
-/**
- * @summary Infer Automation Grants
- */
-export type inferAutomationGrantsAutomationsGrantsInferPostResponse200 = {
-  data: GrantInferenceResponse
-  status: 200
-}
-
-export type inferAutomationGrantsAutomationsGrantsInferPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type inferAutomationGrantsAutomationsGrantsInferPostResponseSuccess =
-  inferAutomationGrantsAutomationsGrantsInferPostResponse200 & {
-    headers: Headers
-  }
-export type inferAutomationGrantsAutomationsGrantsInferPostResponseError =
-  inferAutomationGrantsAutomationsGrantsInferPostResponse422 & {
-    headers: Headers
-  }
-
-export type inferAutomationGrantsAutomationsGrantsInferPostResponse =
-  | inferAutomationGrantsAutomationsGrantsInferPostResponseSuccess
-  | inferAutomationGrantsAutomationsGrantsInferPostResponseError
-
-export const getInferAutomationGrantsAutomationsGrantsInferPostUrl = () => {
-  return `/automations/grants/infer`
-}
-
-export const inferAutomationGrantsAutomationsGrantsInferPost = async (
-  grantInferenceRequest: GrantInferenceRequest,
-  options?: RequestInit
-): Promise<inferAutomationGrantsAutomationsGrantsInferPostResponse> => {
-  return customFetch<inferAutomationGrantsAutomationsGrantsInferPostResponse>(
-    getInferAutomationGrantsAutomationsGrantsInferPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(grantInferenceRequest),
-    }
-  )
-}
-
-export const getInferAutomationGrantsAutomationsGrantsInferPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof inferAutomationGrantsAutomationsGrantsInferPost>>,
-    TError,
-    { data: GrantInferenceRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof inferAutomationGrantsAutomationsGrantsInferPost>>,
-  TError,
-  { data: GrantInferenceRequest },
-  TContext
-> => {
-  const mutationKey = ['inferAutomationGrantsAutomationsGrantsInferPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof inferAutomationGrantsAutomationsGrantsInferPost>>,
-    { data: GrantInferenceRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return inferAutomationGrantsAutomationsGrantsInferPost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type InferAutomationGrantsAutomationsGrantsInferPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof inferAutomationGrantsAutomationsGrantsInferPost>>
->
-export type InferAutomationGrantsAutomationsGrantsInferPostMutationBody = GrantInferenceRequest
-export type InferAutomationGrantsAutomationsGrantsInferPostMutationError = HTTPValidationError
-
-/**
- * @summary Infer Automation Grants
- */
-export const useInferAutomationGrantsAutomationsGrantsInferPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof inferAutomationGrantsAutomationsGrantsInferPost>>,
-      TError,
-      { data: GrantInferenceRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof inferAutomationGrantsAutomationsGrantsInferPost>>,
-  TError,
-  { data: GrantInferenceRequest },
-  TContext
-> => {
-  const mutationOptions = getInferAutomationGrantsAutomationsGrantsInferPostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
 /**
  * Return a safe, non-executing projection of Automation domain tools.
  * @summary Get Automation Tools Catalog
